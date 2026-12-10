@@ -82,6 +82,10 @@ without unlinking it, click the bell beside it in the switcher: it stays
 connected and its chats stay readable, but it sends no desktop notifications
 until you click the bell again. A muted number shows a crossed-out bell there,
 and its unread chats count toward neither the dot nor the app icon's badge.
+With two or more numbers, a column at the window's left lists them all with
+their connection and unread chats, and switches with one click; see
+[Several accounts](/using-zapfast/#several-accounts) for
+naming a number on this computer and collapsing the column.
 
 With two or more numbers linked, the inbox button in the rail lists the
 unread chats of every number in one place, newest first, with the number's own

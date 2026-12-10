@@ -432,6 +432,49 @@ impl App {
         self.call_placed = Some(Instant::now());
     }
 
+    /// Asks the account on screen for a new call link; the dialog waits for it. A link is a group
+    /// call, so with group calls off nothing is asked.
+    pub(super) fn create_call_link(&mut self, video: bool) {
+        use crate::calls::CallLinkDraft;
+        use crate::model::Dialog;
+        if !crate::calls::group_calls_enabled()
+            || matches!(
+                self.dialog,
+                Some(Dialog::CreateCallLink(CallLinkDraft::Creating { .. }))
+            )
+        {
+            return;
+        }
+        self.dialog = Some(Dialog::CreateCallLink(CallLinkDraft::Creating { video }));
+        self.backend.send(Command::CreateCallLink { video });
+    }
+
+    /// WhatsApp answered for a call link: the dialog that asked shows it, or goes back to the
+    /// choice with an error. An answer nobody waits for any more (the dialog was closed, or it is
+    /// another account's) is dropped, and the link with it.
+    pub(super) fn call_link_created(
+        &mut self,
+        video: bool,
+        result: Result<crate::calls::CallLink, crate::calls::CallLinkFailure>,
+        live: bool,
+    ) {
+        use crate::calls::CallLinkDraft;
+        use crate::model::Dialog;
+        if !live || self.dialog != Some(Dialog::CreateCallLink(CallLinkDraft::Creating { video })) {
+            return;
+        }
+        match result {
+            Ok(link) => {
+                self.dialog = Some(Dialog::CreateCallLink(CallLinkDraft::Created(link)));
+            }
+            Err(failure) => {
+                self.dialog = Some(Dialog::CreateCallLink(CallLinkDraft::Choosing { video }));
+                let said = failure.message(self.locale);
+                self.toast_error(said);
+            }
+        }
+    }
+
     /// Takes down the call the reader hung up or declined here at once: they
     /// know how it ended, so there is no farewell to wait through. Its
     /// notification goes with it, and the worker's last updates about it are
@@ -773,7 +816,7 @@ pub(super) fn call_notification_eligible(chat: &Chat, now: i64) -> bool {
 mod tests {
     use super::*;
     use crate::account::Account;
-    use crate::backend::LinkStatus;
+    use crate::backend::{Event, LinkStatus};
     use crate::calls::CallOutcome;
     use crate::model::{CallDirection, Dialog};
     use crate::paths::AppDirs;
@@ -1133,6 +1176,185 @@ mod tests {
             &ctx,
         );
         assert!(self::sent(&mut commands).is_empty());
+    }
+
+    const CREATED_LINK: &str = "https://call.whatsapp.com/video/AbCdEf1234567890";
+
+    fn created_link() -> crate::calls::CallLink {
+        crate::calls::CallLink::new(CREATED_LINK.to_owned()).unwrap()
+    }
+
+    /// Create asks the worker once, and the dialog waits for its answer: a second press while
+    /// it is on its way asks nothing more.
+    #[test]
+    fn creating_a_call_link_asks_the_worker_once() {
+        use crate::calls::CallLinkDraft;
+        let _on = crate::calls::override_group_calls(true);
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.apply(
+            Action::ShowDialog(Dialog::CreateCallLink(CallLinkDraft::Choosing {
+                video: false,
+            })),
+            &ctx,
+        );
+        app.apply(Action::CreateCallLink { video: true }, &ctx);
+        assert_eq!(
+            app.dialog,
+            Some(Dialog::CreateCallLink(CallLinkDraft::Creating {
+                video: true
+            }))
+        );
+        app.apply(Action::CreateCallLink { video: true }, &ctx);
+        let sent = sent(&mut commands);
+        assert!(
+            matches!(sent.as_slice(), [Command::CreateCallLink { video: true }]),
+            "{sent:?}"
+        );
+    }
+
+    /// The link WhatsApp made fills the dialog that asked for it, where it is copied or joined
+    /// through the same path as a link in a message, which closes the dialog.
+    #[test]
+    fn a_created_call_link_is_shown_copied_and_joined() {
+        use crate::calls::CallLinkDraft;
+        let _on = crate::calls::override_group_calls(true);
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.apply(Action::CreateCallLink { video: true }, &ctx);
+        sent(&mut commands);
+        app.apply_backend_event(
+            Event::CallLinkCreated {
+                video: true,
+                result: Ok(created_link()),
+            },
+            true,
+        );
+        let Some(Dialog::CreateCallLink(CallLinkDraft::Created(link))) = app.dialog.clone() else {
+            panic!("the link is shown: {:?}", app.dialog);
+        };
+        assert_eq!(link.url(), CREATED_LINK);
+        assert!(link.video());
+        assert!(
+            !format!("{:?}", app.dialog).contains("AbCdEf1234567890"),
+            "the token stays out of the log"
+        );
+
+        app.apply(Action::CopyCallLink, &ctx);
+        assert!(
+            app.toasts
+                .iter()
+                .any(|toast| toast.message == "Call link copied")
+        );
+
+        app.apply(
+            Action::JoinCallLink {
+                token: link.token().to_owned(),
+                video: link.video(),
+            },
+            &ctx,
+        );
+        assert!(app.dialog.is_none(), "joining closes the dialog");
+        let sent = sent(&mut commands);
+        assert!(
+            matches!(
+                sent.as_slice(),
+                [Command::JoinCallLink { token, video: true, .. }] if token == "AbCdEf1234567890"
+            ),
+            "{sent:?}"
+        );
+        assert_eq!(
+            app.call.as_ref().map(|call| call.phase),
+            Some(CallPhase::Placing)
+        );
+    }
+
+    /// An answer nobody waits for is dropped with its link: the dialog was closed, it asked for
+    /// the other kind of call, or the answer is another account's.
+    #[test]
+    fn a_call_link_nobody_waits_for_is_dropped() {
+        use crate::calls::CallLinkDraft;
+        let _on = crate::calls::override_group_calls(true);
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        let answer = |video| Event::CallLinkCreated {
+            video,
+            result: Ok(created_link()),
+        };
+        app.apply_backend_event(answer(true), true);
+        assert!(app.dialog.is_none(), "a closed dialog stays closed");
+
+        app.apply(Action::CreateCallLink { video: false }, &ctx);
+        let waiting = Some(Dialog::CreateCallLink(CallLinkDraft::Creating {
+            video: false,
+        }));
+        app.apply_backend_event(answer(true), true);
+        assert_eq!(app.dialog, waiting, "an answer for a video link");
+        app.apply_backend_event(
+            Event::CallLinkCreated {
+                video: false,
+                result: Ok(created_link()),
+            },
+            false,
+        );
+        assert_eq!(app.dialog, waiting, "another account's answer");
+        assert!(app.toasts.is_empty());
+    }
+
+    /// A refusal says so in a toast without the protocol's words, and the dialog goes back to
+    /// the choice to try again.
+    #[test]
+    fn a_call_link_that_could_not_be_created_says_so() {
+        use crate::calls::{CallLinkDraft, CallLinkFailure};
+        let _on = crate::calls::override_group_calls(true);
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        for (failure, said) in [
+            (
+                CallLinkFailure::Failed,
+                "The call link could not be created.",
+            ),
+            (
+                CallLinkFailure::Offline,
+                "ZapFast is not connected to WhatsApp",
+            ),
+        ] {
+            app.toasts.clear();
+            app.apply(Action::CreateCallLink { video: true }, &ctx);
+            app.apply_backend_event(
+                Event::CallLinkCreated {
+                    video: true,
+                    result: Err(failure),
+                },
+                true,
+            );
+            assert_eq!(
+                app.dialog,
+                Some(Dialog::CreateCallLink(CallLinkDraft::Choosing {
+                    video: true
+                }))
+            );
+            assert!(
+                app.toasts.iter().any(|toast| toast.message == said),
+                "{failure:?}"
+            );
+        }
+    }
+
+    /// With group calls off no call link is asked for, whatever pushed the action.
+    #[test]
+    fn with_group_calls_off_no_call_link_is_created() {
+        let _off = crate::calls::override_group_calls(false);
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.apply(Action::CreateCallLink { video: false }, &ctx);
+        assert!(sent(&mut commands).is_empty());
+        assert!(app.dialog.is_none());
     }
 
     #[test]

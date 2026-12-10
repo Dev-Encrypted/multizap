@@ -50,14 +50,15 @@ pub fn destination_id(destination: Destination) -> egui::Id {
 }
 
 /// How far the macOS traffic lights reach past the rail: what a header
-/// beside the rail leaves free at its left. Zero elsewhere and in full
-/// screen. The caption buttons ZapFast draws on the left (GNOME) are not
-/// counted here: headers measure their room from `ui::caption_room`.
+/// beside the rail leaves free at its left. Zero elsewhere, in full screen,
+/// and beside the column of accounts, whose header holds them. The caption
+/// buttons ZapFast draws on the left (GNOME) are not counted here: headers
+/// measure their room from `ui::caption_room`.
 pub fn lights_overhang(ctx: &egui::Context) -> f32 {
     if !theme::macos_chrome(ctx) {
         return 0.0;
     }
-    (theme::traffic_light_inset(ctx) - WIDTH).max(0.0)
+    (theme::traffic_light_inset(ctx) - super::account_column::drawn_width(ctx) - WIDTH).max(0.0)
 }
 
 /// A place the rail leads to.
@@ -204,10 +205,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
             let below = (LIGHTS_CLEARANCE - super::title_strip_height(ui.ctx())).max(GAP);
             let (strip, _) = ui.allocate_exact_size(vec2(width, below), Sense::hover());
             super::titlebar_drag(ui, strip);
-        } else if theme::traffic_light_inset(ui.ctx()) > 0.0 {
+        } else if theme::traffic_light_inset(ui.ctx())
+            > ui.max_rect().left() - ui.ctx().content_rect().left()
+        {
             // The traffic lights, or the caption buttons ZapFast draws where
             // the desktop puts them on the left (GNOME's round ones end 42
-            // points down), take the rail's top; it starts under them.
+            // points down), take the rail's top; it starts under them. Beside
+            // the column of accounts they are over its header instead.
             let (strip, _) = ui.allocate_exact_size(vec2(width, LIGHTS_CLEARANCE), Sense::hover());
             super::titlebar_drag(ui, strip);
         } else {

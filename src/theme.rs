@@ -60,7 +60,8 @@ pub struct Palette {
     pub read: Color32,
     /// How message bubbles are shaped. Neither palette files nor the copy
     /// of a palette cached in settings can set it, so custom themes keep
-    /// WhatsApp's: only the built-in Messages palettes choose another.
+    /// ZapFast's rounded ones: only the built-in Messages palettes choose
+    /// another.
     #[serde(skip)]
     pub bubbles: BubbleStyle,
 }
@@ -69,42 +70,46 @@ pub struct Palette {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BubbleStyle {
-    /// Softly rounded, lifted by a shadow, with a tail at the top of a run.
+    /// ZapFast's own: round corners, lifted by a shadow, with no tail.
     #[default]
-    WhatsApp,
+    Rounded,
     /// As macOS Messages draws them: rounder, flat, with a curled tail under
     /// the last message of a run.
     Messages,
 }
 
 impl Palette {
+    /// ZapFast's own dark theme, Indigo: cool ink greys with a violet
+    /// accent, your own bubbles in a deep indigo.
     pub fn dark() -> Self {
         Self {
             dark: true,
-            window: Color32::from_rgb(0x0b, 0x14, 0x1a),
-            panel: Color32::from_rgb(0x11, 0x1b, 0x21),
-            surface: Color32::from_rgb(0x20, 0x2c, 0x33),
-            surface_hover: Color32::from_rgb(0x2a, 0x39, 0x42),
-            surface_active: Color32::from_rgb(0x35, 0x44, 0x4d),
-            outline: Color32::from_rgb(0x22, 0x2d, 0x34),
-            text: Color32::from_rgb(0xe9, 0xed, 0xef),
+            window: Color32::from_rgb(0x0f, 0x11, 0x17),
+            panel: Color32::from_rgb(0x15, 0x18, 0x21),
+            surface: Color32::from_rgb(0x1d, 0x21, 0x30),
+            surface_hover: Color32::from_rgb(0x25, 0x2a, 0x3b),
+            surface_active: Color32::from_rgb(0x2f, 0x35, 0x49),
+            outline: Color32::from_rgb(0x25, 0x2a, 0x38),
+            text: Color32::from_rgb(0xec, 0xee, 0xf6),
             // Secondary and dim text reach WCAG AA (4.5:1) on the window,
             // panel, surface, and menu colours.
-            secondary: Color32::from_rgb(0x97, 0xa5, 0xae),
-            dim: Color32::from_rgb(0x8a, 0x98, 0x9f),
-            accent: Color32::from_rgb(0x00, 0xa8, 0x84),
-            accent_hover: Color32::from_rgb(0x06, 0xcf, 0x9c),
-            on_accent: Color32::from_rgb(0x0b, 0x14, 0x1a),
-            danger: Color32::from_rgb(0xf1, 0x5c, 0x6d),
-            warning: Color32::from_rgb(0xff, 0xd2, 0x79),
-            overlay: Color32::from_rgb(0x23, 0x31, 0x38),
-            shadow: Color32::from_black_alpha(140),
-            chat: Color32::from_rgb(0x0b, 0x14, 0x1a),
-            bubble_in: Color32::from_rgb(0x20, 0x2c, 0x33),
-            bubble_out: Color32::from_rgb(0x00, 0x5c, 0x4b),
-            link: Color32::from_rgb(0x53, 0xbd, 0xeb),
-            read: Color32::from_rgb(0x53, 0xbd, 0xeb),
-            bubbles: BubbleStyle::WhatsApp,
+            secondary: Color32::from_rgb(0xa3, 0xa8, 0xbc),
+            dim: Color32::from_rgb(0x95, 0x9b, 0xb0),
+            accent: Color32::from_rgb(0x8b, 0x7c, 0xff),
+            accent_hover: Color32::from_rgb(0xa4, 0x97, 0xff),
+            on_accent: Color32::from_rgb(0x0f, 0x11, 0x17),
+            danger: Color32::from_rgb(0xff, 0x6b, 0x7a),
+            warning: Color32::from_rgb(0xff, 0xd2, 0x7a),
+            overlay: Color32::from_rgb(0x1f, 0x23, 0x33),
+            shadow: Color32::from_black_alpha(150),
+            chat: Color32::from_rgb(0x0f, 0x11, 0x17),
+            bubble_in: Color32::from_rgb(0x1f, 0x24, 0x33),
+            bubble_out: Color32::from_rgb(0x3d, 0x35, 0x91),
+            // Light enough to stay at AA on your own indigo bubbles too.
+            link: Color32::from_rgb(0xb4, 0xac, 0xff),
+            // Sky blue, apart from the violet, so a read message shows it.
+            read: Color32::from_rgb(0x7c, 0xc4, 0xff),
+            bubbles: BubbleStyle::Rounded,
         }
     }
 
@@ -174,36 +179,38 @@ impl Palette {
         }
     }
 
+    /// ZapFast's own light theme, Indigo: a faintly violet grey around white
+    /// panels, the accent a deep violet, your own bubbles a pale lavender.
     pub fn light() -> Self {
         Self {
             dark: false,
-            window: Color32::from_rgb(0xf0, 0xf2, 0xf5),
+            window: Color32::from_rgb(0xf4, 0xf4, 0xf8),
             panel: Color32::from_rgb(0xff, 0xff, 0xff),
-            surface: Color32::from_rgb(0xf0, 0xf2, 0xf5),
-            surface_hover: Color32::from_rgb(0xe6, 0xe9, 0xec),
-            surface_active: Color32::from_rgb(0xd9, 0xdd, 0xe1),
-            outline: Color32::from_rgb(0xe9, 0xed, 0xef),
-            text: Color32::from_rgb(0x11, 0x1b, 0x21),
+            surface: Color32::from_rgb(0xf1, 0xf0, 0xf7),
+            surface_hover: Color32::from_rgb(0xe8, 0xe6, 0xf2),
+            surface_active: Color32::from_rgb(0xdc, 0xd9, 0xea),
+            outline: Color32::from_rgb(0xe6, 0xe4, 0xef),
+            text: Color32::from_rgb(0x16, 0x17, 0x2b),
             // Secondary and dim text reach WCAG AA (4.5:1) on the window,
-            // panel, surface, chat, and menu colours. The accent is the green
-            // WhatsApp uses in its light theme, readable as text on white and
-            // under white button labels.
-            secondary: Color32::from_rgb(0x51, 0x5f, 0x67),
-            dim: Color32::from_rgb(0x63, 0x6b, 0x72),
-            accent: Color32::from_rgb(0x00, 0x80, 0x69),
-            accent_hover: Color32::from_rgb(0x00, 0x6e, 0x5a),
+            // panel, surface, chat, and menu colours. The accent reads as
+            // text on white and under white button labels.
+            secondary: Color32::from_rgb(0x54, 0x57, 0x72),
+            dim: Color32::from_rgb(0x5f, 0x62, 0x78),
+            accent: Color32::from_rgb(0x5a, 0x48, 0xd6),
+            accent_hover: Color32::from_rgb(0x4a, 0x39, 0xc0),
             on_accent: Color32::WHITE,
-            danger: Color32::from_rgb(0xea, 0x00, 0x38),
-            warning: Color32::from_rgb(0xa0, 0x6b, 0x00),
+            danger: Color32::from_rgb(0xd6, 0x12, 0x3a),
+            warning: Color32::from_rgb(0x9a, 0x64, 0x00),
             overlay: Color32::from_rgb(0xff, 0xff, 0xff),
             shadow: Color32::from_black_alpha(LIGHT_SHADOW_ALPHA),
-            chat: Color32::from_rgb(0xef, 0xea, 0xe2),
+            chat: Color32::from_rgb(0xf1, 0xf0, 0xf7),
             bubble_in: Color32::from_rgb(0xff, 0xff, 0xff),
-            bubble_out: Color32::from_rgb(0xd9, 0xfd, 0xd3),
-            link: Color32::from_rgb(0x02, 0x7e, 0xb5),
-            // The lighter blue vanished on the green outgoing bubble.
-            read: Color32::from_rgb(0x02, 0x7e, 0xb5),
-            bubbles: BubbleStyle::WhatsApp,
+            bubble_out: Color32::from_rgb(0xe5, 0xe1, 0xff),
+            link: Color32::from_rgb(0x4a, 0x3b, 0xb8),
+            // A blue apart from the violet text and links, still 3:1 on the
+            // lavender bubble.
+            read: Color32::from_rgb(0x3d, 0x63, 0xc9),
+            bubbles: BubbleStyle::Rounded,
         }
     }
 
@@ -1051,8 +1058,8 @@ pub fn circle_button(
     }
 }
 
-/// Draws the app's mark as it ships: the lit disc and the ink bubble of
-/// `packaging/icons/zapfast.svg`, rendered once per pixel size.
+/// Draws the app's mark as it ships: the indigo disc and the white bubble
+/// with its Z of `packaging/icons/zapfast.svg`, rendered once per pixel size.
 pub fn mark(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
     let ctx = ui.ctx();
     let pixels = (diameter * ctx.pixels_per_point()).round().max(1.0) as usize;
@@ -1077,19 +1084,38 @@ pub fn mark(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
 }
 
 /// Draws the logo's shape in two flat colours, for the empty conversation's
-/// faint watermark.
+/// faint watermark: the disc, the bubble in `glyph`, and the Z in the disc's
+/// colour. The points are `packaging/icons/zapfast.svg`'s, in its 128-unit
+/// square, where the disc is 124 across; the polygons run clockwise.
 pub fn logo(ui: &egui::Ui, center: egui::Pos2, diameter: f32, disc: Color32, glyph: Color32) {
-    ui.painter().circle_filled(center, diameter / 2.0, disc);
-    // Match `packaging/icons/zapfast-small.svg`: the bubble sits a little
-    // right of and above the centre, where its tail balances it.
-    let icon_size = diameter * 0.674;
-    let icon_rect = egui::Rect::from_center_size(
-        center + Vec2::new(diameter * 0.009, -diameter * 0.009),
-        Vec2::splat(icon_size),
-    );
-    Icon::MessageCircle
-        .image(glyph, icon_size)
-        .paint_at(ui, icon_rect);
+    let scale = diameter / 124.0;
+    let at = |x: f32, y: f32| center + Vec2::new(x - 64.0, y - 64.0) * scale;
+    let polygon = |points: &[(f32, f32)], fill: Color32| {
+        let points = points.iter().map(|&(x, y)| at(x, y)).collect();
+        egui::Shape::convex_polygon(points, fill, Stroke::NONE)
+    };
+    let painter = ui.painter();
+    painter.circle_filled(center, diameter / 2.0, disc);
+    painter.circle_filled(at(65.0, 63.5), 38.5 * scale, glyph);
+    // The tail, from the body's edge down to its point at the bottom left.
+    painter.add(polygon(
+        &[(47.52, 97.8), (27.0, 102.0), (33.46, 85.58)],
+        glyph,
+    ));
+    // The Z in three convex pieces: the bars, and the diagonal reaching into
+    // both so that no seam shows where they meet.
+    painter.add(polygon(
+        &[(48.74, 45.0), (86.7, 45.0), (79.39, 53.6), (44.7, 53.6)],
+        disc,
+    ));
+    painter.add(polygon(
+        &[(69.8, 51.0), (81.6, 51.0), (61.63, 74.5), (49.83, 74.5)],
+        disc,
+    ));
+    painter.add(polygon(
+        &[(51.61, 72.4), (86.7, 72.4), (82.66, 81.0), (44.3, 81.0)],
+        disc,
+    ));
 }
 
 /// A pill-shaped text button: filled for the primary action, outlined
@@ -1733,11 +1759,11 @@ mod tests {
     /// The bubble style never comes from a stored palette, so a cached or
     /// edited one cannot turn a custom theme into the Messages style.
     #[test]
-    fn stored_palettes_keep_whatsapp_bubbles() {
+    fn stored_palettes_keep_rounded_bubbles() {
         let mut stored = serde_json::to_value(Palette::messages()).unwrap();
         stored["bubbles"] = "messages".into();
         let palette: Palette = serde_json::from_value(stored).unwrap();
-        assert_eq!(palette.bubbles, BubbleStyle::WhatsApp);
+        assert_eq!(palette.bubbles, BubbleStyle::Rounded);
     }
 
     /// Bubble contents stay readable for every palette, custom ones included.

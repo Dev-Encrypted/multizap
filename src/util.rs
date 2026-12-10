@@ -941,25 +941,26 @@ fn plain_disc(size: usize) -> Vec<u8> {
             let distance = ((px - center).powi(2) + (py - center).powi(2)).sqrt();
             let coverage = (radius - distance + 0.5).clamp(0.0, 1.0);
             let index = (y * size + x) * 4;
-            rgba[index] = 0;
-            rgba[index + 1] = 168;
-            rgba[index + 2] = 132;
+            rgba[index] = 0x6f;
+            rgba[index + 1] = 0x5f;
+            rgba[index + 2] = 0xe8;
             rgba[index + 3] = (coverage * 255.0) as u8;
         }
     }
     rgba
 }
 
-/// Converts the logo to a monochrome macOS menu-bar template: the disc,
-/// with the bubble cut out of it.
+/// Converts the logo to a monochrome macOS menu-bar template: the disc and
+/// the Z, with the bubble cut out between them.
 pub fn tray_template_rgba(size: usize) -> Vec<u8> {
     // The flat mark at every size: a template has no room for shading.
     let mut rgba = render_mark(SMALL_MARK, size).unwrap_or_else(|| plain_disc(size));
-    // The disc's green against the ink's says how much of a pixel is disc.
-    const INK: f32 = 14.0;
-    const DISC: f32 = 168.0;
+    // The white bubble's green against the disc's says how much of a pixel
+    // is disc; the Z, darker than the disc, counts as disc.
+    const BUBBLE: f32 = 255.0;
+    const DISC: f32 = 95.0;
     for pixel in rgba.as_chunks_mut::<4>().0 {
-        let disc = ((f32::from(pixel[1]) - INK) / (DISC - INK)).clamp(0.0, 1.0);
+        let disc = ((BUBBLE - f32::from(pixel[1])) / (BUBBLE - DISC)).clamp(0.0, 1.0);
         pixel[3] = (f32::from(pixel[3]) * disc).round() as u8;
         pixel[0] = 0;
         pixel[1] = 0;
@@ -1637,8 +1638,6 @@ mod tests {
         assert_eq!(icon[middle + 3], 255);
     }
 
-    /// The menu-bar template is the disc with the bubble cut out: solid in
-    /// the bubble's middle, clear along its outline and outside the disc.
     #[test]
     fn the_tray_icon_counts_unread_chats_up_to_nine_and_more() {
         use super::{app_icon_rgba, tray_icons, tray_template_rgba};
@@ -1673,16 +1672,19 @@ mod tests {
         }
     }
 
+    /// The menu-bar template is the disc and the Z with the bubble cut out:
+    /// solid on the rim and on the Z, clear in the bubble around the Z and
+    /// outside the disc.
     #[test]
     fn the_tray_template_cuts_the_bubble_out_of_the_disc() {
         let size = 64;
         let template = tray_template_rgba(size);
         let alpha = |x: usize, y: usize| template[(y * size + x) * 4 + 3];
         assert_eq!(alpha(0, 0), 0);
-        assert_eq!(alpha(32, 32), 255, "inside the bubble is disc");
-        assert_eq!(alpha(32, 4), 255, "so is the rim above it");
-        let outline = (0..32).map(|y| alpha(32, y)).min().unwrap();
-        assert!(outline < 40, "the outline is cut out: {outline}");
+        assert_eq!(alpha(32, 4), 255, "the rim above the bubble is disc");
+        assert!(alpha(32, 15) < 10, "the bubble above the Z is cut out");
+        assert_eq!(alpha(32, 24), 255, "the Z's top bar stays");
+        assert_eq!(alpha(32, 32), 255, "so does its middle");
         assert!(
             template
                 .as_chunks::<4>()

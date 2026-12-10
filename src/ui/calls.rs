@@ -602,6 +602,11 @@ fn new_call_list(app: &mut App, ui: &mut egui::Ui) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            // A call link is a group call: it is offered while ZapFast takes
+            // part in group calls, above the people, as the phone has it.
+            if needle.is_empty() && crate::calls::group_calls_enabled() {
+                create_link_row(app, ui, &mut actions);
+            }
             if !frequent.is_empty() {
                 section(ui, &palette, &gettext(app.locale, "Frequently contacted"));
                 for chat in &frequent {
@@ -634,6 +639,59 @@ fn new_call_list(app: &mut App, ui: &mut egui::Ui) {
         actions.push(Action::ShowNewCall(false));
     }
     app.actions.extend(actions);
+}
+
+/// Stable id of the new-call list's Create call link row, for tests.
+pub fn create_link_row_id() -> egui::Id {
+    egui::Id::unique("create-call-link-row")
+}
+
+/// The new-call list's first row: Create call link, which asks for the kind
+/// of call in a dialog before anything is created.
+fn create_link_row(app: &mut App, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    let palette = app.palette;
+    let label = gettext(app.locale, "Create call link");
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(ui.available_width(), theme::ROW_HEIGHT),
+        Sense::click(),
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label.as_ref())
+    });
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(create_link_row_id(), rect));
+    if ui.is_rect_visible(rect) {
+        if response.hovered() {
+            widgets::row_highlight(ui, &palette, rect, palette.surface_hover);
+        }
+        let circle =
+            Rect::from_center_size(pos2(rect.left() + 38.0, rect.center().y), Vec2::splat(48.0));
+        ui.painter()
+            .circle_filled(circle.center(), circle.width() / 2.0, palette.accent);
+        let glyph = Rect::from_center_size(circle.center(), Vec2::splat(22.0));
+        Icon::Link
+            .image(palette.on_accent, 22.0)
+            .paint_at(ui, glyph);
+        let left = rect.left() + 76.0;
+        let line = widgets::line(
+            ui,
+            label.as_ref(),
+            theme::medium(14.5),
+            palette.text,
+            (rect.right() - 12.0 - left).max(0.0),
+            1,
+        );
+        line.paint(
+            ui,
+            pos2(left, rect.center().y - line.size().y / 2.0),
+            palette.text,
+        );
+    }
+    if response.clicked() {
+        actions.push(Action::ShowDialog(crate::model::Dialog::CreateCallLink(
+            crate::calls::CallLinkDraft::Choosing { video: false },
+        )));
+    }
 }
 
 fn section(ui: &mut egui::Ui, palette: &theme::Palette, label: &str) {
@@ -962,6 +1020,53 @@ mod tests {
         assert!(app.actions.is_empty(), "{:?}", app.actions);
     }
 
+    /// The new-call list starts with Create call link while group calls are on: a click opens
+    /// the dialog at the choice of call, creating nothing yet, and leaves the list. A search
+    /// for a person hides it.
+    #[test]
+    fn the_new_call_list_offers_to_create_a_call_link() {
+        let _on = crate::calls::override_group_calls(true);
+        let (_directory, mut app, ctx) = calls_app();
+        app.new_call = true;
+        frame(&mut app, &ctx, vec![]);
+        let row = ctx
+            .data(|data| data.get_temp::<Rect>(create_link_row_id()))
+            .expect("the row is offered");
+        frame(&mut app, &ctx, click(row.center()));
+        frame(&mut app, &ctx, vec![]);
+        assert_eq!(
+            app.actions,
+            [
+                Action::ShowDialog(crate::model::Dialog::CreateCallLink(
+                    crate::calls::CallLinkDraft::Choosing { video: false }
+                )),
+                Action::ShowNewCall(false),
+            ]
+        );
+
+        app.actions.clear();
+        ctx.data_mut(|data| data.remove::<Rect>(create_link_row_id()));
+        app.new_call_search = "grace".to_owned();
+        frame(&mut app, &ctx, vec![]);
+        assert!(
+            ctx.data(|data| data.get_temp::<Rect>(create_link_row_id()))
+                .is_none()
+        );
+    }
+
+    /// A call link is a group call: with group calls off the new-call list does not offer one.
+    #[test]
+    fn with_group_calls_off_no_call_link_is_offered() {
+        let _off = crate::calls::override_group_calls(false);
+        let (_directory, mut app, ctx) = calls_app();
+        app.new_call = true;
+        frame(&mut app, &ctx, vec![]);
+        assert!(
+            ctx.data(|data| data.get_temp::<Rect>(create_link_row_id()))
+                .is_none()
+        );
+    }
+
     #[test]
     fn a_call_from_the_new_call_list_closes_it() {
         let (_directory, mut app, ctx) = calls_app();
@@ -972,9 +1077,14 @@ mod tests {
         ));
         frame(&mut app, &ctx, vec![]);
         // The voice button is the second from the right on each row: the
-        // first one a click down the list meets calls.
+        // first one a click down the list, under Create call link, meets
+        // calls.
+        let people = ctx
+            .data(|data| data.get_temp::<Rect>(create_link_row_id()))
+            // Clear of the pointer's reach around the row's edge.
+            .map_or(0, |row| row.bottom().ceil() as usize + 8);
         let mut found = None;
-        for y in (0..600).step_by(4) {
+        for y in (people..600).step_by(4) {
             let at = egui::pos2(400.0 - 12.0 - 30.0 - 4.0 - 15.0, y as f32);
             app.actions.clear();
             frame(&mut app, &ctx, click(at));

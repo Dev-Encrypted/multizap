@@ -498,6 +498,8 @@ pub struct App {
     account_before_adding: Option<AccountId>,
     /// Whether the account switcher under our own avatar is open.
     pub account_menu: bool,
+    /// What the Rename account dialog's field holds.
+    pub account_rename: String,
     pub palette: Palette,
     pub custom_themes: theme::Catalog,
     applied_dark: Option<bool>,
@@ -1649,6 +1651,7 @@ impl App {
             adding_account: false,
             account_before_adding: None,
             account_menu: false,
+            account_rename: String::new(),
             palette,
             custom_themes: theme::Catalog::default(),
             applied_dark: None,
@@ -3100,6 +3103,31 @@ impl App {
             .filter(|run| !run.is_empty())
     }
 
+    /// Moves the viewer to the status a quote asked for, once the list has
+    /// been read: to it while it lives, else closed with a note that it is
+    /// gone.
+    fn show_wanted_status(&mut self) {
+        if !self.statuses_loaded {
+            return;
+        }
+        let Some(id) = self.status_wanted.take() else {
+            return;
+        };
+        match self
+            .shown_run()
+            .and_then(|run| run.iter().position(|status| status.id == id))
+        {
+            Some(position) => self.status_index = position,
+            None => {
+                self.status_viewer = None;
+                self.toast_error(crate::i18n::gettext(
+                    self.locale,
+                    "This status is no longer available.",
+                ));
+            }
+        }
+    }
+
     /// The id of the status the viewer shows, if any.
     fn shown_status_id(&self) -> Option<String> {
         let run = self.shown_run()?;
@@ -4231,6 +4259,7 @@ impl App {
                 {
                     self.status_index = position;
                 }
+                self.show_wanted_status();
             }
             Event::StatusPosted { attempt } => {
                 if let Some((posting, draft)) = &self.status_posting
@@ -4254,6 +4283,20 @@ impl App {
                     self.status_posting = None;
                 }
                 self.toast_error(error);
+            }
+            Event::StatusReplyRefused { text, reason, .. } => {
+                // The text goes back unless something newer was typed since.
+                if self.status_reply.is_empty() {
+                    self.status_reply = text;
+                }
+                let message = match reason {
+                    Refusal::QuoteUnavailable => crate::i18n::gettext(
+                        self.locale,
+                        "Not sent: this status is no longer available on this computer.",
+                    ),
+                    reason => self.refusal_text(reason),
+                };
+                self.toast_error(message.into_owned());
             }
             Event::StatusImagePicked { token, path } => {
                 if token == self.status_pick_token
@@ -5213,11 +5256,15 @@ impl App {
                 Err(_) => {}
             },
             Event::GroupCreated { request, result } => self.group_created(request, result, live),
+            Event::CommunityCreated { request, result } => {
+                self.community_created(request, result, live)
+            }
             Event::GroupInviteLink {
                 chat,
                 reset,
                 result,
             } => self.group_invite_link(chat, reset, result, live),
+            Event::CallLinkCreated { video, result } => self.call_link_created(video, result, live),
             Event::GroupMembersAdded { chat, result } => {
                 self.group_members_added(chat, result, live)
             }
@@ -5702,6 +5749,10 @@ impl App {
                 self.selected_community = None;
                 self.communities_loading = false;
                 self.joining_subgroups.clear();
+                // A community asked for under that account is answered for
+                // it alone, and the worker drops that answer.
+                self.new_community = None;
+                self.new_community_request = None;
                 self.open_chat = None;
                 // Every recorded place named a chat of the account that just
                 // went away, but only when that account is the one on screen.
@@ -6391,7 +6442,13 @@ impl App {
             }
             Unsent::Sticker | Unsent::Gif => {}
         }
-        let message = match reason {
+        let message = self.refusal_text(reason);
+        self.toast_error(message.into_owned());
+    }
+
+    /// Why a send was refused, in the reader's language.
+    fn refusal_text(&self, reason: Refusal) -> std::borrow::Cow<'static, str> {
+        match reason {
             Refusal::Blocked => {
                 crate::i18n::gettext(self.locale, "Unblock this contact to send messages.")
             }
@@ -6407,8 +6464,7 @@ impl App {
                 self.locale,
                 "Not sent: view-once mode is available for one photo at a time.",
             ),
-        };
-        self.toast_error(message.into_owned());
+        }
     }
 
     /// Returns refused attachments to the live composer or their owning account's chat draft.
@@ -7059,7 +7115,7 @@ impl App {
             .filter(|chat| {
                 self.editing.is_none()
                     && !self.link_previews_disabled
-                    && self.chat(chat).is_some_and(Chat::can_send)
+                    && self.chat(chat).is_some_and(Chat::can_write)
             })
             .zip(composer_link(&self.composer));
         let Some((chat, url)) = link else {
@@ -8201,8 +8257,28 @@ impl App {
                 self.status_composing = false;
                 self.status_viewer = Some(sender);
                 self.status_index = 0;
+                self.status_reply.clear();
             }
-            Action::CloseStatusViewer => self.status_viewer = None,
+            Action::OpenQuotedStatus { id, sender } => {
+                // Statuses last a day: one already read and gone says so
+                // rather than opening an empty viewer.
+                if self.statuses_loaded && !self.statuses.iter().any(|status| status.id == id) {
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "This status is no longer available.",
+                    ));
+                    return;
+                }
+                self.apply(Action::Open(Page::Updates), ctx);
+                self.status_viewer = Some(sender);
+                self.status_reply.clear();
+                self.status_wanted = Some(id);
+                self.show_wanted_status();
+            }
+            Action::CloseStatusViewer => {
+                self.status_viewer = None;
+                self.status_reply.clear();
+            }
             Action::NextStatus => {
                 let last = self.shown_run().map_or(0, |run| run.len() - 1);
                 self.status_index = (self.status_index + 1).min(last);
@@ -8250,6 +8326,12 @@ impl App {
                     path,
                     caption,
                 });
+            }
+            Action::ReplyToStatus { id, text } => {
+                // The field empties as the reply goes; a refusal puts the
+                // text back.
+                self.status_reply.clear();
+                self.backend.send(Command::ReplyToStatus { id, text });
             }
             Action::RetryStatusImage { id } => {
                 self.backend.send(Command::RetryStatusImage { id });
@@ -8841,10 +8923,25 @@ impl App {
                     token: token.clone(),
                     video,
                 };
-                if self.dialog.as_ref() == Some(&asked) {
+                let created = matches!(
+                    &self.dialog,
+                    Some(Dialog::CreateCallLink(crate::calls::CallLinkDraft::Created(link)))
+                        if link.token() == token && link.video() == video
+                );
+                if self.dialog.as_ref() == Some(&asked) || created {
                     self.dialog = None;
                 }
                 self.join_call_link(token, video);
+            }
+            Action::CreateCallLink { video } => self.create_call_link(video),
+            Action::CopyCallLink => {
+                if let Some(Dialog::CreateCallLink(crate::calls::CallLinkDraft::Created(link))) =
+                    &self.dialog
+                {
+                    ctx.copy_text(link.url().to_owned());
+                    let said = crate::i18n::gettext(self.locale, "Call link copied");
+                    self.toast(said.into_owned());
+                }
             }
             Action::CopyText(text) => {
                 ctx.copy_text(text);
@@ -9928,6 +10025,15 @@ impl App {
                     self.new_chat_search.clear();
                     self.new_group = Some(crate::new_group::Draft::adding(chat.clone(), existing));
                 }
+                if dialog == Dialog::NewCommunity {
+                    self.new_community = Some(Default::default());
+                }
+                if let Dialog::RenameAccount(id) = &dialog {
+                    let Some(account) = self.accounts.iter().find(|known| &known.id == id) else {
+                        return;
+                    };
+                    self.account_rename = account.nickname().unwrap_or_default().to_owned();
+                }
                 self.emoji_start = None;
                 self.mention_start = None;
                 if matches!(&dialog, Dialog::CreatePoll(_)) && !self.poll_creating {
@@ -9989,8 +10095,10 @@ impl App {
                 self.contact_edit = None;
                 self.group_name_edit = None;
                 self.group_description_edit = None;
-                // A group on its way still opens once WhatsApp makes it.
+                // A group on its way still opens once WhatsApp makes it, and
+                // a community is still selected.
                 self.new_group = None;
+                self.new_community = None;
                 self.refocus_composer(ctx);
             }
             Action::EditContact { id, name } => {
@@ -10192,6 +10300,26 @@ impl App {
                     });
                 }
             }
+            Action::NewCommunityNext => {
+                if let Some(draft) = self.new_community.as_mut() {
+                    draft.advance();
+                }
+            }
+            Action::NewCommunityBack => {
+                if self
+                    .new_community
+                    .as_mut()
+                    .is_some_and(|draft| draft.back() == crate::new_group::Step::Leave)
+                {
+                    self.actions.push(Action::CloseDialog);
+                }
+            }
+            Action::ToggleCommunityGroup(id) => {
+                if let Some(draft) = self.new_community.as_mut() {
+                    draft.toggle(&id);
+                }
+            }
+            Action::CreateCommunity => self.create_community(),
             Action::SetChatLabels { chat, labels } => {
                 self.backend.send(Command::SetChatLabels { chat, labels });
             }
@@ -11001,6 +11129,17 @@ impl App {
                     account.mark_settings_dirty();
                 }
             }
+            Action::SetAccountNickname(id, name) => {
+                if let Some(account) = self.accounts.iter_mut().find(|known| known.id == id) {
+                    account.set_nickname(&name);
+                }
+            }
+            Action::ShowAccountColumn(show) => {
+                if self.settings.show_account_column != show {
+                    self.settings.show_account_column = show;
+                    self.mark_settings_dirty();
+                }
+            }
         }
     }
 
@@ -11089,6 +11228,94 @@ impl App {
             }
             Err(failure) => {
                 if let Some(draft) = self.new_group.as_mut() {
+                    draft.creating = false;
+                }
+                if live {
+                    let said = failure.message(self.locale);
+                    self.toast_error(said);
+                }
+            }
+        }
+    }
+
+    /// Sends the community the New community dialog put together to WhatsApp.
+    fn create_community(&mut self) {
+        let Some(draft) = self.new_community.as_mut() else {
+            return;
+        };
+        if draft.stage != crate::new_community::Stage::Linking || draft.creating {
+            return;
+        }
+        if let Some(problem) = draft.problem() {
+            let said = problem.message(self.locale);
+            self.toast_error(said);
+            return;
+        }
+        draft.creating = true;
+        let name = draft.subject().to_owned();
+        let description = draft.about().map(str::to_owned);
+        let groups = draft.groups.clone();
+        self.new_community_sequence = self.new_community_sequence.wrapping_add(1);
+        let request = self.new_community_sequence;
+        self.new_community_request = Some(request);
+        self.backend.send(Command::CreateCommunity {
+            request,
+            name,
+            description,
+            groups,
+        });
+    }
+
+    /// WhatsApp answered `CreateCommunity`: the new community is selected
+    /// and the toasts name the groups that did not join it, or the dialog
+    /// says why not and stays for another try. An answer the window no
+    /// longer waits for selects nothing; its community is filed all the same.
+    fn community_created(
+        &mut self,
+        request: u64,
+        result: Result<crate::new_community::Created, crate::new_community::Failure>,
+        live: bool,
+    ) {
+        if self.new_community_request != Some(request) {
+            return;
+        }
+        self.new_community_request = None;
+        match result {
+            Ok(created) => {
+                self.new_community = None;
+                // The worker filed it and is reading the communities again.
+                self.selected_community = Some(created.community.clone());
+                self.communities_loading = true;
+                if !live {
+                    return;
+                }
+                if self.dialog == Some(Dialog::NewCommunity) {
+                    self.dialog = None;
+                }
+                self.actions.push(Action::OpenCommunity(created.community));
+                if !created.unlinked.is_empty() {
+                    let names: Vec<String> = created
+                        .unlinked
+                        .iter()
+                        // A group locked since it was picked stays unnamed.
+                        .map(|id| match self.chat(id).filter(|chat| !chat.locked) {
+                            Some(chat) => self.chat_title(chat),
+                            None => crate::i18n::gettext(self.locale, "Group").into_owned(),
+                        })
+                        .collect();
+                    let said = crate::new_community::unlinked_message(self.locale, &names);
+                    self.toast(said);
+                }
+                if created.description_failed {
+                    let said = crate::i18n::gettext(
+                        self.locale,
+                        "The community was created, but its description could not be saved.",
+                    );
+                    self.toast(said.into_owned());
+                }
+            }
+            Err(failure) => {
+                if let Some(draft) = self.new_community.as_mut() {
                     draft.creating = false;
                 }
                 if live {
@@ -12480,7 +12707,7 @@ impl App {
         end: usize,
     ) {
         if self.open_chat.is_none()
-            || self.current_chat().is_some_and(|chat| !chat.can_send())
+            || self.current_chat().is_some_and(|chat| !chat.can_write())
             || start >= end
             || end > self.composer.chars().count()
         {
@@ -12735,11 +12962,13 @@ impl App {
             let hovering = !input.raw.hovered_files.is_empty();
             (dropped, hovering)
         });
-        self.dropping = hovering && self.open_chat.is_some();
+        // A channel we post in takes text only, so files dropped on it stay out.
+        let text_only = self.current_chat().is_some_and(Chat::can_publish);
+        self.dropping = hovering && self.open_chat.is_some() && !text_only;
         let frame = ctx.cumulative_frame_nr();
         let drop_id = egui::Id::unique("dropped-files-input-frame");
         let already_staged = ctx.data(|data| data.get_temp::<u64>(drop_id) == Some(frame));
-        if !dropped.is_empty() && !already_staged {
+        if !dropped.is_empty() && !already_staged && !text_only {
             ctx.data_mut(|data| data.insert_temp(drop_id, frame));
             self.stage_clipboard(ctx, ClipboardPaste::Files(dropped));
         }
@@ -16364,6 +16593,57 @@ mod tests {
                 .iter()
                 .any(|toast| toast.message == "Contact saved")
         );
+    }
+
+    /// Rename… names an account on this computer: the dialog starts with the
+    /// name given here, saving puts it in the account's own settings, and
+    /// the window names the account by it, as in a hidden account's toasts.
+    /// Saving it empty goes back to the profile name.
+    #[test]
+    fn renaming_an_account_names_it_everywhere_until_cleared() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = two_accounts(directory.path());
+        let ctx = egui::Context::default();
+        let second = app.accounts[1].id.clone();
+        app.accounts[1].me_name = Some("Studio".into());
+        app.account_rename = "left over".into();
+        app.apply(
+            Action::ShowDialog(Dialog::RenameAccount(second.clone())),
+            &ctx,
+        );
+        assert_eq!(app.dialog, Some(Dialog::RenameAccount(second.clone())));
+        assert_eq!(app.account_rename, "", "no name given yet");
+        app.apply(
+            Action::SetAccountNickname(second.clone(), " Work ".into()),
+            &ctx,
+        );
+        assert_eq!(app.accounts[1].settings.nickname.as_deref(), Some("Work"));
+        assert!(app.accounts[1].settings_dirty, "saved with the account");
+        assert_eq!(app.accounts[1].display_label(app.locale), "Work");
+        assert_eq!(app.active, 0, "renaming does not show the account");
+        app.apply(
+            Action::ShowDialog(Dialog::RenameAccount(second.clone())),
+            &ctx,
+        );
+        assert_eq!(app.account_rename, "Work");
+
+        app.active = 1;
+        app.events_hidden = true;
+        app.apply_backend_event(Event::Info("Contact saved".into()), false);
+        app.events_hidden = false;
+        app.active = 0;
+        app.announcer.show(&ctx, true);
+        let spoken = app.announcer.spoken().join(" ");
+        assert!(spoken.contains("Work: Contact saved"), "{spoken}");
+        assert!(
+            !std::iter::from_fn(|| commands.try_recv().ok())
+                .any(|command| format!("{command:?}").contains("Work")),
+            "the name never reaches WhatsApp"
+        );
+
+        app.apply(Action::SetAccountNickname(second, String::new()), &ctx);
+        assert_eq!(app.accounts[1].settings.nickname, None);
+        assert_eq!(app.accounts[1].display_label(app.locale), "Studio");
     }
 
     /// eframe draws no frame for a minimized, covered or hidden window, so
@@ -21631,6 +21911,173 @@ mod tests {
         app.apply(Action::ToggleNewGroupMember(ada.into()), &ctx);
         app.apply(Action::ToggleNewGroupMember(ada.into()), &ctx);
         assert!(app.new_group.is_none());
+    }
+
+    /// The New community dialog's draft, named and with a group picked,
+    /// ready for Create.
+    fn community_draft(app: &mut App, ctx: &egui::Context, group: &str) {
+        app.apply(Action::ShowDialog(Dialog::NewCommunity), ctx);
+        let draft = app.new_community.as_mut().unwrap();
+        draft.name = " Readers ".into();
+        draft.description = " Books we swap ".into();
+        app.apply(Action::NewCommunityNext, ctx);
+        app.apply(Action::ToggleCommunityGroup(group.into()), ctx);
+    }
+
+    /// Create sends the draft once, trimmed, and only from the groups step.
+    #[test]
+    fn create_community_sends_the_draft_once() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let group = "120363000000000001@g.us";
+        app.apply(Action::ShowDialog(Dialog::NewCommunity), &ctx);
+        app.apply(Action::NewCommunityNext, &ctx);
+        app.apply(Action::CreateCommunity, &ctx);
+        assert!(commands.try_recv().is_err(), "not without a name");
+        community_draft(&mut app, &ctx, group);
+        app.apply(Action::CreateCommunity, &ctx);
+        app.apply(Action::CreateCommunity, &ctx);
+        match commands.try_recv() {
+            Ok(Command::CreateCommunity {
+                name,
+                description,
+                groups,
+                ..
+            }) => {
+                assert_eq!(name, "Readers");
+                assert_eq!(description.as_deref(), Some("Books we swap"));
+                assert_eq!(groups, [group]);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(commands.try_recv().is_err(), "sent once");
+        let draft = app.new_community.as_ref().unwrap();
+        assert!(draft.creating);
+        // Nothing moves while WhatsApp is creating it.
+        app.apply(Action::NewCommunityBack, &ctx);
+        app.apply(Action::ToggleCommunityGroup(group.into()), &ctx);
+        let draft = app.new_community.as_ref().unwrap();
+        assert_eq!(draft.stage, crate::new_community::Stage::Linking);
+        assert_eq!(draft.groups, [group]);
+    }
+
+    /// WhatsApp's answer selects the new community, shows the list being
+    /// read again, and names the groups that did not join it; an answer
+    /// nobody waits for selects nothing.
+    #[test]
+    fn a_created_community_is_selected_and_names_groups_left_out() {
+        use crate::new_community::Created;
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let family = "120363000000000001@g.us";
+        let book_club = "120363000000000002@g.us";
+        let community = "120363000000000009@g.us";
+        app.chats
+            .push(Chat::new(book_club.into(), "Book club".into()));
+        app.dialog = Some(Dialog::NewCommunity);
+        community_draft(&mut app, &ctx, family);
+        app.apply(Action::ToggleCommunityGroup(book_club.into()), &ctx);
+        app.apply(Action::CreateCommunity, &ctx);
+        let Ok(Command::CreateCommunity { request, .. }) = commands.try_recv() else {
+            panic!("sent");
+        };
+        let answer = |request| Event::CommunityCreated {
+            request,
+            result: Ok(Created {
+                community: community.into(),
+                unlinked: vec![book_club.into()],
+                description_failed: false,
+            }),
+        };
+        app.apply_backend_event(answer(request.wrapping_sub(1)), true);
+        assert!(app.new_community.is_some(), "an earlier request's answer");
+        assert_eq!(app.selected_community, None);
+
+        app.apply_backend_event(answer(request), true);
+        assert!(app.new_community.is_none());
+        assert_eq!(app.dialog, None);
+        assert_eq!(app.selected_community.as_deref(), Some(community));
+        assert!(app.communities_loading, "the worker reads them again");
+        assert!(
+            app.actions
+                .iter()
+                .any(|action| matches!(action, Action::OpenCommunity(id) if id == community))
+        );
+        assert!(
+            app.toasts
+                .iter()
+                .any(|toast| toast.message == "Book club could not be added to the community."),
+            "{:?}",
+            app.toasts
+                .iter()
+                .map(|toast| &toast.message)
+                .collect::<Vec<_>>()
+        );
+        // A second answer to the same request changes nothing.
+        app.selected_community = None;
+        app.apply_backend_event(answer(request), true);
+        assert_eq!(app.selected_community, None);
+    }
+
+    /// A failure says so in plain words and keeps the draft for another
+    /// try; a hidden account's failure says nothing in the window.
+    #[test]
+    fn a_failed_community_keeps_the_draft_for_another_try() {
+        use crate::new_community::{Failure, Stage};
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let family = "120363000000000001@g.us";
+        app.dialog = Some(Dialog::NewCommunity);
+        community_draft(&mut app, &ctx, family);
+        app.apply(Action::CreateCommunity, &ctx);
+        let Ok(Command::CreateCommunity { request, .. }) = commands.try_recv() else {
+            panic!("sent");
+        };
+        app.apply_backend_event(
+            Event::CommunityCreated {
+                request,
+                result: Err(Failure::Failed),
+            },
+            true,
+        );
+        let draft = app.new_community.as_ref().unwrap();
+        assert!(!draft.creating);
+        assert_eq!(draft.stage, Stage::Linking);
+        assert_eq!(draft.subject(), "Readers");
+        assert_eq!(draft.groups, [family]);
+        assert_eq!(app.dialog, Some(Dialog::NewCommunity));
+        assert!(
+            app.toasts
+                .iter()
+                .any(|toast| toast.message == "Could not create the community. Try again.")
+        );
+
+        app.apply(Action::CreateCommunity, &ctx);
+        let Ok(Command::CreateCommunity { request, .. }) = commands.try_recv() else {
+            panic!("retried");
+        };
+        let toasts = app.toasts.len();
+        app.apply_backend_event(
+            Event::CommunityCreated {
+                request,
+                result: Err(Failure::Offline),
+            },
+            false,
+        );
+        assert!(!app.new_community.as_ref().unwrap().creating);
+        assert_eq!(app.toasts.len(), toasts, "not for the account on screen");
+
+        // Closing the dialog drops the draft; a new one starts fresh.
+        app.apply(Action::CloseDialog, &ctx);
+        assert!(app.new_community.is_none());
+        app.apply(Action::ShowDialog(Dialog::NewCommunity), &ctx);
+        assert_eq!(app.new_community, Some(Default::default()));
     }
 
     #[test]
@@ -28011,6 +28458,30 @@ mod tests {
         );
     }
 
+    /// The column of accounts collapses from its header and comes back
+    /// from the switcher, and the choice is a setting, kept across runs.
+    #[test]
+    fn collapsing_the_account_column_is_remembered() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        assert!(app.settings.show_account_column, "shown by default");
+        app.apply(Action::ShowAccountColumn(false), &ctx);
+        assert!(!app.settings.show_account_column);
+        assert!(app.settings_dirty);
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        std::fs::write(&path, serde_json::to_string(&app.settings).unwrap()).unwrap();
+        assert!(
+            !crate::settings::Settings::load(&path).show_account_column,
+            "collapsed at the next start"
+        );
+        app.apply(Action::ShowAccountColumn(true), &ctx);
+        assert!(app.settings.show_account_column);
+        // A settings file from before the column shows it.
+        std::fs::write(&path, "{}").unwrap();
+        assert!(crate::settings::Settings::load(&path).show_account_column);
+    }
+
     #[test]
     fn dismissing_shortcut_hints_persists_and_focusing_keeps_the_draft() {
         let mut app = app();
@@ -28380,6 +28851,46 @@ mod name_tests {
         assert_eq!(app.short_name(&me, "You"), "You");
     }
 
+    /// A reply to a status empties its field as it goes, and a refusal
+    /// puts the text back unless something newer was typed.
+    #[test]
+    fn a_refused_status_reply_returns_to_the_field() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.status_reply = "Lovely".into();
+        app.apply(
+            Action::ReplyToStatus {
+                id: "post".into(),
+                text: "Lovely".into(),
+            },
+            &ctx,
+        );
+        match commands.try_recv().expect("sent") {
+            Command::ReplyToStatus { id, text } => {
+                assert_eq!((id.as_str(), text.as_str()), ("post", "Lovely"));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(app.status_reply.is_empty(), "the field empties as it goes");
+
+        let refused = || Event::StatusReplyRefused {
+            id: "post".into(),
+            text: "Lovely".into(),
+            reason: Refusal::Offline,
+        };
+        app.apply_backend_event(refused(), true);
+        assert_eq!(app.status_reply, "Lovely", "a refusal puts it back");
+        // Text typed since is never replaced.
+        app.status_reply = "Newer".into();
+        app.apply_backend_event(refused(), true);
+        assert_eq!(app.status_reply, "Newer");
+        // Leaving the viewer forgets the field.
+        app.apply(Action::CloseStatusViewer, &ctx);
+        assert!(app.status_reply.is_empty());
+    }
+
     /// A status post keeps its draft until the worker answers it: a
     /// failure leaves it to retry, an older attempt's late answer changes
     /// nothing, and a success clears exactly the draft it sent.
@@ -28424,6 +28935,61 @@ mod name_tests {
         app.apply_backend_event(Event::StatusPosted { attempt: 2 }, true);
         assert!(app.status_text.is_empty());
         assert!(!app.status_composing);
+    }
+
+    /// A reply's quote of a status opens Updates on that very post, even
+    /// before the page has read its list, and a post that is gone says so.
+    #[test]
+    fn a_quoted_status_opens_in_the_viewer() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let status = |id: &str, timestamp: i64| crate::model::StatusUpdate {
+            id: id.into(),
+            sender: "1@s.whatsapp.net".into(),
+            sender_name: Some("Ada".into()),
+            timestamp,
+            from_me: false,
+            content: Content::text("hello"),
+            background: None,
+            viewed: true,
+            download_failed: false,
+        };
+        let now = crate::util::now();
+        let open = |id: &str| Action::OpenQuotedStatus {
+            id: id.into(),
+            sender: "1@s.whatsapp.net".into(),
+        };
+        let quoted = crate::model::Quoted {
+            chat: Some(crate::model::STATUS_CHAT.into()),
+            id: "second".into(),
+            sender: "1@s.whatsapp.net".into(),
+            sender_name: None,
+            summary: "hello".into(),
+            labelled: Some(false),
+            mentions: Vec::new(),
+        };
+        assert_eq!(
+            crate::ui::conversation::quote_jump_action(&quoted),
+            open("second")
+        );
+
+        // The list arrives after the click: the viewer lands on the post.
+        app.apply(open("second"), &ctx);
+        assert_eq!(app.page, Page::Updates);
+        assert_eq!(app.status_viewer.as_deref(), Some("1@s.whatsapp.net"));
+        app.apply_backend_event(
+            Event::Statuses(vec![status("first", now - 120), status("second", now - 60)]),
+            true,
+        );
+        assert_eq!(app.shown_status_id().as_deref(), Some("second"));
+        assert!(app.status_wanted.is_none());
+
+        // A post no longer in the list opens nothing and says why.
+        app.apply(Action::CloseStatusViewer, &ctx);
+        let toasts = app.toasts.len();
+        app.apply(open("expired"), &ctx);
+        assert!(app.status_viewer.is_none());
+        assert_eq!(app.toasts.len(), toasts + 1);
     }
 
     /// The viewer marks what it shows as seen only while the person sees it:

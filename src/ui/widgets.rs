@@ -1451,30 +1451,21 @@ fn shadow_mesh(palette: &Palette, rect: Rect, dark: [bool; 4]) -> egui::Shape {
 
 pub use fastframe_ui::paint::Side;
 
-/// Corner radius of a message bubble.
-pub const BUBBLE_RADIUS: u8 = 10;
-/// How far a bubble's tail reaches out from its side, and down from its top.
+/// Corner radius of a message bubble: round enough to read as ZapFast's
+/// own, short of a pill on a one-line message.
+pub const BUBBLE_RADIUS: u8 = 14;
+/// Room left beside your own bubble for the tail the Messages style curls
+/// out past its side.
 pub const TAIL_WIDTH: f32 = 8.0;
-const TAIL_HEIGHT: f32 = 11.0;
 
-/// The corners of a message bubble: the one its tail leaves is square.
-pub fn bubble_corners(tail: Option<Side>) -> CornerRadius {
-    let mut corners = CornerRadius::same(BUBBLE_RADIUS);
-    match tail {
-        Some(Side::Left) => corners.nw = 0,
-        Some(Side::Right) => corners.ne = 0,
-        None => {}
-    }
-    corners
-}
-
-/// A message bubble's backdrop: its soft shadow, its fill, and on the first
-/// message of a run a small tail at the top corner toward the sender, as the
-/// phone draws it. A handful of vertices; bubbles off screen are culled
-/// before tessellation. `pixels_per_point` sets the soft edge the Messages
-/// style draws for itself, and `screen` is the span of the view the bubble
-/// scrolls in, down which Messages shades your own balloons; WhatsApp's
-/// style ignores both.
+/// A message bubble's backdrop. ZapFast's own style draws a rounded body,
+/// lifted by its soft shadow and a lit top edge, with no tail; the Messages
+/// style draws Apple's balloon, with a tail on `tail`'s side. A handful of
+/// vertices; bubbles off screen are culled before tessellation.
+/// `pixels_per_point` sets the soft edge the Messages style draws for
+/// itself, and `screen` is the span of the view the bubble scrolls in, down
+/// which Messages shades your own balloons; the rounded style ignores
+/// `tail`, `pixels_per_point` and `screen`.
 pub fn bubble_shape(
     palette: &Palette,
     rect: Rect,
@@ -1500,55 +1491,19 @@ pub fn bubble_shape(
         let outline = messages_balloon(rect, tail, MESSAGES_SCALE);
         return egui::Shape::mesh(fill_outline(&outline, color, 1.0 / pixels_per_point));
     }
-    let corners = bubble_corners(tail);
+    let corners = CornerRadius::same(BUBBLE_RADIUS);
     let shadow = palette.bubble_shadow();
-    let mut shapes = vec![egui::Shape::Rect(shadow.as_shape(rect, corners))];
-    // The tail overlaps the bubble by a few points so no seam shows where
-    // the two anti-aliased edges meet.
-    let tail_points = tail.map(|side| {
-        let (edge, out, into): (f32, f32, f32) = match side {
-            Side::Left => (rect.left(), -TAIL_WIDTH, 3.0),
-            Side::Right => (rect.right(), TAIL_WIDTH, -3.0),
-        };
-        let top = rect.top();
-        let reach = TAIL_HEIGHT * (TAIL_WIDTH + into.abs()) / TAIL_WIDTH;
-        let mut points = vec![
-            pos2(edge + into, top),
-            pos2(edge + into, top + reach),
-            pos2(edge + out, top),
-        ];
-        // Clockwise winding either way.
-        if side == Side::Right {
-            points.reverse();
-        }
-        points
-    });
-    if let Some(points) = &tail_points {
-        let offset = vec2(shadow.offset[0].into(), shadow.offset[1].into());
-        let points: Vec<_> = points.iter().map(|point| *point + offset).collect();
-        shapes.push(soft_triangle(&points, shadow.color, shadow.blur.into()));
-    }
     // The raised edge: the same outline a hair higher, under the fill, so
     // only its top shows, thinning out down the rounded corners.
-    let edge = palette.raised_edge(fill);
-    let lift = vec2(0.0, -theme::RAISED_EDGE);
-    shapes.push(egui::Shape::rect_filled(
-        rect.translate(lift),
-        corners,
-        edge,
-    ));
-    if let Some(points) = &tail_points {
-        shapes.push(egui::Shape::convex_polygon(
-            points.iter().map(|point| *point + lift).collect(),
-            edge,
-            Stroke::NONE,
-        ));
-    }
-    shapes.push(egui::Shape::rect_filled(rect, corners, fill));
-    if let Some(points) = tail_points {
-        shapes.push(egui::Shape::convex_polygon(points, fill, Stroke::NONE));
-    }
-    egui::Shape::Vec(shapes)
+    egui::Shape::Vec(vec![
+        egui::Shape::Rect(shadow.as_shape(rect, corners)),
+        egui::Shape::rect_filled(
+            rect.translate(vec2(0.0, -theme::RAISED_EDGE)),
+            corners,
+            palette.raised_edge(fill),
+        ),
+        egui::Shape::rect_filled(rect, corners, fill),
+    ])
 }
 
 pub use fastframe_ui::paint::{MESSAGES_TEXT_SIZE, messages_balloon};
@@ -1575,32 +1530,6 @@ pub mod balloon {
     /// The tail's tip: how far out past the body's side and how far up from
     /// its bottom edge.
     pub const TIP: [f32; 2] = [4.7935, 0.395_861_1];
-}
-
-/// A triangle in `color` that fades out over `blur` points around its
-/// edges, like the blurred shadow of the bubble it belongs to: a sharp one
-/// showed as a grey wedge beneath the tail's tip. Six vertices.
-fn soft_triangle(points: &[egui::Pos2], color: Color32, blur: f32) -> egui::Shape {
-    let centre = (points
-        .iter()
-        .fold(Vec2::ZERO, |sum, point| sum + point.to_vec2())
-        / points.len() as f32)
-        .to_pos2();
-    let mut mesh = egui::Mesh::default();
-    for point in points {
-        let out = (*point - centre).normalized();
-        mesh.colored_vertex(*point - out * blur / 4.0, color);
-        mesh.colored_vertex(*point + out * blur / 2.0, Color32::TRANSPARENT);
-    }
-    let count = points.len() as u32;
-    // Inner vertices are even, their faded partners odd.
-    mesh.add_triangle(0, 2, 4);
-    for index in 0..count {
-        let next = (index + 1) % count;
-        mesh.add_triangle(2 * index, 2 * index + 1, 2 * next + 1);
-        mesh.add_triangle(2 * index, 2 * next + 1, 2 * next);
-    }
-    egui::Shape::mesh(mesh)
 }
 
 /// Small pill label used for date separators and pinned markers.
@@ -2375,54 +2304,44 @@ mod tests {
         assert!(edge < body, "the edge lies under the fill");
     }
 
+    /// ZapFast's own bubbles keep every corner round and draw no tail,
+    /// whichever side one is asked for: nothing reaches past the body.
     #[test]
-    fn a_tail_squares_its_corner_and_points_toward_the_sender() {
-        assert_eq!(bubble_corners(None), CornerRadius::same(BUBBLE_RADIUS));
-        let left = bubble_corners(Some(Side::Left));
-        assert_eq!((left.nw, left.ne), (0, BUBBLE_RADIUS));
-        let right = bubble_corners(Some(Side::Right));
-        assert_eq!((right.nw, right.ne), (BUBBLE_RADIUS, 0));
-
+    fn rounded_bubbles_draw_no_tail() {
         let rect = Rect::from_min_size(pos2(100.0, 50.0), vec2(200.0, 40.0));
-        let palette = Palette::light();
-        for (side, outside) in [(Side::Left, 92.0), (Side::Right, 308.0)] {
-            let egui::Shape::Vec(shapes) =
-                bubble_shape(&palette, rect, palette.bubble_out, Some(side), 2.0, SCREEN)
-            else {
-                panic!("a bubble is a list of shapes");
-            };
-            // The tail's tip reaches out of the bubble at its top edge. The
-            // tail is the last filled triangle, over its shadow and edge.
-            let tip = shapes
-                .iter()
-                .rev()
-                .find_map(|shape| match shape {
-                    egui::Shape::Path(path) if path.fill == palette.bubble_out => Some(path),
-                    _ => None,
-                })
-                .into_iter()
-                .flat_map(|path| path.points.iter())
-                .find(|point| !rect.contains(**point));
-            assert_eq!(tip.copied(), Some(pos2(outside, rect.top())));
+        for palette in [Palette::dark(), Palette::light()] {
+            assert_eq!(palette.bubbles, theme::BubbleStyle::Rounded);
+            for tail in [None, Some(Side::Left), Some(Side::Right)] {
+                let egui::Shape::Vec(shapes) =
+                    bubble_shape(&palette, rect, palette.bubble_out, tail, 2.0, SCREEN)
+                else {
+                    panic!("a bubble is a list of shapes");
+                };
+                assert!(
+                    !shapes
+                        .iter()
+                        .any(|shape| matches!(shape, egui::Shape::Path(_))),
+                    "{tail:?}: a tail is drawn"
+                );
+                let body = shapes
+                    .iter()
+                    .find_map(|shape| match shape {
+                        egui::Shape::Rect(body) if body.fill == palette.bubble_out => Some(body),
+                        _ => None,
+                    })
+                    .expect("the body is drawn");
+                assert_eq!(body.rect, rect);
+                assert_eq!(body.corner_radius, CornerRadius::same(BUBBLE_RADIUS));
+            }
         }
-        // Later messages of a run draw no tail.
-        let egui::Shape::Vec(shapes) =
-            bubble_shape(&palette, rect, palette.bubble_in, None, 2.0, SCREEN)
-        else {
-            panic!("a bubble is a list of shapes");
-        };
-        assert!(
-            !shapes
-                .iter()
-                .any(|shape| matches!(shape, egui::Shape::Path(_)))
-        );
     }
 
-    /// WhatsApp's bubbles are drawn exactly as before the Messages balloon
-    /// was rebuilt: every shape, point and colour of a tailed and a tailless
-    /// bubble, in both palettes, hashes to the value recorded then.
+    /// ZapFast's rounded bubbles are drawn exactly as when the Indigo
+    /// identity replaced WhatsApp's tailed ones: every shape, point and
+    /// colour, asked with and without a tail, in both palettes, hashes to the
+    /// value recorded then.
     #[test]
-    fn whatsapp_bubbles_are_unchanged() {
+    fn rounded_bubbles_are_unchanged() {
         let rect = Rect::from_min_size(pos2(100.5, 50.25), vec2(213.75, 41.5));
         // FNV-1a, stable across toolchains, over every shape's debug text.
         let mut fingerprint: u64 = 0xcbf2_9ce4_8422_2325;
@@ -2436,12 +2355,12 @@ mod tests {
                 }
             }
         }
-        println!("whatsapp bubble fingerprint {fingerprint:#x}");
-        assert_eq!(fingerprint, WHATSAPP_BUBBLES);
+        println!("rounded bubble fingerprint {fingerprint:#x}");
+        assert_eq!(fingerprint, ROUNDED_BUBBLES);
     }
 
-    /// The fingerprint [`whatsapp_bubbles_are_unchanged`] recorded.
-    const WHATSAPP_BUBBLES: u64 = 0x179b_3424_7615_2b9a;
+    /// The fingerprint [`rounded_bubbles_are_unchanged`] recorded.
+    const ROUNDED_BUBBLES: u64 = 0x278f_416f_bc69_8a4c;
 
     /// Every shape-checking test below draws into this view.
     const SCREEN: egui::Rangef = egui::Rangef {
@@ -2719,7 +2638,7 @@ mod tests {
 
     /// Your own balloons shade from the palette's colour at the top of the
     /// view to Messages' deeper one at its bottom; others' stay flat, and
-    /// WhatsApp's palettes have no gradient.
+    /// ZapFast's own palettes have no gradient.
     #[test]
     fn messages_own_balloons_shade_down_the_view() {
         for palette in [Palette::messages(), Palette::messages_light()] {

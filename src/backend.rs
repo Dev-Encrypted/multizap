@@ -567,6 +567,11 @@ pub enum Command {
         generation: u64,
         cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     },
+    /// Creates a call link for a video call or a voice call, answered by
+    /// `Event::CallLinkCreated`.
+    CreateCallLink {
+        video: bool,
+    },
     /// Answers the ringing incoming call with the real `<accept>`.
     AnswerCall,
     /// Declines the ringing incoming call with the real `<reject>`.
@@ -617,6 +622,13 @@ pub enum Command {
     /// Downloads a status picture again from the post's stored protobuf.
     RetryStatusImage {
         id: String,
+    },
+    /// Sends `text` to the poster of status `id` in their own chat, quoting
+    /// the status as the phone does. A refusal comes back as
+    /// [`Event::StatusReplyRefused`].
+    ReplyToStatus {
+        id: String,
+        text: String,
     },
     /// Internal: a status we posted went out, under `session`.
     StatusPosted {
@@ -1265,6 +1277,21 @@ pub enum Command {
         community: ChatId,
         subgroup: ChatId,
     },
+    /// Creates a community with us as its admin and links `groups` (chat ids
+    /// of groups we run) to it, answered by `Event::CommunityCreated`.
+    CreateCommunity {
+        request: u64,
+        name: String,
+        description: Option<String>,
+        groups: Vec<ChatId>,
+    },
+    /// Internal: WhatsApp answered `CreateCommunity`, for the account
+    /// session that asked.
+    CommunityCreated {
+        session: u64,
+        request: u64,
+        result: Result<CreatedCommunity, crate::new_community::Failure>,
+    },
     /// Internal result of joining a community subgroup.
     JoinSubgroupResult {
         session: u64,
@@ -1307,6 +1334,12 @@ pub enum Command {
     ChannelNames {
         generation: u64,
         names: Vec<(String, String)>,
+    },
+    /// Internal: every followed channel and whether we own or administer it,
+    /// from the query numbered `generation`.
+    ChannelRoles {
+        generation: u64,
+        roles: Vec<(ChatId, bool)>,
     },
     /// Internal: the pictures of followed channels, or `None` when the list
     /// could not be read.
@@ -1391,6 +1424,12 @@ pub enum Event {
     Communities(Vec<crate::model::CommunityInfo>),
     /// Failed attempt to refresh participating WhatsApp Communities.
     CommunitiesRefreshFailed(String),
+    /// `Command::CreateCommunity` finished: the community is filed and can
+    /// be selected, and the communities are being read again.
+    CommunityCreated {
+        request: u64,
+        result: Result<crate::new_community::Created, crate::new_community::Failure>,
+    },
     /// Outcome of joining a community subgroup.
     SubgroupJoined {
         community: ChatId,
@@ -1681,6 +1720,11 @@ pub enum Event {
         reset: bool,
         result: Result<crate::group_admin::InviteLink, crate::group_admin::Failure>,
     },
+    /// The call link `Command::CreateCallLink` asked for, or why there is none.
+    CallLinkCreated {
+        video: bool,
+        result: Result<crate::calls::CallLink, crate::calls::CallLinkFailure>,
+    },
     /// `Command::AddGroupMembers` finished.
     GroupMembersAdded {
         chat: ChatId,
@@ -1736,6 +1780,13 @@ pub enum Event {
     StatusFailed {
         attempt: u64,
         error: String,
+    },
+    /// A reply to status `id` was not sent, so `text` can go back in the
+    /// viewer's field.
+    StatusReplyRefused {
+        id: String,
+        text: String,
+        reason: Refusal,
     },
     /// The picture picked for a status post, under the pick that asked, or
     /// none when the picker closed.
@@ -1860,6 +1911,23 @@ pub struct CreatedGroup {
     /// The people picked whom WhatsApp did not add. Empty when the members
     /// could not be confirmed.
     pub unadded: Vec<ChatId>,
+}
+
+/// A community WhatsApp created for `Command::CreateCommunity`, read on the
+/// runtime and filed by the worker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CreatedCommunity {
+    /// The community's chat id.
+    pub community: ChatId,
+    pub name: String,
+    /// The description it was made with, unless WhatsApp refused it.
+    pub description: Option<String>,
+    /// The groups picked that joined it.
+    pub linked: Vec<ChatId>,
+    /// The groups picked that did not.
+    pub unlinked: Vec<ChatId>,
+    /// Whether the description, set after the community exists, failed.
+    pub description_failed: bool,
 }
 
 /// Where a channel's picture lives on WhatsApp's media servers, as the

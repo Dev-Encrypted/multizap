@@ -99,8 +99,28 @@ protocol. These notes are for coding agents and new contributors.
   the open chat beside its history (`App::chat_view`), and a picked call row
   opens its chat there. Our avatar opens the account switcher
   (`src/ui/accounts.rs`): only the accounts (picture, name or number, unread
-  chats, a check on the one on screen) and Add account. A dot on the avatar
-  means another account has unread chats. Events from an account that is not on screen are
+  chats, a check on the one on screen) and Add account, plus Show accounts
+  while the column of accounts is collapsed. A dot on the avatar
+  means another account has unread chats. With two or more accounts a column
+  of accounts (`src/ui/account_column.rs`, 232 points, in the list's colour,
+  so the darker rail parts the two) stands left of the rail: each account's
+  picture, `Account::display_label`, a status line from its `LinkStatus`
+  (green, the labels' green made readable, while connected; the theme's
+  warning colour while connecting or waiting to be linked; its danger colour
+  when cut off, logged out or failed), its unread chats and a crossed-out bell
+  when muted, the one on screen lit with the accent's bar at the column's
+  edge. A click is the switcher's `SwitchAccount`, Add account sits at its
+  foot, and a right-click offers the switcher's mute and Rename…, which sets
+  `AccountSettings::nickname`: a name kept on this computer only, never sent
+  to WhatsApp, that `display_label` prefers everywhere (switcher, column,
+  notifications, toasts). Hide accounts in its header collapses it
+  (`Settings::show_account_column`, kept across runs) and leaves the window as
+  with one account. `account_column::shown` decides it before layout: it is
+  gone below `NARROW_WIDTH` plus its width, and steps aside before the list
+  and the rail when the info panel needs the room. Its header holds the macOS
+  traffic lights (`macos_title_strip` is then false and `rail::lights_overhang`
+  subtracts `account_column::drawn_width`) and clears drawn caption buttons
+  through `ui::caption_room`; the rail beside it starts at the top. Events from an account that is not on screen are
   applied with `App::events_hidden` set: they update that account only, never
   the window's composer, dialogs, playback, or read state (a hidden account's
   remembered chat is not being read, so it sends no receipts). Process-wide

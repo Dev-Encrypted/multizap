@@ -1664,6 +1664,73 @@ pub const CALL_LINKS_OFF: &str = "ZapFast can't join group calls yet: open the l
 /// English catalog key, which the window translates when the worker hands it over as an error.
 pub const GROUP_CALLS_NOT_ENABLED: &str = "WhatsApp hasn't turned on group calls from a computer for your account yet. Ask someone in the group to call it, and answer here.";
 
+/// A call link this account created, `https://call.whatsapp.com/voice/<token>` or `/video/`.
+/// Anyone holding it can join the call, so it is never logged or stored: its `Debug` hides it,
+/// and the window keeps it only while the dialog that made it shows it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CallLink {
+    url: String,
+    token: String,
+    video: bool,
+}
+
+impl CallLink {
+    /// The link whatsapp-rust built from WhatsApp's answer. Only a call link ZapFast would join
+    /// itself ([`crate::safety::call_link`]) is taken.
+    pub fn new(url: String) -> Option<Self> {
+        let (token, video) = crate::safety::call_link(&url)?;
+        Some(Self { url, token, video })
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    /// Whether the link starts a video call rather than a voice call.
+    pub fn video(&self) -> bool {
+        self.video
+    }
+}
+
+impl std::fmt::Debug for CallLink {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "CallLink {{ video: {}, .. }}", self.video)
+    }
+}
+
+/// Why a call link was not created.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallLinkFailure {
+    /// WhatsApp is not connected, so nothing was asked.
+    Offline,
+    /// WhatsApp refused, or did not answer with a usable link.
+    Failed,
+}
+
+impl CallLinkFailure {
+    /// What the window says about it, without the protocol's details.
+    pub fn message(self, locale: crate::i18n::Locale) -> String {
+        match self {
+            Self::Offline => crate::i18n::gettext(locale, "ZapFast is not connected to WhatsApp"),
+            Self::Failed => crate::i18n::gettext(locale, "The call link could not be created."),
+        }
+        .into_owned()
+    }
+}
+
+/// The Create call link dialog: the kind of call picked, the request on its way, or the link
+/// WhatsApp made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallLinkDraft {
+    Choosing { video: bool },
+    Creating { video: bool },
+    Created(CallLink),
+}
+
 /// Why a group call we started did not go out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GroupRefusal {
@@ -3726,6 +3793,39 @@ fn silence_reason(reason: whatsapp_rust::voip_control::MediaSilenceReason) -> Si
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The links whatsapp-rust builds from WhatsApp's answer are ones ZapFast joins itself, voice
+    /// or video, and nothing else is taken for one.
+    #[test]
+    fn a_created_call_link_is_whatsapps_own_and_never_shows_in_the_log() {
+        use whatsapp_rust::types::group_call::{CallLink as Made, CallLinkMedia};
+        for (media, video, segment) in [
+            (CallLinkMedia::Audio, false, "voice"),
+            (CallLinkMedia::Video, true, "video"),
+        ] {
+            let made = Made::builder()
+                .token("AbCdEf1234567890".to_owned())
+                .media(media)
+                .build();
+            let link = CallLink::new(made.url()).expect("the library's own link");
+            assert_eq!(
+                link.url(),
+                format!("https://call.whatsapp.com/{segment}/AbCdEf1234567890")
+            );
+            assert_eq!(link.token(), "AbCdEf1234567890");
+            assert_eq!(link.video(), video);
+            let logged = format!("{link:?} {:?}", CallLinkDraft::Created(link.clone()));
+            assert!(!logged.contains("AbCdEf1234567890"), "{logged}");
+        }
+        for other in [
+            "https://example.com/video/AbCdEf1234567890",
+            "https://chat.whatsapp.com/AbCdEf1234567890",
+            "https://call.whatsapp.com/video/",
+            "https://call.whatsapp.com/screen/AbCdEf1234567890",
+        ] {
+            assert!(CallLink::new(other.to_owned()).is_none(), "{other}");
+        }
+    }
 
     /// A machine with one of each, named the way a picker would show them.
     fn machine() -> DeviceList {

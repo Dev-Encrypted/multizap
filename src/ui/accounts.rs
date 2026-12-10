@@ -1,6 +1,7 @@
 //! The account switcher: our own avatar at the foot of the navigation rail
-//! opens a menu of the numbers linked here and a way to add another. The
-//! settings keep their own button above it.
+//! opens a menu of the numbers linked here and a way to add another, and
+//! while the column of accounts (`account_column`) is collapsed, a way to
+//! show it again. The settings keep their own button above it.
 
 use egui::{Align2, CornerRadius, Rect, Sense, Vec2, pos2, vec2};
 
@@ -165,6 +166,19 @@ fn menu(app: &mut App, button: &egui::Response) {
                 }
             }
             widgets::menu_separator(ui, &palette);
+            // The way back to the column of accounts once it is collapsed.
+            if app.has_several_accounts()
+                && !app.settings.show_account_column
+                && widgets::menu_item(
+                    ui,
+                    &palette,
+                    Some(Icon::PanelLeft),
+                    &gettext(app.locale, "Show accounts"),
+                )
+            {
+                app.actions.push(Action::ShowAccountColumn(true));
+                ui.close();
+            }
             if widgets::menu_item(
                 ui,
                 &palette,

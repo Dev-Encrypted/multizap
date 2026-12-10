@@ -8,6 +8,8 @@ the rules for changes; `CONTRIBUTING.md` lists the checks.
 cargo run --features demo -- --demo            # sample chats, no connection
 cargo run --features demo -- --demo-page login # or settings, pair, info, light, …
 cargo run --features demo -- --demo-shot shot.png --demo-page chat,light
+cargo run --features demo -- --demo-shot shot.png --demo-page chat,lang=en # any machine language
+cargo run --features demo -- --demo-shot shot.png --demo-page chat,zoom=2 --demo-size 900x680 # at 2x
 cargo run --features demo -- --demo-tour      # Space starts/replays a 41-second tour
 cargo run --features demo -- --demo-tour --demo-tour-script whats-new # what 0.16 added
 cargo run --features demo -- --demo-hover 900,400 # holds a fake pointer there
@@ -111,6 +113,9 @@ Use `--demo-page communities` for the Communities tab with a community's
 overview, `communities-list` for the list alone, `communities-chat` for one of
 its groups open beside the list, and `community-chat` for a linked group with
 its chat-list community badge, header switcher, and info panel community card.
+`new-community` opens New community with a name and description typed,
+`new-community-groups` its second step with a group we run picked, and
+`new-community-creating` it on its way.
 
 Use `--demo-page preview` for a photo viewer with three pictures, text between
 the second and third picture. Hover over the photo to show the previous/next

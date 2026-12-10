@@ -181,6 +181,11 @@ pub struct Account {
     pub status_attempt: u64,
     /// The picture pick asking now: only its answer fills the draft.
     pub status_pick_token: u64,
+    /// What the viewer's reply field under someone else's post holds.
+    pub status_reply: String,
+    /// The status a quote asked the viewer to show, kept until the list it
+    /// is looked for in has been read.
+    pub status_wanted: Option<String>,
     /// Participating WhatsApp Communities and their linked subgroups.
     pub communities: Vec<crate::model::CommunityInfo>,
     /// Whether a community refresh is currently in flight.
@@ -191,6 +196,12 @@ pub struct Account {
     pub communities_search: String,
     /// Subgroups whose join request is currently in flight.
     pub joining_subgroups: HashSet<ChatId>,
+    /// The community being put together in the New community dialog.
+    pub new_community: Option<crate::new_community::Draft>,
+    pub(crate) new_community_sequence: u64,
+    /// The `CreateCommunity` the window waits for; an earlier one's answer
+    /// files its community and selects nothing.
+    pub(crate) new_community_request: Option<u64>,
 }
 
 /// A status draft as the composer holds it.
@@ -341,11 +352,16 @@ impl Account {
             status_posting: None,
             status_attempt: 0,
             status_pick_token: 0,
+            status_reply: String::new(),
+            status_wanted: None,
             communities: Vec::new(),
             communities_loading: false,
             selected_community: None,
             communities_search: String::new(),
             joining_subgroups: HashSet::new(),
+            new_community: None,
+            new_community_sequence: 0,
+            new_community_request: None,
         }
     }
 
@@ -412,9 +428,40 @@ impl Account {
         u32::try_from(chats).unwrap_or(u32::MAX)
     }
 
-    /// The name the switcher shows: the profile name, else the number,
-    /// else "Account" and its number here.
+    /// The name the window gives this account: the one given it on this
+    /// computer, else [`Self::profile_label`].
     pub fn display_label(&self, locale: crate::i18n::Locale) -> String {
+        match self.nickname() {
+            Some(nickname) => nickname.to_owned(),
+            None => self.profile_label(locale),
+        }
+    }
+
+    /// The name given this account on this computer, if any.
+    pub fn nickname(&self) -> Option<&str> {
+        self.settings
+            .nickname
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+    }
+
+    /// Names the account on this computer only; an empty name goes back to
+    /// the profile's. Returns whether that changed anything.
+    pub fn set_nickname(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        let nickname = (!name.is_empty()).then(|| name.to_owned());
+        if self.settings.nickname == nickname {
+            return false;
+        }
+        self.settings.nickname = nickname;
+        self.mark_settings_dirty();
+        true
+    }
+
+    /// The account's own name: the profile name, else the number, else
+    /// "Account" and its number here.
+    pub fn profile_label(&self, locale: crate::i18n::Locale) -> String {
         if let Some(name) = self
             .me_name
             .as_deref()
@@ -523,5 +570,70 @@ fn resolve_wallpaper_path(dirs: &AccountDirs, settings: &mut AccountSettings) {
         .is_some_and(|path| !path.exists())
     {
         settings.wallpaper_image = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn account(root: &std::path::Path) -> Account {
+        Account::detached(
+            &AppDirs::under(root),
+            AccountId::parse("2").unwrap(),
+            AccountSettings::default(),
+        )
+        .unwrap()
+        .0
+    }
+
+    /// A name given here wins over the profile's wherever the window names
+    /// the account; clearing it, or giving only spaces, brings the profile
+    /// name back.
+    #[test]
+    fn a_nickname_names_the_account_until_it_is_cleared() {
+        let root = tempfile::tempdir().unwrap();
+        let mut account = account(root.path());
+        let locale = crate::i18n::Locale::default();
+        assert_eq!(account.display_label(locale), "Account 2");
+        account.me = Some("15550002222@s.whatsapp.net".into());
+        account.me_name = Some("Carmine".into());
+        assert_eq!(account.display_label(locale), "Carmine");
+        assert_eq!(account.nickname(), None);
+
+        assert!(account.set_nickname("  Studio  "));
+        assert!(account.settings_dirty, "the name is saved with the account");
+        assert_eq!(account.settings.nickname.as_deref(), Some("Studio"));
+        assert_eq!(account.display_label(locale), "Studio");
+        assert_eq!(account.profile_label(locale), "Carmine");
+
+        account.settings_dirty = false;
+        assert!(
+            !account.set_nickname("Studio"),
+            "the same name changes nothing"
+        );
+        assert!(!account.settings_dirty);
+
+        assert!(account.set_nickname("   "));
+        assert_eq!(account.settings.nickname, None);
+        assert_eq!(account.display_label(locale), "Carmine");
+    }
+
+    /// The name lives in the account's own settings file, and comes back
+    /// with it; a file written before there was one reads as no name.
+    #[test]
+    fn a_nickname_persists_with_the_account_settings() {
+        let root = tempfile::tempdir().unwrap();
+        let mut account = account(root.path());
+        account.set_nickname("Support");
+        let path = account.dirs.settings_file();
+        account.settings.save(&path).unwrap();
+        let loaded = AccountSettings::load(&path);
+        assert_eq!(loaded.nickname.as_deref(), Some("Support"));
+
+        std::fs::write(&path, r#"{"notifications": false}"#).unwrap();
+        let older = AccountSettings::load(&path);
+        assert_eq!(older.nickname, None);
+        assert!(!older.notifications);
     }
 }

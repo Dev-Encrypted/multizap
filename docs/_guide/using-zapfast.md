@@ -675,6 +675,15 @@ and group calls do not yet. If WhatsApp has not turned on group calls from a
 computer for your account, starting one says so: ask someone in the group to
 call it, and answer here.
 
+You can also create a call link, as the phone's Calls tab does: **Create call
+link** at the top of the **New call** list asks whether the link is for a
+voice call or a video call, then asks WhatsApp for it. The dialog shows the
+link (`call.whatsapp.com/voice/…` or `/video/…`) with **Copy link** and **Join
+call**, which joins it with your microphone on, and your camera too for a video
+link. Anyone who has the link can join the call, so share it only with the
+people you want on it. ZapFast keeps no copy: once the dialog is closed, the
+link is wherever you pasted it. Creating a link needs a connection to WhatsApp.
+
 One call at a time: a call to another of your numbers while one is up is
 declined there. With several numbers linked, a call to a number that is not on
 screen still rings, under that number's own names.
@@ -702,7 +711,7 @@ person's chat there instead, at the call, with the voice and video buttons in
 its header. With no chat open, the pane beside the list offers **Start call**.
 The **New call** button in the list's header (or **Start call**) opens a list
 of the people you call most often and all your contacts, searchable by name or
-number, each with a voice and a video button. Click **Chats** in the rail,
+number, each with a voice and a video button, under **Create call link**. Click **Chats** in the rail,
 press `Ctrl+Shift+1`, or press Escape to go back to the chats. Switching
 numbers keeps the Calls tab open on the other number's calls. In a narrow
 window the list takes the whole window beside the rail, and a picked call's
@@ -714,9 +723,9 @@ under their group, named by who called; they are started on the phone.
 **Updates** in the rail (`Ctrl+Shift+3`, Command on macOS) shows the
 number's status updates, the stories WhatsApp keeps for 24 hours. Each person
 who posted appears once, **My status** first and the rest by their newest
-post, with a green ring while there is something you have not seen. Click a
-row to open their posts and step through them with the arrows on the post or
-the left and right arrow keys. A post you see on screen is marked seen here,
+post, with a ring in the accent colour while there is something you have not
+seen. Click a row to open their posts and step through them with the arrows
+on the post or the left and right arrow keys. A post you see on screen is marked seen here,
 and the read receipt goes to the poster when read receipts are on for the
 number and its privacy setting allows them, as for chat messages. A status you
 posted from any of your devices appears under **My status**. A post's picture
@@ -732,8 +741,14 @@ status privacy setting names: all contacts, only some, or everyone but some.
 A restricted audience that resolves to nobody refuses the post rather than
 sending it wider. If your phone has not sent its status privacy setting to
 this computer yet, or it excludes someone this computer cannot match to a
-contact yet, posting says so rather than guessing who may see it. Replying to
-a status is not supported yet.
+contact yet, posting says so rather than guessing who may see it.
+
+To reply to someone's post, type in the field under it and press Enter or the
+send button. The reply goes to that person's chat, quoting the post, as it does
+from the phone; it appears there like any message you send. Your own posts
+have no reply field. A reply that cannot go out, because ZapFast is offline,
+the person is blocked, or the post is no longer on this computer, stays in the
+field with a note saying why.
 
 ## Copying
 
@@ -890,7 +905,12 @@ if it is unavailable, try again or block the person on your phone.
 
 The chips under the search bar narrow the list to **Unread**, **Private**
 (one-to-one chats), **Favorites** (in your phone's order), or **Groups**.
-Followed channels have their own **Channels** chip. **Archived**, in the rail
+Followed channels have their own **Channels** chip. A channel you only follow
+is read-only. In a channel you own or administer, as WhatsApp reported when
+ZapFast last connected, the composer posts text, with a link preview when the
+link has one; photos, videos, voice messages, polls, replies, editing a post
+and deleting it for everyone still need your phone. A post shows one tick once
+WhatsApp takes it, and reads **Not sent** if WhatsApp refuses it. **Archived**, in the rail
 on the left above **Settings**, opens the archived chats in the list, and
 shows how many of them are unread; with no chat open, Escape goes back to
 the chats. A chip with unread chats shows how many it has. Click the active
@@ -1077,6 +1097,22 @@ the button under the top buttons brings the full list back.
 In a short window, scroll the rail to reach its lower buttons. Tab and
 Shift+Tab bring the focused button into view, too.
 
+## Several accounts
+
+With two or more numbers linked, a column of accounts stands left of the
+rail. Each number shows its picture, its name, whether it is connected (a
+green dot), connecting or waiting to be linked (amber), or cut off (red), and
+how many of its chats are unread; the one on screen is highlighted, with a bar
+at the column's edge. Click a number to show it, or **Add account** at the
+column's foot to link another. Right-click a number to mute or unmute its
+notifications, or choose **Rename…** to give it a name of your own: the name
+stays on this computer, is never sent to WhatsApp, and replaces the profile
+name in the column, the switcher and notifications. Leave the name empty to go
+back to the profile name. The button beside **Accounts** collapses the column,
+and ZapFast remembers it: your picture at the foot of the rail then offers
+**Show accounts** to bring it back. In a narrow window, or when the contact
+info panel needs the room, the column steps aside before the chat list does.
+
 ## Communities
 
 **Communities** in the rail lists the WhatsApp Communities you belong to:
@@ -1094,7 +1130,14 @@ account's archive; the refresh button in the list's header reads them again.
 - In the chat list, a community's groups and Announcements carry a small
   badge with the community's name at the end of their name line. The
   community itself is not a chat, so it appears only under **Communities**.
-- ZapFast cannot create communities.
+- **New community** (the plus button in the list's header) makes a community
+  with you as its admin. Give it a name and, if you like, a description, then
+  choose **Next** to pick existing groups to add to it, or none. Only groups
+  you are an admin of, and that are in no other community, are offered.
+  **Create** makes it, with WhatsApp's own Announcements group, and selects
+  it. If WhatsApp refuses a group, the community is still made and a notice
+  names the groups that were not added. If the community could not be made,
+  the dialog keeps what you typed so you can try again.
 
 ## Notifications and the tray
 
@@ -1117,7 +1160,7 @@ With several numbers linked, a notification's title also names the number it
 came to. The tray icon shows how many chats are unread, up to 9+. It is white on a dark
 panel and black on a light one: on Windows it follows the taskbar, and on Linux
 the desktop's colour scheme (GNOME's top bar counts as dark). A Linux desktop
-that does not say keeps the green icon. Launchers that support
+that does not say keeps the colour icon. Launchers that support
 the Unity Launcher API
 show the unread count as a badge on the app icon: KDE Plasma's taskbar, with
 **Show badges** enabled in the Task Manager settings, and GNOME's Dash to Dock

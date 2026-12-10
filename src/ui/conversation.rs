@@ -40,7 +40,7 @@ const WHATSAPP_WIDTH_SHARE: f32 = 0.72;
 /// (`CKUIBehaviorMac.minTranscriptMarginInsets`) plus the 5 points beside
 /// each balloon's body that its tail curls into, at ZapFast's text size.
 const MESSAGES_SIDE_MARGIN: i8 = 17;
-/// The transcript's side margin in WhatsApp's style.
+/// The transcript's side margin in ZapFast's style.
 const WHATSAPP_SIDE_MARGIN: i8 = 18;
 /// Room around a Messages bubble's contents: Messages' 12 points beside its
 /// text and 7 above and below (`CKUIBehaviorMac.textBalloonPillContentInsets`)
@@ -1586,7 +1586,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 });
                 return;
             }
-            if !chat.can_send() {
+            if !chat.can_write() {
                 if chat.kind == crate::model::ChatKind::Broadcast {
                     // A channel we left says so; the rest are only read-only.
                     ui.vertical_centered(|ui| {
@@ -1654,6 +1654,9 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 });
                 return;
             }
+            // A channel we run takes text only: no attachments, stickers or
+            // voice messages, so the field goes without their buttons.
+            let text_only = chat.can_publish();
             // A refused voice message waits in its own chat only.
             let unsent_voice = app
                 .unsent_voice
@@ -1805,7 +1808,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 // The plus sits in the field's rounded left end, centred as
                 // the send button is in the right one.
                 ui.add_space((line / 2.0 - PLUS_EDGE / 2.0).max(0.0));
-                if app.editing.is_none() {
+                if app.editing.is_none() && !text_only {
                     let tools = last_line(ui, line, |ui| theme::icon_button(
                         ui,
                         Icon::Plus,
@@ -2156,7 +2159,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                     (palette.surface, palette.surface_hover, palette.dim)
                 };
                 if review_send.is_none() {
-                last_line(ui, line, |ui| if !ready && app.editing.is_none() {
+                last_line(ui, line, |ui| if !ready && app.editing.is_none() && !text_only {
                     // An empty composer changes the send button to record.
                     if theme::circle_button(
                         ui,
@@ -2226,10 +2229,12 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 app.focus_composer = true;
             }
             if app.settings.show_shortcut_hints && review_send.is_none() {
-                let hint_text = if enter_sends {
-                    crate::i18n::gettext(app.locale, "Enter sends · Shift+Enter for a new line · *bold* _italic_ ~strike~ · Ctrl+V pastes a picture")
-                } else {
-                    crate::i18n::gettext(app.locale, "Ctrl+Enter sends · *bold* _italic_ ~strike~ · Ctrl+V pastes a picture")
+                // A channel we post in takes text only, so no picture is pasted.
+                let hint_text = match (enter_sends, chat.can_publish()) {
+                    (true, false) => crate::i18n::gettext(app.locale, "Enter sends · Shift+Enter for a new line · *bold* _italic_ ~strike~ · Ctrl+V pastes a picture"),
+                    (false, false) => crate::i18n::gettext(app.locale, "Ctrl+Enter sends · *bold* _italic_ ~strike~ · Ctrl+V pastes a picture"),
+                    (true, true) => crate::i18n::gettext(app.locale, "Enter sends · Shift+Enter for a new line · *bold* _italic_ ~strike~"),
+                    (false, true) => crate::i18n::gettext(app.locale, "Ctrl+Enter sends · *bold* _italic_ ~strike~"),
                 };
                 let hint = super::keys::label(hint_text.as_ref());
                 ui.add_space(2.0);
@@ -3145,14 +3150,14 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
     // Never under a dialog, whose own controls hold focus.
     let composer_fallback = app.focus_composer
         && keyboard
-        && !chat.can_send()
+        && !chat.can_write()
         && app.selection.is_none()
         && app.image_preview.is_none()
         && app.dialog.is_none();
     // Declined with the pointer, the request is dropped, not left pending:
     // the field it names does not exist here, and a later Tab would
     // otherwise take it up and scroll the view to the current message.
-    if composer_fallback || (!chat.can_send() && !keyboard) {
+    if composer_fallback || (!chat.can_write() && !keyboard) {
         app.focus_composer = false;
     }
     // A pass that draws the list hidden (the first after a chat opens is)
@@ -3825,13 +3830,12 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                     && (new_day
                                         || previous
                                             .is_none_or(|previous| !same_run(previous, message)));
-                                // The first message of a run from one side, as the
-                                // phone draws it: a little apart, with a tail.
+                                // The first message of a run from one side stands a
+                                // little apart from the run before.
                                 let first_in_run = new_day
                                     || previous.is_none_or(|previous| !same_run(previous, message));
-                                // Messages curls its tail under a run's last bubble.
                                 // The sender's picture: beside the first message of a
-                                // run in WhatsApp's style, beside the last in Messages.
+                                // run in ZapFast's style, beside the last in Messages.
                                 let show_avatar = if palette.bubbles == theme::BubbleStyle::Messages
                                 {
                                     shows_sender_pictures(chat)
@@ -3840,11 +3844,10 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                 } else {
                                     show_sender
                                 };
-                                let tailed = if palette.bubbles == theme::BubbleStyle::Messages {
-                                    last_bubble_of_run(&palette, &conversation.messages, index)
-                                } else {
-                                    first_in_run
-                                };
+                                // Only Messages draws a tail, curled under a run's
+                                // last bubble; ZapFast's own bubbles have none.
+                                let tailed = palette.bubbles == theme::BubbleStyle::Messages
+                                    && last_bubble_of_run(&palette, &conversation.messages, index);
                                 if first_in_run && !new_day && previous.is_some() {
                                     ui.add_space(RUN_GAP);
                                 }
@@ -7795,7 +7798,7 @@ fn selection_menu(
         &view.palette,
         view.locale,
         &view.chat.id,
-        selection_can_revoke(messages, selected, view.now),
+        !view.chat.is_channel() && selection_can_revoke(messages, selected, view.now),
         selected,
         actions,
     );
@@ -8109,10 +8112,14 @@ fn context_menu(
         actions.push(Action::CopyText(markup::plain(&text, &mentions)));
     }
     let age = view.now - message.timestamp;
-    let can_edit = message.from_me
+    // A channel post is edited and deleted through the channel's own
+    // protocol, which ZapFast does not speak.
+    let channel = view.chat.is_channel();
+    let can_edit = !channel
+        && message.from_me
         && matches!(message.content, Content::Text { .. })
         && age <= crate::app::EDIT_WINDOW.as_secs() as i64;
-    let can_revoke = revoke_blocker(message, view.now).is_none();
+    let can_revoke = !channel && revoke_blocker(message, view.now).is_none();
     if can_edit
         && widgets::menu_item(
             ui,
@@ -8567,9 +8574,14 @@ pub(crate) fn copy_key_action(
 
 /// What clicking a quote does: the list moves to the replied message, which
 /// it brings into view, loading older history when needed. A private reply
-/// quotes a message of another chat, which opens at it.
+/// quotes a message of another chat, which opens at it, and a reply to a
+/// status opens the status in Updates.
 pub(crate) fn quote_jump_action(quoted: &crate::model::Quoted) -> Action {
     match &quoted.chat {
+        Some(chat) if chat == crate::model::STATUS_CHAT => Action::OpenQuotedStatus {
+            id: quoted.id.clone(),
+            sender: quoted.sender.clone(),
+        },
         Some(chat) => Action::OpenMessage {
             chat: chat.clone(),
             message: quoted.id.clone(),
@@ -12547,9 +12559,11 @@ fn selection_bar(app: &mut App, ui: &mut egui::Ui, chat: &str, selected: &[Strin
             if app.open_selection_delete_menu {
                 egui::Popup::open_id(ui.ctx(), delete.id.with("popup"));
             }
-            let can_revoke = app.conversations.get(chat).is_some_and(|conversation| {
-                selection_can_revoke(&conversation.messages, selected, crate::util::now())
-            });
+            // A channel post is deleted through the channel's own protocol.
+            let can_revoke = !app.chat(chat).is_some_and(Chat::is_channel)
+                && app.conversations.get(chat).is_some_and(|conversation| {
+                    selection_can_revoke(&conversation.messages, selected, crate::util::now())
+                });
             let labels = [
                 crate::i18n::gettext(app.locale, "Delete for everyone"),
                 crate::i18n::gettext(app.locale, "Delete for me"),
@@ -14755,7 +14769,7 @@ mod reaction_tests {
     /// Messages draws a photo alone in its message without a bubble, with
     /// a bubble's corners; anything else in the message keeps the bubble.
     /// A quote on your own Messages balloon is white on its blue, in both
-    /// appearances; on others' balloons and in WhatsApp's style it keeps the
+    /// appearances; on others' balloons and in ZapFast's style it keeps the
     /// quoted sender's colour.
     #[test]
     fn quotes_on_own_messages_balloons_are_white() {
@@ -14801,7 +14815,7 @@ mod reaction_tests {
             f32::from(widgets::MESSAGES_BUBBLE_RADIUS)
         );
         assert!(bare_picture(&Palette::messages_light(), &photo(None)));
-        // WhatsApp's bubbles keep their frame around every picture.
+        // ZapFast's bubbles keep their frame around every picture.
         assert!(!bare_picture(&Palette::dark(), &photo(None)));
         assert_eq!(picture_radius(&Palette::dark(), &photo(None)), 6.0);
         // A caption, a quote or the forwarded label keep the bubble.

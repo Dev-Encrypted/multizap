@@ -478,6 +478,82 @@ impl Worker {
         self.emit_statuses();
     }
 
+    /// Replies to someone's status in their own chat, quoting the post as
+    /// the phone does: the quote names `status@broadcast` as its chat and the
+    /// poster as its sender. A status of ours, one gone from the archive, a
+    /// blocked poster or no connection refuses the reply, so its text can go
+    /// back to the viewer; a reply never goes out without its quote.
+    pub(super) fn reply_to_status(&mut self, id: String, text: String) {
+        let refuse = |worker: &Self, id: String, text: String, reason: Refusal| {
+            worker.emit(Event::StatusReplyRefused { id, text, reason });
+        };
+        let (chat, context, shown) = match self.status_quote(&id) {
+            Ok(quote) => quote,
+            Err(reason) => return refuse(self, id, text, reason),
+        };
+        if self.blocklist.contains(&chat) {
+            return refuse(self, id, text, Refusal::Blocked);
+        }
+        let (Some(client), Some(jid)) = (self.connected_client(), Self::jid_of(&chat)) else {
+            return refuse(self, id, text, Refusal::Offline);
+        };
+        self.dispatch_text(
+            client,
+            DispatchedText {
+                chat,
+                jid,
+                text,
+                context: Some(context),
+                shown: Some(shown),
+                mentions: Vec::new(),
+                preview: None,
+            },
+        );
+    }
+
+    /// The chat a reply to status `id` goes to, with the quote it carries
+    /// and the copy of it the reply's bubble shows.
+    fn status_quote(&self, id: &str) -> Result<(ChatId, wa::ContextInfo, Quoted), Refusal> {
+        let unavailable = Refusal::QuoteUnavailable;
+        let status = self
+            .archive
+            .status(id)
+            .map_err(|_| unavailable)?
+            .filter(|status| !status.from_me)
+            .ok_or(unavailable)?;
+        let raw = self
+            .archive
+            .status_raw(id)
+            .map_err(|_| unavailable)?
+            .ok_or(unavailable)?;
+        let original = wa::Message::decode_from_slice(&raw).map_err(|_| unavailable)?;
+        let chat = self.canonical_str(&status.sender);
+        let sender = Self::jid_of(&status.sender).ok_or(unavailable)?;
+        let destination = Self::jid_of(&chat).ok_or(unavailable)?;
+        let feed = Jid::status_broadcast();
+        let mut context = whatsapp_rust::wacore::proto_helpers::build_quote_context_with_info(
+            status.id.clone(),
+            &sender,
+            &feed,
+            &destination,
+            &original,
+        );
+        silence_everyone(&mut context);
+        let shown = Quoted {
+            labelled: Some(status.content.labelled()),
+            chat: Some(feed.to_string()),
+            mentions: Vec::new(),
+            sender_name: status
+                .sender_name
+                .clone()
+                .or_else(|| self.name_for(&status.sender)),
+            summary: status.content.summary(),
+            id: status.id,
+            sender: status.sender,
+        };
+        Ok((chat, context, shown))
+    }
+
     /// Picks a picture for a status post with the desktop picker.
     pub(super) fn pick_status_image(&self, token: u64) {
         let events = self.events.clone();
@@ -506,6 +582,99 @@ mod tests {
 
     fn jid(id: &str) -> Jid {
         id.parse().expect("a jid")
+    }
+
+    const POSTER: &str = super::super::receipt_tests::PEER;
+
+    /// Files a status from `sender` with its raw protobuf, as delivery does.
+    fn file_status(worker: &Worker, id: &str, sender: &str, from_me: bool) {
+        let status = StatusUpdate {
+            id: id.into(),
+            sender: sender.into(),
+            sender_name: Some("Poster fixture".into()),
+            timestamp: crate::util::now(),
+            from_me,
+            content: Content::text("Status fixture"),
+            background: None,
+            viewed: false,
+            download_failed: false,
+        };
+        worker.archive.put_status(&status).unwrap();
+        worker
+            .archive
+            .set_status_raw(id, &wa::Message::text("Status fixture").encode_to_vec())
+            .unwrap();
+    }
+
+    fn refusal(events: &std::sync::mpsc::Receiver<Event>) -> Option<(String, String, Refusal)> {
+        events.try_iter().find_map(|event| match event {
+            Event::StatusReplyRefused { id, text, reason } => Some((id, text, reason)),
+            _ => None,
+        })
+    }
+
+    /// A reply goes to the poster's own chat and quotes the post as the
+    /// phone does: from the status feed, by the poster, with its body.
+    #[test]
+    fn a_status_reply_quotes_the_post_from_the_feed() {
+        let (worker, _, _, _) = super::super::receipt_tests::worker();
+        file_status(&worker, "post", POSTER, false);
+        let (chat, context, shown) = worker.status_quote("post").unwrap();
+        assert_eq!(chat, POSTER);
+        assert_eq!(context.remote_jid.as_deref(), Some("status@broadcast"));
+        assert_eq!(context.participant.as_deref(), Some(POSTER));
+        assert_eq!(context.stanza_id.as_deref(), Some("post"));
+        assert_eq!(
+            context.quoted_message.as_option().unwrap().text_content(),
+            Some("Status fixture")
+        );
+        assert_eq!(shown.chat.as_deref(), Some("status@broadcast"));
+        assert_eq!(shown.sender, POSTER);
+        assert_eq!(shown.summary, "Status fixture");
+        // The quote reads back as the same status from the reply itself.
+        let mut reply = wa::Message::text("Reply");
+        attach_quote(&mut reply, Some((context, shown))).unwrap();
+        let read = worker.quoted_of(&reply).unwrap();
+        assert_eq!(read.chat.as_deref(), Some("status@broadcast"));
+        assert_eq!(read.id, "post");
+    }
+
+    /// A reply that cannot carry its quote, or cannot go out, comes back
+    /// with its text rather than leaving without the quote or vanishing.
+    #[test]
+    fn a_status_reply_that_cannot_go_comes_back_with_its_text() {
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        file_status(&worker, "mine", POSTER, true);
+        file_status(&worker, "theirs", POSTER, false);
+        for (id, reason) in [
+            // Our own post, and one no longer in the archive.
+            ("mine", Refusal::QuoteUnavailable),
+            ("gone", Refusal::QuoteUnavailable),
+            // A fine post, but the test worker has no connection.
+            ("theirs", Refusal::Offline),
+        ] {
+            worker.reply_to_status(id.into(), "Hello".into());
+            assert_eq!(
+                refusal(&events),
+                Some((id.to_owned(), "Hello".to_owned(), reason)),
+                "{id}"
+            );
+        }
+        // A blocked poster is refused before the connection is asked.
+        worker.blocklist.ids = Some([POSTER.to_owned()].into());
+        worker.reply_to_status("theirs".into(), "Hello".into());
+        assert_eq!(
+            refusal(&events),
+            Some(("theirs".to_owned(), "Hello".to_owned(), Refusal::Blocked))
+        );
+        // Nothing was filed in the poster's chat.
+        assert!(
+            worker
+                .archive
+                .messages(POSTER, None, 10)
+                .map(|page| page.is_empty())
+                .unwrap_or(true)
+        );
     }
 
     #[test]

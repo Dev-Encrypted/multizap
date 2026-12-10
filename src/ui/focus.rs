@@ -32,6 +32,12 @@ pub enum Stop {
     InfoControl(u8),
     /// The open chat's message list: one stop, the arrows walk its messages.
     Messages,
+    /// The column of accounts at the window's left, while it is shown: its
+    /// header's Hide accounts, each account by its place in the column, and
+    /// Add account at its foot.
+    HideAccounts,
+    Account(u8),
+    AddAccount,
     /// The rail on the left, top to bottom, then the list header's Back
     /// and buttons. Show the chat list takes the rail's top while the
     /// list is hidden, and keeps Hide the chat list's place in the order.
@@ -47,6 +53,8 @@ pub enum Stop {
     Profile,
     Back,
     NewChat,
+    /// New community, right of the Communities list's refresh button.
+    NewCommunity,
     Sidebar,
     Search,
     /// The first chip, All, on the chat list and on the Calls page.

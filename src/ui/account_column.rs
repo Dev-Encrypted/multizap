@@ -1,0 +1,582 @@
+//! The column of accounts at the window's left, beside the navigation rail,
+//! while two or more numbers are linked: each account's picture, name,
+//! connection and unread chats, the one on screen lit, so every number is in
+//! view and one click away. Collapsed from its header, it leaves the window
+//! as it is with one account; the account switcher under our avatar in the
+//! rail shows it again. With one account there is no column.
+
+use std::borrow::Cow;
+
+use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Vec2, pos2, vec2};
+
+use crate::app::App;
+use crate::backend::LinkStatus;
+use crate::i18n::{Locale, gettext};
+use crate::model::{AccountId, Action, Dialog};
+use crate::theme::{self, Icon, Palette};
+
+use super::focus::{Stop, TabStop};
+use super::widgets;
+
+/// Width of the column, on every platform: room for a picture, a name and
+/// a status line beside the unread count, and on macOS for the traffic
+/// lights beside its title.
+pub const WIDTH: f32 = 232.0;
+/// Height of one account's row.
+const ROW: f32 = 56.0;
+/// An account's picture in its row.
+const AVATAR: f32 = 36.0;
+/// Room between the column's sides and a row's card, as the chat list
+/// leaves around its rows' highlight.
+const INSET: f32 = 8.0;
+/// Width of the accent bar at the column's left edge beside the account on
+/// screen.
+const BAR: f32 = 3.0;
+/// Height of Add account at the column's foot.
+const FOOT_ROW: f32 = 40.0;
+/// What the header needs beside the caption buttons ZapFast draws: the title
+/// and Hide accounts.
+const HEADER_MIN_CONTENT: f32 = 120.0;
+/// The label colours' green (`labels::PRESET_COLORS`), for a connected
+/// account's dot.
+const CONNECTED_GREEN: &str = "#22c55e";
+
+/// Where the column was laid out, for layout tests.
+pub(crate) fn rect_id() -> egui::Id {
+    egui::Id::unique("account-column")
+}
+
+/// Stable id of an account's row, for tests and the demo.
+pub fn row_id(id: &AccountId) -> egui::Id {
+    egui::Id::unique(("account-column-row", id.as_str()))
+}
+
+/// Stable id of Add account at the column's foot.
+pub fn add_account_id() -> egui::Id {
+    egui::Id::unique("account-column-add")
+}
+
+fn width_id() -> egui::Id {
+    egui::Id::unique("account-column-width")
+}
+
+/// Whether the column stands at the window's left: two or more accounts,
+/// not collapsed, and a window wide enough that what is beside it would not
+/// be narrow without it. It steps aside before the rail and the list do,
+/// when the info panel needs the room.
+pub fn shown(app: &App, ctx: &egui::Context) -> bool {
+    if !app.has_several_accounts()
+        || !app.settings.show_account_column
+        || !app.is_linked()
+        || app.app_lock.is_locked()
+    {
+        return false;
+    }
+    let width = ctx.content_rect().width();
+    if width - WIDTH < super::NARROW_WIDTH {
+        return false;
+    }
+    let mut list = super::chats::compact_width(ctx);
+    if super::full_list(app) {
+        list += app.settings.sidebar_width;
+    }
+    !(app.info_visible()
+        && width - WIDTH - list < super::pane::INFO_MIN + super::pane::INFO_CONVERSATION_MIN)
+}
+
+/// Notes, before anything is laid out, how wide the column stands at the
+/// left this frame, for the headers beside it ([`drawn_width`]).
+pub(crate) fn begin(app: &App, ctx: &egui::Context) {
+    let width = if shown(app, ctx) { WIDTH } else { 0.0 };
+    ctx.data_mut(|data| data.insert_temp(width_id(), width));
+}
+
+/// How wide the column stands at the window's left this frame: what the
+/// rail and the headers beside it are moved along by.
+pub fn drawn_width(ctx: &egui::Context) -> f32 {
+    ctx.data(|data| data.get_temp::<f32>(width_id()))
+        .unwrap_or(0.0)
+}
+
+/// How an account's connection reads in its row: its dot's colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tone {
+    /// Connected to WhatsApp: green.
+    Connected,
+    /// On its way, or waiting for the phone: amber.
+    Waiting,
+    /// Cut off, unlinked by the phone, or failed: red.
+    Trouble,
+}
+
+/// What an account's row says of its connection, and in which tone.
+pub(crate) fn status(locale: Locale, link: &LinkStatus) -> (Cow<'static, str>, Tone) {
+    match link {
+        LinkStatus::Connected => (gettext(locale, "Connected"), Tone::Connected),
+        LinkStatus::Starting | LinkStatus::Connecting => {
+            (gettext(locale, "Connecting…"), Tone::Waiting)
+        }
+        // Linking by phone number shows a code to type, not one to scan.
+        LinkStatus::Unlinked {
+            pair_code: None,
+            pairing_phone: None,
+            ..
+        } => (gettext(locale, "Scan the code to link"), Tone::Waiting),
+        LinkStatus::Unlinked { .. } => (gettext(locale, "Link with a phone number"), Tone::Waiting),
+        // What the window announces for the same state.
+        LinkStatus::Disconnected { .. } => (gettext(locale, "Connection lost"), Tone::Trouble),
+        LinkStatus::LoggedOut => (gettext(locale, "Not linked to a phone"), Tone::Trouble),
+        LinkStatus::Failed(_) => (gettext(locale, "Could not connect"), Tone::Trouble),
+    }
+}
+
+/// The colour of a tone's dot: the theme's warning and danger colours, and
+/// the labels' green made readable on the column (3:1, as for any mark
+/// that carries meaning).
+pub(crate) fn tone_color(tone: Tone, palette: &Palette) -> Color32 {
+    match tone {
+        Tone::Connected => theme::readable_on(
+            palette.panel,
+            super::labels::color_of(palette, CONNECTED_GREEN),
+            palette.text,
+            3.0,
+        ),
+        Tone::Waiting => palette.warning,
+        Tone::Trouble => palette.danger,
+    }
+}
+
+/// What the column lists for one account.
+struct Entry {
+    id: AccountId,
+    name: String,
+    status: Cow<'static, str>,
+    tone: Tone,
+    me: String,
+    picture: Option<std::path::PathBuf>,
+    unread: u32,
+    current: bool,
+    /// Whether this account's desktop notifications are off.
+    muted: bool,
+}
+
+fn entries(app: &mut App) -> Vec<Entry> {
+    let locale = app.locale;
+    let active = app.active;
+    (0..app.accounts.len())
+        .map(|index| {
+            let account = &mut app.accounts[index];
+            let me = account.me.clone().unwrap_or_default();
+            let picture = (!me.is_empty()).then(|| account.avatar(&me)).flatten();
+            let (status, tone) = status(locale, &account.link);
+            Entry {
+                id: account.id.clone(),
+                name: account.display_label(locale),
+                status,
+                tone,
+                me,
+                picture,
+                unread: account.unread_chat_count(),
+                current: index == active,
+                muted: !account.settings.notifications,
+            }
+        })
+        .collect()
+}
+
+/// The column as a fixed panel at the window's left, in the chat list's
+/// own colour: it is a list too, and its rows light as the chat rows do.
+/// The rail beside it, a shade darker, parts the two without a line.
+pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let panel = egui::Panel::left("account-column")
+        .resizable(false)
+        .exact_size(WIDTH)
+        .show_separator_line(false)
+        .frame(
+            Frame::new()
+                .fill(palette.sidebar())
+                .inner_margin(Margin::ZERO),
+        );
+    let response = panel.show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        header(app, ui);
+        let entries = entries(app);
+        let rows = (ui.available_height() - FOOT_ROW - 2.0 * INSET).max(0.0);
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), rows),
+            Layout::top_down(Align::Min),
+            |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("account-column-rows")
+                    .auto_shrink([false, false])
+                    .max_height(rows)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        for (index, entry) in entries.iter().enumerate() {
+                            row(app, ui, index, entry);
+                        }
+                    });
+            },
+        );
+        ui.add_space(INSET);
+        add_account(app, ui);
+    });
+    let rect = response.response.rect;
+    ui.ctx().data_mut(|data| data.insert_temp(rect_id(), rect));
+}
+
+/// The title and Hide accounts, on the row the headers beside it have
+/// theirs, clear of the traffic lights or the caption buttons ZapFast draws
+/// over the corner. It drags the window.
+fn header(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let ctx = ui.ctx().clone();
+    let top = ui.max_rect();
+    let macos = theme::macos_chrome(&ctx);
+    let room = super::caption_room(
+        &ctx,
+        Rect::from_min_size(top.min, vec2(top.width(), theme::TOP_BAR_HEIGHT)),
+        HEADER_MIN_CONTENT,
+    );
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(top.width(), theme::TOP_BAR_HEIGHT + room.top),
+        Sense::hover(),
+    );
+    // Before the button, so it keeps its clicks.
+    if macos {
+        super::titlebar_drag(ui, rect);
+    } else {
+        super::caption_drag(ui, rect);
+    }
+    let left = if macos {
+        theme::traffic_light_inset(&ctx)
+    } else {
+        room.left
+    };
+    // The same margins and row as the chat list's header, so the titles
+    // share a centre line.
+    let row = Rect::from_min_max(
+        pos2(rect.left() + 14.0 + left, rect.top() + 8.0 + room.top),
+        pos2(
+            rect.right() - 14.0,
+            rect.top() + 8.0 + room.top + super::conversation::HEADER_ROW,
+        ),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(row)
+            .layout(Layout::right_to_left(Align::Center)),
+    );
+    let hide = theme::icon_button(
+        &mut child,
+        Icon::PanelLeft,
+        18.0,
+        palette.secondary,
+        palette.text,
+        &gettext(app.locale, "Hide accounts"),
+    )
+    .tab_stop(Stop::HideAccounts);
+    if hide.clicked() {
+        app.actions.push(Action::ShowAccountColumn(false));
+    }
+    let room = (child.min_rect().left() - row.left() - 8.0).max(0.0);
+    let title = widgets::line(
+        &child,
+        &gettext(app.locale, "Accounts"),
+        theme::bold(16.0),
+        palette.text,
+        room,
+        1,
+    );
+    title.paint(
+        &child,
+        pos2(row.left(), row.center().y - title.size().y / 2.0),
+        palette.text,
+    );
+}
+
+/// One account: its picture, its name with its connection under it, and its
+/// unread chats; the one on screen lit, with the accent's bar at the
+/// column's edge. A click shows it, and a right-click offers what the
+/// switcher does for it, and Rename….
+fn row(app: &mut App, ui: &mut egui::Ui, index: usize, entry: &Entry) {
+    let palette = app.palette;
+    let (cell, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+    let card = cell.shrink2(vec2(INSET, 0.0));
+    let response = ui.interact(card, row_id(&entry.id), Sense::click());
+    theme::reveal_focus_in(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::RadioButton,
+            ui.is_enabled(),
+            entry.current,
+            row_label(app.locale, entry),
+        )
+    });
+    if ui.is_rect_visible(cell) {
+        let hovered = response.hovered() || response.has_focus();
+        if entry.current {
+            widgets::highlight_card(ui, &palette, card, palette.surface_active);
+            let bar = Rect::from_min_size(
+                pos2(cell.left(), card.top() + 12.0),
+                vec2(BAR, card.height() - 24.0),
+            );
+            ui.painter().rect_filled(
+                bar,
+                CornerRadius {
+                    nw: 0,
+                    sw: 0,
+                    ne: 2,
+                    se: 2,
+                },
+                palette.accent,
+            );
+        } else if hovered {
+            widgets::highlight_card(ui, &palette, card, palette.surface_hover);
+        }
+        let avatar = Rect::from_center_size(
+            pos2(card.left() + 10.0 + AVATAR / 2.0, card.center().y),
+            Vec2::splat(AVATAR),
+        );
+        widgets::paint_avatar(
+            ui,
+            &palette,
+            avatar,
+            &entry.name,
+            if entry.me.is_empty() {
+                entry.id.as_str()
+            } else {
+                &entry.me
+            },
+            entry.picture.as_deref(),
+        );
+        // The unread count and the muted bell at the right, as the chat
+        // rows have them; the name and status take what is left.
+        let mut right = card.right() - 10.0;
+        if entry.unread > 0 {
+            let width = widgets::badge(
+                ui,
+                &palette,
+                pos2(right - 10.0, card.center().y),
+                entry.unread,
+                entry.muted,
+            );
+            right -= width.max(20.0) + 6.0;
+        }
+        if entry.muted {
+            let bell =
+                Rect::from_center_size(pos2(right - 7.0, card.center().y), Vec2::splat(14.0));
+            Icon::BellOff.image(palette.dim, 14.0).paint_at(ui, bell);
+            right -= 20.0;
+        }
+        let x = avatar.right() + 10.0;
+        let width = (right - x).max(0.0);
+        let name = widgets::line(
+            ui,
+            &entry.name,
+            theme::semibold(14.0),
+            palette.text,
+            width,
+            1,
+        );
+        let dot = 7.0;
+        let status = widgets::line(
+            ui,
+            &entry.status,
+            theme::regular(12.5),
+            palette.secondary,
+            (width - dot - 6.0).max(0.0),
+            1,
+        );
+        let height = name.size().y + 2.0 + status.size().y;
+        let top = card.center().y - height / 2.0;
+        name.paint(ui, pos2(x, top), palette.text);
+        let status_top = top + name.size().y + 2.0;
+        ui.painter().circle_filled(
+            pos2(x + dot / 2.0, status_top + status.size().y / 2.0),
+            dot / 2.0,
+            tone_color(entry.tone, &palette),
+        );
+        status.paint(ui, pos2(x + dot + 6.0, status_top), palette.secondary);
+    }
+    let response = response.tab_stop(Stop::Account(u8::try_from(index).unwrap_or(u8::MAX)));
+    if response.clicked() && !entry.current {
+        app.actions.push(Action::SwitchAccount(entry.id.clone()));
+    }
+    let response = if entry.current {
+        response
+    } else {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    };
+    fastframe_ui::Menu::new()
+        .id(response.id.with("popup"))
+        .min_width(190.0)
+        .show_context(&response, |menu| context_menu(app, menu, entry));
+}
+
+/// What a right-click on an account offers: its notifications, as the
+/// switcher's bell, and a name of its own on this computer.
+fn context_menu(app: &mut App, menu: &mut fastframe_ui::MenuUi<'_>, entry: &Entry) {
+    let locale = app.locale;
+    let (icon, label) = if entry.muted {
+        (Icon::Bell, gettext(locale, "Unmute notifications"))
+    } else {
+        (Icon::BellOff, gettext(locale, "Mute notifications"))
+    };
+    if super::menu::item(menu, Some(icon), &label) {
+        app.actions.push(Action::SetAccountNotifications(
+            entry.id.clone(),
+            entry.muted,
+        ));
+    }
+    if super::menu::item(menu, Some(Icon::Pencil), &gettext(locale, "Rename…")) {
+        app.actions
+            .push(Action::ShowDialog(Dialog::RenameAccount(entry.id.clone())));
+    }
+}
+
+/// Add account at the column's foot, as the switcher offers it.
+fn add_account(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let label = gettext(app.locale, "Add account");
+    let (cell, _) = ui.allocate_exact_size(vec2(ui.available_width(), FOOT_ROW), Sense::hover());
+    let card = cell.shrink2(vec2(INSET, 0.0));
+    let response = ui.interact(card, add_account_id(), Sense::click());
+    theme::reveal_focus(&response);
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &*label));
+    if ui.is_rect_visible(cell) {
+        let hovered = response.hovered() || response.has_focus();
+        if hovered {
+            widgets::highlight_card(ui, &palette, card, palette.surface_hover);
+        }
+        let tint = if hovered {
+            palette.text
+        } else {
+            palette.secondary
+        };
+        // The plus in a circle as wide as the rows' pictures, so the label
+        // lines up with their names.
+        let icon = Rect::from_center_size(
+            pos2(card.left() + 10.0 + AVATAR / 2.0, card.center().y),
+            Vec2::splat(18.0),
+        );
+        Icon::Plus.image(tint, 18.0).paint_at(ui, icon);
+        let x = card.left() + 10.0 + AVATAR + 10.0;
+        let text = widgets::line(
+            ui,
+            &label,
+            theme::medium(13.5),
+            tint,
+            (card.right() - 10.0 - x).max(0.0),
+            1,
+        );
+        text.paint(ui, pos2(x, card.center().y - text.size().y / 2.0), tint);
+    }
+    let response = response
+        .tab_stop(Stop::AddAccount)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.clicked() {
+        app.actions.push(Action::AddAccount);
+    }
+}
+
+/// What a screen reader says for an account's row, with the switcher's
+/// words for its unread chats and muted notifications.
+fn row_label(locale: Locale, entry: &Entry) -> String {
+    let mut label = format!("{}, {}", entry.name, entry.status);
+    if entry.unread > 0 {
+        label.push_str(", ");
+        label.push_str(
+            &gettext(locale, "{count} unread chats").replace("{count}", &entry.unread.to_string()),
+        );
+    }
+    if entry.muted {
+        label.push_str(", ");
+        label.push_str(&gettext(locale, "notifications muted"));
+    }
+    label
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each connection state reads as the app already says it elsewhere,
+    /// in green while connected, amber on its way or waiting for the phone,
+    /// and red when cut off.
+    #[test]
+    fn the_status_line_follows_the_link() {
+        let locale = Locale::default();
+        for (link, text, tone) in [
+            (LinkStatus::Connected, "Connected", Tone::Connected),
+            (LinkStatus::Starting, "Connecting…", Tone::Waiting),
+            (LinkStatus::Connecting, "Connecting…", Tone::Waiting),
+            (
+                LinkStatus::Unlinked {
+                    qr: Some("code".into()),
+                    pair_code: None,
+                    pairing_phone: None,
+                },
+                "Scan the code to link",
+                Tone::Waiting,
+            ),
+            (
+                LinkStatus::Unlinked {
+                    qr: None,
+                    pair_code: Some("ABCD-EFGH".into()),
+                    pairing_phone: Some("15550001111".into()),
+                },
+                "Link with a phone number",
+                Tone::Waiting,
+            ),
+            (
+                LinkStatus::Disconnected {
+                    reason: "timeout".into(),
+                },
+                "Connection lost",
+                Tone::Trouble,
+            ),
+            (
+                LinkStatus::LoggedOut,
+                "Not linked to a phone",
+                Tone::Trouble,
+            ),
+            (
+                LinkStatus::Failed("boom".into()),
+                "Could not connect",
+                Tone::Trouble,
+            ),
+        ] {
+            assert_eq!(
+                status(locale, &link),
+                (Cow::Borrowed(text), tone),
+                "{link:?}"
+            );
+        }
+    }
+
+    /// The dots take the theme's own warning and danger colours; the green
+    /// is the labels' green, darkened only as far as a light panel needs to
+    /// keep it visible.
+    #[test]
+    fn the_dots_take_the_themes_colours() {
+        for palette in [Palette::dark(), Palette::light()] {
+            assert_eq!(tone_color(Tone::Waiting, &palette), palette.warning);
+            assert_eq!(tone_color(Tone::Trouble, &palette), palette.danger);
+            let green = tone_color(Tone::Connected, &palette);
+            assert!(
+                theme::contrast(green, palette.panel) >= 3.0,
+                "{green:?} on {:?}",
+                palette.panel
+            );
+            assert!(green.g() > green.r() && green.g() > green.b(), "{green:?}");
+        }
+        assert_eq!(
+            tone_color(Tone::Connected, &Palette::dark()),
+            Color32::from_rgb(0x22, 0xc5, 0x5e),
+            "on a dark panel the green stays as the labels have it"
+        );
+    }
+}

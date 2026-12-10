@@ -457,6 +457,10 @@ pub struct Settings {
     pub search_pane_width: f32,
     /// Width of the info panel beside the open chat.
     pub info_pane_width: f32,
+    /// Whether the column of accounts stands at the window's left while two
+    /// or more numbers are linked. Collapsed from its header, and shown
+    /// again from the account switcher.
+    pub show_account_column: bool,
     /// Whether Enter sends. Off, Enter adds a line and Ctrl+Enter (Cmd+Enter
     /// on macOS) sends.
     pub enter_sends: bool,
@@ -577,6 +581,7 @@ impl Default for Settings {
             sidebar_width: 300.0,
             search_pane_width: 380.0,
             info_pane_width: 380.0,
+            show_account_column: true,
             enter_sends: true,
             send_read_receipts: true,
             send_typing: true,
@@ -854,6 +859,10 @@ pub struct AccountSettings {
     /// The chip the Calls page last showed, as
     /// [`crate::model::CallFilter::key`] writes it; `None` shows every call.
     pub call_filter: Option<String>,
+    /// A name for this account given on this computer, shown instead of the
+    /// profile name wherever the window names the account. Never sent to
+    /// WhatsApp; `None` uses the profile name.
+    pub nickname: Option<String>,
 }
 
 impl Default for AccountSettings {
@@ -870,6 +879,7 @@ impl Default for AccountSettings {
             history_prefetch: false,
             list_filter: None,
             call_filter: None,
+            nickname: None,
         }
     }
 }
@@ -888,6 +898,7 @@ impl AccountSettings {
             history_prefetch: false,
             list_filter: None,
             call_filter: None,
+            nickname: None,
         }
     }
 
@@ -1070,7 +1081,7 @@ mod tests {
     }
 
     /// The Messages theme is saved by name, and palettes cached before
-    /// bubble styles existed keep WhatsApp's bubbles.
+    /// bubble styles existed keep ZapFast's rounded bubbles.
     #[test]
     fn messages_theme_round_trips_and_old_palettes_keep_whatsapp_bubbles() {
         let dir = tempfile::tempdir().unwrap();
@@ -1104,7 +1115,7 @@ mod tests {
         let mut cached = serde_json::to_value(crate::theme::Palette::dark()).unwrap();
         cached.as_object_mut().unwrap().remove("bubbles");
         let cached: crate::theme::Palette = serde_json::from_value(cached).unwrap();
-        assert_eq!(cached.bubbles, crate::theme::BubbleStyle::WhatsApp);
+        assert_eq!(cached.bubbles, crate::theme::BubbleStyle::Rounded);
     }
 
     #[test]

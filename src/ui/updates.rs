@@ -8,7 +8,7 @@
 use egui::{Align, Color32, Frame, Key, Layout, Margin, Rect, RichText, Sense, Vec2, pos2, vec2};
 
 use crate::app::App;
-use crate::i18n::{Locale, gettext};
+use crate::i18n::{Locale, gettext, ngettext};
 use crate::model::{Action, ChatId, Content, STATUS_LIFE_SECS, StatusUpdate};
 use crate::theme::{self, Icon, Palette};
 use crate::ui::widgets;
@@ -186,17 +186,16 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
 /// What a poster's row says under their name: how many posts, and how many
 /// of them are new.
 fn row_summary(locale: Locale, group: &Group) -> String {
+    // Both counts take the language's plural forms: "1 nova", "2 novas".
     let count = group.statuses.len();
-    let summary = if count == 1 {
-        gettext(locale, "1 update").into_owned()
-    } else {
-        gettext(locale, "{count} updates").replace("{count}", &count.to_string())
-    };
+    let summary = ngettext(locale, "{count} update", "{count} updates", count as u32)
+        .replace("{count}", &count.to_string());
     match group.unseen() {
         0 => summary,
         unseen => format!(
             "{summary} · {}",
-            gettext(locale, "{count} new").replace("{count}", &unseen.to_string())
+            ngettext(locale, "{count} new", "{count} new", unseen as u32)
+                .replace("{count}", &unseen.to_string())
         ),
     }
 }
@@ -487,13 +486,26 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
         app.actions.push(Action::CloseStatusViewer);
     }
     let mut actions = Vec::new();
+    // Someone else's post can be answered, in their chat, from under it.
+    let replyable = !status.from_me;
     body(&palette, ui, |ui| {
         progress(ui, &palette, group.statuses.len(), index);
         ui.add_space(GAP);
-        let (card, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+        let reply_room = if replyable { GAP + CONTROLS } else { 0.0 };
+        let (card, _) = ui.allocate_exact_size(
+            vec2(
+                ui.available_width(),
+                (ui.available_height() - reply_room).max(0.0),
+            ),
+            Sense::hover(),
+        );
         ui.ctx()
             .data_mut(|data| data.insert_temp(card_rect_id(), card));
         post(app, ui, card, &status, &mut actions);
+        if replyable {
+            ui.add_space(GAP);
+            reply_row(app, ui, &status, &title, &mut actions);
+        }
         // Previous and Next ride on the card's edges, as on the phone.
         let arrow = |ui: &mut egui::Ui, center: egui::Pos2, icon: Icon, label: &str| {
             let rect = Rect::from_center_size(center, Vec2::splat(ARROW));
@@ -551,6 +563,55 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
 
 /// The round buttons on a card's edges that step through a run.
 const ARROW: f32 = 36.0;
+
+/// The field under someone else's post: its text goes to `name`'s chat as a
+/// reply quoting the post, sent with the button or Enter.
+fn reply_row(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    status: &StatusUpdate,
+    name: &str,
+    actions: &mut Vec<Action>,
+) {
+    let palette = app.palette;
+    let locale = app.locale;
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), CONTROLS),
+        Layout::right_to_left(Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            let ready = !app.status_reply.trim().is_empty();
+            let send = ui.add_enabled_ui(ready, |ui| {
+                theme::icon_button(
+                    ui,
+                    Icon::Send,
+                    18.0,
+                    palette.accent,
+                    palette.accent,
+                    gettext(locale, "Send").as_ref(),
+                )
+            });
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut app.status_reply)
+                    .id_salt("status-reply")
+                    .hint_text(gettext(locale, "Reply to {name}").replace("{name}", name))
+                    .desired_width(ui.available_width()),
+            );
+            let entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+            let text = app.status_reply.trim();
+            if !text.is_empty() && (send.inner.clicked() || entered) {
+                actions.push(Action::ReplyToStatus {
+                    id: status.id.clone(),
+                    text: text.to_owned(),
+                });
+                if entered {
+                    // Enter sends and keeps the field ready for another.
+                    field.request_focus();
+                }
+            }
+        },
+    );
+}
 
 /// One post on its card filling `card`: text on its background, a picture
 /// with its caption, or what WhatsApp sent that this page does not play.

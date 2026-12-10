@@ -598,6 +598,9 @@ fn message_keys(app: &mut App, ctx: &egui::Context, chat: &str, id: &str) -> Vec
     // Enter open that menu and the other keys that act on a message leave it
     // alone.
     let record = matches!(message.content, crate::model::Content::Call { .. });
+    // A channel post is deleted for everyone through the channel's own
+    // protocol, which ZapFast does not speak; its menu offers no such entry.
+    let channel = app.chat(chat).is_some_and(crate::model::Chat::is_channel);
     let mut actions = Vec::new();
     let mut revoke_refused = None;
     ctx.input_mut(|input| {
@@ -628,7 +631,7 @@ fn message_keys(app: &mut App, ctx: &egui::Context, chat: &str, id: &str) -> Vec
             if crate::app::can_select(&message.content) {
                 actions.push(view::forward_action(chat, id));
             }
-        } else if take_delete(input, Modifiers::SHIFT) {
+        } else if !channel && take_delete(input, Modifiers::SHIFT) {
             // Never a deletion: the confirmation that "Delete for everyone"
             // opens, where the menu offers it.
             match view::revoke_blocker(message, crate::util::now()) {

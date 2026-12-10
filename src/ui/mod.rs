@@ -1,5 +1,6 @@
 //! Window layout: panels, overlays, keyboard shortcuts.
 
+pub mod account_column;
 pub mod accounts;
 mod attachment_preview;
 mod blocking;
@@ -24,6 +25,7 @@ pub mod login;
 pub mod look;
 pub mod menu;
 pub mod message_info;
+pub mod new_community;
 pub mod new_group;
 pub(crate) mod overlay;
 pub mod pane;
@@ -48,6 +50,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let ctx = &ctx;
     track_keyboard_focus(ctx);
+    // Whether the column of accounts stands at the left this frame, for the
+    // headers beside it; none behind the lock or while linking.
+    account_column::begin(app, ctx);
     info::release_thumbnails(app, ctx);
     picker::release_gif_animations(app, ctx);
     // The message list sets it again when it is drawn with focus.
@@ -169,8 +174,7 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
     // too little room for it and the conversation, the list and the rail
     // step aside while the panel is open. The Calls tab's history needs the
     // full list pane: only the chats collapse into the rail's avatars.
-    let full_list = app.sidebar_mode() == SidebarDisplayMode::Expanded
-        || matches!(app.page, Page::Calls | Page::Updates | Page::Communities);
+    let full_list = full_list(app);
     let mut list_width = chats::compact_width(ui.ctx());
     if full_list {
         list_width += app.settings.sidebar_width;
@@ -179,6 +183,11 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
         && ui.available_width() - list_width < pane::INFO_MIN + pane::INFO_CONVERSATION_MIN;
     if macos_title_strip(app, ui.ctx()) {
         title_strip(app, ui);
+    }
+    // The column of accounts makes its own room first, and steps aside
+    // before the list and the rail do (`account_column::shown`).
+    if account_column::shown(app, ui.ctx()) {
+        account_column::show(app, ui);
     }
     if !narrow(ui.ctx()) && !crowded {
         rail::show(app, ui, !full_list);
@@ -225,6 +234,13 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
     if let Some(region) = info_overlay {
         info::show_overlay(app, ui.ctx(), region);
     }
+}
+
+/// Whether the list pane stands beside the rail: the chat list while it is
+/// shown, and the Calls, Updates and Communities lists, which never hide.
+pub(crate) fn full_list(app: &App) -> bool {
+    app.sidebar_mode() == SidebarDisplayMode::Expanded
+        || matches!(app.page, Page::Calls | Page::Updates | Page::Communities)
 }
 
 /// What a narrow window shows: the chat list, or what was opened from it.
@@ -876,8 +892,11 @@ pub fn macos_title_strip(app: &App, ctx: &egui::Context) -> bool {
     {
         return false;
     }
-    let full_list = app.sidebar_mode() == SidebarDisplayMode::Expanded
-        || matches!(app.page, Page::Calls | Page::Updates | Page::Communities);
+    // With the column of accounts the lights sit in its header's row.
+    if account_column::shown(app, ctx) {
+        return false;
+    }
+    let full_list = full_list(app);
     // The info panel can push the rail aside, as `main_view` decides.
     let crowded = app.info_visible()
         && ctx.content_rect().width() - chats::compact_width(ctx)

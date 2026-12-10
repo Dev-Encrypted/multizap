@@ -469,6 +469,52 @@ impl Worker {
         }
     }
 
+    /// Asks WhatsApp for a new call link, on a task of its own so the worker keeps going while the
+    /// call service answers. The answer reaches the window as [`Event::CallLinkCreated`]; the link
+    /// is a secret, so it is never logged, and the worker keeps no copy of it.
+    pub(super) fn create_call_link(&mut self, video: bool) {
+        let refuse = |worker: &Self, failure| {
+            worker.emit(Event::CallLinkCreated {
+                video,
+                result: Err(failure),
+            });
+        };
+        // A call link is a group call: with group calls off there is nothing to create one for.
+        if !calls::group_calls_enabled() {
+            log::warn!("[CALL] not creating a call link: group calls are off");
+            return refuse(self, calls::CallLinkFailure::Failed);
+        }
+        let Some(client) = self.connected_client() else {
+            log::warn!("[CALL] cannot create a call link: WhatsApp is not connected");
+            return refuse(self, calls::CallLinkFailure::Offline);
+        };
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            use whatsapp_rust::types::group_call::CallLinkMedia;
+            let media = if video {
+                CallLinkMedia::Video
+            } else {
+                CallLinkMedia::Audio
+            };
+            let result = match client.voip().create_call_link(media).await {
+                Ok(link) => calls::CallLink::new(link.url()).ok_or_else(|| {
+                    log::warn!("[CALL] WhatsApp answered with a call link ZapFast cannot use");
+                    calls::CallLinkFailure::Failed
+                }),
+                Err(error) => {
+                    log::warn!("[CALL] could not create a call link: {error}");
+                    Err(calls::CallLinkFailure::Failed)
+                }
+            };
+            if let Ok(link) = &result {
+                log::info!("[CALL] created a call link (video: {})", link.video());
+            }
+            let _ = events.send(Event::CallLinkCreated { video, result });
+            waker.wake();
+        });
+    }
+
     pub(super) async fn answer_call(&mut self) {
         // A second Accept that arrived while the first was being answered finds the offer already
         // spent. The call it names is the one just picked up, so it is not ours to fail.
@@ -1714,6 +1760,33 @@ mod tests {
         assert!(events.iter().any(
             |event| matches!(event, Event::Error(message) if message == calls::CALL_LINKS_OFF)
         ));
+    }
+
+    /// Without a connection to WhatsApp a call link is refused at once, saying why, and with
+    /// group calls off it is refused whatever the connection; nothing is left waiting.
+    #[tokio::test]
+    async fn a_call_link_is_not_created_without_a_connection_or_group_calls() {
+        for (enabled, expected) in [
+            (true, calls::CallLinkFailure::Offline),
+            (false, calls::CallLinkFailure::Failed),
+        ] {
+            let _switch = calls::override_group_calls(enabled);
+            let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+            worker
+                .handle_command(Command::CreateCallLink { video: true })
+                .await;
+            let answers: Vec<_> = events
+                .try_iter()
+                .filter_map(|event| match event {
+                    Event::CallLinkCreated { video, result } => Some((video, result)),
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                matches!(answers.as_slice(), [(true, Err(failure))] if *failure == expected),
+                "group calls {enabled}: {answers:?}"
+            );
+        }
     }
 
     /// A call joined through a link is filed under the id kept for such calls, which no chat

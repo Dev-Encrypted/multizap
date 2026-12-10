@@ -35,6 +35,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::About => 380.0,
                 Dialog::ConfirmUnlink => 380.0,
                 Dialog::ConfirmRemoveAccount(_) => 380.0,
+                Dialog::RenameAccount(_) => 380.0,
                 Dialog::ConfirmClearMediaCache(_) => 380.0,
                 Dialog::ConfirmLeaveGroup(_) => 380.0,
                 Dialog::PairWithPhone => 380.0,
@@ -76,9 +77,13 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Dialog::Labels => 460.0,
                 Dialog::AddGroupMembers(_) => 420.0,
+                Dialog::NewCommunity => {
+                    420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
+                }
                 Dialog::ConfirmResetInviteLink(_)
                 | Dialog::ConfirmRemoveMember { .. }
-                | Dialog::ConfirmJoinCallLink { .. } => 380.0,
+                | Dialog::ConfirmJoinCallLink { .. }
+                | Dialog::CreateCallLink(_) => 380.0,
             });
             ui.spacing_mut().item_spacing.y = 8.0;
             match dialog {
@@ -97,6 +102,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::About => about(app, ui),
                 Dialog::ConfirmUnlink => confirm_unlink(app, ui),
                 Dialog::ConfirmRemoveAccount(id) => confirm_remove(app, ui, id),
+                Dialog::RenameAccount(id) => rename_account(app, ui, id),
                 Dialog::ConfirmClearMediaCache(id) => confirm_clear_media(app, ui, id),
                 Dialog::ConfirmLeaveGroup(id) => confirm_leave_group(app, ui, &id),
                 Dialog::PairWithPhone => pair_with_phone(app, ui),
@@ -151,6 +157,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ConfirmJoinCallLink { token, video } => {
                     confirm_join_call_link(app, ui, token, video)
                 }
+                Dialog::CreateCallLink(draft) => create_call_link(app, ui, draft),
+                Dialog::NewCommunity => super::new_community::show(app, ui),
             }
         });
     #[cfg(any(test, feature = "demo"))]
@@ -1667,6 +1675,91 @@ fn confirm_remove(app: &mut App, ui: &mut egui::Ui, id: crate::model::AccountId)
     );
 }
 
+/// Stable id of the Rename account dialog's field, for tests.
+pub fn account_name_field_id() -> egui::Id {
+    egui::Id::unique("account-name")
+}
+
+/// Names an account on this computer only. The field starts with the name
+/// given here, if any, and shows the profile's name while empty: saving it
+/// empty goes back to that.
+fn rename_account(app: &mut App, ui: &mut egui::Ui, id: crate::model::AccountId) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let Some(profile) = app
+        .accounts
+        .iter()
+        .find(|account| account.id == id)
+        .map(|account| account.profile_label(locale))
+    else {
+        // The account was removed while the dialog was open.
+        app.actions.push(Action::CloseDialog);
+        return;
+    };
+    title(ui, app, &crate::i18n::gettext(locale, "Rename account"));
+    theme::paragraph(
+        ui,
+        crate::i18n::gettext(
+            locale,
+            "Only this computer shows this name. Leave it empty to use the profile name.",
+        ),
+        theme::regular(13.0),
+        palette.secondary,
+    );
+    ui.add_space(4.0);
+    let field_id = account_name_field_id();
+    let submit = ui.memory(|memory| memory.has_focus(field_id))
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+    let field = Frame::new()
+        .fill(palette.surface)
+        .corner_radius(CornerRadius::same(theme::RADIUS))
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut app.account_rename)
+                    .id(field_id)
+                    .hint_text(
+                        egui::RichText::new(profile)
+                            .color(palette.dim)
+                            .font(theme::regular(15.0)),
+                    )
+                    .font(theme::regular(15.0))
+                    .text_color(palette.text)
+                    .frame(egui::Frame::NONE)
+                    .desired_width(f32::INFINITY),
+            );
+            // The field takes the keyboard as the dialog opens: the frame
+            // before drew no dialog.
+            let drawn = field_id.with("drawn");
+            let frame = ui.ctx().cumulative_frame_nr();
+            let last = ui.ctx().data(|data| data.get_temp::<u64>(drawn));
+            ui.ctx().data_mut(|data| data.insert_temp(drawn, frame));
+            if last.is_none_or(|last| last + 1 < frame) {
+                response.request_focus();
+            }
+        });
+    theme::focus_outline(ui, field_id, field.response.rect, f32::from(theme::RADIUS));
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let save =
+                theme::pill_button(ui, &palette, &crate::i18n::gettext(locale, "Save"), true);
+            if save.clicked() || submit {
+                app.actions.push(Action::SetAccountNickname(
+                    id.clone(),
+                    app.account_rename.clone(),
+                ));
+                app.actions.push(Action::CloseDialog);
+            }
+            if theme::pill_button(ui, &palette, &crate::i18n::gettext(locale, "Cancel"), false)
+                .clicked()
+            {
+                app.actions.push(Action::CloseDialog);
+            }
+        });
+    });
+}
+
 /// A confirmation for a destructive or sensitive action: the question, its
 /// consequences (the first paragraph in the text colour, any after it as a smaller
 /// note), then Cancel and a red button that queues `action` and closes the
@@ -1768,6 +1861,133 @@ fn confirm_join_call_link(app: &mut App, ui: &mut egui::Ui, token: String, video
         crate::i18n::gettext(locale, "Join").as_ref(),
         Action::JoinCallLink { token, video },
     );
+}
+
+/// Stable id of the Create call link dialog's buttons and chips, for tests.
+pub fn call_link_control_id(name: &str) -> egui::Id {
+    egui::Id::unique(("call-link", name))
+}
+
+/// Creates a call link, as the phone's Calls tab does: the kind of call
+/// first, then the link WhatsApp made, to copy or to join. The link is shown
+/// only here; ZapFast keeps no copy of it.
+fn create_call_link(app: &mut App, ui: &mut egui::Ui, draft: crate::calls::CallLinkDraft) {
+    use crate::calls::CallLinkDraft;
+    let palette = app.palette;
+    let locale = app.locale;
+    title(
+        ui,
+        app,
+        crate::i18n::gettext(locale, "Create call link").as_ref(),
+    );
+    let remember = |ui: &egui::Ui, name: &str, response: &egui::Response| {
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(call_link_control_id(name), response.rect));
+    };
+    let (video, creating) = match &draft {
+        CallLinkDraft::Choosing { video } => (*video, false),
+        CallLinkDraft::Creating { video } => (*video, true),
+        CallLinkDraft::Created(link) => {
+            theme::paragraph(
+                ui,
+                crate::i18n::gettext(
+                    locale,
+                    "Anyone with this link can join the call. ZapFast does not keep it, so copy it before closing.",
+                ),
+                theme::regular(13.5),
+                palette.text,
+            );
+            ui.add_space(4.0);
+            Frame::new()
+                .fill(palette.surface)
+                .corner_radius(CornerRadius::same(theme::RADIUS))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    theme::paragraph(ui, link.url(), theme::regular(13.5), palette.text);
+                });
+            ui.add_space(10.0);
+            let (token, video) = (link.token().to_owned(), link.video());
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let join = crate::i18n::gettext(locale, "Join call");
+                    let joined = theme::pill_button(ui, &palette, join.as_ref(), true);
+                    remember(ui, "join", &joined);
+                    if joined.clicked() {
+                        app.actions.push(Action::JoinCallLink { token, video });
+                    }
+                    let copy = crate::i18n::gettext(locale, "Copy link");
+                    let copied = theme::pill_button(ui, &palette, copy.as_ref(), false);
+                    remember(ui, "copy", &copied);
+                    if copied.clicked() {
+                        app.actions.push(Action::CopyCallLink);
+                    }
+                });
+            });
+            return;
+        }
+    };
+    theme::paragraph(
+        ui,
+        crate::i18n::gettext(
+            locale,
+            "Anyone with the link can join the call, on WhatsApp or in ZapFast. Choose the kind of call it starts.",
+        ),
+        theme::regular(13.5),
+        palette.text,
+    );
+    ui.add_space(4.0);
+    ui.add_enabled_ui(!creating, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for (name, label, chip_video) in [
+                ("voice", crate::i18n::gettext(locale, "Voice call"), false),
+                ("video", crate::i18n::gettext(locale, "Video call"), true),
+            ] {
+                let chip = super::widgets::filter_chip(
+                    ui,
+                    &palette,
+                    label.as_ref(),
+                    0,
+                    video == chip_video,
+                );
+                remember(ui, name, &chip);
+                if chip.clicked() && video != chip_video {
+                    app.actions.push(Action::ShowDialog(Dialog::CreateCallLink(
+                        CallLinkDraft::Choosing { video: chip_video },
+                    )));
+                }
+            }
+        });
+    });
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        if creating {
+            theme::spinner(ui, 16.0, palette.accent);
+            theme::text(
+                ui,
+                crate::i18n::gettext(locale, "Creating link…"),
+                theme::regular(13.0),
+                palette.secondary,
+            );
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let create = crate::i18n::gettext(locale, "Create link");
+            let created = ui
+                .add_enabled_ui(!creating, |ui| {
+                    theme::pill_button(ui, &palette, create.as_ref(), true)
+                })
+                .inner;
+            remember(ui, "create", &created);
+            if created.clicked() {
+                app.actions.push(Action::CreateCallLink { video });
+            }
+            let cancel = crate::i18n::gettext(locale, "Cancel");
+            if theme::pill_button(ui, &palette, cancel.as_ref(), false).clicked() {
+                app.actions.push(Action::CloseDialog);
+            }
+        });
+    });
 }
 
 /// Asks before removing someone from a group.

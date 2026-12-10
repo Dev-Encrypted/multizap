@@ -277,7 +277,7 @@ const CHAT_COLUMNS: &str =
                     c.info_locked, c.group_admin, c.group_description, c.voice_speed,
                     c.group_settings, c.parent_group_jid,
                     (c.is_parent_group != 0 OR EXISTS(SELECT 1 FROM communities cm WHERE cm.id = c.id)),
-                    c.is_default_sub_group";
+                    c.is_default_sub_group, c.channel_admin";
 
 /// The indexes `Archive::unread_mention` reads. They name columns that
 /// `MIGRATIONS` adds, so they are created after it.
@@ -372,6 +372,8 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
         "is_default_sub_group",
         "INTEGER NOT NULL DEFAULT 0",
     ),
+    // Whether we own or administer a channel, from the followed channels' list.
+    ("chats", "channel_admin", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 /// One copy of a message that a merge meets twice, as stored.
@@ -484,6 +486,7 @@ fn chat_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
         parent_group_jid: row.get(28)?,
         is_parent_group: row.get(29)?,
         is_default_sub_group: row.get(30)?,
+        channel_admin: row.get(31)?,
     })
 }
 
@@ -1076,6 +1079,25 @@ impl Archive {
             params![id, left],
         )?;
         Ok(())
+    }
+
+    /// Records whether we own or administer a channel, and returns whether
+    /// that changed.
+    pub fn set_channel_admin(&self, id: &str, admin: bool) -> Result<bool> {
+        let changed = self.connection.execute(
+            "UPDATE chats SET channel_admin = ?2 WHERE id = ?1 AND channel_admin != ?2",
+            params![id, admin],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// The channels we were last known to own or administer.
+    pub fn channel_admins(&self) -> Result<Vec<String>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT id FROM chats WHERE channel_admin != 0")?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        rows.collect()
     }
 
     /// Records that the phone holds nothing older for this chat, so asking
@@ -4327,6 +4349,63 @@ pub(crate) mod tests {
             })
             .expect("a bare left in a where");
         assert_eq!(marked, 2, "both rows took the update");
+    }
+
+    /// An archive made before channel publishing gains the role column, its
+    /// channels start as followed only, and the role reads back once written.
+    #[test]
+    fn the_channel_role_lands_on_an_archive_that_predates_it() {
+        let connection = Connection::open_in_memory().expect("opens");
+        connection.execute_batch(SCHEMA).expect("the older schema");
+        connection
+            .execute_batch(
+                "INSERT INTO chats (id, name, kind) VALUES ('1@newsletter', 'Ours', 'broadcast');
+                 INSERT INTO chats (id, name, kind) VALUES ('2@newsletter', 'Theirs', 'broadcast');",
+            )
+            .expect("rows");
+        let archive = Archive::prepare(connection).expect("the migration adds the column");
+        let row = |id: &str| archive.chat(id).expect("row").expect("chat");
+        assert!(!row("1@newsletter").channel_admin, "followed until told");
+        assert!(!row("1@newsletter").can_write());
+        assert!(archive.channel_admins().expect("admins").is_empty());
+
+        assert!(
+            archive
+                .set_channel_admin("1@newsletter", true)
+                .expect("set")
+        );
+        assert!(
+            !archive
+                .set_channel_admin("1@newsletter", true)
+                .expect("again"),
+            "an unchanged role reports no change"
+        );
+        assert!(row("1@newsletter").channel_admin);
+        assert!(row("1@newsletter").can_publish());
+        assert!(!row("2@newsletter").channel_admin);
+        assert_eq!(
+            archive.channel_admins().expect("admins"),
+            vec!["1@newsletter".to_owned()]
+        );
+        // The list of chats reads the same column.
+        assert!(
+            archive
+                .chats()
+                .expect("chats")
+                .iter()
+                .any(|chat| chat.id == "1@newsletter" && chat.channel_admin)
+        );
+        assert!(
+            archive
+                .set_channel_admin("1@newsletter", false)
+                .expect("unset")
+        );
+        assert!(!row("1@newsletter").channel_admin);
+        assert!(
+            !archive
+                .set_channel_admin("unknown@newsletter", true)
+                .expect("no row")
+        );
     }
 
     #[test]

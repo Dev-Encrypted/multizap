@@ -670,6 +670,13 @@ fn native_options(
     } else {
         geometry.apply(viewport)
     };
+    // A screenshot run opens without taking focus, so typing meant for the
+    // window in use never lands in the captured composer.
+    let viewport = if demo && std::env::args().any(|arg| arg == "--demo-shot") {
+        viewport.with_active(false)
+    } else {
+        viewport
+    };
     let viewport = viewport
         // Keep the floor small enough that Windows can still snap the window
         // into narrow Aero Snap and LG Screen Split zones (a 2560 px ultrawide

@@ -42,15 +42,15 @@ html:not(.dark) .zf .zf-dark-only { display: none; }
   font-weight: 700;
   letter-spacing: -0.03em;
 }
-/* The product's name in the logo's greens, as the theme's hero name is drawn
+/* The product's name in the logo's indigos, as the theme's hero name is drawn
    on the other sites. */
 .zf-name {
-  background: -webkit-linear-gradient(120deg, #006b55 25%, #00a884);
+  background: -webkit-linear-gradient(120deg, #4a38c4 25%, #7262ea);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
-.dark .zf-name { background-image: -webkit-linear-gradient(120deg, #00a884 25%, #6fe3c8); }
+.dark .zf-name { background-image: -webkit-linear-gradient(120deg, #8b7cff 25%, #c4bcff); }
 .zf .zf-sub { margin: 22px auto 0; max-width: 36em; font-size: 19px; line-height: 1.55; color: var(--zf-muted); }
 
 /* The install block is the theme's hero.download markup and styles; this

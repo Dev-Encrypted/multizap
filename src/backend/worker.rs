@@ -46,6 +46,7 @@ mod calls;
 #[cfg(test)]
 mod catch_up_bench;
 mod channel_pictures;
+mod channel_publishing;
 mod chat_export;
 mod contact_names;
 mod device_store;
@@ -59,6 +60,7 @@ mod interactive;
 mod link_preview;
 mod link_preview_setting;
 mod link_watch;
+mod new_community;
 mod new_group;
 mod poll_history;
 mod polls;
@@ -1778,6 +1780,18 @@ struct FileSendOptions {
     view_once: bool,
 }
 
+/// Text cleared to send: its destination, the quote already resolved (the
+/// wire context and the copy the bubble shows), its mentions, and a preview.
+struct DispatchedText {
+    chat: ChatId,
+    jid: Jid,
+    text: String,
+    context: Option<wa::ContextInfo>,
+    shown: Option<Quoted>,
+    mentions: Vec<String>,
+    preview: Option<crate::model::ComposedPreview>,
+}
+
 /// What a server ack settles.
 #[derive(Clone)]
 enum AwaitingAck {
@@ -2974,6 +2988,10 @@ impl Worker {
     /// is acked again, later, and must not move the message down the chat.
     /// An ack without a usable time leaves the message waiting for one.
     fn place_sent_message(&mut self, chat: ChatId, ack: &wa_events::ServerAck) {
+        if ack.error.is_some() && chat.ends_with("@newsletter") {
+            self.channel_post_refused(&chat, &ack.id);
+            return;
+        }
         let Some(at) = ack.timestamp.filter(|_| ack.error.is_none()) else {
             return;
         };
@@ -4837,6 +4855,7 @@ impl Worker {
                                     .iter()
                                     .map(|channel| (channel.jid.to_string(), channel.name.clone()))
                                     .collect();
+                                let roles = channel_publishing::roles_of(&list);
                                 let mutes = list
                                     .into_iter()
                                     .filter_map(|channel| {
@@ -4844,6 +4863,7 @@ impl Worker {
                                     })
                                     .collect();
                                 let _ = channels.send(Command::ChannelNames { generation, names });
+                                let _ = channels.send(Command::ChannelRoles { generation, roles });
                                 let _ = channels.send(Command::ChannelMutes(mutes));
                                 let _ = channels.send(Command::ChannelPictures(Some(pictures)));
                             }
@@ -8004,6 +8024,9 @@ impl Worker {
 
     /// Applies a UI or task command after checking current send permissions.
     async fn handle_command(&mut self, command: Command) {
+        if self.refuse_beyond_channel_text(&command) {
+            return;
+        }
         let destination = match &command {
             Command::SendText { chat, .. }
             | Command::ReplyInteractive { chat, .. }
@@ -8030,6 +8053,13 @@ impl Worker {
         };
         let writable = |chat: &str| match &command {
             Command::Forward { .. } => self.forward_writable(chat),
+            // Plain text goes where the composer takes it, a channel we post
+            // in included; anything more goes only where messages may.
+            Command::SendText {
+                quoting: None,
+                mentions,
+                ..
+            } if mentions.is_empty() => self.text_writable(chat),
             _ => self.destination_writable(chat),
         };
         if let Some(chat) = destination
@@ -8076,6 +8106,7 @@ impl Worker {
                 generation,
                 cancel,
             } => self.join_call_link(token, video, generation, cancel).await,
+            Command::CreateCallLink { video } => self.create_call_link(video),
             Command::AnswerCall => self.answer_call().await,
             Command::DeclineCall => self.decline_call().await,
             Command::HangupCall => self.hangup_call().await,
@@ -8174,6 +8205,7 @@ impl Worker {
                 mentions,
                 preview,
             } => self.send_text(chat, text, quoting, mentions, preview),
+            Command::ReplyToStatus { id, text } => self.reply_to_status(id, text),
             Command::FetchLinkPreview { url } => self.fetch_link_preview(url),
             Command::SendLocation {
                 chat,
@@ -8216,6 +8248,10 @@ impl Worker {
                 }
             }
             Command::Composing { chat, composing } => {
+                // A channel shows nobody typing.
+                if chat.ends_with("@newsletter") {
+                    return;
+                }
                 let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
                     return;
                 };
@@ -9846,6 +9882,9 @@ impl Worker {
                     }
                 }
             }
+            Command::ChannelRoles { generation, roles } => {
+                self.channel_roles_listed(generation, roles)
+            }
             Command::ChannelPictures(list) => self.channel_pictures_listed(list),
             Command::SetFavorite(chat, favorite) => self.set_favorite_chat(&chat, favorite),
             Command::FavoritesSent {
@@ -10156,6 +10195,17 @@ impl Worker {
                 community,
                 subgroup,
             } => self.join_community_subgroup(community, subgroup),
+            Command::CreateCommunity {
+                request,
+                name,
+                description,
+                groups,
+            } => self.create_community(request, name, description, groups),
+            Command::CommunityCreated {
+                session,
+                request,
+                result,
+            } => self.community_created(session, request, result),
             Command::JoinSubgroupResult {
                 session,
                 community,
@@ -10780,13 +10830,44 @@ impl Worker {
             self.refuse(chat, quoting, Unsent::Text(text), Refusal::Offline);
             return;
         };
+        self.dispatch_text(
+            client,
+            DispatchedText {
+                chat,
+                jid,
+                text,
+                context,
+                shown,
+                mentions,
+                preview,
+            },
+        );
+    }
+
+    /// Files and sends text already cleared to go: its quote resolved and a
+    /// connection to send it on.
+    pub(super) fn dispatch_text(&mut self, client: Arc<Client>, text: DispatchedText) {
+        let DispatchedText {
+            chat,
+            jid,
+            text,
+            context,
+            shown,
+            mentions,
+            preview,
+        } = text;
         let mut mentions = mentions;
         if self.wants_mention_all(&chat, &text) {
             crate::mentions::push_everyone_id(&mut mentions);
         }
         let (mut message, content, thumbnail) =
             self.compose_text(text, context, &mentions, preview);
-        let expiration = self.apply_ephemeral(&chat, &mut message);
+        // A channel post has no disappearing timer.
+        let expiration = if chat.ends_with("@newsletter") {
+            None
+        } else {
+            self.apply_ephemeral(&chat, &mut message)
+        };
         let mentions = self.mentions_of(&mentions);
         let id = client.generate_message_id().into_string();
         let row = Message {
@@ -11063,10 +11144,20 @@ impl Worker {
 
     /// Rechecks the current privacy and chat state at the worker's send boundary.
     fn destination_writable(&self, chat: &str) -> bool {
+        self.writable_by(chat, Chat::can_send)
+    }
+
+    /// `destination_writable` for plain text, which a channel we post in
+    /// takes too: the composer's own rule, `Chat::can_write`.
+    fn text_writable(&self, chat: &str) -> bool {
+        self.writable_by(chat, Chat::can_write)
+    }
+
+    fn writable_by(&self, chat: &str, takes: fn(&Chat) -> bool) -> bool {
         self.privacy_ready
             && !self.blocklist.contains(&self.canonical_str(chat))
             && match self.archive.chat(chat) {
-                Ok(Some(chat)) => chat.can_send(),
+                Ok(Some(chat)) => takes(&chat),
                 Ok(None) => ChatKind::from_id(chat) != ChatKind::Broadcast,
                 Err(_) => false,
             }

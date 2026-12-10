@@ -2214,6 +2214,22 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
         match part {
             "history-date" => history_date_sample(app),
             "chat" | "" => {}
+            // Another language than the machine's, for screenshots:
+            // `--demo-page chat,lang=en`.
+            lang if lang.starts_with("lang=") => {
+                if let Some(locale) = crate::i18n::Locale::from_system(&lang["lang=".len()..]) {
+                    app.locale = locale;
+                }
+            }
+            // An interface zoom, for screenshots sharper than the display:
+            // `--demo-page chat,zoom=2 --demo-size 900x680` is drawn at 2x.
+            zoom if zoom.starts_with("zoom=") => {
+                if let Ok(zoom) = zoom["zoom=".len()..].parse::<f32>()
+                    && (0.5..=4.0).contains(&zoom)
+                {
+                    app.settings.zoom = zoom;
+                }
+            }
             "blocked" | "blocked-contacts" | "block-confirm" => {
                 app.blocklist.ids = Some(if part == "block-confirm" {
                     Default::default()
@@ -2434,6 +2450,35 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     crate::util::now(),
                     Content::text("A synthetic announcement from a read-only channel."),
                 )];
+                app.open_chat = Some(id.into());
+            }
+            // A channel we run: its composer posts text, and nothing more.
+            "channel-admin" => {
+                let id = "fixture-admin@newsletter";
+                let mut chat = Chat::new(id.into(), "Demo studio news".into());
+                chat.channel_admin = true;
+                chat.last_activity = crate::util::now();
+                app.chats.insert(0, chat);
+                app.conversations.entry(id.into()).or_default().messages = vec![
+                    message(
+                        id,
+                        "channel-admin-earlier",
+                        false,
+                        crate::util::now() - 3_600,
+                        Content::text("A synthetic post from another admin."),
+                    ),
+                    // A channel answers a post with the server's ack only.
+                    Message {
+                        status: Delivery::Sent,
+                        ..message(
+                            id,
+                            "channel-admin-ours",
+                            true,
+                            crate::util::now(),
+                            Content::text("A synthetic post sent from ZapFast."),
+                        )
+                    },
+                ];
                 app.open_chat = Some(id.into());
             }
             "meta-ai" => meta_ai_sample(app),
@@ -2828,6 +2873,28 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     token: "AbCdEf1234567890".to_owned(),
                     video: part == "call-link-confirm-video",
                 });
+            }
+            // Create call link from the Calls tab: the choice, the request on
+            // its way, and the link WhatsApp made.
+            "call-link-create" | "call-link-creating" | "call-link-created" => {
+                use crate::calls::{CallLink, CallLinkDraft};
+                app.page = Page::Calls;
+                app.open_chat = None;
+                app.call_log = call_entries(crate::util::now());
+                app.call_log
+                    .sort_by_key(|message| std::cmp::Reverse(message.timestamp));
+                app.call_log_loaded = true;
+                let draft = match part {
+                    "call-link-create" => CallLinkDraft::Choosing { video: false },
+                    "call-link-creating" => CallLinkDraft::Creating { video: true },
+                    _ => CallLinkDraft::Created(
+                        CallLink::new(
+                            "https://call.whatsapp.com/video/AbCdEf1234567890".to_owned(),
+                        )
+                        .expect("a call link"),
+                    ),
+                };
+                app.dialog = Some(Dialog::CreateCallLink(draft));
             }
             "call-active" => call_sample(app, false, false),
             // The other states of a call: dialing, muted with the device
@@ -3505,8 +3572,13 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             "account-menu" => app.account_menu = true,
             // A second number linked beside the first, with unread chats of
             // its own, and the switcher under our avatar open; with
-            // `accounts-muted` that number's notifications are off.
-            "accounts" | "accounts-closed" | "accounts-muted" => {
+            // `accounts-muted` that number's notifications are off. The
+            // column of accounts stands at the left of all of them but
+            // `accounts-collapsed`, which collapses it; `accounts-column`
+            // adds a third number, named here and waiting to be linked, and
+            // `accounts-rename` names the second in the Rename dialog.
+            "accounts" | "accounts-closed" | "accounts-muted" | "accounts-column"
+            | "accounts-collapsed" | "accounts-rename" => {
                 if app.accounts.len() < 2 {
                     let id = crate::model::AccountId::parse("2").expect("demo account");
                     if let Ok((mut work, _)) = crate::account::Account::detached(
@@ -3534,7 +3606,34 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 {
                     work.settings.notifications = false;
                 }
-                app.account_menu = part != "accounts-closed";
+                if part == "accounts-column"
+                    && app.accounts.len() < 3
+                    && let Ok((mut support, _)) = crate::account::Account::detached(
+                        &app.dirs,
+                        crate::model::AccountId::parse("3").expect("demo account"),
+                        crate::settings::AccountSettings {
+                            nickname: Some("Support".into()),
+                            ..Default::default()
+                        },
+                    )
+                {
+                    support.link = crate::backend::LinkStatus::Unlinked {
+                        qr: Some("demo".into()),
+                        pair_code: None,
+                        pairing_phone: None,
+                    };
+                    app.accounts.push(support);
+                }
+                if part == "accounts-collapsed" {
+                    app.settings.show_account_column = false;
+                }
+                if part == "accounts-rename"
+                    && let Some(work) = app.accounts.get(1)
+                {
+                    app.dialog = Some(Dialog::RenameAccount(work.id.clone()));
+                    app.account_rename = "Studio".into();
+                }
+                app.account_menu = part == "accounts" || part == "accounts-muted";
             }
             // Every account's unread chats in the list column, after one of
             // the `accounts` pages has linked the second number; its chats
@@ -4250,6 +4349,25 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     "communities-chat" => app.open_chat = Some(SAMPLES[1].id.to_owned()),
                     _ => {}
                 }
+            }
+            // New community: the name and description, then the groups we
+            // run that may join it (Family), picked, and being created.
+            "new-community" | "new-community-groups" | "new-community-creating" => {
+                communities_sample(app);
+                app.page = Page::Communities;
+                app.open_chat = None;
+                app.dialog = Some(Dialog::NewCommunity);
+                let mut draft = crate::new_community::Draft {
+                    name: "Neighbours of Kastanienallee".into(),
+                    description: "Street news, swaps and the summer party.".into(),
+                    ..Default::default()
+                };
+                if part != "new-community" {
+                    draft.advance();
+                    draft.toggle(FAMILY);
+                    draft.creating = part == "new-community-creating";
+                }
+                app.new_community = Some(draft);
             }
             // A community's group in the chat list and open, with its info
             // panel (`community-chat`) or without (`community-badges`).
@@ -7191,12 +7309,15 @@ mod tests {
         let english = quoted.summary.clone();
         let german = quoted.summary_in(app.locale).into_owned();
         assert_ne!(german, english, "the catalog translates the label");
+        // The words before the name, as the German catalog spells them.
+        let replying = crate::i18n::gettext(app.locale, "replying to {name}: {text}");
+        let lead = replying.split("{name}").next().unwrap_or_default();
         let label = accessible_nodes(&mut app, &ctx, Vec::new())
             .into_iter()
             .map(|(text, _, _)| text)
             .find(|text| {
                 text.contains("Listened, agreed on all three points.")
-                    && text.contains(", replying to ")
+                    && text.contains(&format!(", {lead}"))
             })
             .expect("the reply's label");
         assert!(label.contains(&format!(": {german}")), "{label}");
@@ -10273,6 +10394,7 @@ mod tests {
             "archive-failed,light",
             "chat-header-menu",
             "channel",
+            "channel-admin",
             "meta-ai",
             "locked",
             "locked-open",
@@ -10414,6 +10536,13 @@ mod tests {
             "accounts-muted,light",
             "accounts-closed,all-unread",
             "accounts-closed,all-unread,light",
+            "accounts-column",
+            "accounts-column,light",
+            "accounts-column,nosidebar",
+            "accounts-collapsed",
+            "accounts-collapsed,light",
+            "accounts-collapsed,account-menu",
+            "accounts-rename",
             "account-menu",
             "light",
             "archived",
@@ -10421,6 +10550,10 @@ mod tests {
             "communities,light",
             "communities-list",
             "communities-chat",
+            "new-community",
+            "new-community-groups",
+            "new-community-groups,light",
+            "new-community-creating",
             "community-badges",
             "community-chat",
             "community-chat,light",
@@ -10525,6 +10658,9 @@ mod tests {
             "call-link",
             "call-link-confirm",
             "call-link-confirm-video",
+            "call-link-create",
+            "call-link-creating",
+            "call-link-created",
             "calls-link",
             "call-video",
             "call-video,light",
@@ -11731,6 +11867,139 @@ mod tests {
         assert!(app.new_group.is_none());
     }
 
+    /// The Communities list's New community button opens the dialog: a name
+    /// and a description, Next, a group we run picked (Family, and not Rust
+    /// Berlin, which a community holds and we do not run), and Create sends
+    /// them; Back goes to the name with nothing lost.
+    #[test]
+    fn a_community_is_named_and_created_with_a_group_we_run() {
+        use crate::new_community::Stage;
+        use crate::ui::new_community::{description_field_id, group_row_id, name_field_id};
+        use egui::accesskit::Role;
+        let mut app = app();
+        app.backend.record_demo_commands();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("communities-list"));
+        render(&mut app, &ctx);
+        press_labelled(&mut app, &ctx, "New community", Role::Button);
+        assert_eq!(app.dialog, Some(Dialog::NewCommunity));
+        // Let the dialog's opening animation finish.
+        for _ in 0..8 {
+            render(&mut app, &ctx);
+        }
+        assert_eq!(
+            ctx.memory(|memory| memory.focused()),
+            Some(name_field_id()),
+            "the name field takes the keyboard"
+        );
+        press_labelled(&mut app, &ctx, "Next", Role::Button);
+        assert_eq!(
+            app.new_community.as_ref().unwrap().stage,
+            Stage::Naming,
+            "not without a name"
+        );
+        frame_with(&mut app, &ctx, vec![egui::Event::Text("Readers".into())]);
+        assert_eq!(app.new_community.as_ref().unwrap().name, "Readers");
+        ctx.memory_mut(|memory| memory.request_focus(description_field_id()));
+        render(&mut app, &ctx);
+        frame_with(
+            &mut app,
+            &ctx,
+            vec![egui::Event::Text("Books we swap".into())],
+        );
+        assert_eq!(
+            app.new_community.as_ref().unwrap().description,
+            "Books we swap"
+        );
+        press_labelled(&mut app, &ctx, "Next", Role::Button);
+        assert_eq!(app.new_community.as_ref().unwrap().stage, Stage::Linking);
+
+        // Only the groups that may join are listed.
+        ctx.data_mut(|data| {
+            for sample in SAMPLES {
+                data.remove::<egui::Rect>(group_row_id(sample.id));
+            }
+        });
+        render(&mut app, &ctx);
+        let row = |id: &str| ctx.data(|data| data.get_temp::<egui::Rect>(group_row_id(id)));
+        assert!(
+            row(SAMPLES[1].id).is_none(),
+            "Rust Berlin is in a community"
+        );
+        let family = row(FAMILY).expect("Family is ours to run");
+        press_at(&mut app, &ctx, family.center());
+        assert_eq!(app.new_community.as_ref().unwrap().groups, [FAMILY]);
+
+        // Back keeps the name and the group picked.
+        let back = accessible_nodes(&mut app, &ctx, Vec::new())
+            .into_iter()
+            .filter(|(label, role, _)| label == "Back" && *role == Role::Button)
+            .map(|(_, _, pos)| pos)
+            .max_by(|a, b| a.y.total_cmp(&b.y))
+            .unwrap();
+        press_at(&mut app, &ctx, back);
+        let draft = app.new_community.as_ref().unwrap();
+        assert_eq!(draft.stage, Stage::Naming);
+        assert_eq!((draft.name.as_str(), draft.groups.len()), ("Readers", 1));
+        press_labelled(&mut app, &ctx, "Next", Role::Button);
+
+        app.backend.take_demo_commands();
+        press_labelled(&mut app, &ctx, "Create", Role::Button);
+        let sent: Vec<_> = app
+            .backend
+            .take_demo_commands()
+            .into_iter()
+            .filter_map(|command| match command {
+                crate::backend::Command::CreateCommunity {
+                    name,
+                    description,
+                    groups,
+                    ..
+                } => Some((name, description, groups)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            sent,
+            [(
+                "Readers".to_owned(),
+                Some("Books we swap".to_owned()),
+                vec![FAMILY.to_owned()]
+            )]
+        );
+        assert!(app.new_community.as_ref().unwrap().creating);
+    }
+
+    /// In a small window the second step's Create and Back stay inside it.
+    #[test]
+    fn the_new_community_actions_fit_a_small_window() {
+        use egui::accesskit::Role;
+        let mut app = app();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("new-community-groups"));
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0));
+        for _ in 0..8 {
+            render_sized(&mut app, &ctx, screen.size());
+        }
+        let nodes = accessible_nodes_in(&mut app, &ctx, screen, Vec::new());
+        for label in ["Create", "Back"] {
+            let pos = nodes
+                .iter()
+                .filter(|(name, role, _)| name == label && *role == Role::Button)
+                .map(|(_, _, pos)| *pos)
+                .max_by(|a, b| a.y.total_cmp(&b.y))
+                .unwrap_or_else(|| panic!("missing {label}"));
+            assert!(
+                screen.contains(pos),
+                "{label} is outside the window: {pos:?}"
+            );
+        }
+    }
+
     /// The choosing step's search narrows the list, and checking someone
     /// clears it for the next name.
     #[test]
@@ -12170,9 +12439,30 @@ mod tests {
                 // The composer's controls sit between the card and the edge.
                 assert!(below > left, "{page}");
             } else {
-                assert_eq!(below, left, "{page}");
+                // Every sample post is someone else's, so its reply field,
+                // one row of controls and the gap above it, sits there.
+                assert_eq!(below, left + 12.0 + 36.0, "{page}");
             }
         }
+    }
+
+    /// Our own post has no reply field: its card runs down to the pane's
+    /// padding, as wide a margin below as at its sides.
+    #[test]
+    fn our_own_status_has_no_reply_field() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("updates"));
+        app.status_viewer = Some(ME.to_owned());
+        render(&mut app, &ctx);
+        let header = ctx
+            .data(|data| data.get_temp::<egui::Rect>(crate::ui::updates::header_rect_id()))
+            .expect("the Updates header");
+        let card = ctx
+            .data(|data| data.get_temp::<egui::Rect>(crate::ui::updates::card_rect_id()))
+            .expect("our post's card");
+        assert_eq!(780.0 - card.bottom(), card.left() - header.left());
     }
 
     /// A poster's row in Updates puts its picture, name and the line under
@@ -20389,15 +20679,19 @@ mod tests {
         bells.sort_by(|a, b| a.0.total_cmp(&b.0));
         let bells: Vec<_> = bells.into_iter().map(|(_, on)| on).collect();
         assert_eq!(bells, [false, true], "one bell per account, the second on");
-        // Only the muted account's row says so, not the one on screen.
+        // Only the muted account's rows say so, in the switcher and in the
+        // column of accounts beside it, not the one on screen.
         let said: Vec<_> = nodes
             .iter()
             .filter_map(|node| node.label())
             .filter(|label| label.ends_with(", notifications muted"))
             .collect();
         let muted = app.accounts[1].display_label(app.locale);
-        assert_eq!(said.len(), 1, "{said:?}");
-        assert!(said[0].starts_with(&muted), "{said:?}");
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(
+            said.iter().all(|label| label.starts_with(&muted)),
+            "{said:?}"
+        );
     }
 
     #[test]
@@ -24027,6 +24321,8 @@ mod tests {
                 app.locale = locale;
                 app.sidebar_visible = false;
                 app.attach(&ctx);
+                // Named in the interface language: longer in German.
+                let cancel_label = crate::i18n::gettext(locale, "Cancel reply (Esc)").into_owned();
                 let mut cancel = None;
                 let mut frame = |events| {
                     let mut output = ctx.run_ui(
@@ -24047,7 +24343,7 @@ mod tests {
                     output.textures_delta.clear();
                     if let Some(tree) = output.platform_output.accesskit_update {
                         for (_, node) in tree.nodes {
-                            if node.label() == Some("Cancel reply (Esc)")
+                            if node.label() == Some(cancel_label.as_str())
                                 && let Some(bounds) = node.bounds()
                             {
                                 let scale = ctx.pixels_per_point() as f64;
@@ -25716,6 +26012,7 @@ mod tests {
             "rail",
             "empty",
             "channel",
+            "channel-admin",
             "search",
             "chat",
             "chat-search",
@@ -25731,6 +26028,13 @@ mod tests {
                 controls.iter().any(|(stop, _)| *stop == Stop::Composer),
                 !matches!(page, "empty" | "channel")
             );
+            if page == "channel-admin" {
+                // Text only: the field and its send button, no attachments,
+                // stickers or voice message.
+                let has = |wanted: Stop| controls.iter().any(|(stop, _)| *stop == wanted);
+                assert!(has(Stop::Send));
+                assert!(!has(Stop::Attach) && !has(Stop::Emoji), "{controls:?}");
+            }
             assert_eq!(
                 controls
                     .iter()
@@ -25784,6 +26088,123 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Enter in a channel we run posts the text, plainly, to the channel.
+    #[test]
+    fn a_channel_we_run_posts_text_from_the_composer() {
+        let mut app = app();
+        apply_flags(&mut app, Some("channel-admin"));
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        app.backend.record_demo_commands();
+        app.composer = "A synthetic post".into();
+        ctx.memory_mut(|memory| memory.request_focus(crate::ui::conversation::composer_id()));
+        frame_sized(&mut app, &ctx, 780.0, Vec::new());
+        frame_sized(
+            &mut app,
+            &ctx,
+            780.0,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        frame_sized(&mut app, &ctx, 780.0, Vec::new());
+        let commands = app.backend.take_demo_commands();
+        assert!(
+            commands.iter().any(|command| matches!(
+                command,
+                crate::backend::Command::SendText {
+                    chat,
+                    text,
+                    quoting: None,
+                    mentions,
+                    ..
+                } if chat == "fixture-admin@newsletter"
+                    && text == "A synthetic post"
+                    && mentions.is_empty()
+            )),
+            "{commands:?}"
+        );
+        assert!(app.composer.is_empty());
+    }
+
+    /// `lang=` picks the interface language of a demo page, whatever the
+    /// machine's, so screenshots for the English site can be taken anywhere,
+    /// and `zoom=` its interface zoom, within reason.
+    #[test]
+    fn a_demo_page_takes_its_language_and_zoom_from_the_flags() {
+        let mut app = app();
+        apply_flags(&mut app, Some("chat,lang=nl"));
+        assert_eq!(app.locale, crate::i18n::Locale::Dutch);
+        apply_flags(&mut app, Some("lang=en,light"));
+        assert_eq!(app.locale, crate::i18n::Locale::English);
+        apply_flags(&mut app, Some("lang=xx"));
+        assert_eq!(app.locale, crate::i18n::Locale::English);
+        apply_flags(&mut app, Some("chat,zoom=2"));
+        assert_eq!(app.settings.zoom, 2.0);
+        apply_flags(&mut app, Some("zoom=40"));
+        assert_eq!(app.settings.zoom, 2.0);
+    }
+
+    /// A channel we post in takes text only, so its composer's hint offers
+    /// sending and markup but no pasted picture; a chat's still does.
+    #[test]
+    fn a_channel_composer_hint_offers_no_picture() {
+        let hint = |page: &str| {
+            let (_, drawn) = painted_texts(page);
+            drawn
+                .into_iter()
+                .map(|(text, _)| text)
+                .find(|text| text.contains("Enter sends"))
+                .unwrap_or_else(|| panic!("{page}: no composer hint"))
+        };
+        assert!(!hint("channel-admin").contains("pastes a picture"));
+        assert!(hint("chat").contains("pastes a picture"));
+    }
+
+    /// Our own post in a channel offers no Edit and no Delete for everyone,
+    /// by menu or by key: those take the channel's own protocol.
+    #[test]
+    fn a_channel_post_of_ours_is_not_edited_or_deleted_for_everyone() {
+        let window = |accessible: bool| {
+            let mut app = app();
+            apply_flags(&mut app, Some("channel-admin"));
+            let ctx = egui::Context::default();
+            if accessible {
+                ctx.enable_accesskit();
+            }
+            app.attach(&ctx);
+            render(&mut app, &ctx);
+            (app, ctx)
+        };
+        let (mut app, ctx) = window(true);
+        app.open_message_menu = Some((
+            "fixture-admin@newsletter".into(),
+            "channel-admin-ours".into(),
+        ));
+        render(&mut app, &ctx);
+        let labels: Vec<_> = accessible_nodes(&mut app, &ctx, Vec::new())
+            .into_iter()
+            .map(|(label, _, _)| label)
+            .collect();
+        assert!(
+            labels.iter().any(|label| label == "Copy text"),
+            "{labels:?}"
+        );
+        assert!(
+            !labels
+                .iter()
+                .any(|label| label == "Edit" || label == "Delete for everyone"),
+            "{labels:?}"
+        );
+        // The keys, in a window with no menu open.
+        let (mut app, ctx) = window(false);
+        // Keys on the newest message, our post, reach it: C copies it.
+        focus_messages(&mut app, &ctx);
+        press_key(&mut app, &ctx, egui::Key::C, egui::Modifiers::NONE);
+        assert!(app.toasts.iter().any(|toast| toast.message == "Copied"));
+        press_key(&mut app, &ctx, egui::Key::Delete, egui::Modifiers::SHIFT);
+        assert_eq!(app.dialog, None);
     }
 
     #[test]
@@ -28516,6 +28937,7 @@ mod rail_tests {
     ) -> Vec<String> {
         ctx.data_mut(|data| {
             data.remove::<egui::Rect>(rail::rect_id());
+            data.remove::<egui::Rect>(crate::ui::account_column::rect_id());
             data.remove::<egui::Rect>(crate::ui::chats::header_row_id());
             data.remove::<egui::Rect>(crate::ui::conversation::header_row_id());
             for chat in &app.chats {
@@ -28935,6 +29357,87 @@ mod rail_tests {
         }
     }
 
+    /// Create call link end to end, as the window draws it: the new-call
+    /// list's row opens the dialog, the chips pick a video call, Create asks
+    /// the worker once, and WhatsApp's link is shown, copied, and joined
+    /// through the same path as a link in a message.
+    #[test]
+    fn a_call_link_is_created_copied_and_joined_from_the_calls_tab() {
+        use crate::backend::{Command, Event};
+        use crate::calls::{CallLink, CallLinkDraft};
+        use crate::model::Dialog;
+        use crate::ui::dialogs::call_link_control_id;
+        let _on = crate::calls::override_group_calls(true);
+        let (mut app, ctx) = open("new-call", false);
+        app.backend.take_demo_commands();
+        let row = recorded(&ctx, crate::ui::calls::create_link_row_id()).expect("the row");
+        click(&mut app, &ctx, 1180.0, row.center());
+        assert_eq!(
+            app.dialog,
+            Some(Dialog::CreateCallLink(CallLinkDraft::Choosing {
+                video: false
+            }))
+        );
+        assert!(!app.new_call, "the list makes way for the dialog");
+        let control =
+            |ctx: &egui::Context, name: &str| recorded(ctx, call_link_control_id(name)).unwrap();
+        // The modal sizes itself over its first frames before it settles
+        // in the middle of the window.
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        click(&mut app, &ctx, 1180.0, control(&ctx, "video").center());
+        assert_eq!(
+            app.dialog,
+            Some(Dialog::CreateCallLink(CallLinkDraft::Choosing {
+                video: true
+            }))
+        );
+        assert!(app.backend.take_demo_commands().is_empty(), "nothing yet");
+        click(&mut app, &ctx, 1180.0, control(&ctx, "create").center());
+        assert_eq!(
+            app.dialog,
+            Some(Dialog::CreateCallLink(CallLinkDraft::Creating {
+                video: true
+            }))
+        );
+        let asked = app.backend.take_demo_commands();
+        assert!(
+            matches!(asked.as_slice(), [Command::CreateCallLink { video: true }]),
+            "{asked:?}"
+        );
+        // Pressed again while WhatsApp answers: disabled, nothing more asked.
+        click(&mut app, &ctx, 1180.0, control(&ctx, "create").center());
+        assert!(app.backend.take_demo_commands().is_empty());
+
+        let url = "https://call.whatsapp.com/video/AbCdEf1234567890";
+        app.backend.deliver_demo_event(Event::CallLinkCreated {
+            video: true,
+            result: Ok(CallLink::new(url.to_owned()).unwrap()),
+        });
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        let drawn = frame_at(&mut app, &ctx, egui::vec2(1180.0, 780.0), Vec::new());
+        assert!(drawn.iter().any(|text| text == url), "{drawn:?}");
+        // The taller dialog settles in the middle again.
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        click(&mut app, &ctx, 1180.0, control(&ctx, "copy").center());
+        assert!(
+            app.toasts
+                .iter()
+                .any(|toast| toast.message == "Call link copied")
+        );
+        click(&mut app, &ctx, 1180.0, control(&ctx, "join").center());
+        assert!(app.dialog.is_none());
+        let joined = app.backend.take_demo_commands();
+        assert!(
+            joined.iter().any(|command| matches!(
+                command,
+                Command::JoinCallLink { token, video: true, .. } if token == "AbCdEf1234567890"
+            )),
+            "{joined:?}"
+        );
+    }
+
     /// The Calls page's chips, All and Missed, are the chat list's own,
     /// under its search field and in its Tab order. Missed keeps only calls
     /// to us nobody took, a group's included; a search looks among them,
@@ -29251,5 +29754,337 @@ mod rail_tests {
         assert_eq!(app.page, Page::Calls);
         assert!(app.open_chat.is_none());
         assert!(rail_rect(&ctx).is_some() && list_header(&ctx).is_some());
+    }
+
+    fn column_rect(ctx: &egui::Context) -> Option<egui::Rect> {
+        recorded(ctx, crate::ui::account_column::rect_id())
+    }
+
+    /// The stops the column of accounts registers, with where they were drawn.
+    fn column_stops(ctx: &egui::Context) -> Vec<(Stop, egui::Rect)> {
+        focus::stops(ctx)
+            .into_iter()
+            .filter(|(stop, _)| {
+                matches!(
+                    stop,
+                    Stop::HideAccounts | Stop::Account(_) | Stop::AddAccount
+                )
+            })
+            .map(|(stop, id)| (stop, ctx.read_response(id).unwrap().rect))
+            .collect()
+    }
+
+    /// With several accounts the column stands at the window's left, the
+    /// rail beside it and the list beside that, nothing of one over another;
+    /// its title shares the list header's centre line. On macOS the traffic
+    /// lights sit in its header, clear of its controls, with no strip of
+    /// their own, and the rail starts at the top as it does elsewhere. With
+    /// one account there is no column.
+    #[test]
+    fn the_account_column_stands_left_of_the_rail_with_several_accounts() {
+        use crate::ui::account_column;
+        for macos in [false, true] {
+            let (_, ctx) = open("chat", macos);
+            assert!(
+                column_rect(&ctx).is_none(),
+                "{macos}: one account, no column"
+            );
+            assert_eq!(rail_rect(&ctx).unwrap().left(), 0.0);
+
+            for page in ["accounts-column", "accounts-column,nosidebar"] {
+                let (app, ctx) = open(page, macos);
+                let column = column_rect(&ctx).expect("the column is drawn");
+                let rail = rail_rect(&ctx).expect("the rail is drawn");
+                assert_eq!(column.left(), 0.0, "{page} {macos}");
+                assert_eq!(column.width(), account_column::WIDTH, "{page} {macos}");
+                assert!(
+                    (rail.left() - column.right()).abs() < 0.5,
+                    "{page} {macos}: the rail right beside it: {column:?} {rail:?}"
+                );
+                assert_eq!(column.top(), 0.0, "{page} {macos}: no strip above it");
+                assert_eq!(rail.top(), 0.0, "{page} {macos}: nor above the rail");
+                assert!(!crate::ui::macos_title_strip(&app, &ctx));
+                let chats = destination_rect(&ctx, Destination::Chats);
+                assert!(
+                    (chats.top() - rail.top() - (chats.left() - rail.left())).abs() < 0.5,
+                    "{page} {macos}: the lights are not over the rail: {chats:?}"
+                );
+                if page == "accounts-column" {
+                    let header = list_header(&ctx).expect("the list is drawn");
+                    assert!(
+                        header.left() >= rail.right(),
+                        "{macos}: the list beside the rail"
+                    );
+                } else {
+                    assert!(list_header(&ctx).is_none());
+                    let header = conversation_header(&ctx).expect("the open chat");
+                    assert!(header.left() >= rail.right(), "{macos}: {header:?}");
+                }
+                let stops = column_stops(&ctx);
+                let accounts = stops
+                    .iter()
+                    .filter(|(stop, _)| matches!(stop, Stop::Account(_)))
+                    .count();
+                assert_eq!(accounts, app.accounts.len(), "{page} {macos}: a row each");
+                assert!(stops.iter().any(|(stop, _)| *stop == Stop::HideAccounts));
+                assert!(stops.iter().any(|(stop, _)| *stop == Stop::AddAccount));
+                for (stop, rect) in &stops {
+                    assert!(
+                        column.contains_rect(*rect),
+                        "{page} {macos}: {stop:?} {rect:?} in {column:?}"
+                    );
+                }
+                // Nothing else is drawn over the column's controls.
+                for (stop, id) in focus::stops(&ctx) {
+                    if matches!(
+                        stop,
+                        Stop::HideAccounts | Stop::Account(_) | Stop::AddAccount
+                    ) {
+                        continue;
+                    }
+                    let rect = ctx.read_response(id).unwrap().rect;
+                    assert!(
+                        !rect.intersect(column).is_positive(),
+                        "{page} {macos}: {stop:?} at {rect:?} over the column"
+                    );
+                }
+                // The title row shares the headers' centre line.
+                let hide = stops
+                    .iter()
+                    .find(|(stop, _)| *stop == Stop::HideAccounts)
+                    .unwrap()
+                    .1;
+                assert!(
+                    (hide.center().y - crate::theme::TOP_BAR_HEIGHT / 2.0).abs() < 1.0,
+                    "{page} {macos}: {hide:?}"
+                );
+                if crate::theme::macos_chrome(&ctx) {
+                    let inset = crate::theme::traffic_light_inset(&ctx);
+                    let lights = egui::Rect::from_min_max(
+                        egui::pos2(0.0, crate::theme::TOP_BAR_HEIGHT / 2.0 - 9.0),
+                        egui::pos2(inset, crate::theme::TOP_BAR_HEIGHT / 2.0 + 9.0),
+                    );
+                    for (stop, id) in focus::stops(&ctx) {
+                        let rect = ctx.read_response(id).unwrap().rect;
+                        assert!(
+                            !rect.intersects(lights),
+                            "{page}: {stop:?} at {rect:?} is under the traffic lights"
+                        );
+                    }
+                    assert_eq!(rail::lights_overhang(&ctx), 0.0);
+                }
+            }
+        }
+    }
+
+    /// Where ZapFast draws the caption buttons on the left (GNOME), the
+    /// column's header makes room for them, and still drags the window.
+    #[test]
+    fn the_account_column_clears_drawn_caption_buttons() {
+        let (mut app, ctx) = open("accounts-column", false);
+        let footprint = fastframe_titlebar::Footprint {
+            left: 100.0,
+            right: 0.0,
+            height: 42.0,
+        };
+        crate::theme::preview_titlebar(&ctx, footprint);
+        for _ in 0..3 {
+            frame(&mut app, &ctx, 1180.0, Vec::new());
+        }
+        let buttons = egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(footprint.left, footprint.height),
+        );
+        let column = column_rect(&ctx).expect("the column is drawn");
+        for (stop, id) in focus::stops(&ctx) {
+            let rect = ctx.read_response(id).unwrap().rect;
+            assert!(
+                !rect.intersects(buttons),
+                "{stop:?} at {rect:?} under the caption buttons"
+            );
+        }
+        let (_, hide) = column_stops(&ctx)
+            .into_iter()
+            .find(|(stop, _)| *stop == Stop::HideAccounts)
+            .unwrap();
+        assert!(column.contains_rect(hide), "{hide:?} in {column:?}");
+        // The rail is beside the column, out of the buttons' corner.
+        let rail = rail_rect(&ctx).unwrap();
+        let chats = destination_rect(&ctx, Destination::Chats);
+        assert!((chats.top() - rail.top() - 8.0).abs() < 0.5, "{chats:?}");
+    }
+
+    /// The column steps aside before the rail and the list do: below the
+    /// narrow width plus its own it is gone, and the rail and the list stay.
+    #[test]
+    fn a_narrow_window_drops_the_account_column_first() {
+        use crate::ui::account_column::WIDTH;
+        let (mut app, ctx) = open("accounts-column", false);
+        let threshold = crate::ui::NARROW_WIDTH + WIDTH;
+        for _ in 0..2 {
+            frame(&mut app, &ctx, threshold, Vec::new());
+        }
+        assert!(column_rect(&ctx).is_some(), "it fits at {threshold}");
+        for _ in 0..2 {
+            frame(&mut app, &ctx, threshold - 1.0, Vec::new());
+        }
+        assert!(column_rect(&ctx).is_none(), "gone below {threshold}");
+        let rail = rail_rect(&ctx).expect("the rail stays");
+        assert_eq!(rail.left(), 0.0);
+        assert!(list_header(&ctx).is_some(), "and the list");
+        for _ in 0..2 {
+            frame(&mut app, &ctx, crate::ui::NARROW_WIDTH - 1.0, Vec::new());
+        }
+        assert!(column_rect(&ctx).is_none());
+    }
+
+    /// A click on another account's row shows it, by the switcher's action;
+    /// Add account at the foot starts linking another number.
+    #[test]
+    fn clicking_an_account_in_the_column_shows_it() {
+        let (mut app, ctx) = open("accounts-column", false);
+        assert_eq!(app.active, 0);
+        let second = app.accounts[1].id.clone();
+        let row = ctx
+            .read_response(crate::ui::account_column::row_id(&second))
+            .expect("the second account's row")
+            .rect;
+        click(&mut app, &ctx, 1180.0, row.center());
+        assert_eq!(app.active, 1, "the second account is on screen");
+        assert_eq!(app.account().id, second);
+        let row = ctx
+            .read_response(crate::ui::account_column::row_id(&second))
+            .unwrap()
+            .rect;
+        assert!(
+            column_rect(&ctx).unwrap().contains_rect(row),
+            "still listed"
+        );
+
+        let accounts = app.accounts.len();
+        let add = ctx
+            .read_response(crate::ui::account_column::add_account_id())
+            .expect("Add account at the foot")
+            .rect;
+        click(&mut app, &ctx, 1180.0, add.center());
+        assert_eq!(app.accounts.len(), accounts + 1);
+        assert!(app.adding_account);
+    }
+
+    /// Hide accounts collapses the column and leaves the window as it is
+    /// with one account; the switcher then offers Show accounts, which
+    /// brings it back. The switcher is there either way.
+    #[test]
+    fn the_account_column_collapses_and_comes_back_from_the_switcher() {
+        let (mut app, ctx) = open("accounts-column", false);
+        let (_, single) = open("chat", false);
+        let alone = rail_rect(&single).unwrap();
+        assert!(
+            stop_rect(&ctx, Stop::Profile).is_some(),
+            "the switcher stays"
+        );
+        let (_, hide) = column_stops(&ctx)
+            .into_iter()
+            .find(|(stop, _)| *stop == Stop::HideAccounts)
+            .unwrap();
+        click(&mut app, &ctx, 1180.0, hide.center());
+        assert!(!app.settings.show_account_column);
+        assert!(column_rect(&ctx).is_none(), "collapsed");
+        assert_eq!(
+            rail_rect(&ctx).unwrap(),
+            alone,
+            "the rail as with one account"
+        );
+        assert!(stop_rect(&ctx, Stop::Profile).is_some());
+
+        app.account_menu = true;
+        let mut painted = Vec::new();
+        for _ in 0..3 {
+            painted.extend(frame_at(
+                &mut app,
+                &ctx,
+                egui::vec2(1180.0, 780.0),
+                Vec::new(),
+            ));
+        }
+        assert!(
+            painted.iter().any(|text| text == "Show accounts"),
+            "the switcher offers the way back"
+        );
+        app.actions.push(Action::ShowAccountColumn(true));
+        app.account_menu = true;
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        let painted = frame_at(&mut app, &ctx, egui::vec2(1180.0, 780.0), Vec::new());
+        assert!(column_rect(&ctx).is_some(), "shown again");
+        assert!(
+            painted.iter().filter(|text| *text == "Support").count() == 2
+                && !painted.iter().any(|text| text == "Show accounts"),
+            "the open switcher offers nothing to show while it is shown: {painted:?}"
+        );
+    }
+
+    /// Tab reaches the column between the open chat's messages and the
+    /// rail: Hide accounts, each account in turn, then Add account.
+    #[test]
+    fn tab_walks_the_account_column_before_the_rail() {
+        let (mut app, ctx) = open("accounts-column", false);
+        let order: Vec<Stop> = focus::stops(&ctx)
+            .into_iter()
+            .map(|(stop, _)| stop)
+            .filter(|stop| {
+                matches!(
+                    stop,
+                    Stop::Messages
+                        | Stop::HideAccounts
+                        | Stop::Account(_)
+                        | Stop::AddAccount
+                        | Stop::Chats
+                )
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                Stop::Messages,
+                Stop::HideAccounts,
+                Stop::Account(0),
+                Stop::Account(1),
+                Stop::Account(2),
+                Stop::AddAccount,
+                Stop::Chats,
+            ]
+        );
+        let id_of = |ctx: &egui::Context, wanted: Stop| {
+            focus::stops(ctx)
+                .into_iter()
+                .find(|(stop, _)| *stop == wanted)
+                .unwrap()
+                .1
+        };
+        let hide = id_of(&ctx, Stop::HideAccounts);
+        ctx.memory_mut(|memory| memory.request_focus(hide));
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        let tab = egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for expected in [
+            Stop::Account(0),
+            Stop::Account(1),
+            Stop::Account(2),
+            Stop::AddAccount,
+        ] {
+            frame(&mut app, &ctx, 1180.0, vec![tab.clone()]);
+            frame(&mut app, &ctx, 1180.0, Vec::new());
+            let wanted = id_of(&ctx, expected);
+            assert_eq!(
+                ctx.memory(|memory| memory.focused()),
+                Some(wanted),
+                "{expected:?}"
+            );
+        }
     }
 }

@@ -358,6 +358,9 @@ pub struct Chat {
     pub is_parent_group: bool,
     /// Whether this group is a community's default Announcements channel.
     pub is_default_sub_group: bool,
+    /// Whether we own or administer this channel, as the server's list of
+    /// followed channels last said. Only such a channel takes our posts.
+    pub channel_admin: bool,
 }
 
 /// A group's permissions and admins, as its metadata says. Kept in the
@@ -448,12 +451,26 @@ impl Chat {
             parent_group_jid: None,
             is_parent_group: false,
             is_default_sub_group: false,
+            channel_admin: false,
         }
     }
 
-    /// Newsletter publishing permissions are not supported by this client.
+    /// Whether anything may be sent here: text, media, replies, forwards.
+    /// A channel never qualifies; one we run takes text only (`can_publish`).
     pub fn can_send(&self) -> bool {
         !self.read_only && !self.left && !self.is_parent_group && self.kind != ChatKind::Broadcast
+    }
+
+    /// Whether we may post in this channel: one we own or administer and
+    /// have not left. ZapFast posts text there and nothing else.
+    pub fn can_publish(&self) -> bool {
+        self.is_channel() && self.channel_admin && !self.left && !self.read_only
+    }
+
+    /// Whether the composer takes text here: any chat that takes messages,
+    /// and a channel we post in.
+    pub fn can_write(&self) -> bool {
+        self.can_send() || self.can_publish()
     }
 
     /// A followed WhatsApp channel (newsletter).
@@ -991,6 +1008,10 @@ pub const CALL_ENTRY_PREFIX: &str = "zapfast-call-";
 /// under. No chat has it: such a call belongs to none, so its entries show on
 /// the Calls page alone, never in the chat list.
 pub const CALL_LINK_CHAT: &str = "zapfast-call-link";
+
+/// The chat WhatsApp names as the source of a quoted status: a reply to a
+/// status quotes the post from here.
+pub const STATUS_CHAT: &str = "status@broadcast";
 
 /// The id prefix of the disappearing-timer notices ZapFast files from live
 /// setting changes. They are local system rows, never sent anywhere.
@@ -2692,6 +2713,8 @@ pub enum Dialog {
     About,
     ConfirmUnlink,
     ConfirmRemoveAccount(AccountId),
+    /// Names an account on this computer only (`AccountSettings::nickname`).
+    RenameAccount(AccountId),
     /// Confirms emptying one account's media cache.
     ConfirmClearMediaCache(AccountId),
     /// Phone number used for pairing-code linking.
@@ -2786,6 +2809,10 @@ pub enum Dialog {
         token: String,
         video: bool,
     },
+    /// Creates a call link from the Calls page, and shows it to copy or join.
+    CreateCallLink(crate::calls::CallLinkDraft),
+    /// Names a new community, then picks groups we run to join it.
+    NewCommunity,
 }
 
 /// One recipient's receipts for one of our group messages.
@@ -2958,6 +2985,12 @@ pub enum Action {
     ShowNewCall(bool),
     /// Opens one poster's statuses in the Updates page's viewer.
     OpenStatusSender(ChatId),
+    /// Opens the Updates page's viewer on status `id` by `sender`, as a
+    /// reply's quote of it asks; a status no longer here says so.
+    OpenQuotedStatus {
+        id: String,
+        sender: ChatId,
+    },
     /// Closes the status viewer.
     CloseStatusViewer,
     /// Steps through the open poster's statuses.
@@ -2986,6 +3019,11 @@ pub enum Action {
     /// Downloads a status picture again from the post's stored protobuf.
     RetryStatusImage {
         id: String,
+    },
+    /// Replies to someone's status `id` in their chat, quoting the post.
+    ReplyToStatus {
+        id: String,
+        text: String,
     },
     /// Answers the ringing incoming call.
     AnswerCall,
@@ -3239,6 +3277,12 @@ pub enum Action {
         token: String,
         video: bool,
     },
+    /// Asks WhatsApp for a new call link, for a video call or a voice call.
+    CreateCallLink {
+        video: bool,
+    },
+    /// Copies the call link the Create call link dialog shows, with a toast.
+    CopyCallLink,
     CopyText(String),
     CopyImage(PathBuf),
     /// Closes the toast at this index. Only errors wait to be dismissed.
@@ -3487,6 +3531,15 @@ pub enum Action {
         community: ChatId,
         subgroup: ChatId,
     },
+    /// From naming the new community to picking groups for it.
+    NewCommunityNext,
+    /// One step back in the New community dialog: from the groups to the
+    /// name, from the name out of the dialog.
+    NewCommunityBack,
+    /// Picks a group to join the new community, or lets it go.
+    ToggleCommunityGroup(ChatId),
+    /// Creates the community the New community dialog put together.
+    CreateCommunity,
     /// Replaces the labels worn by one chat.
     SetChatLabels {
         chat: ChatId,
@@ -3738,6 +3791,11 @@ pub enum Action {
     /// Turns one account's desktop notifications on or off, from the account
     /// switcher, without showing that account. It stays linked either way.
     SetAccountNotifications(AccountId, bool),
+    /// Names an account on this computer only; an empty name goes back to
+    /// the profile's. Never sent to WhatsApp.
+    SetAccountNickname(AccountId, String),
+    /// Shows or collapses the column of accounts at the window's left.
+    ShowAccountColumn(bool),
     /// Mutes until Unix time, indefinitely with `Some(0)`, or unmutes with `None`.
     SetMuted(ChatId, Option<i64>),
     /// Moves a chat into or out of the locked folder.
@@ -4455,6 +4513,31 @@ mod tests {
     fn a_broadcast_list_is_not_a_channel() {
         assert!(!Chat::new("1@broadcast".into(), "List".into()).is_channel());
         assert!(Chat::new("1@newsletter".into(), "News".into()).is_channel());
+    }
+
+    #[test]
+    fn only_a_channel_we_run_takes_text_and_nothing_else() {
+        let mut channel = Chat::new("1@newsletter".into(), "News".into());
+        assert!(!channel.can_write(), "a followed channel stays read-only");
+        assert!(!channel.can_publish());
+        channel.channel_admin = true;
+        assert!(channel.can_publish());
+        assert!(channel.can_write(), "the composer takes text");
+        assert!(!channel.can_send(), "but no media, replies or forwards");
+        channel.left = true;
+        assert!(!channel.can_write(), "a channel we left takes nothing");
+        channel.left = false;
+        channel.read_only = true;
+        assert!(!channel.can_write());
+
+        // The mark means nothing outside a channel.
+        let mut list = Chat::new("1@broadcast".into(), "List".into());
+        list.channel_admin = true;
+        assert!(!list.can_publish() && !list.can_write());
+        let mut direct = Chat::new("1@s.whatsapp.net".into(), "Ada".into());
+        assert!(direct.can_write() && !direct.can_publish());
+        direct.read_only = true;
+        assert!(!direct.can_write());
     }
 
     #[test]
