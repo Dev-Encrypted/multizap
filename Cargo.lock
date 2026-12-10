@@ -4164,7 +4164,7 @@ dependencies = [
 
 [[package]]
 name = "multizap"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "aes 0.9.3",
  "anyhow",

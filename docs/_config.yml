@@ -1,5 +1,5 @@
 title: MultiZap
-multizap_version: "0.22.0"
+multizap_version: "0.23.0"
 release_asset_prefix: multizap
 release_app_name: MultiZap
 description: A fast, lightweight WhatsApp app for Linux, macOS, and Windows.
