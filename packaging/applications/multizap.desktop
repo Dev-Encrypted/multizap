@@ -1,18 +1,18 @@
 [Desktop Entry]
 Type=Application
-Name=ZapFast
+Name=MultiZap
 GenericName=WhatsApp Client
 Comment=A native WhatsApp client
-Exec=zapfast %U
-Icon=zapfast
+Exec=multizap %U
+Icon=multizap
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
 Keywords=whatsapp;chat;messaging;
-StartupWMClass=zapfast
+StartupWMClass=multizap
 MimeType=x-scheme-handler/whatsapp;x-scheme-handler/wa;
 SingleMainWindow=true
 Actions=quit;
 
 [Desktop Action quit]
-Name=Quit ZapFast
-Exec=zapfast quit
+Name=Quit MultiZap
+Exec=multizap quit

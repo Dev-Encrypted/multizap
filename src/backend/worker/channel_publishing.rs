@@ -6,7 +6,7 @@
 //! as `chats.channel_admin` and read through `Chat::can_publish`, by the
 //! composer and by the send boundary alike, so the two cannot disagree.
 //!
-//! ZapFast posts text there and nothing else: the post goes out through the
+//! MultiZap posts text there and nothing else: the post goes out through the
 //! ordinary text path, which whatsapp-rust sends to a channel in plain text
 //! (channels are not end-to-end encrypted), without a quote, mentions or a
 //! disappearing timer. A channel answers with the server's ack, never with
@@ -60,7 +60,7 @@ impl Worker {
     }
 
     /// Refuses an edit or a deletion for everyone in a channel. Those take
-    /// the channel's own protocol, which ZapFast does not speak, and the
+    /// the channel's own protocol, which MultiZap does not speak, and the
     /// window offers neither there. Returns whether `command` was refused.
     pub(super) fn refuse_beyond_channel_text(&self, command: &Command) -> bool {
         let (Command::EditText { chat, id, .. } | Command::Revoke { chat, id }) = command else {
@@ -70,7 +70,7 @@ impl Worker {
             return false;
         }
         self.emit(Event::Error(
-            crate::i18n::gettext(self.locale, "This conversation is read-only in ZapFast")
+            crate::i18n::gettext(self.locale, "This conversation is read-only in MultiZap")
                 .into_owned(),
         ));
         // Whatever the window already changed goes back to the stored row.

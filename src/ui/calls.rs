@@ -5,7 +5,7 @@
 //!
 //! Both read the same entries, which come from WhatsApp's own records (the
 //! phone's call log and the call-log messages in history) and from the calls
-//! ZapFast took part in.
+//! MultiZap took part in.
 
 use egui::{Align, Frame, Layout, Margin, Rect, Sense, Vec2, pos2, vec2};
 
@@ -602,7 +602,7 @@ fn new_call_list(app: &mut App, ui: &mut egui::Ui) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            // A call link is a group call: it is offered while ZapFast takes
+            // A call link is a group call: it is offered while MultiZap takes
             // part in group calls, above the people, as the phone has it.
             if needle.is_empty() && crate::calls::group_calls_enabled() {
                 create_link_row(app, ui, &mut actions);
@@ -780,7 +780,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// The pane with no chat open: what WhatsApp shows there, a way to start a
-/// call, and what ZapFast's calls are.
+/// call, and what MultiZap's calls are.
 fn start(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;

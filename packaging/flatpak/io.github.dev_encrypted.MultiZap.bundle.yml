@@ -1,0 +1,38 @@
+# The release workflow's Flatpak: the binary the Linux job built, packaged
+# into the same sandbox as io.github.dev_encrypted.MultiZap.yml describes. The
+# job unpacks the release tarball into built/ beside this file first.
+id: io.github.dev_encrypted.MultiZap
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: multizap
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=all
+  - --socket=pulseaudio
+  - --share=network
+  # Archive encryption key.
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Desktop notifications, which Fastframe sends straight to the server.
+  - --talk-name=org.freedesktop.Notifications
+  - --persist=.local/state
+modules:
+  - name: multizap
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 multizap /app/bin/multizap
+      - install -Dm644 packaging/applications/*.desktop /app/share/applications/io.github.dev_encrypted.MultiZap.desktop
+      - sed -i 's/^Icon=.*$/Icon=io.github.dev_encrypted.MultiZap/;s/^StartupWMClass=multizap$/StartupWMClass=io.github.dev_encrypted.MultiZap/' /app/share/applications/io.github.dev_encrypted.MultiZap.desktop
+      - install -Dm644 packaging/icons/multizap.svg /app/share/icons/hicolor/scalable/apps/io.github.dev_encrypted.MultiZap.svg
+      - install -Dm644 packaging/flatpak/io.github.dev_encrypted.MultiZap.metainfo.xml /app/share/metainfo/io.github.dev_encrypted.MultiZap.metainfo.xml
+      - install -Dm644 LICENSE /app/share/licenses/multizap/LICENSE
+    sources:
+      - type: dir
+        path: built
+      # Metainfo belongs to this packaging checkout, not the portable archive.
+      - type: file
+        path: io.github.dev_encrypted.MultiZap.metainfo.xml
+        dest: packaging/flatpak

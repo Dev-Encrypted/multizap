@@ -5,11 +5,14 @@ it pins the shared CLI and nFPM versions and declares Linux amd64/arm64 inputs,
 DEB/RPM/Arch/AppImage contents, dependencies, recipe templates and downstream repositories.
 Application assets and native recipes stay in `packaging/`.
 
-Version 0.13.0 introduces the ZapFast name and `zapfast` binary. Its AUR recipes
-provide and replace the corresponding FastsApp packages. The GitHub repository is
-`crmne/zapfast`, so source archives extract into `zapfast-VERSION`. Use the
-configuration from the matching tag to rebuild an older FastsApp release.
-Existing release files keep their original names.
+MultiZap is a fork of ZapFast and keeps its packaging layout. What is set up for
+MultiZap today is the source repository, `Dev-Encrypted/multizap`, whose source
+archives extract into `multizap-VERSION`, and the GitHub release workflow, which
+needs the `MULTIZAP_UPDATE_SIGNING_KEY` secret (see
+[UPDATE_SIGNING.md](packaging/UPDATE_SIGNING.md)). The AUR, Homebrew, winget,
+COPR, Flathub and apt/dnf channels below, the Windows code signing and the Apple
+notarization are ZapFast's, kept as the recipes MultiZap would use: MultiZap has
+no account or credential for any of them yet.
 
 ```sh
 gem install native-packages --version 0.14.1
@@ -60,8 +63,8 @@ pin together. Applications need no packaging Gemfile, lockfile or Ruby wrapper.
 
 ## Package repositories
 
-Linux machines can install and update ZapFast with their own package manager
-from the signed repositories at `https://pkgs.plenty.is`, which ZapFast shares
+Linux machines can install and update MultiZap with their own package manager
+from the signed repositories at `https://pkgs.plenty.is`, which MultiZap shares
 with Takt and the other apps published there under the name `plenty`: the DEB
 goes to apt at `/apt`, the RPM to dnf (and zypper) at `/rpm`, and the Arch
 package to pacman at `/arch`, all signed with the OpenPGP key
@@ -83,7 +86,7 @@ Takt uses; the Takt session that set up the repositories sets them from
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`: an R2 API token with Object
   Read & Write on the `pkgs` bucket alone.
 
-The install script, `docs/install` (served at zapfast.rocks/install), adds the
+The install script, `docs/install` (served at dev-encrypted.github.io/multizap/install), adds the
 same repositories: the same URL, prefixes, repository name and key. Change
 them together.
 
@@ -141,39 +144,39 @@ recipe generation to the Linux packaging job after release assets exist.
 ## Windows installer
 
 Windows releases ship the portable zip and a per-user Windows Installer
-package, `zapfast-vX.Y.Z-<target>.msi`, built by native-packages from
-`packaging/windows/zapfast.wxs` (`packaging/windows/msi.rb`). Releases up to
+package, `multizap-vX.Y.Z-<target>.msi`, built by native-packages from
+`packaging/windows/multizap.wxs` (`packaging/windows/msi.rb`). Releases up to
 0.20.1 also shipped an Inno Setup program (`-setup.exe`); it is gone, because
 the package is the one winget's manifests install, and the one signed and tested.
 
 The package takes over a copy the Inno Setup program installed: it installs
 into that folder, removes Inno's uninstaller and its Settings > Apps entry, and
 leaves the user's data (session, archive, settings) alone, as they live
-outside the program folder. ZapFast 0.20.0 and later update to the package by
+outside the program folder. MultiZap 0.20.0 and later update to the package by
 themselves (the updater prefers the `.msi`). Older versions look for a
 `-setup.exe` that new releases no longer have, so they stop finding updates;
 their users download the `.msi` once (`docs/_guide/download.md` says so).
-`packaging/windows/zapfast.iss` stays only so `test-installer.ps1` can make an
+`packaging/windows/multizap.iss` stays only so `test-installer.ps1` can make an
 Inno install for the package to take over.
 
 The package also registers the `whatsapp:` link scheme for the user, under
-`HKCU\Software\Classes`, as `zapfast.desktop` declares it on Linux: a link
-runs `zapfast.exe` with the link. When another program already registered
+`HKCU\Software\Classes`, as `multizap.desktop` declares it on Linux: a link
+runs `multizap.exe` with the link. When another program already registered
 `whatsapp:`, with a `whatsapp\shell\open\command` or a default verb of its
 own under `whatsapp\shell`, for the user or the whole machine, the package
 leaves the links to it; a registration that is exactly the command the
 replaced install wrote is renewed. Windows Installer removes these values by
 name on uninstall and when an update replaces the package, so a program that
-registered `whatsapp:` after ZapFast loses its registration then. `wa:`, which
-`zapfast.desktop` also declares, is left out because ZapFast does not read
+registered `whatsapp:` after MultiZap loses its registration then. `wa:`, which
+`multizap.desktop` also declares, is left out because MultiZap does not read
 `wa:` links.
 
 ## Windows signing
 
-Tag releases sign `zapfast.exe` and the MSI with Azure Artifact Signing, as
+Tag releases sign `multizap.exe` and the MSI with Azure Artifact Signing, as
 **PlentyLabs UG (haftungsbeschränkt) & Co. KG**, through native-packages:
 `windows.signing` in `native-packages.yaml` turns it on,
-`native-packages sign-windows` signs `zapfast.exe` before the zip and the MSI
+`native-packages sign-windows` signs `multizap.exe` before the zip and the MSI
 pack it, and `native-packages build` signs the MSI before recording its
 checksum. Each
 signature is SHA-256 Authenticode with Microsoft's RFC 3161 timestamp, checked
@@ -186,8 +189,8 @@ is shared by Carmine's Windows apps and managed in `crmne/terraform`
 
 No secret is involved. The Windows build jobs run in this repository's
 `windows-signing` environment, which deploys only from `v*` tags, and sign in
-through GitHub's OIDC token as the Entra app `GitHub zapfast Windows signing`.
-That app trusts only `repo:crmne@106617/zapfast@1350713137:environment:windows-signing` (GitHub's immutable subject, with the owner's and repository's ids) and holds
+through GitHub's OIDC token as the Entra app `GitHub multizap Windows signing`.
+That app trusts only `repo:crmne@106617/multizap@1350713137:environment:windows-signing` (GitHub's immutable subject, with the owner's and repository's ids) and holds
 the "Artifact Signing Certificate Profile Signer" role on the account. The
 environment's variables, none of them secret, are `AZURE_CLIENT_ID`,
 `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT`,
@@ -205,7 +208,7 @@ with this identity.
 
 ## Flatpak
 
-`packaging/flatpak/rocks.zapfast.ZapFast.yml` builds from source, with offline Cargo
+`packaging/flatpak/io.github.dev_encrypted.MultiZap.yml` builds from source, with offline Cargo
 sources generated from the selected revision's lockfile. The adjacent bundle
 manifest reuses the Linux release binary, as in Spotifast. Both grant Wayland/X11,
 GPU, audio, network, keyring and tray access; attachments chosen by the user use
@@ -216,11 +219,11 @@ Generate a pinned Flathub checkout (Python needs `aiohttp`, `tomlkit` and `PyYAM
 
 ```sh
 packaging/flatpak/flathub.sh vX.Y.Z /path/to/flathub-checkout
-flatpak-builder --user --install --force-clean build-dir /path/to/flathub-checkout/rocks.zapfast.ZapFast.yml
+flatpak-builder --user --install --force-clean build-dir /path/to/flathub-checkout/io.github.dev_encrypted.MultiZap.yml
 ```
 
 Flathub submission/review is a separate publication step; the manifest alone does
-not make ZapFast available in Flathub. A maintainer must submit it manually:
+not make MultiZap available in Flathub. A maintainer must submit it manually:
 [Flathub's requirements](https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy)
 prohibit AI agents from submitting or writing submission interactions and require
 disclosure of generated material. Review the manifests and these changes before
@@ -230,9 +233,9 @@ in `checksums.txt`. No existing release files are replaced by this change.
 
 ## Fedora COPR and openSUSE OBS
 
-`packaging/rpm/zapfast.spec` builds ZapFast from its release source for the
-[paolino/zapfast](https://copr.fedorainfracloud.org/coprs/paolino/zapfast/) COPR
-and the `home:paolino` OBS project. Fill in `@VERSION@` and `@DATE@` (in RPM
+`packaging/rpm/multizap.spec` builds MultiZap from its release source for the
+[dev-encrypted/multizap](https://copr.fedorainfracloud.org/coprs/dev-encrypted/multizap/) COPR
+and the `home:dev-encrypted` OBS project. Fill in `@VERSION@` and `@DATE@` (in RPM
 changelog form, such as `Tue Nov 03 2026`), then build a source RPM and submit
 it. Cargo fetches the locked dependencies during the build, so the COPR project
 has network access turned on for builds. Fedora 44 and newer ship a new enough
@@ -244,18 +247,18 @@ mounted read-only.
 
 ```sh
 sed -e "s/@VERSION@/X.Y.Z/g" -e "s/@DATE@/$(LC_ALL=C date '+%a %b %d %Y')/" \
-  packaging/rpm/zapfast.spec > zapfast.spec
-spectool -g -R zapfast.spec && rpmbuild -bs zapfast.spec
-copr-cli build paolino/zapfast ~/rpmbuild/SRPMS/zapfast-X.Y.Z-1.*.src.rpm
+  packaging/rpm/multizap.spec > multizap.spec
+spectool -g -R multizap.spec && rpmbuild -bs multizap.spec
+copr-cli build dev-encrypted/multizap ~/rpmbuild/SRPMS/multizap-X.Y.Z-1.*.src.rpm
 ```
 
 ## winget
 
-`packaging/winget/` holds the manifests for the `crmne.ZapFast` package in
+`packaging/winget/` holds the manifests for the `Dev-Encrypted.MultiZap` package in
 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs). They install
 the per-user MSI of each stable release, which also takes over a copy installed
 by the Inno Setup installer; its fixed UpgradeCode tells winget which installed
-program is ZapFast. v0.19.0 and earlier ship no MSI, so the first winget
+program is MultiZap. v0.19.0 and earlier ship no MSI, so the first winget
 version is the first release that does.
 
 Submission is a manual step for the maintainer, after the release's assets and
@@ -264,13 +267,13 @@ published release, then validate and submit them from a fork of winget-pkgs:
 
 ```sh
 python3 packaging/winget/manifests.py vX.Y.Z /path/to/winget-pkgs
-winget validate --manifest /path/to/winget-pkgs/manifests/c/crmne/ZapFast/X.Y.Z
-winget install --manifest /path/to/winget-pkgs/manifests/c/crmne/ZapFast/X.Y.Z
+winget validate --manifest /path/to/winget-pkgs/manifests/c/crmne/MultiZap/X.Y.Z
+winget install --manifest /path/to/winget-pkgs/manifests/c/crmne/MultiZap/X.Y.Z
 ```
 
 Commit only that version's directory and open a pull request to
 `microsoft/winget-pkgs` (or use `wingetcreate submit` on the directory). Its
 validation installs the package and records anything else it needs. Later
-releases can reuse the same command or `wingetcreate update crmne.ZapFast`;
+releases can reuse the same command or `wingetcreate update Dev-Encrypted.MultiZap`;
 change the templates here when the description or installers change, so the
 next submission keeps them.

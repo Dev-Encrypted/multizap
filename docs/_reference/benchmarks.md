@@ -7,6 +7,8 @@ seo:
   title: "Memory and Startup: ZapFast vs WhatsApp Web"
 ---
 
+> These measurements were taken on ZapFast, the project MultiZap is a fork of. MultiZap has not been measured yet.
+
 ## Results
 
 ZapFast used **150 MB of idle RAM**, compared with **1.13 GB for WhatsApp Web
@@ -34,8 +36,8 @@ one row in the page. Both include detection and window-placement overhead.
 They illustrate what we observed; they do not establish a precise multiplier
 for time to a fully usable or synchronized conversation.*
 
-[Download the memory chart](/assets/benchmarks/2026-09-15/memory.png) ·
-[Download the startup chart](/assets/benchmarks/2026-09-15/startup.png)
+[Download the memory chart]({{ '/assets/benchmarks/2026-09-15/memory.png' | relative_url }}) ·
+[Download the startup chart]({{ '/assets/benchmarks/2026-09-15/startup.png' | relative_url }})
 
 ## The four runs
 
@@ -50,8 +52,8 @@ units.
 | 3 | 143.1 | 1,057.3 | 150.3 ms | 548.6 ms |
 | 4 | 129.4 | 1,078.9 | 150.8 ms | 529.6 ms |
 
-[Download every sample as CSV](/assets/benchmarks/2026-09-15/measurements.csv)
-or [JSON](/assets/benchmarks/2026-09-15/measurements.json).
+[Download every sample as CSV]({{ '/assets/benchmarks/2026-09-15/measurements.csv' | relative_url }})
+or [JSON]({{ '/assets/benchmarks/2026-09-15/measurements.json' | relative_url }}).
 All completed pairs are included. A fifth pair was interrupted before its
 first memory sample and is excluded.
 
@@ -107,7 +109,7 @@ ZapFast is a native WhatsApp client written in Rust for Linux, macOS, and
 Windows. On Arch Linux:
 
 ```sh
-yay -S zapfast-bin
+yay -S multizap-bin
 ```
 
-[Download ZapFast](/download/).
+[Download ZapFast]({{ '/download/' | relative_url }}).

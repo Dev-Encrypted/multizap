@@ -28,37 +28,37 @@ docker run --rm \
     set -- /packages/*."$FORMAT"
     test "$#" -eq 1
     test -f "$1"
-    mkdir -p /root/.config/zapfast
-    printf "%s\n" "preserve-existing-settings" > /root/.config/zapfast/fixture
+    mkdir -p /root/.config/multizap
+    printf "%s\n" "preserve-existing-settings" > /root/.config/multizap/fixture
     if [ "$FORMAT" = deb ]; then
       apt-get update
       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$1"
-      dpkg-query -W zapfast
+      dpkg-query -W multizap
     elif [ "$INSTALLER" = zypper ]; then
       # Release packages are not signed with a key zypper knows.
       zypper --non-interactive install --no-recommends --allow-unsigned-rpm "$1"
-      rpm -q zapfast
+      rpm -q multizap
     else
       dnf install -y --setopt=install_weak_deps=False "$1"
-      rpm -q zapfast
+      rpm -q multizap
     fi
-    zapfast --version
+    multizap --version
     /checks/check-runtime-libs
-    test -s /usr/share/applications/zapfast.desktop
-    test -s /usr/share/icons/hicolor/scalable/apps/zapfast.svg
-    grep -qx "Icon=zapfast" /usr/share/applications/zapfast.desktop
-    grep -qx "StartupWMClass=zapfast" /usr/share/applications/zapfast.desktop
-    test -s /usr/share/zapfast/omarchy/zapfast.json.tpl
-    test -x /usr/share/zapfast/omarchy/zapfast-theme
+    test -s /usr/share/applications/multizap.desktop
+    test -s /usr/share/icons/hicolor/scalable/apps/multizap.svg
+    grep -qx "Icon=multizap" /usr/share/applications/multizap.desktop
+    grep -qx "StartupWMClass=multizap" /usr/share/applications/multizap.desktop
+    test -s /usr/share/multizap/omarchy/multizap.json.tpl
+    test -x /usr/share/multizap/omarchy/multizap-theme
     case "$INSTALLER" in
-      apt) apt-get remove -y zapfast ;;
-      zypper) zypper --non-interactive remove zapfast ;;
-      *) dnf remove -y zapfast ;;
+      apt) apt-get remove -y multizap ;;
+      zypper) zypper --non-interactive remove multizap ;;
+      *) dnf remove -y multizap ;;
     esac
-    test ! -e /usr/bin/zapfast
-    test ! -e /usr/share/applications/zapfast.desktop
-    test ! -e /usr/share/icons/hicolor/scalable/apps/zapfast.svg
-    test ! -e /usr/share/zapfast/omarchy/zapfast.json.tpl
-    test ! -e /usr/share/zapfast/omarchy/zapfast-theme
-    test "$(cat /root/.config/zapfast/fixture)" = preserve-existing-settings
+    test ! -e /usr/bin/multizap
+    test ! -e /usr/share/applications/multizap.desktop
+    test ! -e /usr/share/icons/hicolor/scalable/apps/multizap.svg
+    test ! -e /usr/share/multizap/omarchy/multizap.json.tpl
+    test ! -e /usr/share/multizap/omarchy/multizap-theme
+    test "$(cat /root/.config/multizap/fixture)" = preserve-existing-settings
   '

@@ -150,7 +150,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
             bottom: HEADER_BOTTOM as i8,
         })
         .show(ui, |ui| {
-            // Where ZapFast draws the title bar, the header's top drags the
+            // Where MultiZap draws the title bar, the header's top drags the
             // window and keeps clear of the caption buttons over a corner it
             // reaches: the left one, or both while it fills a narrow window.
             let top = ui.max_rect();
@@ -411,7 +411,7 @@ enum HeaderButton {
 const HEADER_ICON: f32 = 18.0;
 
 /// What the list header's first row needs beside the caption buttons
-/// ZapFast draws: the title and its buttons.
+/// MultiZap draws: the title and its buttons.
 const LIST_HEADER_MIN_CONTENT: f32 = 230.0;
 
 /// The buttons on the right of the chat list header, rightmost first, as
@@ -3080,7 +3080,7 @@ mod tests {
         }
     }
 
-    /// fastframe's menu brings ZapFast's type-ahead to the chat list's
+    /// fastframe's menu brings MultiZap's type-ahead to the chat list's
     /// menu: a letter moves to the next row starting with it, the same
     /// letter again to the one after, and Enter chooses it.
     #[test]
@@ -3189,7 +3189,7 @@ mod tests {
     #[test]
     fn alt_navigation_scrolls_the_destination_chat_into_view() {
         let root = std::env::temp_dir().join(format!(
-            "zapfast-chat-list-{}-{:?}",
+            "multizap-chat-list-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));

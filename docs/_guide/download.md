@@ -1,23 +1,23 @@
 ---
 title: Download
-description: Get ZapFast for Linux, macOS, or Windows, with install instructions for each.
+description: Get MultiZap for Linux, macOS, or Windows, with install instructions for each.
 nav_order: 1
 seo:
   title: Download for Linux, macOS, and Windows
 ---
 
-{% assign v = site.zapfast_version %}
+{% assign v = site.multizap_version %}
 {% assign name = site.release_asset_prefix %}
 {% assign app = site.release_app_name %}
-{% assign base = "https://github.com/crmne/zapfast/releases/download/v" | append: v %}
+{% assign base = "https://github.com/Dev-Encrypted/multizap/releases/download/v" | append: v %}
 
-ZapFast was previously called FastsApp. Version 0.13.0 introduces the new
+MultiZap was previously called FastsApp. Version 0.13.0 introduces the new
 package and executable names. Your existing session and local data move
-automatically when you first start ZapFast; quit FastsApp before upgrading.
+automatically when you first start MultiZap; quit FastsApp before upgrading.
 
 The current version is **v{{ v }}**. SHA-256 checksums are in
 [checksums.txt]({{ base }}/checksums.txt). Older versions are on the
-[releases page](https://github.com/crmne/zapfast/releases).
+[releases page](https://github.com/Dev-Encrypted/multizap/releases).
 
 ## Linux
 
@@ -33,20 +33,20 @@ yay -S {{ name }}-git    # builds from the latest commit
 With [Nix](https://nixos.org), install from the flake:
 
 ```sh
-nix profile install github:crmne/zapfast
+nix profile install github:Dev-Encrypted/multizap
 ```
 
 NixOS configurations can add the repository as a flake input and include
-`inputs.zapfast.packages.${pkgs.system}.default` in
+`inputs.multizap.packages.${pkgs.system}.default` in
 `environment.systemPackages`.
 
 With [Home Manager](https://github.com/nix-community/home-manager), the
-flake's module installs ZapFast and declares its settings:
+flake's module installs MultiZap and declares its settings:
 
 ```nix
-imports = [ inputs.zapfast.homeManagerModules.default ];
+imports = [ inputs.multizap.homeManagerModules.default ];
 
-programs.zapfast = {
+programs.multizap = {
   enable = true;
   settings = {
     check_for_updates = false;
@@ -56,12 +56,12 @@ programs.zapfast = {
 ```
 
 `settings` takes the keys of `settings.json` (see
-[Settings & Files](/settings-and-files/)). They are merged into the file on
+[Settings & Files]({{ '/settings-and-files/' | relative_url }})). They are merged into the file on
 every activation, so the window size, recent emoji, and lock verifiers the app
 keeps there are left alone. A declared key that is changed in the app is reset
 on the next activation. Per-account preferences such as read receipts and
 notifications live in each account's own file and cannot be declared here.
-Restart ZapFast after activating: it reads the file at
+Restart MultiZap after activating: it reads the file at
 start, and its next save writes back the values it already had.
 
 Values in `settings` are copied to the Nix store, which every user on the
@@ -71,7 +71,7 @@ file for each key in `secretFiles`, for example one that sops-nix or agenix
 decrypts. The module reads those files when it activates:
 
 ```nix
-programs.zapfast.secretFiles.proxy = config.sops.secrets.zapfast-proxy.path;
+programs.multizap.secretFiles.proxy = config.sops.secrets.multizap-proxy.path;
 ```
 
 On Debian, Ubuntu, Fedora, openSUSE and Arch, one command adds {{ app }}'s
@@ -79,7 +79,7 @@ signed package repository at `pkgs.plenty.is` and installs it, so it updates
 with the rest of your system:
 
 ```sh
-curl -fsSL https://zapfast.rocks/install | sh
+curl -fsSL https://dev-encrypted.github.io/multizap/install | sh
 ```
 
 It asks for your password through `sudo`. To see the commands first without
@@ -99,18 +99,18 @@ sudo apt install ./{{ name }}_{{ v }}_amd64.deb    # or _arm64.deb
 - [{{ name }}_{{ v }}_arm64.deb]({{ base }}/{{ name }}_{{ v }}_arm64.deb)
 
 On Fedora 44 and newer, install from the
-[COPR repository](https://copr.fedorainfracloud.org/coprs/paolino/zapfast/),
+[COPR repository](https://copr.fedorainfracloud.org/coprs/dev-encrypted/multizap/),
 so dnf updates {{ app }} with the rest of your system:
 
 ```sh
-sudo dnf copr enable paolino/zapfast
-sudo dnf install zapfast
+sudo dnf copr enable dev-encrypted/multizap
+sudo dnf install multizap
 ```
 
-On Gentoo, enable and sync the [GURU overlay](https://wiki.gentoo.org/wiki/Project:GURU/Information_for_End_Users) before you install. Portage cannot find `gui-apps/zapfast` until GURU is set up:
+On Gentoo, enable and sync the [GURU overlay](https://wiki.gentoo.org/wiki/Project:GURU/Information_for_End_Users) before you install. Portage cannot find `gui-apps/multizap` until GURU is set up:
 
 ```sh
-sudo emerge --ask gui-apps/zapfast
+sudo emerge --ask gui-apps/multizap
 ```
 
 On openSUSE and other RPM distributions, or to install one release by hand,
@@ -175,24 +175,24 @@ Open it and drag **{{ app }}** to Applications.
 If you use [Homebrew](https://brew.sh), you can install it with:
 
 ```sh
-brew install --cask crmne/tap/zapfast
+brew install --cask Dev-Encrypted/tap/multizap
 ```
 
 For an existing Homebrew installation, quit {{ app }} and update it with:
 
 ```sh
 brew update
-brew upgrade --cask crmne/tap/zapfast
+brew upgrade --cask Dev-Encrypted/tap/multizap
 ```
 
 Open {{ app }} again after the upgrade. Homebrew installations update through
-Homebrew rather than the [in-app updater](/settings-and-files/#updates).
+Homebrew rather than the [in-app updater]({{ '/settings-and-files/#updates' | relative_url }}).
 
 The app is signed with Developer ID and notarized by Apple. The DMG includes
 a validated notarization ticket.
 
 When upgrading from FastsApp, remove the old FastsApp application bundle
-after installing ZapFast.
+after installing MultiZap.
 
 ## Windows
 

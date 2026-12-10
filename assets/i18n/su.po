@@ -1,14 +1,14 @@
-# Sundanese translation of ZapFast.
-# Distributed under the same MIT license as ZapFast.
+# Sundanese translation of MultiZap.
+# Distributed under the same MIT license as MultiZap.
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: ZapFast\n"
-"Report-Msgid-Bugs-To: https://github.com/crmne/zapfast/issues/new?"
+"Project-Id-Version: MultiZap\n"
+"Report-Msgid-Bugs-To: https://github.com/Dev-Encrypted/multizap/issues/new?"
 "template=translation.yml\n"
 "POT-Creation-Date: 2026-12-10 16:54+0000\n"
 "PO-Revision-Date: 2026-11-30 10:25+0700\n"
-"Last-Translator: ZapFast contributors\n"
+"Last-Translator: MultiZap contributors\n"
 "Language-Team: Sundanese\n"
 "Language: su\n"
 "MIME-Version: 1.0\n"
@@ -23,20 +23,20 @@ msgid "all"
 msgstr "sadaya"
 
 #: src/macos.rs:54
-msgid "About ZapFast"
-msgstr "Ngeunaan ZapFast"
+msgid "About MultiZap"
+msgstr "Ngeunaan MultiZap"
 
 #: src/macos.rs:58
 msgid "Settings…"
 msgstr "Setelan…"
 
 #: src/macos.rs:64
-msgid "Hide ZapFast"
-msgstr "Sumputkeun ZapFast"
+msgid "Hide MultiZap"
+msgstr "Sumputkeun MultiZap"
 
 #: src/macos.rs:70
-msgid "Quit ZapFast"
-msgstr "Kaluar tina ZapFast"
+msgid "Quit MultiZap"
+msgstr "Kaluar tina MultiZap"
 
 #: src/macos.rs:74
 msgid "File"
@@ -113,8 +113,8 @@ msgid "Zoom"
 msgstr "Zoom"
 
 #: src/macos.rs:154
-msgid "Show ZapFast"
-msgstr "Tampilkeun ZapFast"
+msgid "Show MultiZap"
+msgstr "Tampilkeun MultiZap"
 
 #: src/macos.rs:158
 msgid "Help"
@@ -125,8 +125,8 @@ msgid "Keyboard Shortcuts"
 msgstr "Pintasan Keyboard"
 
 #: src/macos.rs:165
-msgid "ZapFast Help"
-msgstr "Pitulung ZapFast"
+msgid "MultiZap Help"
+msgstr "Pitulung MultiZap"
 
 #: src/new_group.rs:190 src/ui/new_group.rs:338
 msgid "Enter a name for the group."
@@ -1041,8 +1041,8 @@ msgid "You left this channel"
 msgstr "Anjeun geus kaluar tina saluran ieu"
 
 #: src/ui/conversation.rs:1600
-msgid "Channels are read-only in ZapFast"
-msgstr "Saluran ngan bisa dibaca di ZapFast"
+msgid "Channels are read-only in MultiZap"
+msgstr "Saluran ngan bisa dibaca di MultiZap"
 
 #: src/ui/conversation.rs:1623
 msgid "You left this group"
@@ -1284,10 +1284,10 @@ msgstr "Teu kakirim"
 
 #: src/ui/conversation.rs:7096 src/ui/conversation.rs:7289
 msgid ""
-"This message could not be sent, and ZapFast will not retry it. Send it again "
+"This message could not be sent, and MultiZap will not retry it. Send it again "
 "yourself."
 msgstr ""
-"Pesen ieu teu bisa dikirim, sarta ZapFast moal nyobian deui. Kirim deui "
+"Pesen ieu teu bisa dikirim, sarta MultiZap moal nyobian deui. Kirim deui "
 "sorangan."
 
 #: src/ui/conversation.rs:7158 src/ui/conversation.rs:7640
@@ -1693,18 +1693,18 @@ msgstr "Atur obrolan dikonci"
 #: src/ui/dialogs.rs:374
 msgid ""
 "Choose a local code to open the Locked tab. It is separate from your phone's "
-"code. This hides chats in ZapFast, it does not add another encryption layer."
+"code. This hides chats in MultiZap, it does not add another encryption layer."
 msgstr ""
 "Pilih kode lokal pikeun muka tab Dikonci. Kode ieu beda jeung kode HP "
-"anjeun. Fitur ieu nyumputkeun obrolan di ZapFast, teu nambah lapisan "
+"anjeun. Fitur ieu nyumputkeun obrolan di MultiZap, teu nambah lapisan "
 "enkripsi deui."
 
 #: src/ui/dialogs.rs:379
 msgid ""
-"Enter your local ZapFast code. Leaving the Locked tab or closing the window "
+"Enter your local MultiZap code. Leaving the Locked tab or closing the window "
 "locks it again."
 msgstr ""
-"Lebetkeun kode lokal ZapFast anjeun. Lamun kaluar tina tab Dikonci atawa "
+"Lebetkeun kode lokal MultiZap anjeun. Lamun kaluar tina tab Dikonci atawa "
 "nutup jandela, bakal dikonci deui."
 
 #: src/ui/dialogs.rs:390
@@ -1745,11 +1745,11 @@ msgstr "Konci obrolan ieu?"
 msgid ""
 "This moves the chat to the Locked tab, hiding it from the normal chat list, "
 "search, unread badges, and notifications. The lock status also syncs to your "
-"phone. Open Locked with a separate local ZapFast code to read it."
+"phone. Open Locked with a separate local MultiZap code to read it."
 msgstr ""
 "Ieu mindahkeun obrolan ka tab Dikonci, nyumputkeun tina daptar obrolan "
 "biasa, panggolekan, lencana acan dibaca, jeung notifikasi. Status konci oge "
-"disinkronkeun ka HP anjeun. Buka Dikonci make kode lokal ZapFast nu misah "
+"disinkronkeun ka HP anjeun. Buka Dikonci make kode lokal MultiZap nu misah "
 "pikeun macana."
 
 #: src/ui/dialogs.rs:507 src/ui/new_group.rs:164
@@ -1966,14 +1966,14 @@ msgstr "Mimitian ti awal?"
 
 #: src/ui/dialogs.rs:1517
 msgid ""
-"ZapFast keeps your unreadable archive as a separate file, creates a new one, "
+"MultiZap keeps your unreadable archive as a separate file, creates a new one, "
 "and asks you to link again. Linking again brings back recent history from "
-"your phone. Afterwards, remove the old ZapFast entry under Linked devices on "
+"your phone. Afterwards, remove the old MultiZap entry under Linked devices on "
 "your phone."
 msgstr ""
-"ZapFast nyimpen arsip nu teu bisa dibaca salaku berkas misah, nyieun nu "
+"MultiZap nyimpen arsip nu teu bisa dibaca salaku berkas misah, nyieun nu "
 "anyar, sarta menta anjeun nyambung deui. Nyambung deui bakal mawa riwayat "
-"anyar tina HP anjeun. Sanggeus kitu, hapus entri ZapFast heubeul dina Alat "
+"anyar tina HP anjeun. Sanggeus kitu, hapus entri MultiZap heubeul dina Alat "
 "nu ditautkeun dina HP anjeun."
 
 #: src/ui/dialogs.rs:1521
@@ -2162,10 +2162,10 @@ msgstr "Jieun tautan telepon"
 
 #: src/ui/dialogs.rs:1895
 msgid ""
-"Anyone with this link can join the call. ZapFast does not keep it, so copy "
+"Anyone with this link can join the call. MultiZap does not keep it, so copy "
 "it before closing."
 msgstr ""
-"Saha wae nu boga tautan ieu bisa gabung kana telepon. ZapFast henteu nyimpen "
+"Saha wae nu boga tautan ieu bisa gabung kana telepon. MultiZap henteu nyimpen "
 "tautan ieu, jadi salin samemeh nutup."
 
 #: src/ui/dialogs.rs:1913
@@ -2174,11 +2174,11 @@ msgstr "Gabung kana telepon"
 
 #: src/ui/dialogs.rs:1934
 msgid ""
-"Anyone with the link can join the call, on WhatsApp or in ZapFast. Choose "
+"Anyone with the link can join the call, on WhatsApp or in MultiZap. Choose "
 "the kind of call it starts."
 msgstr ""
 "Saha wae nu boga tautan ieu bisa gabung kana telepon, dina WhatsApp atawa "
-"dina ZapFast. Pilih jenis telepon nu dimimitian ku tautan ieu."
+"dina MultiZap. Pilih jenis telepon nu dimimitian ku tautan ieu."
 
 #: src/ui/dialogs.rs:1969
 msgid "Creating link…"
@@ -2359,9 +2359,9 @@ msgstr ""
 
 #: src/ui/settings.rs:368
 msgid ""
-"Custom themes could not be loaded. Run zapfast reload-themes to try again."
+"Custom themes could not be loaded. Run multizap reload-themes to try again."
 msgstr ""
-"Tema kustom teu bisa dimuat. Jalankeun zapfast reload-themes pikeun nyobian "
+"Tema kustom teu bisa dimuat. Jalankeun multizap reload-themes pikeun nyobian "
 "deui."
 
 #: src/ui/settings.rs:378
@@ -2423,9 +2423,9 @@ msgstr "Bilah judul kustom"
 
 #: src/ui/settings.rs:458
 msgid ""
-"Draw ZapFast's own title bar and window buttons instead of the desktop's."
+"Draw MultiZap's own title bar and window buttons instead of the desktop's."
 msgstr ""
-"Gambar bilah judul jeung tombol jandela ZapFast sorangan tibatan bogana "
+"Gambar bilah judul jeung tombol jandela MultiZap sorangan tibatan bogana "
 "desktop."
 
 #: src/ui/settings.rs:466
@@ -2562,9 +2562,9 @@ msgstr "Atur"
 
 #: src/ui/settings.rs:651
 msgid ""
-"Could not load your account privacy. Trying again when ZapFast reconnects."
+"Could not load your account privacy. Trying again when MultiZap reconnects."
 msgstr ""
-"Teu bisa ngemuat privasi akun anjeun. Nyobian deui basa ZapFast nyambung."
+"Teu bisa ngemuat privasi akun anjeun. Nyobian deui basa MultiZap nyambung."
 
 #: src/ui/settings.rs:656
 msgid "Connect to WhatsApp to change your account privacy."
@@ -2587,8 +2587,8 @@ msgid "Show in the menu bar"
 msgstr "Tampilkeun dina bar menu"
 
 #: src/ui/settings.rs:712
-msgid "Closing the window keeps ZapFast in the Dock. Quit with Ctrl+Q."
-msgstr "Nutup jandela tetep nyimpen ZapFast dina Dock. Kaluar make Ctrl+Q."
+msgid "Closing the window keeps MultiZap in the Dock. Quit with Ctrl+Q."
+msgstr "Nutup jandela tetep nyimpen MultiZap dina Dock. Kaluar make Ctrl+Q."
 
 #: src/ui/settings.rs:718
 msgid "Keep running when the window closes"
@@ -2611,8 +2611,8 @@ msgid "Check for updates"
 msgstr "Pariksa pembaruan"
 
 #: src/ui/settings.rs:752
-msgid "Asks GitHub once a day, sending only the ZapFast version."
-msgstr "Tanya ka GitHub sapoe sakali, ngan ngirim versi ZapFast."
+msgid "Asks GitHub once a day, sending only the MultiZap version."
+msgstr "Tanya ka GitHub sapoe sakali, ngan ngirim versi MultiZap."
 
 #: src/ui/settings.rs:757
 msgid "Download updates automatically"
@@ -2621,10 +2621,10 @@ msgstr "Unduh pembaruan otomatis"
 #: src/ui/settings.rs:760
 msgid ""
 "You still choose when to restart. Package managers and Flatpak update "
-"ZapFast themselves."
+"MultiZap themselves."
 msgstr ""
 "Anjeun tetep milih iraha kudu ngamimitian deui. Manajer paket jeung Flatpak "
-"nganyaran ZapFast sorangan."
+"nganyaran MultiZap sorangan."
 
 #: src/ui/settings.rs:773
 #, rust-format
@@ -2773,10 +2773,10 @@ msgstr "Konci sanggeus"
 
 #: src/ui/settings.rs:1001
 msgid ""
-"Time without using ZapFast, also counted while it is in the tray. "
+"Time without using MultiZap, also counted while it is in the tray. "
 "Ctrl+Shift+L locks it at once."
 msgstr ""
-"Waktu tanpa make ZapFast, oge diitung basa di tray. Ctrl+Shift+L langsung "
+"Waktu tanpa make MultiZap, oge diitung basa di tray. Ctrl+Shift+L langsung "
 "ngonci."
 
 #: src/ui/settings.rs:1043
@@ -3320,19 +3320,19 @@ msgstr "Telepon asup"
 #: src/app/calls.rs:672
 #, rust-format
 msgid ""
-"{caller} is calling {group}. ZapFast can't join group calls yet: answer on "
+"{caller} is calling {group}. MultiZap can't join group calls yet: answer on "
 "your phone."
 msgstr ""
-"{caller} keur nelepon {group}. ZapFast acan bisa gabung telepon grup: waler "
+"{caller} keur nelepon {group}. MultiZap acan bisa gabung telepon grup: waler "
 "dina HP anjeun."
 
 #: src/app/calls.rs:680
 #, rust-format
 msgid ""
-"{caller} is calling you and others. ZapFast can't join group calls yet: "
+"{caller} is calling you and others. MultiZap can't join group calls yet: "
 "answer on your phone."
 msgstr ""
-"{caller} keur nelepon anjeun jeung nu sejen. ZapFast acan bisa gabung "
+"{caller} keur nelepon anjeun jeung nu sejen. MultiZap acan bisa gabung "
 "telepon grup: waler dina HP anjeun."
 
 #. Translators: {name} is replaced by the author's name, shown as a link.
@@ -3438,12 +3438,12 @@ msgid "Enter a valid international phone number"
 msgstr "Lebetkeun nomer HP internasional nu bener"
 
 #: src/app.rs:1412 src/app.rs:2550 src/app.rs:21042
-msgid "Show or hide ZapFast"
-msgstr "Tampilkeun atawa sumputkeun ZapFast"
+msgid "Show or hide MultiZap"
+msgstr "Tampilkeun atawa sumputkeun MultiZap"
 
 #: src/app.rs:1413 src/app.rs:2552 src/app.rs:21046
-msgid "Lock ZapFast"
-msgstr "Konci ZapFast"
+msgid "Lock MultiZap"
+msgstr "Konci MultiZap"
 
 #: src/app.rs:1415 src/app.rs:2553 src/app.rs:21052 src/ui/keys.rs:1350
 msgid "Quit"
@@ -3540,8 +3540,8 @@ msgstr "Teu bisa make foto ieu."
 
 #: src/app.rs:5457
 #, rust-format
-msgid "ZapFast {} is available"
-msgstr "ZapFast {} geus sadia"
+msgid "MultiZap {} is available"
+msgstr "MultiZap {} geus sadia"
 
 #: src/app.rs:5510 src/app.rs:11456 src/backend/worker.rs:8955
 msgid "This file is no longer on this computer. Download it again."
@@ -3560,8 +3560,8 @@ msgstr ""
 "Menta batur dina grup pikeun nelepon, tuluy waler di dieu."
 
 #: src/app.rs:5524 src/app.rs:8902
-msgid "ZapFast can't join group calls yet: open the link on your phone."
-msgstr "ZapFast acan bisa gabung telepon grup: buka tautanna dina HP anjeun."
+msgid "MultiZap can't join group calls yet: open the link on your phone."
+msgstr "MultiZap acan bisa gabung telepon grup: buka tautanna dina HP anjeun."
 
 #: src/app.rs:5530
 msgid "Connect to WhatsApp to change disappearing messages."
@@ -3596,9 +3596,9 @@ msgid "Could not confirm unarchiving on WhatsApp. Try again"
 msgstr "Teu bisa ngonfirmasi pambatalan arsip di WhatsApp. Cobian deui"
 
 #: src/app.rs:5597
-msgid "WhatsApp updated this chat, but ZapFast could not save the change"
+msgid "WhatsApp updated this chat, but MultiZap could not save the change"
 msgstr ""
-"WhatsApp nganyaran obrolan ieu, tapi ZapFast teu bisa nyimpen parobahanana"
+"WhatsApp nganyaran obrolan ieu, tapi MultiZap teu bisa nyimpen parobahanana"
 
 #: src/app.rs:5685
 msgid "Connecting"
@@ -3617,8 +3617,8 @@ msgid "Unblock this contact to send messages."
 msgstr "Buka blokir kontak ieu pikeun ngirim pesen."
 
 #: src/app.rs:6457
-msgid "Not sent: ZapFast is not connected to WhatsApp."
-msgstr "Teu kakirim: ZapFast teu nyambung ka WhatsApp."
+msgid "Not sent: MultiZap is not connected to WhatsApp."
+msgstr "Teu kakirim: MultiZap teu nyambung ka WhatsApp."
 
 #: src/app.rs:6461
 msgid ""
@@ -3657,16 +3657,16 @@ msgid "This attachment is larger than the 64 MiB automatic download limit"
 msgstr "Lampiran ieu leuwih gede ti wates unduh otomatis 64 MiB"
 
 #: src/app.rs:8679
-msgid "ZapFast could not display this file"
-msgstr "ZapFast teu bisa nampilkeun berkas ieu"
+msgid "MultiZap could not display this file"
+msgstr "MultiZap teu bisa nampilkeun berkas ieu"
 
 #: src/app.rs:8891
 msgid "The folder is unavailable"
 msgstr "Folder teu sadia"
 
 #: src/app.rs:8917
-msgid "This link type cannot be opened from ZapFast"
-msgstr "Jenis tautan ieu teu bisa dibuka tina ZapFast"
+msgid "This link type cannot be opened from MultiZap"
+msgstr "Jenis tautan ieu teu bisa dibuka tina MultiZap"
 
 #: src/app.rs:8942
 msgid "Call link copied"
@@ -3694,8 +3694,8 @@ msgstr "Ngirim GIF…"
 
 #: src/app.rs:10335 src/ui/labels.rs:244
 #, rust-format
-msgid "You have {limit} labels, the most ZapFast keeps."
-msgstr "Anjeun geus boga {limit} label, jumlah maksimal nu disimpen ZapFast."
+msgid "You have {limit} labels, the most MultiZap keeps."
+msgstr "Anjeun geus boga {limit} label, jumlah maksimal nu disimpen MultiZap."
 
 #: src/app.rs:10514
 msgid "No chat open"
@@ -3740,8 +3740,8 @@ msgid "For safety, open this file yourself from its folder"
 msgstr "Pikeun kaamanan, buka sorangan berkas ieu tina folderna"
 
 #: src/app.rs:11725
-msgid "Allow ZapFast in System Settings, under Login Items."
-msgstr "Idinan ZapFast dina Setelan Sistem, dina Item Login."
+msgid "Allow MultiZap in System Settings, under Login Items."
+msgstr "Idinan MultiZap dina Setelan Sistem, dina Item Login."
 
 #: src/app.rs:11734
 #, rust-format
@@ -4246,12 +4246,12 @@ msgid "Keyboard shortcuts (? when not typing)"
 msgstr "Pintasan keyboard (? lamun teu keur ngetik)"
 
 #: src/ui/keys.rs:1345
-msgid "Lock ZapFast (with an app lock password)"
-msgstr "Konci ZapFast (make kecap akses konci aplikasi)"
+msgid "Lock MultiZap (with an app lock password)"
+msgstr "Konci MultiZap (make kecap akses konci aplikasi)"
 
 #: src/ui/keys.rs:1348
-msgid "Close the window (ZapFast remains in the tray)"
-msgstr "Tutup jandela (ZapFast tetep aya dina tray)"
+msgid "Close the window (MultiZap remains in the tray)"
+msgstr "Tutup jandela (MultiZap tetep aya dina tray)"
 
 #: src/privacy.rs:42
 msgctxt "privacy"
@@ -4387,8 +4387,8 @@ msgid "Play motion photo"
 msgstr "Puter foto usik"
 
 #: src/ui/image_preview.rs:783
-msgid "This image could not be displayed in ZapFast."
-msgstr "Gambar ieu teu bisa ditampilkeun di ZapFast."
+msgid "This image could not be displayed in MultiZap."
+msgstr "Gambar ieu teu bisa ditampilkeun di MultiZap."
 
 #: src/ui/image_preview.rs:786
 msgid "Open externally"
@@ -4399,8 +4399,8 @@ msgid "Play or pause the video"
 msgstr "Puter atawa eureunkeun video"
 
 #: src/ui/lock.rs:17
-msgid "ZapFast is locked"
-msgstr "ZapFast dikonci"
+msgid "MultiZap is locked"
+msgstr "MultiZap dikonci"
 
 #: src/ui/lock.rs:23
 msgid "Unlinking this computer…"
@@ -4488,15 +4488,15 @@ msgstr "Pesen langsung jeung grup"
 
 #: src/main.rs:565
 msgid ""
-"ZapFast could not start because the graphics driver does not offer OpenGL "
-"2.1 or newer, which ZapFast needs to draw its window.\n"
+"MultiZap could not start because the graphics driver does not offer OpenGL "
+"2.1 or newer, which MultiZap needs to draw its window.\n"
 "\n"
 "Install the current driver from the maker of the graphics chip (Intel, AMD "
 "or NVIDIA). The Microsoft Basic Display Adapter, some virtual machines and "
 "some remote desktop sessions offer no usable OpenGL."
 msgstr ""
-"ZapFast teu bisa dimimitian sabab driver grafis henteu nyadiakeun OpenGL 2.1 "
-"atawa nu leuwih anyar, nu diperlukeun ku ZapFast pikeun ngagambar "
+"MultiZap teu bisa dimimitian sabab driver grafis henteu nyadiakeun OpenGL 2.1 "
+"atawa nu leuwih anyar, nu diperlukeun ku MultiZap pikeun ngagambar "
 "jandelana.\n"
 "\n"
 "Pasang driver panganyarna ti pabrik chip grafis (Intel, AMD atawa NVIDIA). "
@@ -4504,8 +4504,8 @@ msgstr ""
 "sesi desktop jarak jauh henteu nyadiakeun OpenGL nu bisa dipake."
 
 #: src/main.rs:569
-msgid "ZapFast could not start."
-msgstr "ZapFast teu bisa dimimitian."
+msgid "MultiZap could not start."
+msgstr "MultiZap teu bisa dimimitian."
 
 #: src/main.rs:576
 #, rust-format
@@ -4642,12 +4642,12 @@ msgid "Archive has no parent directory"
 msgstr "Arsip teu boga direktori indung"
 
 #: src/backend/worker.rs:260 src/backend/worker.rs:19689
-msgid "The OS keyring could not open ZapFast's archive key"
-msgstr "Keyring OS teu bisa muka konci arsip ZapFast"
+msgid "The OS keyring could not open MultiZap's archive key"
+msgstr "Keyring OS teu bisa muka konci arsip MultiZap"
 
 #: src/backend/worker.rs:264 src/backend/worker.rs:19692
-msgid "Unlock your OS keyring and restart ZapFast"
-msgstr "Buka konci keyring OS anjeun tuluy mimitian deui ZapFast"
+msgid "Unlock your OS keyring and restart MultiZap"
+msgstr "Buka konci keyring OS anjeun tuluy mimitian deui MultiZap"
 
 #: src/backend/worker.rs:268
 msgid "The archive key in the OS keyring is invalid"
@@ -4837,8 +4837,8 @@ msgid "WhatsApp has temporarily blocked this account ({:?})"
 msgstr "WhatsApp meungpeuk akun ieu samentara ({:?})"
 
 #: src/backend/worker.rs:4946
-msgid "WhatsApp rejected this version of ZapFast. Update the app"
-msgstr "WhatsApp nolak versi ZapFast ieu. Anyaran aplikasina"
+msgid "WhatsApp rejected this version of MultiZap. Update the app"
+msgstr "WhatsApp nolak versi MultiZap ieu. Anyaran aplikasina"
 
 #: src/backend/worker.rs:5322
 msgid "Connect to WhatsApp to change your profile."
@@ -4874,8 +4874,8 @@ msgstr "Teu bisa menta pesen heubeul ti HP anjeun: {error}"
 
 #: src/backend/worker.rs:8073 src/backend/worker.rs:11200
 #: src/backend/worker/channel_publishing.rs:73
-msgid "This conversation is read-only in ZapFast"
-msgstr "Obrolan ieu ngan bisa dibaca dina ZapFast"
+msgid "This conversation is read-only in MultiZap"
+msgstr "Obrolan ieu ngan bisa dibaca dina MultiZap"
 
 #: src/backend/worker.rs:8479
 msgid "Could not confirm the deletion. It will be retried after reconnecting"
@@ -4991,8 +4991,8 @@ msgstr "Teu bisa nganyaran setelan privasi."
 #: src/backend/worker.rs:9435 src/backend/worker.rs:9469
 #: src/backend/worker/calls.rs:267 src/backend/worker/calls.rs:342
 #: src/backend/worker/calls.rs:427 src/calls.rs:1718
-msgid "ZapFast is not connected to WhatsApp"
-msgstr "ZapFast teu nyambung ka WhatsApp"
+msgid "MultiZap is not connected to WhatsApp"
+msgstr "MultiZap teu nyambung ka WhatsApp"
 
 #: src/backend/worker.rs:9594
 #, rust-format
@@ -5016,9 +5016,9 @@ msgid "Could not read this chat's messages. Try again"
 msgstr "Teu bisa maca pesen obrolan ieu. Cobian deui"
 
 #: src/backend/worker.rs:9781
-msgid "The phone cleared this chat, but ZapFast could not clear it here"
+msgid "The phone cleared this chat, but MultiZap could not clear it here"
 msgstr ""
-"HP geus ngabersihan obrolan ieu, tapi ZapFast teu bisa ngabersihanana di dieu"
+"HP geus ngabersihan obrolan ieu, tapi MultiZap teu bisa ngabersihanana di dieu"
 
 #: src/backend/worker.rs:9791
 msgid "The phone did not clear this chat. Try again when connected"
@@ -5196,10 +5196,10 @@ msgstr "Teu bisa nyimpen hapusan nu geus dikonfirmasi pikeun pamulihan lokal"
 
 #: src/backend/worker.rs:12823
 msgid ""
-"WhatsApp accepted the deletion, but ZapFast could not remove its copy. Local "
+"WhatsApp accepted the deletion, but MultiZap could not remove its copy. Local "
 "cleanup is saved for restart or reconnect"
 msgstr ""
-"WhatsApp narima hapusan, tapi ZapFast teu bisa ngahapus salinanana. "
+"WhatsApp narima hapusan, tapi MultiZap teu bisa ngahapus salinanana. "
 "Beberesih lokal disimpen pikeun dilakukeun basa dimimitian deui atawa "
 "nyambung deui"
 
@@ -5350,8 +5350,8 @@ msgid "Text file"
 msgstr "Berkas teks"
 
 #: src/backend/worker/chat_export.rs:233
-msgid "Choose a folder outside ZapFast's application data"
-msgstr "Pilih folder di luar data aplikasi ZapFast"
+msgid "Choose a folder outside MultiZap's application data"
+msgstr "Pilih folder di luar data aplikasi MultiZap"
 
 #: src/backend/worker/device_store.rs:21
 msgid "Device store compatibility task failed"
@@ -5363,10 +5363,10 @@ msgstr "Teu bisa muka panyimpenan alat"
 
 #: src/backend/worker/interactive/replies.rs:254
 msgid ""
-"This option is unavailable in ZapFast. Open the message in WhatsApp Web or "
+"This option is unavailable in MultiZap. Open the message in WhatsApp Web or "
 "on your phone."
 msgstr ""
-"Pilihan ieu teu sadia dina ZapFast. Buka pesen ieu dina WhatsApp Web atawa "
+"Pilihan ieu teu sadia dina MultiZap. Buka pesen ieu dina WhatsApp Web atawa "
 "dina HP anjeun."
 
 #: src/backend/worker/polls.rs:418
@@ -5811,8 +5811,8 @@ msgstr "Ngemuat riwayat obrolan…"
 
 #: src/ui/mod.rs:622
 #, rust-format
-msgid "ZapFast {version} is available"
-msgstr "ZapFast {version} geus sadia"
+msgid "MultiZap {version} is available"
+msgstr "MultiZap {version} geus sadia"
 
 #: src/ui/mod.rs:639
 #, rust-format
@@ -6091,8 +6091,8 @@ msgid "Participant details are not available yet"
 msgstr "Rincian pamilon acan sadia"
 
 #: src/ui/update.rs:25 src/ui/update.rs:38
-msgid "Update ZapFast"
-msgstr "Anyaran ZapFast"
+msgid "Update MultiZap"
+msgstr "Anyaran MultiZap"
 
 #: src/ui/update.rs:49
 msgid "Close update"
@@ -6121,11 +6121,11 @@ msgstr "Siap dipasang"
 
 #: src/ui/update.rs:113
 msgid ""
-"Finish any unsent messages or recordings before restarting. ZapFast will "
+"Finish any unsent messages or recordings before restarting. MultiZap will "
 "briefly disconnect, then reconnect automatically."
 msgstr ""
 "Rengsekeun pesen atawa rekaman nu acan kakirim samemeh ngamimitian deui. "
-"ZapFast bakal pegat sakeudeung, tuluy nyambung deui otomatis."
+"MultiZap bakal pegat sakeudeung, tuluy nyambung deui otomatis."
 
 #: src/ui/update.rs:121
 msgid "Restart to update"

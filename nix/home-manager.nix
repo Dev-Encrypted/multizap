@@ -6,33 +6,33 @@ self:
   ...
 }:
 let
-  cfg = config.programs.zapfast;
+  cfg = config.programs.multizap;
   json = pkgs.formats.json { };
-  # paths.rs: ProjectDirs::from("me", "paolino", "zapfast").
+  # paths.rs: ProjectDirs::from("io.github", "dev-encrypted", "multizap").
   configDir =
     if pkgs.stdenv.hostPlatform.isDarwin then
-      "${config.home.homeDirectory}/Library/Application Support/me.paolino.zapfast"
+      "${config.home.homeDirectory}/Library/Application Support/io.github.dev-encrypted.multizap"
     else
-      "${config.xdg.configHome}/zapfast";
-  declared = json.generate "zapfast-settings.json" cfg.settings;
+      "${config.xdg.configHome}/multizap";
+  declared = json.generate "multizap-settings.json" cfg.settings;
   jq = lib.getExe pkgs.jq;
   readSecret = key: path: ''
     if [[ -r ${lib.escapeShellArg path} ]]; then
-      zapfastSecrets+=(--rawfile ${lib.escapeShellArg key} ${lib.escapeShellArg path})
+      multizapSecrets+=(--rawfile ${lib.escapeShellArg key} ${lib.escapeShellArg path})
     else
-      warnEcho ${lib.escapeShellArg "ZapFast: cannot read ${path}, keeping the current ${key}"}
+      warnEcho ${lib.escapeShellArg "MultiZap: cannot read ${path}, keeping the current ${key}"}
     fi
   '';
 in
 {
-  options.programs.zapfast = {
-    enable = lib.mkEnableOption "ZapFast, a native WhatsApp client";
+  options.programs.multizap = {
+    enable = lib.mkEnableOption "MultiZap, a native WhatsApp client";
 
     package = lib.mkOption {
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      defaultText = lib.literalExpression "zapfast.packages.\${pkgs.stdenv.hostPlatform.system}.default";
-      description = "The ZapFast package to install.";
+      defaultText = lib.literalExpression "multizap.packages.\${pkgs.stdenv.hostPlatform.system}.default";
+      description = "The MultiZap package to install.";
     };
 
     settings = lib.mkOption {
@@ -46,18 +46,18 @@ in
         }
       '';
       description = ''
-        Keys merged into ZapFast's `settings.json` on every activation. Keys
+        Keys merged into MultiZap's `settings.json` on every activation. Keys
         left out keep whatever the app last saved, so window geometry, recent
         emoji and the lock verifiers survive. A key declared here is reset on
         the next activation if it is changed in the app. Per-account preferences
         such as read receipts live in each account's own file and cannot be
-        declared here. Restart ZapFast after
+        declared here. Restart MultiZap after
         activation: it reads the file at start, and its next save writes back
         the values it holds in memory.
 
         Values are copied to the Nix store, which every local user can read.
         Give secrets, such as proxy credentials or `giphy_key`, through
-        {option}`programs.zapfast.secretFiles` instead.
+        {option}`programs.multizap.secretFiles` instead.
       '';
     };
 
@@ -66,7 +66,7 @@ in
       default = { };
       example = lib.literalExpression ''
         {
-          proxy = config.sops.secrets.zapfast-proxy.path;
+          proxy = config.sops.secrets.multizap-proxy.path;
         }
       '';
       description = ''
@@ -85,7 +85,7 @@ in
     assertions = [
       {
         assertion = builtins.all (key: !(cfg.settings ? ${key})) (builtins.attrNames cfg.secretFiles);
-        message = "programs.zapfast: a key cannot be in both settings and secretFiles.";
+        message = "programs.multizap: a key cannot be in both settings and secretFiles.";
       }
     ];
 
@@ -93,36 +93,36 @@ in
 
     # settings.json cannot be a store symlink: the app replaces it whole on
     # every change and keeps its own state in it.
-    home.activation.zapfastSettings = lib.mkIf (cfg.settings != { } || cfg.secretFiles != { }) (
+    home.activation.multizapSettings = lib.mkIf (cfg.settings != { } || cfg.secretFiles != { }) (
       lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        zapfastDir=${lib.escapeShellArg configDir}
-        zapfastFile="$zapfastDir/settings.json"
-        run mkdir -p -m 700 "$zapfastDir"
-        if [[ ! -e "$zapfastFile" ]]; then
+        multizapDir=${lib.escapeShellArg configDir}
+        multizapFile="$multizapDir/settings.json"
+        run mkdir -p -m 700 "$multizapDir"
+        if [[ ! -e "$multizapFile" ]]; then
           # A file without a version is migrated as one from older releases,
           # which would replace an explicit beige or black wallpaper.
-          zapfastBase='{"version":1}'
-        elif zapfastBase=$(${jq} -ce objects "$zapfastFile" 2>/dev/null); then
+          multizapBase='{"version":1}'
+        elif multizapBase=$(${jq} -ce objects "$multizapFile" 2>/dev/null); then
           :
         else
-          warnEcho "ZapFast: $zapfastFile is not a JSON object, leaving it unchanged"
-          zapfastBase=
+          warnEcho "MultiZap: $multizapFile is not a JSON object, leaving it unchanged"
+          multizapBase=
         fi
-        if [[ -z "$zapfastBase" ]]; then
+        if [[ -z "$multizapBase" ]]; then
           :
         elif [[ -v DRY_RUN ]]; then
-          echo "Would merge ${declared} into $zapfastFile"
+          echo "Would merge ${declared} into $multizapFile"
         else
-          zapfastSecrets=()
+          multizapSecrets=()
           ${lib.concatStrings (lib.mapAttrsToList readSecret cfg.secretFiles)}
-          zapfastTmp=$(mktemp "$zapfastDir/.settings.json.XXXXXX")
-          ${jq} --slurpfile __zapfastDeclared ${declared} "''${zapfastSecrets[@]}" \
-            '. * $__zapfastDeclared[0] * ($ARGS.named | del(.__zapfastDeclared) | map_values(rtrimstr("\n")))' \
-            <<< "$zapfastBase" > "$zapfastTmp"
-          chmod 600 "$zapfastTmp"
-          mv "$zapfastTmp" "$zapfastFile"
+          multizapTmp=$(mktemp "$multizapDir/.settings.json.XXXXXX")
+          ${jq} --slurpfile __multizapDeclared ${declared} "''${multizapSecrets[@]}" \
+            '. * $__multizapDeclared[0] * ($ARGS.named | del(.__multizapDeclared) | map_values(rtrimstr("\n")))' \
+            <<< "$multizapBase" > "$multizapTmp"
+          chmod 600 "$multizapTmp"
+          mv "$multizapTmp" "$multizapFile"
         fi
-        unset zapfastDir zapfastFile zapfastBase zapfastSecrets zapfastTmp
+        unset multizapDir multizapFile multizapBase multizapSecrets multizapTmp
       ''
     );
   };

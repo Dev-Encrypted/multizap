@@ -38,13 +38,13 @@ const MESSAGES_WIDTH_SHARE: f32 = 0.65;
 const WHATSAPP_WIDTH_SHARE: f32 = 0.72;
 /// The transcript's side margin in the Messages style: Messages' 11 points
 /// (`CKUIBehaviorMac.minTranscriptMarginInsets`) plus the 5 points beside
-/// each balloon's body that its tail curls into, at ZapFast's text size.
+/// each balloon's body that its tail curls into, at MultiZap's text size.
 const MESSAGES_SIDE_MARGIN: i8 = 17;
-/// The transcript's side margin in ZapFast's style.
+/// The transcript's side margin in MultiZap's style.
 const WHATSAPP_SIDE_MARGIN: i8 = 18;
 /// Room around a Messages bubble's contents: Messages' 12 points beside its
 /// text and 7 above and below (`CKUIBehaviorMac.textBalloonPillContentInsets`)
-/// at ZapFast's text size, 13.4 and 7.8, rounded.
+/// at MultiZap's text size, 13.4 and 7.8, rounded.
 const MESSAGES_BUBBLE_MARGIN: Margin = Margin {
     left: 13,
     right: 13,
@@ -291,7 +291,7 @@ fn empty(app: &mut App, ui: &mut egui::Ui) {
     ui.painter().text(
         center,
         Align2::CENTER_CENTER,
-        "ZapFast",
+        "MultiZap",
         theme::bold(24.0),
         palette.text,
     );
@@ -393,7 +393,7 @@ fn caption_gap(room: f32) -> f32 {
 
 /// The space between two of a vibrant header's buttons, beyond their glass.
 const BUTTON_GAP: f32 = 10.0;
-/// What the chat header needs beside the caption buttons ZapFast draws: its
+/// What the chat header needs beside the caption buttons MultiZap draws: its
 /// most buttons (Back, two calls, Search and More), the avatar, and a name.
 const HEADER_MIN_CONTENT: f32 = 320.0;
 
@@ -442,7 +442,7 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
             if theme::chrome_in_headers(ui.ctx()) {
                 super::titlebar_drag(ui, ui.max_rect());
             }
-            // The caption buttons ZapFast draws over a corner the header
+            // The caption buttons MultiZap draws over a corner the header
             // reaches: beside its own buttons, or above them when narrow.
             let room = super::caption_room(ui.ctx(), ui.max_rect(), HEADER_MIN_CONTENT);
             ui.add_space(room.top);
@@ -1597,7 +1597,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                             } else {
                                 crate::i18n::gettext(
                                     app.locale,
-                                    "Channels are read-only in ZapFast",
+                                    "Channels are read-only in MultiZap",
                                 )
                             }
                             .as_ref(),
@@ -3835,7 +3835,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                 let first_in_run = new_day
                                     || previous.is_none_or(|previous| !same_run(previous, message));
                                 // The sender's picture: beside the first message of a
-                                // run in ZapFast's style, beside the last in Messages.
+                                // run in MultiZap's style, beside the last in Messages.
                                 let show_avatar = if palette.bubbles == theme::BubbleStyle::Messages
                                 {
                                     shows_sender_pictures(chat)
@@ -3845,7 +3845,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                     show_sender
                                 };
                                 // Only Messages draws a tail, curled under a run's
-                                // last bubble; ZapFast's own bubbles have none.
+                                // last bubble; MultiZap's own bubbles have none.
                                 let tailed = palette.bubbles == theme::BubbleStyle::Messages
                                     && last_bubble_of_run(&palette, &conversation.messages, index);
                                 if first_in_run && !new_day && previous.is_some() {
@@ -5142,7 +5142,7 @@ struct RunPlace {
 }
 
 /// The message the unread divider sits before: the `count`-th incoming row
-/// from the end. Rows ZapFast filed for itself (a call entry, a timer notice)
+/// from the end. Rows MultiZap filed for itself (a call entry, a timer notice)
 /// are never counted as unread, so counting one here would put the divider on
 /// the wrong row.
 fn unread_divider_message(messages: &[Message], count: u32) -> Option<&Message> {
@@ -5369,7 +5369,7 @@ impl SelectionLeash {
 
 impl egui::plugin::Plugin for SelectionLeash {
     fn debug_name(&self) -> &'static str {
-        "zapfast-selection-leash"
+        "multizap-selection-leash"
     }
 
     fn input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
@@ -7093,7 +7093,7 @@ fn footer_over_picture(
         );
         let hint = crate::i18n::gettext(
             view.locale,
-            "This message could not be sent, and ZapFast will not retry it. Send it again yourself.",
+            "This message could not be sent, and MultiZap will not retry it. Send it again yourself.",
         );
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, hint.as_ref()));
         response.on_hover_text(hint);
@@ -7286,7 +7286,7 @@ fn footer(
         );
         let hint = crate::i18n::gettext(
             view.locale,
-            "This message could not be sent, and ZapFast will not retry it. Send it again yourself.",
+            "This message could not be sent, and MultiZap will not retry it. Send it again yourself.",
         );
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, hint.as_ref()));
         response.on_hover_text(hint);
@@ -8113,7 +8113,7 @@ fn context_menu(
     }
     let age = view.now - message.timestamp;
     // A channel post is edited and deleted through the channel's own
-    // protocol, which ZapFast does not speak.
+    // protocol, which MultiZap does not speak.
     let channel = view.chat.is_channel();
     let can_edit = !channel
         && message.from_me
@@ -11271,7 +11271,7 @@ fn video(
 ) -> f32 {
     use crate::video::State;
     let palette = view.palette;
-    // A video sent before ZapFast made thumbnails has none; its file is
+    // A video sent before MultiZap made thumbnails has none; its file is
     // here, so its first frame stands in. Without either, it is a file card.
     let thumbnail = message.thumbnail.as_deref();
     if thumbnail.is_none() && media.path.is_none() {
@@ -13240,11 +13240,11 @@ END:VCARD"
         let rows = vec![
             incoming("old", Content::text("old")),
             incoming(
-                "zapfast-timer-1",
+                "multizap-timer-1",
                 Content::DisappearingTimer { seconds: 86_400 },
             ),
             incoming(
-                "zapfast-call-1",
+                "multizap-call-1",
                 Content::Call {
                     video: false,
                     status: crate::model::CallStatus::Missed,
@@ -14769,7 +14769,7 @@ mod reaction_tests {
     /// Messages draws a photo alone in its message without a bubble, with
     /// a bubble's corners; anything else in the message keeps the bubble.
     /// A quote on your own Messages balloon is white on its blue, in both
-    /// appearances; on others' balloons and in ZapFast's style it keeps the
+    /// appearances; on others' balloons and in MultiZap's style it keeps the
     /// quoted sender's colour.
     #[test]
     fn quotes_on_own_messages_balloons_are_white() {
@@ -14815,7 +14815,7 @@ mod reaction_tests {
             f32::from(widgets::MESSAGES_BUBBLE_RADIUS)
         );
         assert!(bare_picture(&Palette::messages_light(), &photo(None)));
-        // ZapFast's bubbles keep their frame around every picture.
+        // MultiZap's bubbles keep their frame around every picture.
         assert!(!bare_picture(&Palette::dark(), &photo(None)));
         assert_eq!(picture_radius(&Palette::dark(), &photo(None)), 6.0);
         // A caption, a quote or the forwarded label keep the bubble.
@@ -15020,7 +15020,7 @@ mod reaction_tests {
 
     #[test]
     fn every_message_menu_label_can_be_translated() {
-        const TEMPLATE: &str = include_str!("../../assets/i18n/zapfast.pot");
+        const TEMPLATE: &str = include_str!("../../assets/i18n/multizap.pot");
         // Line by line: a Windows checkout may end the template's lines in CRLF.
         let translatable = |text: &str| {
             let msgid = format!("msgid \"{text}\"");

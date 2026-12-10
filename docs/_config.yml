@@ -1,12 +1,12 @@
-title: ZapFast
-zapfast_version: "0.22.0"
-release_asset_prefix: zapfast
-release_app_name: ZapFast
+title: MultiZap
+multizap_version: "0.22.0"
+release_asset_prefix: multizap
+release_app_name: MultiZap
 description: A fast, lightweight WhatsApp app for Linux, macOS, and Windows.
 lang: en-US
 timezone: Europe/Berlin
-url: https://zapfast.rocks
-baseurl: ""
+url: https://dev-encrypted.github.io
+baseurl: "/multizap"
 logo: /assets/images/logo.svg
 image: /screenshot.png
 
@@ -54,31 +54,31 @@ jekyll_vitepress:
     page_type: TechArticle
     image:
       path: /screenshot.png
-      alt: ZapFast showing a chat with a photo, a voice message, a quoted reply, and a link preview
+      alt: MultiZap showing a chat with a photo, a voice message, a quoted reply, and a link preview
     publisher:
       type: Person
-      name: Carmine Paolino
-      url: https://paolino.me
+      name: Dev-Encrypted
+      url: https://github.com/Dev-Encrypted
       same_as:
-        - https://github.com/crmne/zapfast
+        - https://github.com/Dev-Encrypted/multizap
   llms:
-    title: ZapFast
+    title: MultiZap
     description: >-
-      Documentation for ZapFast, a native WhatsApp client for chats, voice
+      Documentation for MultiZap, a native WhatsApp client for chats, voice
       messages, attachments, and notifications on Linux, macOS, and Windows.
     full: true
     details: >-
       Covers installation, phone linking, everyday use, settings, and the
       WhatsApp connection. Source is on
-      [GitHub](https://github.com/crmne/zapfast).
+      [GitHub](https://github.com/Dev-Encrypted/multizap).
   nav_cta:
     text: Get started
     url: /getting-started/
   branding:
-    site_title: ZapFast
+    site_title: MultiZap
     logo:
       default: /assets/images/logo.svg
-      alt: ZapFast
+      alt: MultiZap
   syntax:
     light_theme: github
     dark_theme: github.dark
@@ -86,9 +86,12 @@ jekyll_vitepress:
     enabled: true
     show_on_docs: false
     message: >-
-      Brought to you by <a href="https://paolino.me" target="_blank" rel="noreferrer">Carmine Paolino</a>, maker of
+      MultiZap is a fork of <a href="https://github.com/crmne/zapfast" target="_blank" rel="noreferrer">ZapFast</a>
+      by Carmine Paolino, released under the MIT license.
     copyright: >-
-      <span class="footer-brand-links"><a href="https://chatwithwork.com" class="footer-chatwithwork-link" target="_blank" rel="noreferrer"><img class="footer-chatwithwork-logo theme-image light" src="https://chatwithwork.com/logotype.svg" alt="Chat with Work"><img class="footer-chatwithwork-logo theme-image dark" src="https://chatwithwork.com/logotype-dark.svg" alt="Chat with Work"></a><a href="https://rubyllm.com" class="footer-rubyllm-link" target="_blank" rel="noreferrer"><img class="footer-rubyllm-logo theme-image light" src="https://rubyllm.com/assets/images/logotype.svg" alt="RubyLLM"><img class="footer-rubyllm-logo theme-image dark" src="https://rubyllm.com/assets/images/logotype_dark.svg" alt="RubyLLM"></a><a href="https://paolino.me/projects" target="_blank" rel="noreferrer" aria-label="More projects by Carmine Paolino">and more</a></span><br><span class="footer-built-with">Docs built with <a href="https://jekyll-vitepress.dev" target="_blank" rel="noreferrer">Jekyll VitePress</a>. ZapFast is an independent project, not affiliated with or endorsed by WhatsApp LLC or Meta. WhatsApp is a trademark of WhatsApp LLC.</span>
+      Docs built with <a href="https://jekyll-vitepress.dev" target="_blank" rel="noreferrer">Jekyll VitePress</a>.
+      MultiZap is an independent project, not affiliated with or endorsed by WhatsApp LLC or Meta.
+      WhatsApp is a trademark of WhatsApp LLC.
   doc_footer:
     enabled: true
     previous_label: Previous page
@@ -99,11 +102,11 @@ jekyll_vitepress:
     format: "%Y-%m-%d %H:%M"
   edit_link:
     enabled: true
-    pattern: "https://github.com/crmne/zapfast/edit/main/docs/:path"
+    pattern: "https://github.com/Dev-Encrypted/multizap/edit/main/docs/:path"
     text: Edit this page on GitHub
   github_star:
     enabled: true
-    repository: crmne/zapfast
+    repository: Dev-Encrypted/multizap
     text: Star
     show_count: true
   github_sponsor:

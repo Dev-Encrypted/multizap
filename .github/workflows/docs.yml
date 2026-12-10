@@ -1,18 +1,12 @@
 name: Docs
 
-# The stable site at / is built from the newest release tag and /next/
-# from main (jekyll_vitepress.versions in docs/_config.yml), so a release
-# tag deploys too. Path filters do not apply to tag pushes.
+# The site deploys to GitHub Pages. Run it by hand once Pages is enabled for
+# this repository (Settings, Pages, Source: GitHub Actions); a push has no
+# Pages to deploy to before that and would only fail. After that, restore the
+# `push` (main and `v*` tags) and `release` triggers ZapFast uses, so the stable
+# site at / is built from the newest release tag and /next/ from main
+# (jekyll_vitepress.versions in docs/_config.yml).
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
-    paths:
-      - docs/**
-      - .github/workflows/docs.yml
-      - .github/scripts/indexnow.rb
-  release:
-    types: [published]
   workflow_call:
   workflow_dispatch:
 

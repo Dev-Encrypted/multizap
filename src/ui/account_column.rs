@@ -34,7 +34,7 @@ const INSET: f32 = 8.0;
 const BAR: f32 = 3.0;
 /// Height of Add account at the column's foot.
 const FOOT_ROW: f32 = 40.0;
-/// What the header needs beside the caption buttons ZapFast draws: the title
+/// What the header needs beside the caption buttons MultiZap draws: the title
 /// and Hide accounts.
 const HEADER_MIN_CONTENT: f32 = 120.0;
 /// The label colours' green (`labels::PRESET_COLORS`), for a connected
@@ -227,7 +227,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// The title and Hide accounts, on the row the headers beside it have
-/// theirs, clear of the traffic lights or the caption buttons ZapFast draws
+/// theirs, clear of the traffic lights or the caption buttons MultiZap draws
 /// over the corner. It drags the window.
 fn header(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;

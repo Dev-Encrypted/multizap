@@ -52,7 +52,7 @@ pub fn destination_id(destination: Destination) -> egui::Id {
 /// How far the macOS traffic lights reach past the rail: what a header
 /// beside the rail leaves free at its left. Zero elsewhere, in full screen,
 /// and beside the column of accounts, whose header holds them. The caption
-/// buttons ZapFast draws on the left (GNOME) are not counted here: headers
+/// buttons MultiZap draws on the left (GNOME) are not counted here: headers
 /// measure their room from `ui::caption_room`.
 pub fn lights_overhang(ctx: &egui::Context) -> f32 {
     if !theme::macos_chrome(ctx) {
@@ -208,7 +208,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         } else if theme::traffic_light_inset(ui.ctx())
             > ui.max_rect().left() - ui.ctx().content_rect().left()
         {
-            // The traffic lights, or the caption buttons ZapFast draws where
+            // The traffic lights, or the caption buttons MultiZap draws where
             // the desktop puts them on the left (GNOME's round ones end 42
             // points down), take the rail's top; it starts under them. Beside
             // the column of accounts they are over its header instead.

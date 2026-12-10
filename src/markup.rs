@@ -116,7 +116,7 @@ const CACHE_ENTRIES: usize = 2048;
 fn cache(ctx: &egui::Context) -> Arc<std::sync::Mutex<Cache>> {
     ctx.data_mut(|data| {
         data.get_temp_mut_or_default::<Arc<std::sync::Mutex<Cache>>>(egui::Id::unique(
-            "zapfast-markup-cache",
+            "multizap-markup-cache",
         ))
         .clone()
     })

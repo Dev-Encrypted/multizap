@@ -4,7 +4,7 @@
 //! address DNS returns. On a dual-stack network whose IPv6 has a route but no
 //! path past the gateway, that address never answers, and every reconnect
 //! makes the same choice, so the link stays down while IPv4 works
-//! (crmne/zapfast#212). The factory here resolves the host itself on each dial
+//! (Dev-Encrypted/multizap#212). The factory here resolves the host itself on each dial
 //! and races what it gets, one address every [`HEAD_START`], so a family that
 //! does not answer loses to one that does.
 //!
@@ -171,7 +171,7 @@ where
             // any more, and `next_start` stays in the past: sleeping until it
             // would return at once on every pass and spin a core until the
             // last attempt gives up, which an unplugged network makes the
-            // system's connect timeout, minutes away (crmne/zapfast#1331).
+            // system's connect timeout, minutes away (Dev-Encrypted/multizap#1331).
             _ = tokio::time::sleep_until(next_start), if !exhausted => {}
         }
     }

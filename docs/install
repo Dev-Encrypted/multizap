@@ -1,28 +1,28 @@
 #!/bin/sh
-# Install ZapFast from its signed package repository, so it updates with
+# Install MultiZap from its signed package repository, so it updates with
 # the rest of your system.
 #
-#   curl -fsSL https://zapfast.rocks/install | sh
-#   curl -fsSL https://zapfast.rocks/install | sh -s -- --dry-run   # print the commands, run none
+#   curl -fsSL https://dev-encrypted.github.io/multizap/install | sh
+#   curl -fsSL https://dev-encrypted.github.io/multizap/install | sh -s -- --dry-run   # print the commands, run none
 #
 # Linux: adds the signed "plenty" package repository at pkgs.plenty.is to
 # apt (Debian, Ubuntu and their derivatives), dnf (Fedora, RHEL and its
 # rebuilds), zypper (openSUSE) or pacman (Arch, Manjaro, Omarchy), and
-# installs the zapfast package. Other distributions get a refusal that
-# points at https://zapfast.rocks/download/.
+# installs the multizap package. Other distributions get a refusal that
+# points at https://dev-encrypted.github.io/multizap/download/.
 #
-# macOS: brew install --cask crmne/tap/zapfast where Homebrew is, else a
+# macOS: brew install --cask Dev-Encrypted/tap/multizap where Homebrew is, else a
 # pointer to the .dmg.
 #
-# Windows: the installer (.msi) from https://zapfast.rocks/download/.
+# Windows: the installer (.msi) from https://dev-encrypted.github.io/multizap/download/.
 #
 # Options, passed after sh -s --:
 #   --dry-run            print the commands it would run, and run none
 #
-# For tests: ZAPFAST_PKGS_URL is another package repository, signed by the
-# same key; ZAPFAST_OS_RELEASE reads another os-release file.
+# For tests: MULTIZAP_PKGS_URL is another package repository, signed by the
+# same key; MULTIZAP_OS_RELEASE reads another os-release file.
 #
-# This file is served as it is at https://zapfast.rocks/install. It is
+# This file is served as it is at https://dev-encrypted.github.io/multizap/install. It is
 # based on Takt's installer (https://takt.now/install), which uses the same
 # repository and key.
 #
@@ -33,16 +33,16 @@ set -eu
 
 # The package repository, shared by Plenty's apps: one prefix for each
 # package manager under it, and the fingerprint of the key that signs it.
-PKGS_URL="${ZAPFAST_PKGS_URL:-https://pkgs.plenty.is}"
+PKGS_URL="${MULTIZAP_PKGS_URL:-https://pkgs.plenty.is}"
 APT_PREFIX=apt
 RPM_PREFIX=rpm
 ARCH_PREFIX=arch
 REPO_NAME=plenty
-PACKAGE=zapfast
+PACKAGE=multizap
 KEY_FINGERPRINT=B0B95BF2B3E883399AD408210F7B5D50F63E25E8
 
-DOWNLOAD=https://zapfast.rocks/download/
-ISSUES=https://github.com/crmne/zapfast/issues
+DOWNLOAD=https://dev-encrypted.github.io/multizap/download/
+ISSUES=https://github.com/Dev-Encrypted/multizap/issues
 
 # paint wraps text in an SGR colour when stdout is a terminal and NO_COLOR
 # isn't set.
@@ -52,7 +52,7 @@ paint() {
 say() { printf '%s\n' "$*"; }
 ok() { say "$(paint 32 ✓) $*"; }
 die() {
-  say "$(paint 31 "zapfast install: $1")" >&2
+  say "$(paint 31 "multizap install: $1")" >&2
   shift
   for line in "$@"; do say "$line" >&2; done
   exit 1
@@ -100,7 +100,7 @@ check_key() {
   fprs=$(gpg --homedir "$WORK/gnupg" --batch --show-keys --with-colons "$1" 2>/dev/null |
     sed -n '/^pub:/{n;s/^fpr:\{9\}\([^:]*\):.*/\1/p;}')
   if [ "$fprs" != "$KEY_FINGERPRINT" ]; then
-    die "the signing key at $2 isn't the one ZapFast expects." \
+    die "the signing key at $2 isn't the one MultiZap expects." \
       "Expected $KEY_FINGERPRINT, got ${fprs:-no key}. Nothing was trusted or installed." \
       "Report it at $ISSUES."
   fi
@@ -121,10 +121,10 @@ added() {
   [ -n "$DRY_RUN" ] || ok "Added $PKGS_URL, its signing key checked ($(printf %s "$KEY_FINGERPRINT" | cut -c1-4)...$(printf %s "$KEY_FINGERPRINT" | cut -c37-40))"
 }
 
-# os_release reads /etc/os-release (or ZAPFAST_OS_RELEASE) into ID, ID_LIKE
+# os_release reads /etc/os-release (or MULTIZAP_OS_RELEASE) into ID, ID_LIKE
 # and PRETTY_NAME, without running it.
 os_release() {
-  file="${ZAPFAST_OS_RELEASE:-/etc/os-release}"
+  file="${MULTIZAP_OS_RELEASE:-/etc/os-release}"
   [ -f "$file" ] || file=/usr/lib/os-release
   ID="" ID_LIKE="" PRETTY_NAME=""
   [ -f "$file" ] || return 0
@@ -184,7 +184,7 @@ install_dnf() {
   if [ -z "$DRY_RUN" ]; then
     fetch "$repo_url" "$WORK/$REPO_NAME.repo" || die "couldn't download $repo_url." "Nothing was installed. Try again in a moment."
     grep -q '^repo_gpgcheck *= *1' "$WORK/$REPO_NAME.repo" ||
-      die "$repo_url doesn't check the repository's signature (repo_gpgcheck=1), so ZapFast won't add it. Nothing was installed." \
+      die "$repo_url doesn't check the repository's signature (repo_gpgcheck=1), so MultiZap won't add it. Nothing was installed." \
         "Report it at $ISSUES."
   fi
   # dnf trusts only the key checked here, from a local file, never one it
@@ -234,7 +234,7 @@ install_pacman() {
   added
   if on_omarchy; then
     # Only the repository's own list is refreshed: omarchy update upgrades
-    # the rest, and keeps ZapFast up to date from now on.
+    # the rest, and keeps MultiZap up to date from now on.
     only="$WORK/pacman-$REPO_NAME.conf"
     [ -n "$DRY_RUN" ] || {
       pacman-conf | awk '/^\[/ { keep = ($0 == "[options]") } keep' >"$only"
@@ -251,7 +251,7 @@ install_pacman() {
 # need_root stops the installer where it needs root and can't get it.
 need_root() {
   [ -n "$SUDO" ] || [ "$(id -u)" = 0 ] || [ -n "$DRY_RUN" ] ||
-    die "installing ZapFast needs root: run the installer as root, or install sudo."
+    die "installing MultiZap needs root: run the installer as root, or install sudo."
 }
 
 install_linux() {
@@ -265,28 +265,28 @@ install_linux() {
   tool=$PM
   [ "$PM" = apt ] && tool=apt-get
   [ -n "$DRY_RUN" ] || command -v "$tool" >/dev/null 2>&1 ||
-    die "ZapFast installs with $tool on ${PRETTY_NAME:-$ID}, and $tool isn't here, so nothing was installed." \
+    die "MultiZap installs with $tool on ${PRETTY_NAME:-$ID}, and $tool isn't here, so nothing was installed." \
       "Other ways to install are at $DOWNLOAD"
   need_root
-  say "Installing ZapFast on ${PRETTY_NAME:-$ID}, with $PM"
+  say "Installing MultiZap on ${PRETTY_NAME:-$ID}, with $PM"
   case "$PM" in
     apt) install_apt ;;
     dnf) install_dnf ;;
     pacman) install_pacman ;;
     zypper) install_zypper ;;
   esac
-  [ -n "$DRY_RUN" ] || ok "ZapFast installed; it updates with the rest of the system. Open it from your launcher, or run zapfast."
+  [ -n "$DRY_RUN" ] || ok "MultiZap installed; it updates with the rest of the system. Open it from your launcher, or run multizap."
 }
 
 install_darwin() {
   if command -v brew >/dev/null 2>&1; then
-    say "Installing ZapFast on macOS, with Homebrew"
-    quiet brew install --cask crmne/tap/zapfast
-    [ -n "$DRY_RUN" ] || ok "ZapFast installed in Applications with Homebrew; brew upgrade keeps it up to date."
+    say "Installing MultiZap on macOS, with Homebrew"
+    quiet brew install --cask Dev-Encrypted/tap/multizap
+    [ -n "$DRY_RUN" ] || ok "MultiZap installed in Applications with Homebrew; brew upgrade keeps it up to date."
     return 0
   fi
   die "Homebrew isn't installed, so nothing was installed." \
-    "Download ZapFast for Mac (Apple Silicon and Intel, a .dmg) from $DOWNLOAD#macos, open it and drag ZapFast to Applications."
+    "Download MultiZap for Mac (Apple Silicon and Intel, a .dmg) from $DOWNLOAD#macos, open it and drag MultiZap to Applications."
 }
 
 main() {
@@ -294,7 +294,7 @@ DRY_RUN=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1; shift ;;
-    *) echo "zapfast install: unknown argument $1 (--dry-run)" >&2; exit 2 ;;
+    *) echo "multizap install: unknown argument $1 (--dry-run)" >&2; exit 2 ;;
   esac
 done
 COLOR=""
@@ -304,13 +304,13 @@ case "$(uname -s)" in
   Linux) OS=linux ;;
   Darwin) OS=darwin ;;
   MINGW* | MSYS* | CYGWIN*)
-    say "On Windows, install ZapFast with its installer (.msi) from $DOWNLOAD#windows"
+    say "On Windows, install MultiZap with its installer (.msi) from $DOWNLOAD#windows"
     exit 1 ;;
-  *) die "ZapFast runs on Linux, macOS and Windows, not $(uname -s)." ;;
+  *) die "MultiZap runs on Linux, macOS and Windows, not $(uname -s)." ;;
 esac
 case "$(uname -m)" in
   x86_64 | amd64 | arm64 | aarch64) ;;
-  *) die "ZapFast runs on x86_64 and arm64, not $(uname -m)." ;;
+  *) die "MultiZap runs on x86_64 and arm64, not $(uname -m)." ;;
 esac
 
 SUDO=""
@@ -318,7 +318,7 @@ if [ "$(id -u)" != 0 ] && { command -v sudo >/dev/null 2>&1 || [ -n "$DRY_RUN" ]
   SUDO=sudo
 fi
 command -v curl >/dev/null 2>&1 || die "the installer needs curl, which isn't installed."
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/zapfast-install.XXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/multizap-install.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
 if [ "$OS" = linux ]; then

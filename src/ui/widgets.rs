@@ -1153,16 +1153,19 @@ pub fn search_field(
 /// Switch that shows its state by shape as well as colour: off is an
 /// outlined track with a small grey knob, on a filled track with a larger
 /// white knob carrying a check (WCAG 1.4.1).
-/// fastframe-ui's toggle, which the look draws as ZapFast's switch.
+/// fastframe-ui's toggle, which the look draws as MultiZap's switch.
 pub fn switch(ui: &mut Ui, on: &mut bool) -> egui::Response {
     ui.add(fastframe_ui::Toggle::without_label(on).style(&fastframe_ui::toggle_styles::Switch))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The author's website, linked from the credit line.
-pub const AUTHOR_URL: &str = "https://paolino.me";
+/// MultiZap's maintainer, linked from the credit line.
+pub const AUTHOR_URL: &str = "https://github.com/Dev-Encrypted";
 
-/// "Built with love by Carmine Paolino", with the name linking to
+/// ZapFast, the MIT-licensed project MultiZap is a fork of.
+pub const UPSTREAM_URL: &str = "https://github.com/crmne/zapfast";
+
+/// "Built with love by Dev-Encrypted", with the name linking to
 /// [`AUTHOR_URL`]. Returns whether the name was clicked.
 pub fn credit(ui: &mut Ui, palette: &Palette, locale: crate::i18n::Locale) -> bool {
     // Translators: {name} is replaced by the author's name, shown as a link.
@@ -1173,7 +1176,7 @@ pub fn credit(ui: &mut Ui, palette: &Palette, locale: crate::i18n::Locale) -> bo
         ui.spacing_mut().item_spacing.x = 0.0;
         theme::text(ui, "\u{2665}  ", theme::regular(13.0), palette.danger);
         theme::text(ui, before, theme::regular(13.0), palette.secondary);
-        clicked = theme::link(ui, "Carmine Paolino", theme::medium(13.0), palette.link)
+        clicked = theme::link(ui, "Dev-Encrypted", theme::medium(13.0), palette.link)
             .on_hover_text(AUTHOR_URL)
             .clicked();
         if !after.is_empty() {
@@ -1451,14 +1454,14 @@ fn shadow_mesh(palette: &Palette, rect: Rect, dark: [bool; 4]) -> egui::Shape {
 
 pub use fastframe_ui::paint::Side;
 
-/// Corner radius of a message bubble: round enough to read as ZapFast's
+/// Corner radius of a message bubble: round enough to read as MultiZap's
 /// own, short of a pill on a one-line message.
 pub const BUBBLE_RADIUS: u8 = 14;
 /// Room left beside your own bubble for the tail the Messages style curls
 /// out past its side.
 pub const TAIL_WIDTH: f32 = 8.0;
 
-/// A message bubble's backdrop. ZapFast's own style draws a rounded body,
+/// A message bubble's backdrop. MultiZap's own style draws a rounded body,
 /// lifted by its soft shadow and a lit top edge, with no tail; the Messages
 /// style draws Apple's balloon, with a tail on `tail`'s side. A handful of
 /// vertices; bubbles off screen are culled before tessellation.
@@ -1508,9 +1511,9 @@ pub fn bubble_shape(
 
 pub use fastframe_ui::paint::{MESSAGES_TEXT_SIZE, messages_balloon};
 
-/// The size of a message's text in ZapFast, every theme alike.
+/// The size of a message's text in MultiZap, every theme alike.
 pub const MESSAGE_TEXT_SIZE: f32 = 14.5;
-/// How much larger than Messages' own a ZapFast balloon is drawn: its
+/// How much larger than Messages' own a MultiZap balloon is drawn: its
 /// geometry keeps Apple's proportions to the text it holds.
 pub const MESSAGES_SCALE: f32 = MESSAGE_TEXT_SIZE / MESSAGES_TEXT_SIZE;
 
@@ -2304,7 +2307,7 @@ mod tests {
         assert!(edge < body, "the edge lies under the fill");
     }
 
-    /// ZapFast's own bubbles keep every corner round and draw no tail,
+    /// MultiZap's own bubbles keep every corner round and draw no tail,
     /// whichever side one is asked for: nothing reaches past the body.
     #[test]
     fn rounded_bubbles_draw_no_tail() {
@@ -2336,7 +2339,7 @@ mod tests {
         }
     }
 
-    /// ZapFast's rounded bubbles are drawn exactly as when the Indigo
+    /// MultiZap's rounded bubbles are drawn exactly as when the Indigo
     /// identity replaced WhatsApp's tailed ones: every shape, point and
     /// colour, asked with and without a tail, in both palettes, hashes to the
     /// value recorded then.
@@ -2552,7 +2555,7 @@ mod tests {
 
     /// The balloon grows with the text it holds: at twice the scale, a body
     /// twice the size has a tail reaching twice as far and four times the
-    /// area. ZapFast's scale is its text size over Messages' 13 points.
+    /// area. MultiZap's scale is its text size over Messages' 13 points.
     #[test]
     fn messages_balloons_scale_with_text_size() {
         assert_eq!(MESSAGES_SCALE, MESSAGE_TEXT_SIZE / MESSAGES_TEXT_SIZE);
@@ -2638,7 +2641,7 @@ mod tests {
 
     /// Your own balloons shade from the palette's colour at the top of the
     /// view to Messages' deeper one at its bottom; others' stay flat, and
-    /// ZapFast's own palettes have no gradient.
+    /// MultiZap's own palettes have no gradient.
     #[test]
     fn messages_own_balloons_shade_down_the_view() {
         for palette in [Palette::messages(), Palette::messages_light()] {
@@ -2670,7 +2673,7 @@ mod tests {
     fn switch_shapes(on: bool) -> (f32, f32) {
         let ctx = egui::Context::default();
         crate::theme::install(&ctx);
-        // The look draws ZapFast's switch; `theme::apply` sets it in the app.
+        // The look draws MultiZap's switch; `theme::apply` sets it in the app.
         crate::ui::look::install(&ctx, &crate::theme::Palette::light());
         let mut value = on;
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {

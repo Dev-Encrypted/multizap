@@ -26,13 +26,13 @@
 //! recognise at all (SVG), is deferred to egui_extras' own GifLoader,
 //! WebPLoader and SvgLoader, which keep rendering those unchanged.
 //! Those three stay as exposed to a pixel bomb of their own kind as before;
-//! ZapFast draws animated GIF/WebP through [`crate::animation`] (already
+//! MultiZap draws animated GIF/WebP through [`crate::animation`] (already
 //! bounded), so in practice only still JPEG/PNG reach this path.
 //!
 //! Decoding within a bound is not the whole of it. The GPU takes no texture
 //! with a side past the limit the backend reports, and egui_glow asserts on a
 //! larger one, which ends the process: a 6400x2160 screenshot picked to send
-//! took ZapFast down on a GPU that takes 4096 (#1087). So nothing decoded here
+//! took MultiZap down on a GPU that takes 4096 (#1087). So nothing decoded here
 //! is uploaded past that side. `BoundedImageLoader` scales its own decodes down
 //! to it on the decode thread; `FittedImageLoader` sits above every loader and
 //! does the same for what the others decode, GIF and WebP among them.
@@ -222,8 +222,8 @@ impl Request {
 }
 
 /// The scheme of a picture decoded at the size it is shown at
-/// ([`scaled_uri`]): `zapfast-scaled://<width>x<height>/<file URI>`.
-const SCALED: &str = "zapfast-scaled://";
+/// ([`scaled_uri`]): `multizap-scaled://<width>x<height>/<file URI>`.
+const SCALED: &str = "multizap-scaled://";
 
 /// Scaled boxes round up to this many pixels a side, so a window resized by a
 /// few points reuses the texture it has.
@@ -376,7 +376,7 @@ impl Decoders {
             // Workers hold the pool weakly, so a test's pool ends with it.
             let decoders = Arc::downgrade(&decoders);
             std::thread::Builder::new()
-                .name(format!("zapfast::bounded_image::decoder-{index}"))
+                .name(format!("multizap::bounded_image::decoder-{index}"))
                 .spawn(move || {
                     let mut scratch = Vec::new();
                     loop {
@@ -787,7 +787,7 @@ impl ImageLoader for FittedImageLoader {
                 self.work.start(
                     ctx,
                     uri,
-                    format!("zapfast::bounded_image::fit({uri:?})"),
+                    format!("multizap::bounded_image::fit({uri:?})"),
                     move || Ok(fit(&image, side)),
                 );
                 return Ok(ImagePoll::Pending { size: None });

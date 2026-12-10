@@ -1,14 +1,14 @@
-# German translation of the ZapFast navigation pilot.
-# Distributed under the same MIT license as ZapFast.
+# German translation of the MultiZap navigation pilot.
+# Distributed under the same MIT license as MultiZap.
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: ZapFast\n"
-"Report-Msgid-Bugs-To: https://github.com/crmne/zapfast/issues/new?"
+"Project-Id-Version: MultiZap\n"
+"Report-Msgid-Bugs-To: https://github.com/Dev-Encrypted/multizap/issues/new?"
 "template=translation.yml\n"
 "POT-Creation-Date: 2026-12-10 16:54+0000\n"
 "PO-Revision-Date: 2026-09-22 00:00-0300\n"
-"Last-Translator: ZapFast contributors\n"
+"Last-Translator: MultiZap contributors\n"
 "Language-Team: German\n"
 "Language: de\n"
 "MIME-Version: 1.0\n"
@@ -23,20 +23,20 @@ msgid "all"
 msgstr "alle"
 
 #: src/macos.rs:54
-msgid "About ZapFast"
-msgstr "Über ZapFast"
+msgid "About MultiZap"
+msgstr "Über MultiZap"
 
 #: src/macos.rs:58
 msgid "Settings…"
 msgstr "Einstellungen…"
 
 #: src/macos.rs:64
-msgid "Hide ZapFast"
-msgstr "ZapFast ausblenden"
+msgid "Hide MultiZap"
+msgstr "MultiZap ausblenden"
 
 #: src/macos.rs:70
-msgid "Quit ZapFast"
-msgstr "ZapFast beenden"
+msgid "Quit MultiZap"
+msgstr "MultiZap beenden"
 
 #: src/macos.rs:74
 msgid "File"
@@ -113,8 +113,8 @@ msgid "Zoom"
 msgstr "Zoomen"
 
 #: src/macos.rs:154
-msgid "Show ZapFast"
-msgstr "ZapFast anzeigen"
+msgid "Show MultiZap"
+msgstr "MultiZap anzeigen"
 
 #: src/macos.rs:158
 msgid "Help"
@@ -125,8 +125,8 @@ msgid "Keyboard Shortcuts"
 msgstr "Tastenkürzel"
 
 #: src/macos.rs:165
-msgid "ZapFast Help"
-msgstr "ZapFast-Hilfe"
+msgid "MultiZap Help"
+msgstr "MultiZap-Hilfe"
 
 #: src/new_group.rs:190 src/ui/new_group.rs:338
 msgid "Enter a name for the group."
@@ -1044,8 +1044,8 @@ msgid "You left this channel"
 msgstr "Du hast diesen Kanal verlassen"
 
 #: src/ui/conversation.rs:1600
-msgid "Channels are read-only in ZapFast"
-msgstr "Kanäle sind in ZapFast schreibgeschützt"
+msgid "Channels are read-only in MultiZap"
+msgstr "Kanäle sind in MultiZap schreibgeschützt"
 
 #: src/ui/conversation.rs:1623
 msgid "You left this group"
@@ -1291,10 +1291,10 @@ msgstr "Nicht gesendet"
 
 #: src/ui/conversation.rs:7096 src/ui/conversation.rs:7289
 msgid ""
-"This message could not be sent, and ZapFast will not retry it. Send it again "
+"This message could not be sent, and MultiZap will not retry it. Send it again "
 "yourself."
 msgstr ""
-"Diese Nachricht konnte nicht gesendet werden, und ZapFast versucht es nicht "
+"Diese Nachricht konnte nicht gesendet werden, und MultiZap versucht es nicht "
 "erneut. Sende sie selbst noch einmal."
 
 #: src/ui/conversation.rs:7158 src/ui/conversation.rs:7640
@@ -1704,18 +1704,18 @@ msgstr "Gesperrte Chats einrichten"
 #: src/ui/dialogs.rs:374
 msgid ""
 "Choose a local code to open the Locked tab. It is separate from your phone's "
-"code. This hides chats in ZapFast, it does not add another encryption layer."
+"code. This hides chats in MultiZap, it does not add another encryption layer."
 msgstr ""
 "Wähle einen lokalen Code, um den Tab „Gesperrt“ zu öffnen. Er ist unabhängig "
-"vom Code deines Telefons. Damit werden Chats in ZapFast versteckt, es wird "
+"vom Code deines Telefons. Damit werden Chats in MultiZap versteckt, es wird "
 "keine zusätzliche Verschlüsselungsebene hinzugefügt."
 
 #: src/ui/dialogs.rs:379
 msgid ""
-"Enter your local ZapFast code. Leaving the Locked tab or closing the window "
+"Enter your local MultiZap code. Leaving the Locked tab or closing the window "
 "locks it again."
 msgstr ""
-"Gib deinen lokalen ZapFast-Code ein. Wenn du den Tab „Gesperrt“ verlässt "
+"Gib deinen lokalen MultiZap-Code ein. Wenn du den Tab „Gesperrt“ verlässt "
 "oder das Fenster schließt, wird er wieder gesperrt."
 
 #: src/ui/dialogs.rs:390
@@ -1756,12 +1756,12 @@ msgstr "Diesen Chat sperren?"
 msgid ""
 "This moves the chat to the Locked tab, hiding it from the normal chat list, "
 "search, unread badges, and notifications. The lock status also syncs to your "
-"phone. Open Locked with a separate local ZapFast code to read it."
+"phone. Open Locked with a separate local MultiZap code to read it."
 msgstr ""
 "Dadurch wird der Chat in den Tab „Gesperrt“ verschoben und in der normalen "
 "Chatliste, der Suche, den Ungelesen-Zählern und den Benachrichtigungen "
 "ausgeblendet. Der Sperrstatus wird auch mit deinem Telefon synchronisiert. "
-"Öffne „Gesperrt“ mit einem separaten lokalen ZapFast-Code, um ihn zu lesen."
+"Öffne „Gesperrt“ mit einem separaten lokalen MultiZap-Code, um ihn zu lesen."
 
 #: src/ui/dialogs.rs:507 src/ui/new_group.rs:164
 msgid "Search contacts"
@@ -1983,15 +1983,15 @@ msgstr "Neu beginnen?"
 
 #: src/ui/dialogs.rs:1517
 msgid ""
-"ZapFast keeps your unreadable archive as a separate file, creates a new one, "
+"MultiZap keeps your unreadable archive as a separate file, creates a new one, "
 "and asks you to link again. Linking again brings back recent history from "
-"your phone. Afterwards, remove the old ZapFast entry under Linked devices on "
+"your phone. Afterwards, remove the old MultiZap entry under Linked devices on "
 "your phone."
 msgstr ""
-"ZapFast bewahrt dein unlesbares Archiv als separate Datei auf, legt ein "
+"MultiZap bewahrt dein unlesbares Archiv als separate Datei auf, legt ein "
 "neues an und bittet dich, erneut zu verknüpfen. Dabei kommt der jüngste "
 "Verlauf von deinem Telefon zurück. Entferne danach auf deinem Telefon den "
-"alten ZapFast-Eintrag unter „Verknüpfte Geräte“."
+"alten MultiZap-Eintrag unter „Verknüpfte Geräte“."
 
 #: src/ui/dialogs.rs:1521
 msgid ""
@@ -2180,10 +2180,10 @@ msgstr "Anruflink erstellen"
 
 #: src/ui/dialogs.rs:1895
 msgid ""
-"Anyone with this link can join the call. ZapFast does not keep it, so copy "
+"Anyone with this link can join the call. MultiZap does not keep it, so copy "
 "it before closing."
 msgstr ""
-"Jeder mit diesem Link kann dem Anruf beitreten. ZapFast speichert ihn nicht, "
+"Jeder mit diesem Link kann dem Anruf beitreten. MultiZap speichert ihn nicht, "
 "also kopiere ihn vor dem Schließen."
 
 #: src/ui/dialogs.rs:1913
@@ -2192,10 +2192,10 @@ msgstr "Anruf beitreten"
 
 #: src/ui/dialogs.rs:1934
 msgid ""
-"Anyone with the link can join the call, on WhatsApp or in ZapFast. Choose "
+"Anyone with the link can join the call, on WhatsApp or in MultiZap. Choose "
 "the kind of call it starts."
 msgstr ""
-"Jeder mit dem Link kann dem Anruf beitreten, in WhatsApp oder in ZapFast. "
+"Jeder mit dem Link kann dem Anruf beitreten, in WhatsApp oder in MultiZap. "
 "Wähle, welche Art von Anruf er startet."
 
 #: src/ui/dialogs.rs:1969
@@ -2379,9 +2379,9 @@ msgstr ""
 
 #: src/ui/settings.rs:368
 msgid ""
-"Custom themes could not be loaded. Run zapfast reload-themes to try again."
+"Custom themes could not be loaded. Run multizap reload-themes to try again."
 msgstr ""
-"Eigene Designs konnten nicht geladen werden. Führe zapfast reload-themes "
+"Eigene Designs konnten nicht geladen werden. Führe multizap reload-themes "
 "aus, um es erneut zu versuchen."
 
 #: src/ui/settings.rs:378
@@ -2442,9 +2442,9 @@ msgstr "Eigene Titelleiste"
 
 #: src/ui/settings.rs:458
 msgid ""
-"Draw ZapFast's own title bar and window buttons instead of the desktop's."
+"Draw MultiZap's own title bar and window buttons instead of the desktop's."
 msgstr ""
-"Eigene Titelleiste und Fensterschaltflächen von ZapFast statt der "
+"Eigene Titelleiste und Fensterschaltflächen von MultiZap statt der "
 "Standardelemente des Desktops zeichnen."
 
 #: src/ui/settings.rs:466
@@ -2582,10 +2582,10 @@ msgstr "Verwalten"
 
 #: src/ui/settings.rs:651
 msgid ""
-"Could not load your account privacy. Trying again when ZapFast reconnects."
+"Could not load your account privacy. Trying again when MultiZap reconnects."
 msgstr ""
 "Die Datenschutzeinstellungen deines Kontos konnten nicht geladen werden. "
-"Neuer Versuch, wenn ZapFast sich wieder verbindet."
+"Neuer Versuch, wenn MultiZap sich wieder verbindet."
 
 #: src/ui/settings.rs:656
 msgid "Connect to WhatsApp to change your account privacy."
@@ -2610,9 +2610,9 @@ msgid "Show in the menu bar"
 msgstr "In der Menüleiste anzeigen"
 
 #: src/ui/settings.rs:712
-msgid "Closing the window keeps ZapFast in the Dock. Quit with Ctrl+Q."
+msgid "Closing the window keeps MultiZap in the Dock. Quit with Ctrl+Q."
 msgstr ""
-"Beim Schließen des Fensters bleibt ZapFast im Dock. Beenden mit Strg+Q."
+"Beim Schließen des Fensters bleibt MultiZap im Dock. Beenden mit Strg+Q."
 
 #: src/ui/settings.rs:718
 msgid "Keep running when the window closes"
@@ -2635,9 +2635,9 @@ msgid "Check for updates"
 msgstr "Nach Updates suchen"
 
 #: src/ui/settings.rs:752
-msgid "Asks GitHub once a day, sending only the ZapFast version."
+msgid "Asks GitHub once a day, sending only the MultiZap version."
 msgstr ""
-"Fragt einmal täglich bei GitHub nach und sendet nur die ZapFast-Version."
+"Fragt einmal täglich bei GitHub nach und sendet nur die MultiZap-Version."
 
 #: src/ui/settings.rs:757
 msgid "Download updates automatically"
@@ -2646,10 +2646,10 @@ msgstr "Updates automatisch herunterladen"
 #: src/ui/settings.rs:760
 msgid ""
 "You still choose when to restart. Package managers and Flatpak update "
-"ZapFast themselves."
+"MultiZap themselves."
 msgstr ""
 "Wann neu gestartet wird, entscheidest du. Paketmanager und Flatpak "
-"aktualisieren ZapFast selbst."
+"aktualisieren MultiZap selbst."
 
 #: src/ui/settings.rs:773
 #, rust-format
@@ -2799,10 +2799,10 @@ msgstr "Sperren nach"
 
 #: src/ui/settings.rs:1001
 msgid ""
-"Time without using ZapFast, also counted while it is in the tray. "
+"Time without using MultiZap, also counted while it is in the tray. "
 "Ctrl+Shift+L locks it at once."
 msgstr ""
-"Zeit ohne Nutzung von ZapFast, auch im Tray gezählt. Strg+Umschalt+L sperrt "
+"Zeit ohne Nutzung von MultiZap, auch im Tray gezählt. Strg+Umschalt+L sperrt "
 "sofort."
 
 #: src/ui/settings.rs:1043
@@ -3347,19 +3347,19 @@ msgstr "Eingehender Anruf"
 #: src/app/calls.rs:672
 #, rust-format
 msgid ""
-"{caller} is calling {group}. ZapFast can't join group calls yet: answer on "
+"{caller} is calling {group}. MultiZap can't join group calls yet: answer on "
 "your phone."
 msgstr ""
-"{caller} ruft {group} an. ZapFast kann Gruppenanrufen noch nicht beitreten: "
+"{caller} ruft {group} an. MultiZap kann Gruppenanrufen noch nicht beitreten: "
 "Nimm auf deinem Telefon ab."
 
 #: src/app/calls.rs:680
 #, rust-format
 msgid ""
-"{caller} is calling you and others. ZapFast can't join group calls yet: "
+"{caller} is calling you and others. MultiZap can't join group calls yet: "
 "answer on your phone."
 msgstr ""
-"{caller} ruft dich und andere an. ZapFast kann Gruppenanrufen noch nicht "
+"{caller} ruft dich und andere an. MultiZap kann Gruppenanrufen noch nicht "
 "beitreten: Nimm auf deinem Telefon ab."
 
 #. Translators: {name} is replaced by the author's name, shown as a link.
@@ -3465,12 +3465,12 @@ msgid "Enter a valid international phone number"
 msgstr "Gib eine gültige internationale Telefonnummer ein"
 
 #: src/app.rs:1412 src/app.rs:2550 src/app.rs:21042
-msgid "Show or hide ZapFast"
-msgstr "ZapFast ein- oder ausblenden"
+msgid "Show or hide MultiZap"
+msgstr "MultiZap ein- oder ausblenden"
 
 #: src/app.rs:1413 src/app.rs:2552 src/app.rs:21046
-msgid "Lock ZapFast"
-msgstr "ZapFast sperren"
+msgid "Lock MultiZap"
+msgstr "MultiZap sperren"
 
 #: src/app.rs:1415 src/app.rs:2553 src/app.rs:21052 src/ui/keys.rs:1350
 msgid "Quit"
@@ -3569,8 +3569,8 @@ msgstr "Dieses Bild kann nicht verwendet werden."
 
 #: src/app.rs:5457
 #, rust-format
-msgid "ZapFast {} is available"
-msgstr "ZapFast {} ist verfügbar"
+msgid "MultiZap {} is available"
+msgstr "MultiZap {} ist verfügbar"
 
 #: src/app.rs:5510 src/app.rs:11456 src/backend/worker.rs:8955
 msgid "This file is no longer on this computer. Download it again."
@@ -3590,9 +3590,9 @@ msgstr ""
 "freigeschaltet. Bitte jemanden in der Gruppe, anzurufen, und nimm hier ab."
 
 #: src/app.rs:5524 src/app.rs:8902
-msgid "ZapFast can't join group calls yet: open the link on your phone."
+msgid "MultiZap can't join group calls yet: open the link on your phone."
 msgstr ""
-"ZapFast kann Gruppenanrufen noch nicht beitreten: Öffne den Link auf deinem "
+"MultiZap kann Gruppenanrufen noch nicht beitreten: Öffne den Link auf deinem "
 "Telefon."
 
 #: src/app.rs:5530
@@ -3632,9 +3632,9 @@ msgstr ""
 "Versuche es erneut"
 
 #: src/app.rs:5597
-msgid "WhatsApp updated this chat, but ZapFast could not save the change"
+msgid "WhatsApp updated this chat, but MultiZap could not save the change"
 msgstr ""
-"WhatsApp hat diesen Chat aktualisiert, aber ZapFast konnte die Änderung "
+"WhatsApp hat diesen Chat aktualisiert, aber MultiZap konnte die Änderung "
 "nicht speichern"
 
 #: src/app.rs:5685
@@ -3654,8 +3654,8 @@ msgid "Unblock this contact to send messages."
 msgstr "Hebe die Blockierung dieses Kontakts auf, um Nachrichten zu senden."
 
 #: src/app.rs:6457
-msgid "Not sent: ZapFast is not connected to WhatsApp."
-msgstr "Nicht gesendet: ZapFast ist nicht mit WhatsApp verbunden."
+msgid "Not sent: MultiZap is not connected to WhatsApp."
+msgstr "Nicht gesendet: MultiZap ist nicht mit WhatsApp verbunden."
 
 #: src/app.rs:6461
 msgid ""
@@ -3695,16 +3695,16 @@ msgstr ""
 "Dieser Anhang überschreitet das Limit von 64 MiB für automatische Downloads"
 
 #: src/app.rs:8679
-msgid "ZapFast could not display this file"
-msgstr "ZapFast kann diese Datei nicht anzeigen"
+msgid "MultiZap could not display this file"
+msgstr "MultiZap kann diese Datei nicht anzeigen"
 
 #: src/app.rs:8891
 msgid "The folder is unavailable"
 msgstr "Der Ordner ist nicht verfügbar"
 
 #: src/app.rs:8917
-msgid "This link type cannot be opened from ZapFast"
-msgstr "Diese Art von Link kann nicht aus ZapFast geöffnet werden"
+msgid "This link type cannot be opened from MultiZap"
+msgstr "Diese Art von Link kann nicht aus MultiZap geöffnet werden"
 
 #: src/app.rs:8942
 msgid "Call link copied"
@@ -3734,8 +3734,8 @@ msgstr "GIF wird gesendet…"
 
 #: src/app.rs:10335 src/ui/labels.rs:244
 #, rust-format
-msgid "You have {limit} labels, the most ZapFast keeps."
-msgstr "Du hast {limit} Labels, mehr hebt ZapFast nicht auf."
+msgid "You have {limit} labels, the most MultiZap keeps."
+msgstr "Du hast {limit} Labels, mehr hebt MultiZap nicht auf."
 
 #: src/app.rs:10514
 msgid "No chat open"
@@ -3782,8 +3782,8 @@ msgid "For safety, open this file yourself from its folder"
 msgstr "Öffne diese Datei aus Sicherheitsgründen selbst über ihren Ordner"
 
 #: src/app.rs:11725
-msgid "Allow ZapFast in System Settings, under Login Items."
-msgstr "Erlaube ZapFast in den Systemeinstellungen unter „Anmeldeobjekte“."
+msgid "Allow MultiZap in System Settings, under Login Items."
+msgstr "Erlaube MultiZap in den Systemeinstellungen unter „Anmeldeobjekte“."
 
 #: src/app.rs:11734
 #, rust-format
@@ -4287,12 +4287,12 @@ msgid "Keyboard shortcuts (? when not typing)"
 msgstr "Tastenkürzel (? wenn du nicht tippst)"
 
 #: src/ui/keys.rs:1345
-msgid "Lock ZapFast (with an app lock password)"
-msgstr "ZapFast sperren (mit einem Passwort für die App-Sperre)"
+msgid "Lock MultiZap (with an app lock password)"
+msgstr "MultiZap sperren (mit einem Passwort für die App-Sperre)"
 
 #: src/ui/keys.rs:1348
-msgid "Close the window (ZapFast remains in the tray)"
-msgstr "Fenster schließen (ZapFast bleibt im Tray)"
+msgid "Close the window (MultiZap remains in the tray)"
+msgstr "Fenster schließen (MultiZap bleibt im Tray)"
 
 #: src/privacy.rs:42
 msgctxt "privacy"
@@ -4428,8 +4428,8 @@ msgid "Play motion photo"
 msgstr "Bewegtes Foto abspielen"
 
 #: src/ui/image_preview.rs:783
-msgid "This image could not be displayed in ZapFast."
-msgstr "Dieses Bild konnte in ZapFast nicht angezeigt werden."
+msgid "This image could not be displayed in MultiZap."
+msgstr "Dieses Bild konnte in MultiZap nicht angezeigt werden."
 
 #: src/ui/image_preview.rs:786
 msgid "Open externally"
@@ -4440,8 +4440,8 @@ msgid "Play or pause the video"
 msgstr "Video abspielen oder pausieren"
 
 #: src/ui/lock.rs:17
-msgid "ZapFast is locked"
-msgstr "ZapFast ist gesperrt"
+msgid "MultiZap is locked"
+msgstr "MultiZap ist gesperrt"
 
 #: src/ui/lock.rs:23
 msgid "Unlinking this computer…"
@@ -4530,23 +4530,23 @@ msgstr "Einzelchats und Gruppen"
 
 #: src/main.rs:565
 msgid ""
-"ZapFast could not start because the graphics driver does not offer OpenGL "
-"2.1 or newer, which ZapFast needs to draw its window.\n"
+"MultiZap could not start because the graphics driver does not offer OpenGL "
+"2.1 or newer, which MultiZap needs to draw its window.\n"
 "\n"
 "Install the current driver from the maker of the graphics chip (Intel, AMD "
 "or NVIDIA). The Microsoft Basic Display Adapter, some virtual machines and "
 "some remote desktop sessions offer no usable OpenGL."
 msgstr ""
-"ZapFast konnte nicht starten, weil der Grafiktreiber kein OpenGL 2.1 oder "
-"neuer anbietet, das ZapFast zum Zeichnen seines Fensters benötigt.\n"
+"MultiZap konnte nicht starten, weil der Grafiktreiber kein OpenGL 2.1 oder "
+"neuer anbietet, das MultiZap zum Zeichnen seines Fensters benötigt.\n"
 "\n"
 "Installiere den aktuellen Treiber vom Hersteller des Grafikchips (Intel, AMD "
 "oder NVIDIA). Der Microsoft Basic Display Adapter, manche virtuellen "
 "Maschinen und manche Remotedesktop-Sitzungen bieten kein nutzbares OpenGL."
 
 #: src/main.rs:569
-msgid "ZapFast could not start."
-msgstr "ZapFast konnte nicht starten."
+msgid "MultiZap could not start."
+msgstr "MultiZap konnte nicht starten."
 
 #: src/main.rs:576
 #, rust-format
@@ -4684,14 +4684,14 @@ msgid "Archive has no parent directory"
 msgstr "Das Archiv hat keinen übergeordneten Ordner"
 
 #: src/backend/worker.rs:260 src/backend/worker.rs:19689
-msgid "The OS keyring could not open ZapFast's archive key"
+msgid "The OS keyring could not open MultiZap's archive key"
 msgstr ""
-"Der Schlüsselbund des Systems konnte den Archivschlüssel von ZapFast nicht "
+"Der Schlüsselbund des Systems konnte den Archivschlüssel von MultiZap nicht "
 "öffnen"
 
 #: src/backend/worker.rs:264 src/backend/worker.rs:19692
-msgid "Unlock your OS keyring and restart ZapFast"
-msgstr "Entsperre den Schlüsselbund des Systems und starte ZapFast neu"
+msgid "Unlock your OS keyring and restart MultiZap"
+msgstr "Entsperre den Schlüsselbund des Systems und starte MultiZap neu"
 
 #: src/backend/worker.rs:268
 msgid "The archive key in the OS keyring is invalid"
@@ -4896,8 +4896,8 @@ msgid "WhatsApp has temporarily blocked this account ({:?})"
 msgstr "WhatsApp hat dieses Konto vorübergehend gesperrt ({:?})"
 
 #: src/backend/worker.rs:4946
-msgid "WhatsApp rejected this version of ZapFast. Update the app"
-msgstr "WhatsApp hat diese Version von ZapFast abgelehnt. Aktualisiere die App"
+msgid "WhatsApp rejected this version of MultiZap. Update the app"
+msgstr "WhatsApp hat diese Version von MultiZap abgelehnt. Aktualisiere die App"
 
 #: src/backend/worker.rs:5322
 msgid "Connect to WhatsApp to change your profile."
@@ -4936,8 +4936,8 @@ msgstr ""
 
 #: src/backend/worker.rs:8073 src/backend/worker.rs:11200
 #: src/backend/worker/channel_publishing.rs:73
-msgid "This conversation is read-only in ZapFast"
-msgstr "Diese Unterhaltung ist in ZapFast schreibgeschützt"
+msgid "This conversation is read-only in MultiZap"
+msgstr "Diese Unterhaltung ist in MultiZap schreibgeschützt"
 
 #: src/backend/worker.rs:8479
 msgid "Could not confirm the deletion. It will be retried after reconnecting"
@@ -5056,8 +5056,8 @@ msgstr "Datenschutzeinstellungen konnten nicht aktualisiert werden."
 #: src/backend/worker.rs:9435 src/backend/worker.rs:9469
 #: src/backend/worker/calls.rs:267 src/backend/worker/calls.rs:342
 #: src/backend/worker/calls.rs:427 src/calls.rs:1718
-msgid "ZapFast is not connected to WhatsApp"
-msgstr "ZapFast ist nicht mit WhatsApp verbunden"
+msgid "MultiZap is not connected to WhatsApp"
+msgstr "MultiZap ist nicht mit WhatsApp verbunden"
 
 #: src/backend/worker.rs:9594
 #, rust-format
@@ -5084,9 +5084,9 @@ msgstr ""
 "Die Nachrichten dieses Chats konnten nicht gelesen werden. Versuche es erneut"
 
 #: src/backend/worker.rs:9781
-msgid "The phone cleared this chat, but ZapFast could not clear it here"
+msgid "The phone cleared this chat, but MultiZap could not clear it here"
 msgstr ""
-"Das Telefon hat diesen Chat geleert, aber ZapFast konnte ihn hier nicht "
+"Das Telefon hat diesen Chat geleert, aber MultiZap konnte ihn hier nicht "
 "leeren"
 
 #: src/backend/worker.rs:9791
@@ -5276,10 +5276,10 @@ msgstr ""
 
 #: src/backend/worker.rs:12823
 msgid ""
-"WhatsApp accepted the deletion, but ZapFast could not remove its copy. Local "
+"WhatsApp accepted the deletion, but MultiZap could not remove its copy. Local "
 "cleanup is saved for restart or reconnect"
 msgstr ""
-"WhatsApp hat die Löschung angenommen, aber ZapFast konnte seine Kopie nicht "
+"WhatsApp hat die Löschung angenommen, aber MultiZap konnte seine Kopie nicht "
 "entfernen. Die lokale Bereinigung wird beim Neustart oder erneuten Verbinden "
 "nachgeholt"
 
@@ -5431,8 +5431,8 @@ msgid "Text file"
 msgstr "Textdatei"
 
 #: src/backend/worker/chat_export.rs:233
-msgid "Choose a folder outside ZapFast's application data"
-msgstr "Wähle einen Ordner außerhalb der Anwendungsdaten von ZapFast"
+msgid "Choose a folder outside MultiZap's application data"
+msgstr "Wähle einen Ordner außerhalb der Anwendungsdaten von MultiZap"
 
 #: src/backend/worker/device_store.rs:21
 msgid "Device store compatibility task failed"
@@ -5444,10 +5444,10 @@ msgstr "Der Gerätespeicher konnte nicht geöffnet werden"
 
 #: src/backend/worker/interactive/replies.rs:254
 msgid ""
-"This option is unavailable in ZapFast. Open the message in WhatsApp Web or "
+"This option is unavailable in MultiZap. Open the message in WhatsApp Web or "
 "on your phone."
 msgstr ""
-"Diese Option ist in ZapFast nicht verfügbar. Öffne die Nachricht in WhatsApp "
+"Diese Option ist in MultiZap nicht verfügbar. Öffne die Nachricht in WhatsApp "
 "Web oder auf deinem Telefon."
 
 #: src/backend/worker/polls.rs:418
@@ -5909,8 +5909,8 @@ msgstr "Chatverlauf wird geladen…"
 
 #: src/ui/mod.rs:622
 #, rust-format
-msgid "ZapFast {version} is available"
-msgstr "ZapFast {version} ist verfügbar"
+msgid "MultiZap {version} is available"
+msgstr "MultiZap {version} ist verfügbar"
 
 #: src/ui/mod.rs:639
 #, rust-format
@@ -6194,8 +6194,8 @@ msgid "Participant details are not available yet"
 msgstr "Teilnehmerdetails sind noch nicht verfügbar"
 
 #: src/ui/update.rs:25 src/ui/update.rs:38
-msgid "Update ZapFast"
-msgstr "ZapFast aktualisieren"
+msgid "Update MultiZap"
+msgstr "MultiZap aktualisieren"
 
 #: src/ui/update.rs:49
 msgid "Close update"
@@ -6224,11 +6224,11 @@ msgstr "Bereit zur Installation"
 
 #: src/ui/update.rs:113
 msgid ""
-"Finish any unsent messages or recordings before restarting. ZapFast will "
+"Finish any unsent messages or recordings before restarting. MultiZap will "
 "briefly disconnect, then reconnect automatically."
 msgstr ""
 "Schließe ungesendete Nachrichten und Aufnahmen ab, bevor du neu startest. "
-"ZapFast trennt kurz die Verbindung und verbindet sich dann automatisch "
+"MultiZap trennt kurz die Verbindung und verbindet sich dann automatisch "
 "wieder."
 
 #: src/ui/update.rs:121

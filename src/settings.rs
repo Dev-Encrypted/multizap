@@ -331,7 +331,7 @@ impl WallpaperColor {
     }
 }
 
-/// How long ZapFast may go without input before the app lock locks it:
+/// How long MultiZap may go without input before the app lock locks it:
 /// WhatsApp Web's three choices.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -411,7 +411,7 @@ pub enum NotificationSound {
     System,
     /// No sound.
     None,
-    /// An audio file ZapFast plays itself.
+    /// An audio file MultiZap plays itself.
     Custom(std::path::PathBuf),
 }
 
@@ -429,7 +429,7 @@ pub struct Settings {
     pub(crate) messages_theme: bool,
     /// The interface's typeface.
     pub font: FontChoice,
-    /// Windows and Linux: draw ZapFast's own title bar and window buttons
+    /// Windows and Linux: draw MultiZap's own title bar and window buttons
     /// instead of the desktop's. Off by default: on some Intel graphics
     /// drivers a frameless window shows a black band at the top and its
     /// clicks land below where they are drawn (Spotifast #348, #554).
@@ -477,7 +477,7 @@ pub struct Settings {
     pub wallpaper_color: WallpaperColor,
     /// Colour selected for the dark wallpaper picker.
     pub dark_wallpaper_color: WallpaperColor,
-    /// ZapFast's own copy of the chosen wallpaper image, drawn in place of the
+    /// MultiZap's own copy of the chosen wallpaper image, drawn in place of the
     /// colour and doodles in light and dark mode alike.
     pub wallpaper_image: Option<std::path::PathBuf>,
     /// Last open chat, restored at startup.
@@ -492,7 +492,7 @@ pub struct Settings {
     /// User GIPHY API key. Empty uses the optional built-in key.
     pub giphy_key: String,
     /// Keep the app linked in the tray when the window closes. On macOS,
-    /// where a closed ZapFast always stays in the Dock, whether it has a
+    /// where a closed MultiZap always stays in the Dock, whether it has a
     /// menu-bar item.
     pub keep_running_in_background: bool,
     /// Desktop notifications while away from the chat.
@@ -546,7 +546,7 @@ pub struct Settings {
     /// Salted, slow verifier of the app lock password
     /// ([`crate::app_lock::verifier`]); `None` leaves the app lock off.
     pub app_lock_hash: Option<String>,
-    /// How long ZapFast may go unused before the app lock locks it.
+    /// How long MultiZap may go unused before the app lock locks it.
     pub app_lock_after: AutoLock,
     /// Last window width in logical pixels (points at zoom 1), remembered
     /// across restarts; see [`fastframe_shell::window::Geometry`]. `None`
@@ -632,9 +632,9 @@ impl Default for Settings {
 ///    mode) become [`WallpaperColor::Theme`], the new default.
 pub const SETTINGS_VERSION: u32 = 1;
 
-/// Optional build-time GIPHY key from `ZAPFAST_GIPHY_KEY`.
+/// Optional build-time GIPHY key from `MULTIZAP_GIPHY_KEY`.
 /// The previous name remains accepted for existing build setups.
-pub const BUILT_IN_GIPHY_KEY: Option<&str> = match option_env!("ZAPFAST_GIPHY_KEY") {
+pub const BUILT_IN_GIPHY_KEY: Option<&str> = match option_env!("MULTIZAP_GIPHY_KEY") {
     Some(key) if !key.is_empty() => Some(key),
     _ => option_env!("FASTSAPP_GIPHY_KEY"),
 };
@@ -1081,7 +1081,7 @@ mod tests {
     }
 
     /// The Messages theme is saved by name, and palettes cached before
-    /// bubble styles existed keep ZapFast's rounded bubbles.
+    /// bubble styles existed keep MultiZap's rounded bubbles.
     #[test]
     fn messages_theme_round_trips_and_old_palettes_keep_whatsapp_bubbles() {
         let dir = tempfile::tempdir().unwrap();
@@ -1270,7 +1270,7 @@ mod tests {
 
     #[test]
     fn round_trips_through_disk() {
-        let dir = std::env::temp_dir().join(format!("zapfast-settings-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("multizap-settings-{}", std::process::id()));
         let path = dir.join("settings.json");
         let settings = Settings {
             zoom: 1.25,

@@ -371,12 +371,12 @@ fn unlock_locked_chats(app: &mut App, ui: &mut egui::Ui) {
     let desc_text = if setup {
         crate::i18n::gettext(
             app.locale,
-            "Choose a local code to open the Locked tab. It is separate from your phone's code. This hides chats in ZapFast, it does not add another encryption layer.",
+            "Choose a local code to open the Locked tab. It is separate from your phone's code. This hides chats in MultiZap, it does not add another encryption layer.",
         )
     } else {
         crate::i18n::gettext(
             app.locale,
-            "Enter your local ZapFast code. Leaving the Locked tab or closing the window locks it again.",
+            "Enter your local MultiZap code. Leaving the Locked tab or closing the window locks it again.",
         )
     };
     theme::paragraph(ui, desc_text, theme::regular(13.0), palette.secondary);
@@ -462,7 +462,7 @@ fn confirm_lock_chat(app: &mut App, ui: &mut egui::Ui, id: &str) {
         ui,
         crate::i18n::gettext(
             app.locale,
-            "This moves the chat to the Locked tab, hiding it from the normal chat list, search, unread badges, and notifications. The lock status also syncs to your phone. Open Locked with a separate local ZapFast code to read it.",
+            "This moves the chat to the Locked tab, hiding it from the normal chat list, search, unread badges, and notifications. The lock status also syncs to your phone. Open Locked with a separate local MultiZap code to read it.",
         ),
         theme::regular(13.0),
         palette.secondary,
@@ -1099,7 +1099,7 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
         let (logo, _) = ui.allocate_exact_size(egui::Vec2::splat(44.0), egui::Sense::hover());
         theme::mark(ui, logo.center(), 44.0);
         ui.vertical(|ui| {
-            theme::text(ui, "ZapFast", theme::bold(17.0), palette.text);
+            theme::text(ui, "MultiZap", theme::bold(17.0), palette.text);
             let version_label = crate::i18n::gettext(app.locale, "Version {version}")
                 .replace("{version}", env!("CARGO_PKG_VERSION"));
             theme::text(ui, version_label, theme::regular(13.0), palette.secondary);
@@ -1142,6 +1142,14 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
             app.actions.push(Action::OpenUrl(
                 "https://github.com/oxidezap/whatsapp-rust".to_owned(),
             ));
+        }
+        theme::text(ui, "·", theme::regular(13.0), palette.dim);
+        if theme::link(ui, "ZapFast", theme::medium(13.0), palette.link)
+            .on_hover_text(super::widgets::UPSTREAM_URL)
+            .clicked()
+        {
+            app.actions
+                .push(Action::OpenUrl(super::widgets::UPSTREAM_URL.to_owned()));
         }
     });
     ui.add_space(4.0);
@@ -1514,7 +1522,7 @@ fn confirm_start_over(app: &mut App, ui: &mut egui::Ui) {
         &[
             &crate::i18n::gettext(
                 locale,
-                "ZapFast keeps your unreadable archive as a separate file, creates a new one, and asks you to link again. Linking again brings back recent history from your phone. Afterwards, remove the old ZapFast entry under Linked devices on your phone.",
+                "MultiZap keeps your unreadable archive as a separate file, creates a new one, and asks you to link again. Linking again brings back recent history from your phone. Afterwards, remove the old MultiZap entry under Linked devices on your phone.",
             ),
             &crate::i18n::gettext(
                 locale,
@@ -1870,7 +1878,7 @@ pub fn call_link_control_id(name: &str) -> egui::Id {
 
 /// Creates a call link, as the phone's Calls tab does: the kind of call
 /// first, then the link WhatsApp made, to copy or to join. The link is shown
-/// only here; ZapFast keeps no copy of it.
+/// only here; MultiZap keeps no copy of it.
 fn create_call_link(app: &mut App, ui: &mut egui::Ui, draft: crate::calls::CallLinkDraft) {
     use crate::calls::CallLinkDraft;
     let palette = app.palette;
@@ -1892,7 +1900,7 @@ fn create_call_link(app: &mut App, ui: &mut egui::Ui, draft: crate::calls::CallL
                 ui,
                 crate::i18n::gettext(
                     locale,
-                    "Anyone with this link can join the call. ZapFast does not keep it, so copy it before closing.",
+                    "Anyone with this link can join the call. MultiZap does not keep it, so copy it before closing.",
                 ),
                 theme::regular(13.5),
                 palette.text,
@@ -1931,7 +1939,7 @@ fn create_call_link(app: &mut App, ui: &mut egui::Ui, draft: crate::calls::CallL
         ui,
         crate::i18n::gettext(
             locale,
-            "Anyone with the link can join the call, on WhatsApp or in ZapFast. Choose the kind of call it starts.",
+            "Anyone with the link can join the call, on WhatsApp or in MultiZap. Choose the kind of call it starts.",
         ),
         theme::regular(13.5),
         palette.text,

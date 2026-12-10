@@ -1,14 +1,14 @@
-# Simplified Chinese translation of ZapFast.
-# Distributed under the same MIT license as ZapFast.
+# Simplified Chinese translation of MultiZap.
+# Distributed under the same MIT license as MultiZap.
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: ZapFast\n"
-"Report-Msgid-Bugs-To: https://github.com/crmne/zapfast/issues/new?"
+"Project-Id-Version: MultiZap\n"
+"Report-Msgid-Bugs-To: https://github.com/Dev-Encrypted/multizap/issues/new?"
 "template=translation.yml\n"
 "POT-Creation-Date: 2026-12-10 16:54+0000\n"
 "PO-Revision-Date: 2026-09-25 23:00-0300\n"
-"Last-Translator: ZapFast contributors\n"
+"Last-Translator: MultiZap contributors\n"
 "Language-Team: Chinese (Simplified)\n"
 "Language: zh-Hans\n"
 "MIME-Version: 1.0\n"
@@ -23,20 +23,20 @@ msgid "all"
 msgstr "所有人"
 
 #: src/macos.rs:54
-msgid "About ZapFast"
-msgstr "关于 ZapFast"
+msgid "About MultiZap"
+msgstr "关于 MultiZap"
 
 #: src/macos.rs:58
 msgid "Settings…"
 msgstr "设置…"
 
 #: src/macos.rs:64
-msgid "Hide ZapFast"
-msgstr "隐藏 ZapFast"
+msgid "Hide MultiZap"
+msgstr "隐藏 MultiZap"
 
 #: src/macos.rs:70
-msgid "Quit ZapFast"
-msgstr "退出 ZapFast"
+msgid "Quit MultiZap"
+msgstr "退出 MultiZap"
 
 #: src/macos.rs:74
 msgid "File"
@@ -113,8 +113,8 @@ msgid "Zoom"
 msgstr "缩放"
 
 #: src/macos.rs:154
-msgid "Show ZapFast"
-msgstr "显示 ZapFast"
+msgid "Show MultiZap"
+msgstr "显示 MultiZap"
 
 #: src/macos.rs:158
 msgid "Help"
@@ -125,8 +125,8 @@ msgid "Keyboard Shortcuts"
 msgstr "键盘快捷键"
 
 #: src/macos.rs:165
-msgid "ZapFast Help"
-msgstr "ZapFast 帮助"
+msgid "MultiZap Help"
+msgstr "MultiZap 帮助"
 
 #: src/new_group.rs:190 src/ui/new_group.rs:338
 msgid "Enter a name for the group."
@@ -1034,8 +1034,8 @@ msgid "You left this channel"
 msgstr "你已退出此频道"
 
 #: src/ui/conversation.rs:1600
-msgid "Channels are read-only in ZapFast"
-msgstr "ZapFast 中的频道为只读"
+msgid "Channels are read-only in MultiZap"
+msgstr "MultiZap 中的频道为只读"
 
 #: src/ui/conversation.rs:1623
 msgid "You left this group"
@@ -1274,9 +1274,9 @@ msgstr "未发送"
 
 #: src/ui/conversation.rs:7096 src/ui/conversation.rs:7289
 msgid ""
-"This message could not be sent, and ZapFast will not retry it. Send it again "
+"This message could not be sent, and MultiZap will not retry it. Send it again "
 "yourself."
-msgstr "此消息无法发送，ZapFast 不会重试。请自行重新发送。"
+msgstr "此消息无法发送，MultiZap 不会重试。请自行重新发送。"
 
 #: src/ui/conversation.rs:7158 src/ui/conversation.rs:7640
 #: src/ui/conversation.rs:8259 src/ui/message_info.rs:18
@@ -1672,17 +1672,17 @@ msgstr "设置已锁定的聊天"
 #: src/ui/dialogs.rs:374
 msgid ""
 "Choose a local code to open the Locked tab. It is separate from your phone's "
-"code. This hides chats in ZapFast, it does not add another encryption layer."
+"code. This hides chats in MultiZap, it does not add another encryption layer."
 msgstr ""
 "请设置一个本地密码，用于打开“已锁定”标签页。它与手机上的密码无关。这只会在 "
-"ZapFast 中隐藏聊天，不会再加一层加密。"
+"MultiZap 中隐藏聊天，不会再加一层加密。"
 
 #: src/ui/dialogs.rs:379
 msgid ""
-"Enter your local ZapFast code. Leaving the Locked tab or closing the window "
+"Enter your local MultiZap code. Leaving the Locked tab or closing the window "
 "locks it again."
 msgstr ""
-"请输入你的 ZapFast 本地密码。离开“已锁定”标签页或关闭窗口后会再次锁定。"
+"请输入你的 MultiZap 本地密码。离开“已锁定”标签页或关闭窗口后会再次锁定。"
 
 #: src/ui/dialogs.rs:390
 msgid "Local code"
@@ -1722,10 +1722,10 @@ msgstr "要锁定此聊天吗？"
 msgid ""
 "This moves the chat to the Locked tab, hiding it from the normal chat list, "
 "search, unread badges, and notifications. The lock status also syncs to your "
-"phone. Open Locked with a separate local ZapFast code to read it."
+"phone. Open Locked with a separate local MultiZap code to read it."
 msgstr ""
 "这会把聊天移到“已锁定”标签页，不再出现在普通聊天列表、搜索、未读标记和通知"
-"中。锁定状态也会同步到你的手机。需要用单独的 ZapFast 本地密码打开“已锁定”才能"
+"中。锁定状态也会同步到你的手机。需要用单独的 MultiZap 本地密码打开“已锁定”才能"
 "查看。"
 
 #: src/ui/dialogs.rs:507 src/ui/new_group.rs:164
@@ -1935,14 +1935,14 @@ msgstr "要重新开始吗？"
 
 #: src/ui/dialogs.rs:1517
 msgid ""
-"ZapFast keeps your unreadable archive as a separate file, creates a new one, "
+"MultiZap keeps your unreadable archive as a separate file, creates a new one, "
 "and asks you to link again. Linking again brings back recent history from "
-"your phone. Afterwards, remove the old ZapFast entry under Linked devices on "
+"your phone. Afterwards, remove the old MultiZap entry under Linked devices on "
 "your phone."
 msgstr ""
-"ZapFast 会把无法读取的存档另存为单独的文件，新建一个存档，并请你重新关联。重"
+"MultiZap 会把无法读取的存档另存为单独的文件，新建一个存档，并请你重新关联。重"
 "新关联后，最近的历史记录会从手机恢复。之后，请在手机的“已关联的设备”中移除旧"
-"的 ZapFast 条目。"
+"的 MultiZap 条目。"
 
 #: src/ui/dialogs.rs:1521
 msgid ""
@@ -2111,9 +2111,9 @@ msgstr "创建通话链接"
 
 #: src/ui/dialogs.rs:1895
 msgid ""
-"Anyone with this link can join the call. ZapFast does not keep it, so copy "
+"Anyone with this link can join the call. MultiZap does not keep it, so copy "
 "it before closing."
-msgstr "任何拥有此链接的人都可以加入通话。ZapFast 不会保存它，请在关闭前复制。"
+msgstr "任何拥有此链接的人都可以加入通话。MultiZap 不会保存它，请在关闭前复制。"
 
 #: src/ui/dialogs.rs:1913
 msgid "Join call"
@@ -2121,10 +2121,10 @@ msgstr "加入通话"
 
 #: src/ui/dialogs.rs:1934
 msgid ""
-"Anyone with the link can join the call, on WhatsApp or in ZapFast. Choose "
+"Anyone with the link can join the call, on WhatsApp or in MultiZap. Choose "
 "the kind of call it starts."
 msgstr ""
-"任何拥有此链接的人都可以通过 WhatsApp 或 ZapFast 加入通话。请选择要发起的通话"
+"任何拥有此链接的人都可以通过 WhatsApp 或 MultiZap 加入通话。请选择要发起的通话"
 "类型。"
 
 #: src/ui/dialogs.rs:1969
@@ -2292,8 +2292,8 @@ msgstr "无法加载 Omarchy 配色，将继续使用上一个可用的外观。
 
 #: src/ui/settings.rs:368
 msgid ""
-"Custom themes could not be loaded. Run zapfast reload-themes to try again."
-msgstr "无法加载自定义主题。请运行 zapfast reload-themes 重试。"
+"Custom themes could not be loaded. Run multizap reload-themes to try again."
+msgstr "无法加载自定义主题。请运行 multizap reload-themes 重试。"
 
 #: src/ui/settings.rs:378
 msgid "Appearance"
@@ -2351,8 +2351,8 @@ msgstr "自定义标题栏"
 
 #: src/ui/settings.rs:458
 msgid ""
-"Draw ZapFast's own title bar and window buttons instead of the desktop's."
-msgstr "使用 ZapFast 自己的标题栏和窗口按钮，而不是桌面环境提供的。"
+"Draw MultiZap's own title bar and window buttons instead of the desktop's."
+msgstr "使用 MultiZap 自己的标题栏和窗口按钮，而不是桌面环境提供的。"
 
 #: src/ui/settings.rs:466
 msgid "Enter sends"
@@ -2480,8 +2480,8 @@ msgstr "管理"
 
 #: src/ui/settings.rs:651
 msgid ""
-"Could not load your account privacy. Trying again when ZapFast reconnects."
-msgstr "无法加载账号隐私设置。ZapFast 重新连接后会再试一次。"
+"Could not load your account privacy. Trying again when MultiZap reconnects."
+msgstr "无法加载账号隐私设置。MultiZap 重新连接后会再试一次。"
 
 #: src/ui/settings.rs:656
 msgid "Connect to WhatsApp to change your account privacy."
@@ -2504,8 +2504,8 @@ msgid "Show in the menu bar"
 msgstr "在菜单栏中显示"
 
 #: src/ui/settings.rs:712
-msgid "Closing the window keeps ZapFast in the Dock. Quit with Ctrl+Q."
-msgstr "关闭窗口后，ZapFast 会保留在程序坞中。按 Ctrl+Q 退出。"
+msgid "Closing the window keeps MultiZap in the Dock. Quit with Ctrl+Q."
+msgstr "关闭窗口后，MultiZap 会保留在程序坞中。按 Ctrl+Q 退出。"
 
 #: src/ui/settings.rs:718
 msgid "Keep running when the window closes"
@@ -2528,8 +2528,8 @@ msgid "Check for updates"
 msgstr "检查更新"
 
 #: src/ui/settings.rs:752
-msgid "Asks GitHub once a day, sending only the ZapFast version."
-msgstr "每天向 GitHub 查询一次，只发送 ZapFast 版本号。"
+msgid "Asks GitHub once a day, sending only the MultiZap version."
+msgstr "每天向 GitHub 查询一次，只发送 MultiZap 版本号。"
 
 #: src/ui/settings.rs:757
 msgid "Download updates automatically"
@@ -2538,8 +2538,8 @@ msgstr "自动下载更新"
 #: src/ui/settings.rs:760
 msgid ""
 "You still choose when to restart. Package managers and Flatpak update "
-"ZapFast themselves."
-msgstr "重启时机仍由你决定。包管理器和 Flatpak 会自行更新 ZapFast。"
+"MultiZap themselves."
+msgstr "重启时机仍由你决定。包管理器和 Flatpak 会自行更新 MultiZap。"
 
 #: src/ui/settings.rs:773
 #, rust-format
@@ -2685,10 +2685,10 @@ msgstr "锁定时间"
 
 #: src/ui/settings.rs:1001
 msgid ""
-"Time without using ZapFast, also counted while it is in the tray. "
+"Time without using MultiZap, also counted while it is in the tray. "
 "Ctrl+Shift+L locks it at once."
 msgstr ""
-"未使用 ZapFast 的时长，在托盘中时也会计时。按 Ctrl+Shift+L 可立即锁定。"
+"未使用 MultiZap 的时长，在托盘中时也会计时。按 Ctrl+Shift+L 可立即锁定。"
 
 #: src/ui/settings.rs:1043
 msgid "Set an app lock password"
@@ -3219,18 +3219,18 @@ msgstr "来电"
 #: src/app/calls.rs:672
 #, rust-format
 msgid ""
-"{caller} is calling {group}. ZapFast can't join group calls yet: answer on "
+"{caller} is calling {group}. MultiZap can't join group calls yet: answer on "
 "your phone."
 msgstr ""
-"{caller} 正在呼叫 {group}。ZapFast 暂时无法加入群组通话：请在手机上接听。"
+"{caller} 正在呼叫 {group}。MultiZap 暂时无法加入群组通话：请在手机上接听。"
 
 #: src/app/calls.rs:680
 #, rust-format
 msgid ""
-"{caller} is calling you and others. ZapFast can't join group calls yet: "
+"{caller} is calling you and others. MultiZap can't join group calls yet: "
 "answer on your phone."
 msgstr ""
-"{caller} 正在呼叫你和其他人。ZapFast 暂时无法加入群组通话：请在手机上接听。"
+"{caller} 正在呼叫你和其他人。MultiZap 暂时无法加入群组通话：请在手机上接听。"
 
 #. Translators: {name} is replaced by the author's name, shown as a link.
 #: src/ui/widgets.rs:1169
@@ -3329,12 +3329,12 @@ msgid "Enter a valid international phone number"
 msgstr "请输入有效的国际电话号码"
 
 #: src/app.rs:1412 src/app.rs:2550 src/app.rs:21042
-msgid "Show or hide ZapFast"
-msgstr "显示或隐藏 ZapFast"
+msgid "Show or hide MultiZap"
+msgstr "显示或隐藏 MultiZap"
 
 #: src/app.rs:1413 src/app.rs:2552 src/app.rs:21046
-msgid "Lock ZapFast"
-msgstr "锁定 ZapFast"
+msgid "Lock MultiZap"
+msgstr "锁定 MultiZap"
 
 #: src/app.rs:1415 src/app.rs:2553 src/app.rs:21052 src/ui/keys.rs:1350
 msgid "Quit"
@@ -3429,8 +3429,8 @@ msgstr "无法使用此图片。"
 
 #: src/app.rs:5457
 #, rust-format
-msgid "ZapFast {} is available"
-msgstr "ZapFast {} 现已推出"
+msgid "MultiZap {} is available"
+msgstr "MultiZap {} 现已推出"
 
 #: src/app.rs:5510 src/app.rs:11456 src/backend/worker.rs:8955
 msgid "This file is no longer on this computer. Download it again."
@@ -3449,8 +3449,8 @@ msgstr ""
 "这里接听。"
 
 #: src/app.rs:5524 src/app.rs:8902
-msgid "ZapFast can't join group calls yet: open the link on your phone."
-msgstr "ZapFast 暂时无法加入群组通话：请在手机上打开此链接。"
+msgid "MultiZap can't join group calls yet: open the link on your phone."
+msgstr "MultiZap 暂时无法加入群组通话：请在手机上打开此链接。"
 
 #: src/app.rs:5530
 msgid "Connect to WhatsApp to change disappearing messages."
@@ -3485,8 +3485,8 @@ msgid "Could not confirm unarchiving on WhatsApp. Try again"
 msgstr "无法在 WhatsApp 上确认取消归档，请重试"
 
 #: src/app.rs:5597
-msgid "WhatsApp updated this chat, but ZapFast could not save the change"
-msgstr "WhatsApp 已更新此聊天，但 ZapFast 无法保存这项更改"
+msgid "WhatsApp updated this chat, but MultiZap could not save the change"
+msgstr "WhatsApp 已更新此聊天，但 MultiZap 无法保存这项更改"
 
 #: src/app.rs:5685
 msgid "Connecting"
@@ -3505,8 +3505,8 @@ msgid "Unblock this contact to send messages."
 msgstr "解除屏蔽此联系人后才能发送消息。"
 
 #: src/app.rs:6457
-msgid "Not sent: ZapFast is not connected to WhatsApp."
-msgstr "未发送：ZapFast 未连接到 WhatsApp。"
+msgid "Not sent: MultiZap is not connected to WhatsApp."
+msgstr "未发送：MultiZap 未连接到 WhatsApp。"
 
 #: src/app.rs:6461
 msgid ""
@@ -3541,16 +3541,16 @@ msgid "This attachment is larger than the 64 MiB automatic download limit"
 msgstr "此附件超过 64 MiB 的自动下载上限"
 
 #: src/app.rs:8679
-msgid "ZapFast could not display this file"
-msgstr "ZapFast 无法显示此文件"
+msgid "MultiZap could not display this file"
+msgstr "MultiZap 无法显示此文件"
 
 #: src/app.rs:8891
 msgid "The folder is unavailable"
 msgstr "文件夹不可用"
 
 #: src/app.rs:8917
-msgid "This link type cannot be opened from ZapFast"
-msgstr "ZapFast 无法打开此类链接"
+msgid "This link type cannot be opened from MultiZap"
+msgstr "MultiZap 无法打开此类链接"
 
 #: src/app.rs:8942
 msgid "Call link copied"
@@ -3579,8 +3579,8 @@ msgstr "正在发送 GIF…"
 
 #: src/app.rs:10335 src/ui/labels.rs:244
 #, rust-format
-msgid "You have {limit} labels, the most ZapFast keeps."
-msgstr "你已有 {limit} 个标签，这是 ZapFast 的上限。"
+msgid "You have {limit} labels, the most MultiZap keeps."
+msgstr "你已有 {limit} 个标签，这是 MultiZap 的上限。"
 
 #: src/app.rs:10514
 msgid "No chat open"
@@ -3624,8 +3624,8 @@ msgid "For safety, open this file yourself from its folder"
 msgstr "为安全起见，请自行从所在文件夹打开此文件"
 
 #: src/app.rs:11725
-msgid "Allow ZapFast in System Settings, under Login Items."
-msgstr "请在“系统设置”的“登录项”中允许 ZapFast。"
+msgid "Allow MultiZap in System Settings, under Login Items."
+msgstr "请在“系统设置”的“登录项”中允许 MultiZap。"
 
 #: src/app.rs:11734
 #, rust-format
@@ -4111,12 +4111,12 @@ msgid "Keyboard shortcuts (? when not typing)"
 msgstr "键盘快捷键（未输入时按 ?）"
 
 #: src/ui/keys.rs:1345
-msgid "Lock ZapFast (with an app lock password)"
-msgstr "锁定 ZapFast（需设置应用锁密码）"
+msgid "Lock MultiZap (with an app lock password)"
+msgstr "锁定 MultiZap（需设置应用锁密码）"
 
 #: src/ui/keys.rs:1348
-msgid "Close the window (ZapFast remains in the tray)"
-msgstr "关闭窗口（ZapFast 仍在托盘中运行）"
+msgid "Close the window (MultiZap remains in the tray)"
+msgstr "关闭窗口（MultiZap 仍在托盘中运行）"
 
 #: src/privacy.rs:42
 msgctxt "privacy"
@@ -4252,8 +4252,8 @@ msgid "Play motion photo"
 msgstr "播放动态照片"
 
 #: src/ui/image_preview.rs:783
-msgid "This image could not be displayed in ZapFast."
-msgstr "ZapFast 无法显示此图片。"
+msgid "This image could not be displayed in MultiZap."
+msgstr "MultiZap 无法显示此图片。"
 
 #: src/ui/image_preview.rs:786
 msgid "Open externally"
@@ -4264,8 +4264,8 @@ msgid "Play or pause the video"
 msgstr "播放或暂停视频"
 
 #: src/ui/lock.rs:17
-msgid "ZapFast is locked"
-msgstr "ZapFast 已锁定"
+msgid "MultiZap is locked"
+msgstr "MultiZap 已锁定"
 
 #: src/ui/lock.rs:23
 msgid "Unlinking this computer…"
@@ -4352,22 +4352,22 @@ msgstr "单聊和群组"
 
 #: src/main.rs:565
 msgid ""
-"ZapFast could not start because the graphics driver does not offer OpenGL "
-"2.1 or newer, which ZapFast needs to draw its window.\n"
+"MultiZap could not start because the graphics driver does not offer OpenGL "
+"2.1 or newer, which MultiZap needs to draw its window.\n"
 "\n"
 "Install the current driver from the maker of the graphics chip (Intel, AMD "
 "or NVIDIA). The Microsoft Basic Display Adapter, some virtual machines and "
 "some remote desktop sessions offer no usable OpenGL."
 msgstr ""
-"ZapFast 无法启动，因为显卡驱动程序不支持 OpenGL 2.1 或更高版本，而 ZapFast 需"
+"MultiZap 无法启动，因为显卡驱动程序不支持 OpenGL 2.1 或更高版本，而 MultiZap 需"
 "要它来绘制窗口。\n"
 "\n"
 "请从显卡芯片厂商（Intel、AMD 或 NVIDIA）安装最新的驱动程序。Microsoft 基本显"
 "示适配器、某些虚拟机和某些远程桌面会话不提供可用的 OpenGL。"
 
 #: src/main.rs:569
-msgid "ZapFast could not start."
-msgstr "ZapFast 无法启动。"
+msgid "MultiZap could not start."
+msgstr "MultiZap 无法启动。"
 
 #: src/main.rs:576
 #, rust-format
@@ -4504,12 +4504,12 @@ msgid "Archive has no parent directory"
 msgstr "存档没有上级目录"
 
 #: src/backend/worker.rs:260 src/backend/worker.rs:19689
-msgid "The OS keyring could not open ZapFast's archive key"
-msgstr "系统密钥环无法打开 ZapFast 的存档密钥"
+msgid "The OS keyring could not open MultiZap's archive key"
+msgstr "系统密钥环无法打开 MultiZap 的存档密钥"
 
 #: src/backend/worker.rs:264 src/backend/worker.rs:19692
-msgid "Unlock your OS keyring and restart ZapFast"
-msgstr "请解锁系统密钥环，然后重新启动 ZapFast"
+msgid "Unlock your OS keyring and restart MultiZap"
+msgstr "请解锁系统密钥环，然后重新启动 MultiZap"
 
 #: src/backend/worker.rs:268
 msgid "The archive key in the OS keyring is invalid"
@@ -4696,8 +4696,8 @@ msgid "WhatsApp has temporarily blocked this account ({:?})"
 msgstr "WhatsApp 已暂时封禁此账号（{:?}）"
 
 #: src/backend/worker.rs:4946
-msgid "WhatsApp rejected this version of ZapFast. Update the app"
-msgstr "WhatsApp 拒绝了此版本的 ZapFast。请更新应用"
+msgid "WhatsApp rejected this version of MultiZap. Update the app"
+msgstr "WhatsApp 拒绝了此版本的 MultiZap。请更新应用"
 
 #: src/backend/worker.rs:5322
 msgid "Connect to WhatsApp to change your profile."
@@ -4733,8 +4733,8 @@ msgstr "无法向手机请求更早的消息：{error}"
 
 #: src/backend/worker.rs:8073 src/backend/worker.rs:11200
 #: src/backend/worker/channel_publishing.rs:73
-msgid "This conversation is read-only in ZapFast"
-msgstr "此对话在 ZapFast 中为只读"
+msgid "This conversation is read-only in MultiZap"
+msgstr "此对话在 MultiZap 中为只读"
 
 #: src/backend/worker.rs:8479
 msgid "Could not confirm the deletion. It will be retried after reconnecting"
@@ -4850,8 +4850,8 @@ msgstr "无法更新隐私设置。"
 #: src/backend/worker.rs:9435 src/backend/worker.rs:9469
 #: src/backend/worker/calls.rs:267 src/backend/worker/calls.rs:342
 #: src/backend/worker/calls.rs:427 src/calls.rs:1718
-msgid "ZapFast is not connected to WhatsApp"
-msgstr "ZapFast 未连接到 WhatsApp"
+msgid "MultiZap is not connected to WhatsApp"
+msgstr "MultiZap 未连接到 WhatsApp"
 
 #: src/backend/worker.rs:9594
 #, rust-format
@@ -4875,8 +4875,8 @@ msgid "Could not read this chat's messages. Try again"
 msgstr "无法读取此聊天的消息，请重试"
 
 #: src/backend/worker.rs:9781
-msgid "The phone cleared this chat, but ZapFast could not clear it here"
-msgstr "手机已清空此聊天，但 ZapFast 无法在这里清空"
+msgid "The phone cleared this chat, but MultiZap could not clear it here"
+msgstr "手机已清空此聊天，但 MultiZap 无法在这里清空"
 
 #: src/backend/worker.rs:9791
 msgid "The phone did not clear this chat. Try again when connected"
@@ -5054,10 +5054,10 @@ msgstr "无法保存已确认的删除以供本地恢复"
 
 #: src/backend/worker.rs:12823
 msgid ""
-"WhatsApp accepted the deletion, but ZapFast could not remove its copy. Local "
+"WhatsApp accepted the deletion, but MultiZap could not remove its copy. Local "
 "cleanup is saved for restart or reconnect"
 msgstr ""
-"WhatsApp 已接受删除，但 ZapFast 无法移除本地副本。本地清理已保存，将在重启或"
+"WhatsApp 已接受删除，但 MultiZap 无法移除本地副本。本地清理已保存，将在重启或"
 "重新连接时进行"
 
 #: src/backend/worker.rs:12851
@@ -5207,8 +5207,8 @@ msgid "Text file"
 msgstr "文本文件"
 
 #: src/backend/worker/chat_export.rs:233
-msgid "Choose a folder outside ZapFast's application data"
-msgstr "请选择 ZapFast 应用数据以外的文件夹"
+msgid "Choose a folder outside MultiZap's application data"
+msgstr "请选择 MultiZap 应用数据以外的文件夹"
 
 #: src/backend/worker/device_store.rs:21
 msgid "Device store compatibility task failed"
@@ -5220,9 +5220,9 @@ msgstr "无法打开设备存储"
 
 #: src/backend/worker/interactive/replies.rs:254
 msgid ""
-"This option is unavailable in ZapFast. Open the message in WhatsApp Web or "
+"This option is unavailable in MultiZap. Open the message in WhatsApp Web or "
 "on your phone."
-msgstr "此选项在 ZapFast 中不可用。请在 WhatsApp Web 或手机上打开该消息。"
+msgstr "此选项在 MultiZap 中不可用。请在 WhatsApp Web 或手机上打开该消息。"
 
 #: src/backend/worker/polls.rs:418
 msgid "Polls cannot be sent to this chat."
@@ -5664,8 +5664,8 @@ msgstr "正在加载聊天记录…"
 
 #: src/ui/mod.rs:622
 #, rust-format
-msgid "ZapFast {version} is available"
-msgstr "ZapFast {version} 现已推出"
+msgid "MultiZap {version} is available"
+msgstr "MultiZap {version} 现已推出"
 
 #: src/ui/mod.rs:639
 #, rust-format
@@ -5941,8 +5941,8 @@ msgid "Participant details are not available yet"
 msgstr "暂时无法查看参与者详情"
 
 #: src/ui/update.rs:25 src/ui/update.rs:38
-msgid "Update ZapFast"
-msgstr "更新 ZapFast"
+msgid "Update MultiZap"
+msgstr "更新 MultiZap"
 
 #: src/ui/update.rs:49
 msgid "Close update"
@@ -5971,10 +5971,10 @@ msgstr "可以安装"
 
 #: src/ui/update.rs:113
 msgid ""
-"Finish any unsent messages or recordings before restarting. ZapFast will "
+"Finish any unsent messages or recordings before restarting. MultiZap will "
 "briefly disconnect, then reconnect automatically."
 msgstr ""
-"重启前请先处理未发送的消息或录音。ZapFast 会短暂断开连接，然后自动重新连接。"
+"重启前请先处理未发送的消息或录音。MultiZap 会短暂断开连接，然后自动重新连接。"
 
 #: src/ui/update.rs:121
 msgid "Restart to update"

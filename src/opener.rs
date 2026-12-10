@@ -143,7 +143,7 @@ fn attempts(path: &Path) -> Vec<Attempt<'_>> {
 /// Opens the window's web links the way attachments and folders are opened.
 ///
 /// eframe hands `ctx.open_url` to the `webbrowser` crate, which on Linux and
-/// the BSDs starts the browser as a child of ZapFast and never waits for it,
+/// the BSDs starts the browser as a child of MultiZap and never waits for it,
 /// so each clicked link left a defunct process behind until the app quit
 /// (#446). This takes every `OpenUrl` out of the frame's output before eframe
 /// sees it and queues it for [`Links`], which opens it with a launcher that is
@@ -158,7 +158,7 @@ pub struct DetachedLinks {
 #[cfg(all(unix, not(target_os = "macos")))]
 impl egui::plugin::Plugin for DetachedLinks {
     fn debug_name(&self) -> &'static str {
-        "zapfast-links"
+        "multizap-links"
     }
 
     fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
@@ -191,7 +191,7 @@ impl egui::plugin::Plugin for DetachedLinks {
 /// `XDG_ACTIVATION_TOKEN` (and `DESKTOP_STARTUP_ID`, X11's name for it).
 /// eframe asks for one and hands the answer back a frame or more later; a
 /// link whose token does not come within [`Links::TOKEN_WAIT`] opens without.
-/// The variables ZapFast itself was started with are never passed on: that
+/// The variables MultiZap itself was started with are never passed on: that
 /// token was used up by its own window.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub struct Links {
@@ -293,7 +293,7 @@ fn open_link(link: &str, token: Option<&str>) {
         .into_iter()
         .map(|mut command| -> Attempt<'_> {
             // Its own process group, as a detached launcher has, so a Ctrl+C
-            // in the terminal ZapFast was started from leaves the browser.
+            // in the terminal MultiZap was started from leaves the browser.
             std::os::unix::process::CommandExt::process_group(&mut command, 0);
             for name in ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
                 match token {
@@ -448,8 +448,8 @@ mod tests {
     fn file_uris_escape_what_a_path_segment_cannot_carry() {
         use linux::file_uri;
         assert_eq!(
-            file_uri(Path::new("/home/ada/.local/state/zapfast/zapfast.log")),
-            "file:///home/ada/.local/state/zapfast/zapfast.log"
+            file_uri(Path::new("/home/ada/.local/state/multizap/multizap.log")),
+            "file:///home/ada/.local/state/multizap/multizap.log"
         );
         assert_eq!(
             file_uri(Path::new("/home/José Ω/a#b%c.log")),
@@ -543,9 +543,9 @@ mod tests {
         assert_eq!(launch(Command::new("sh").args(["-c", "exit 0"])), Ok(()));
         let failed = launch(Command::new("sh").args(["-c", "exit 4"])).unwrap_err();
         assert!(failed.starts_with("sh failed"), "{failed}");
-        let missing = launch(&mut Command::new("zapfast-no-such-launcher")).unwrap_err();
+        let missing = launch(&mut Command::new("multizap-no-such-launcher")).unwrap_err();
         assert!(
-            missing.starts_with("zapfast-no-such-launcher: "),
+            missing.starts_with("multizap-no-such-launcher: "),
             "{missing}"
         );
         let started = Instant::now();

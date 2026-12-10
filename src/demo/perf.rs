@@ -70,7 +70,7 @@ pub(super) fn heap_kib() -> (u64, u64) {
     }
 }
 
-/// Prints RSS and the heap's use, and with `ZAPFAST_PERF_TRIM` set, the same
+/// Prints RSS and the heap's use, and with `MULTIZAP_PERF_TRIM` set, the same
 /// again after glibc returns its free memory to the system.
 /// A real second and a half without pictures, the time the app's picture
 /// decoders wait before handing freed memory back (simulated idle passes
@@ -87,7 +87,7 @@ fn memory_line(label: &str, h: &Harness) {
         std::env::var("MALLOC_ARENA_MAX").unwrap_or_default(),
     );
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    if std::env::var_os("ZAPFAST_PERF_TRIM").is_some() {
+    if std::env::var_os("MULTIZAP_PERF_TRIM").is_some() {
         // SAFETY: malloc_trim only returns free heap memory to the system.
         unsafe { libc::malloc_trim(0) };
         let (used, free) = heap_kib();
@@ -458,7 +458,7 @@ fn perf_startup() {
         let wall0 = Instant::now();
         let rss0 = rss_kib();
         let root = tempfile::Builder::new()
-            .prefix("zapfast-perf-")
+            .prefix("multizap-perf-")
             .tempdir()
             .unwrap();
         let (mut app, _events) = App::headless(
@@ -809,7 +809,7 @@ fn perf_worker_tick_queries() {
     use crate::archive::Archive;
     use crate::archive::PollVote;
     let root = tempfile::Builder::new()
-        .prefix("zapfast-perf-archive-")
+        .prefix("multizap-perf-archive-")
         .tempdir()
         .unwrap();
     let archive =

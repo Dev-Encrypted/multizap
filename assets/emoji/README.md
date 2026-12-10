@@ -8,4 +8,4 @@ which leaves out the names and the skin tone variants. Do not edit it by hand.
 
 CLDR is distributed under the Unicode License, version 3; the full text is in
 `THIRD-PARTY-NOTICES.md` at the repository root. The file remains under that
-license. The rest of ZapFast is MIT-licensed.
+license. The rest of MultiZap is MIT-licensed.

@@ -608,7 +608,7 @@ impl CameraCapture {
         let stopping = Arc::clone(&running);
         let forced = Arc::clone(&keyframe);
         std::thread::Builder::new()
-            .name("zapfast-camera".to_owned())
+            .name("multizap-camera".to_owned())
             .spawn(move || {
                 let _alive = alive;
                 let controls = CaptureControls {
@@ -1402,7 +1402,7 @@ fn decode_remote(
     diag: Arc<crate::call_diag::CallVideo>,
 ) {
     let spawned = std::thread::Builder::new()
-        .name("zapfast-remote-video".to_owned())
+        .name("multizap-remote-video".to_owned())
         .spawn(move || {
             use openh264::formats::YUVSource as _;
 
@@ -1608,7 +1608,7 @@ impl std::fmt::Display for Cancelled {
 
 impl std::error::Error for Cancelled {}
 
-/// Whether ZapFast takes part in group calls: starts them from a group's header or the Calls
+/// Whether MultiZap takes part in group calls: starts them from a group's header or the Calls
 /// page, rings for them, answers them, and joins call links.
 ///
 /// On since 0.20, as an experiment: a three-person test carried audio every way and video both
@@ -1658,7 +1658,8 @@ impl Drop for GroupCallsOverride {
 
 /// What the window says when a call link is clicked while group calls are off: the English
 /// catalog key, translated where it is shown.
-pub const CALL_LINKS_OFF: &str = "ZapFast can't join group calls yet: open the link on your phone.";
+pub const CALL_LINKS_OFF: &str =
+    "MultiZap can't join group calls yet: open the link on your phone.";
 
 /// What the window says when the call service refused a group call we started with 427: the
 /// English catalog key, which the window translates when the worker hands it over as an error.
@@ -1675,7 +1676,7 @@ pub struct CallLink {
 }
 
 impl CallLink {
-    /// The link whatsapp-rust built from WhatsApp's answer. Only a call link ZapFast would join
+    /// The link whatsapp-rust built from WhatsApp's answer. Only a call link MultiZap would join
     /// itself ([`crate::safety::call_link`]) is taken.
     pub fn new(url: String) -> Option<Self> {
         let (token, video) = crate::safety::call_link(&url)?;
@@ -1715,7 +1716,7 @@ impl CallLinkFailure {
     /// What the window says about it, without the protocol's details.
     pub fn message(self, locale: crate::i18n::Locale) -> String {
         match self {
-            Self::Offline => crate::i18n::gettext(locale, "ZapFast is not connected to WhatsApp"),
+            Self::Offline => crate::i18n::gettext(locale, "MultiZap is not connected to WhatsApp"),
             Self::Failed => crate::i18n::gettext(locale, "The call link could not be created."),
         }
         .into_owned()
@@ -3350,7 +3351,7 @@ impl Call {
     /// Ends a call whose ring lapsed (see [`Call::ring_lapsed`]) as a missed call.
     ///
     /// Left alone, it would hold the account's one call slot for good, and every later offer would
-    /// be refused as busy: the caller hears one ring and the call drops, until ZapFast restarts.
+    /// be refused as busy: the caller hears one ring and the call drops, until MultiZap restarts.
     pub fn lapse_ring(&mut self) -> Option<CallUpdate> {
         if self.phase != CallPhase::Incoming {
             return None;
@@ -3794,7 +3795,7 @@ fn silence_reason(reason: whatsapp_rust::voip_control::MediaSilenceReason) -> Si
 mod tests {
     use super::*;
 
-    /// The links whatsapp-rust builds from WhatsApp's answer are ones ZapFast joins itself, voice
+    /// The links whatsapp-rust builds from WhatsApp's answer are ones MultiZap joins itself, voice
     /// or video, and nothing else is taken for one.
     #[test]
     fn a_created_call_link_is_whatsapps_own_and_never_shows_in_the_log() {

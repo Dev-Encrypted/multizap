@@ -24,7 +24,7 @@ struct MenuInput(Arc<Mutex<Vec<egui::Event>>>);
 
 impl egui::plugin::Plugin for MenuInput {
     fn debug_name(&self) -> &'static str {
-        "zapfast-macos-menu"
+        "multizap-macos-menu"
     }
 
     fn input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
@@ -49,9 +49,9 @@ fn item(id: &str, text: &str, shortcut: Option<&str>) -> MenuItem {
 fn build_menu(locale: crate::i18n::Locale) -> tray_icon::menu::Result<Menu> {
     use crate::i18n::{gettext, pgettext};
     let menu = Menu::new();
-    let app = Submenu::new("ZapFast", true);
+    let app = Submenu::new("MultiZap", true);
     app.append_items(&[
-        &item("about", gettext(locale, "About ZapFast").as_ref(), None),
+        &item("about", gettext(locale, "About MultiZap").as_ref(), None),
         &Native::separator(),
         &item(
             "settings",
@@ -61,13 +61,13 @@ fn build_menu(locale: crate::i18n::Locale) -> tray_icon::menu::Result<Menu> {
         &Native::separator(),
         &Native::services(None),
         &Native::separator(),
-        &Native::hide(Some(gettext(locale, "Hide ZapFast").as_ref())),
+        &Native::hide(Some(gettext(locale, "Hide MultiZap").as_ref())),
         &Native::hide_others(None),
         &Native::show_all(None),
         &Native::separator(),
         &item(
             "quit",
-            gettext(locale, "Quit ZapFast").as_ref(),
+            gettext(locale, "Quit MultiZap").as_ref(),
             Some("Super+KeyQ"),
         ),
     ])?;
@@ -151,7 +151,7 @@ fn build_menu(locale: crate::i18n::Locale) -> tray_icon::menu::Result<Menu> {
         &Native::separator(),
         &item(
             "show-window",
-            gettext(locale, "Show ZapFast").as_ref(),
+            gettext(locale, "Show MultiZap").as_ref(),
             None,
         ),
     ])?;
@@ -162,7 +162,7 @@ fn build_menu(locale: crate::i18n::Locale) -> tray_icon::menu::Result<Menu> {
             gettext(locale, "Keyboard Shortcuts").as_ref(),
             Some("Super+Slash"),
         ),
-        &item("help", gettext(locale, "ZapFast Help").as_ref(), None),
+        &item("help", gettext(locale, "MultiZap Help").as_ref(), None),
     ])?;
     menu.append_items(&[&app, &file, &edit, &view, &window, &help])?;
     window.set_as_windows_menu_for_nsapp();
@@ -294,7 +294,9 @@ fn action(id: &str) -> Option<Action> {
         "zoom-out" => Action::ZoomBy(-0.1),
         "zoom-reset" => Action::ResetZoom,
         "shortcuts" => Action::ShowDialog(Dialog::Shortcuts),
-        "help" => Action::OpenUrl("https://zapfast.rocks/using-zapfast/".into()),
+        "help" => {
+            Action::OpenUrl("https://dev-encrypted.github.io/multizap/using-multizap/".into())
+        }
         "show-window" => Action::ShowWindow,
         _ => return None,
     })

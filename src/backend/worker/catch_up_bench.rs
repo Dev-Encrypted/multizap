@@ -9,9 +9,9 @@
 //! cargo test --release --lib catch_up_bench -- --ignored --nocapture
 //! ```
 //!
-//! `ZAPFAST_BENCH_MESSAGES` and `ZAPFAST_BENCH_CHATS` change the size, and
-//! `ZAPFAST_BENCH_ARCHIVED` files that many older messages first, untimed,
-//! as a long-used archive holds; with `ZAPFAST_BENCH_READ=1` they are read
+//! `MULTIZAP_BENCH_MESSAGES` and `MULTIZAP_BENCH_CHATS` change the size, and
+//! `MULTIZAP_BENCH_ARCHIVED` files that many older messages first, untimed,
+//! as a long-used archive holds; with `MULTIZAP_BENCH_READ=1` they are read
 //! before the catch-up starts. All the data is synthetic: made-up ids, names
 //! and text.
 
@@ -100,10 +100,10 @@ fn backlog_message(prefix: &str, n: usize, chats: usize, at: i64) -> wa_events::
 #[test]
 #[ignore = "a benchmark: run alone with --ignored --nocapture"]
 fn catch_up_bench() {
-    let messages = setting("ZAPFAST_BENCH_MESSAGES", 15_000);
-    let chats = setting("ZAPFAST_BENCH_CHATS", 60);
-    let archived = setting("ZAPFAST_BENCH_ARCHIVED", 0);
-    let read = setting("ZAPFAST_BENCH_READ", 0) == 1;
+    let messages = setting("MULTIZAP_BENCH_MESSAGES", 15_000);
+    let chats = setting("MULTIZAP_BENCH_CHATS", 60);
+    let archived = setting("MULTIZAP_BENCH_ARCHIVED", 0);
+    let read = setting("MULTIZAP_BENCH_READ", 0) == 1;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("archive.db");
     let (mut worker, events, _commands, _wa) = super::receipt_tests::worker();

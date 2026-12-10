@@ -1,25 +1,25 @@
 ---
 title: Getting Started
-description: Install ZapFast, link your phone, and load chat history.
+description: Install MultiZap, link your phone, and load chat history.
 nav_order: 2
 ---
 
 ## Install
 
-The [Download page](/download/) has packages and archives for Linux,
+The [Download page]({{ '/download/' | relative_url }}) has packages and archives for Linux,
 macOS, and Windows.
 
 Or build from source with a recent stable [Rust](https://rustup.rs):
 
 ```sh
-git clone https://github.com/crmne/zapfast zapfast
-cd zapfast
+git clone https://github.com/Dev-Encrypted/multizap multizap
+cd multizap
 cargo install --path .
-zapfast
+multizap
 ```
 
 On Linux, `cargo install` puts the binary on your `PATH` but does not add a
-launcher entry. To get one (ZapFast under your application launcher, with its
+launcher entry. To get one (MultiZap under your application launcher, with its
 own icon and no terminal), install a release build instead:
 
 ```sh
@@ -50,17 +50,17 @@ sudo apt install build-essential cmake perl clang libclang-dev libasound2-dev li
 ```
 
 With Nix, `nix develop` provides the toolchain and every native dependency,
-and `nix run .#zapfast` builds and runs it.
+and `nix run .#multizap` builds and runs it.
 
-The packaged desktop entry is `packaging/applications/zapfast.desktop`;
+The packaged desktop entry is `packaging/applications/multizap.desktop`;
 `packaging/install-user.sh` derives the user copy above from it.
 
 ## Link with your phone
 
-On first launch, ZapFast follows your system appearance. Choose another theme
-in **Settings > Appearance**; ZapFast remembers your choice.
+On first launch, MultiZap follows your system appearance. Choose another theme
+in **Settings > Appearance**; MultiZap remembers your choice.
 
-ZapFast links as a companion device, like WhatsApp Web. Start it and either:
+MultiZap links as a companion device, like WhatsApp Web. Start it and either:
 
 - scan the QR code with your phone (WhatsApp, **Settings**, **Linked
   devices**, **Link a device**). The phone's camera app also reads the code
@@ -69,7 +69,7 @@ ZapFast links as a companion device, like WhatsApp Web. Start it and either:
   phone.
 
 The link survives restarts. Your phone does not need to stay on the same
-network or be online to read messages already stored in ZapFast.
+network or be online to read messages already stored in MultiZap.
 
 Several numbers can stay linked in one window. Click your own picture at the
 bottom of the rail beside the chat list to switch between them or to add
@@ -84,7 +84,7 @@ until you click the bell again. A muted number shows a crossed-out bell there,
 and its unread chats count toward neither the dot nor the app icon's badge.
 With two or more numbers, a column at the window's left lists them all with
 their connection and unread chats, and switches with one click; see
-[Several accounts](/using-zapfast/#several-accounts) for
+[Several accounts]({{ '/using-multizap/#several-accounts' | relative_url }}) for
 naming a number on this computer and collapsing the column.
 
 With two or more numbers linked, the inbox button in the rail lists the
@@ -98,9 +98,9 @@ any other rail button but Settings leaves the list.
 ## Message history
 
 After linking, the phone sends recent history. The chat list appears within
-seconds, and messages can take a few minutes to finish loading. ZapFast stores
+seconds, and messages can take a few minutes to finish loading. MultiZap stores
 new messages in its own archive. When you scroll past the stored history,
-ZapFast asks your phone for older messages. The phone must be online. When an
+MultiZap asks your phone for older messages. The phone must be online. When an
 older page arrives, the message you are reading stays where it is, so you can
 keep scrolling up from the same spot.
 

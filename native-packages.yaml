@@ -24,41 +24,41 @@ libraries:
     deb: libstdc++6
     rpm: libstdc++.so.6()(64bit)
 nfpm:
-  name: zapfast
-  maintainer: Carmine Paolino <carmine@paolino.me>
-  homepage: https://zapfast.rocks
+  name: multizap
+  maintainer: Dev-Encrypted <60496404+Dev-Encrypted@users.noreply.github.com>
+  homepage: https://dev-encrypted.github.io/multizap
   description: Fast native WhatsApp client
   license: MIT
   provides: [fastsapp]
   conflicts: [fastsapp]
   replaces: [fastsapp]
   contents:
-  - src: "@PAYLOAD@/zapfast-v@VERSION@-@TARGET@/zapfast"
-    dst: "/usr/bin/zapfast"
+  - src: "@PAYLOAD@/multizap-v@VERSION@-@TARGET@/multizap"
+    dst: "/usr/bin/multizap"
     file_info:
       mode: 493
-  - src: "@PAYLOAD@/zapfast-v@VERSION@-@TARGET@/LICENSE"
-    dst: "/usr/share/licenses/zapfast/LICENSE"
+  - src: "@PAYLOAD@/multizap-v@VERSION@-@TARGET@/LICENSE"
+    dst: "/usr/share/licenses/multizap/LICENSE"
     file_info:
       mode: 420
-  - src: "@PAYLOAD@/zapfast-v@VERSION@-@TARGET@/README.md"
-    dst: "/usr/share/doc/zapfast/README.md"
+  - src: "@PAYLOAD@/multizap-v@VERSION@-@TARGET@/README.md"
+    dst: "/usr/share/doc/multizap/README.md"
     file_info:
       mode: 420
-  - src: "@PAYLOAD@/zapfast-v@VERSION@-@TARGET@/packaging/applications/zapfast.desktop"
-    dst: "/usr/share/applications/zapfast.desktop"
+  - src: "@PAYLOAD@/multizap-v@VERSION@-@TARGET@/packaging/applications/multizap.desktop"
+    dst: "/usr/share/applications/multizap.desktop"
     file_info:
       mode: 420
-  - src: "@PAYLOAD@/zapfast-v@VERSION@-@TARGET@/packaging/icons/zapfast.svg"
-    dst: "/usr/share/icons/hicolor/scalable/apps/zapfast.svg"
+  - src: "@PAYLOAD@/multizap-v@VERSION@-@TARGET@/packaging/icons/multizap.svg"
+    dst: "/usr/share/icons/hicolor/scalable/apps/multizap.svg"
     file_info:
       mode: 420
-  - src: contrib/omarchy/zapfast.json.tpl
-    dst: /usr/share/zapfast/omarchy/zapfast.json.tpl
+  - src: contrib/omarchy/multizap.json.tpl
+    dst: /usr/share/multizap/omarchy/multizap.json.tpl
     file_info:
       mode: 420
-  - src: contrib/omarchy/zapfast-theme
-    dst: /usr/share/zapfast/omarchy/zapfast-theme
+  - src: contrib/omarchy/multizap-theme
+    dst: /usr/share/multizap/omarchy/multizap-theme
     file_info:
       mode: 493
   # native-packages adds the C library (libc6, glibc) at the version the
@@ -82,7 +82,7 @@ nfpm:
       - libpipewire-0.3-0t64 | libpipewire-0.3-0
       - libgcc-s1
       - libstdc++6
-    # The libraries ZapFast opens while running (OpenGL, the window system
+    # The libraries MultiZap opens while running (OpenGL, the window system
     # and the keyboard), by library name as above. native-packages adds the
     # ones the binary links (sound, the C++ runtime) from libraries.
     rpm:
@@ -102,7 +102,7 @@ nfpm:
     # The Arch package, for the pacman repository below; the AUR recipes
     # (templates) are separate and unchanged. native-packages adds nothing
     # to an Arch package's dependencies, so they are all named here: the
-    # AUR zapfast-bin's, plus the C library and the C++ runtime (gcc-libs).
+    # AUR multizap-bin's, plus the C library and the C++ runtime (gcc-libs).
     archlinux:
       depends:
       - glibc
@@ -126,7 +126,7 @@ nfpm:
 windows:
   signing:
     provider: azure-artifact-signing
-    description: ZapFast
+    description: MultiZap
     publisher: PlentyLabs UG (haftungsbeschränkt) & Co. KG
 targets:
   macos-universal:
@@ -138,7 +138,7 @@ targets:
       local: dist/macos-input
     native:
       command: [ruby, packaging/macos/dmg.rb, '@PAYLOAD@', '@PACKAGE@']
-      output: 'zapfast-@TAG@-macos-universal.dmg'
+      output: 'multizap-@TAG@-macos-universal.dmg'
   windows-amd64:
     platform: windows
     arch: amd64
@@ -148,7 +148,7 @@ targets:
       local: dist/windows-input-x86_64-pc-windows-msvc
     native:
       command: [ruby, packaging/windows/msi.rb, '@PAYLOAD@', '@PACKAGE@', '@VERSION@']
-      output: 'zapfast-@TAG@-x86_64-pc-windows-msvc.msi'
+      output: 'multizap-@TAG@-x86_64-pc-windows-msvc.msi'
   windows-arm64:
     platform: windows
     arch: arm64
@@ -158,7 +158,7 @@ targets:
       local: dist/windows-input-aarch64-pc-windows-msvc
     native:
       command: [ruby, packaging/windows/msi.rb, '@PAYLOAD@', '@PACKAGE@', '@VERSION@']
-      output: 'zapfast-@TAG@-aarch64-pc-windows-msvc.msi'
+      output: 'multizap-@TAG@-aarch64-pc-windows-msvc.msi'
   linux-amd64:
     platform: linux
     arch: amd64
@@ -170,8 +170,8 @@ targets:
     - archlinux
     - appimage
     input:
-      local: dist/zapfast-v@VERSION@-x86_64-unknown-linux-gnu.tar.gz
-      release_asset: zapfast-v@VERSION@-x86_64-unknown-linux-gnu.tar.gz
+      local: dist/multizap-v@VERSION@-x86_64-unknown-linux-gnu.tar.gz
+      release_asset: multizap-v@VERSION@-x86_64-unknown-linux-gnu.tar.gz
   linux-arm64:
     platform: linux
     arch: arm64
@@ -183,81 +183,81 @@ targets:
     - archlinux
     - appimage
     input:
-      local: dist/zapfast-v@VERSION@-aarch64-unknown-linux-gnu.tar.gz
-      release_asset: zapfast-v@VERSION@-aarch64-unknown-linux-gnu.tar.gz
+      local: dist/multizap-v@VERSION@-aarch64-unknown-linux-gnu.tar.gz
+      release_asset: multizap-v@VERSION@-aarch64-unknown-linux-gnu.tar.gz
 release:
-  repository: crmne/zapfast
+  repository: Dev-Encrypted/multizap
   checksums: checksums.txt
   prereleases: true
 assets:
   AMD64:
-    file: zapfast-v@VERSION@-x86_64-unknown-linux-gnu.tar.gz
-    local: dist/zapfast-v@VERSION@-x86_64-unknown-linux-gnu.tar.gz
+    file: multizap-v@VERSION@-x86_64-unknown-linux-gnu.tar.gz
+    local: dist/multizap-v@VERSION@-x86_64-unknown-linux-gnu.tar.gz
   ARM64:
-    file: zapfast-v@VERSION@-aarch64-unknown-linux-gnu.tar.gz
-    local: dist/zapfast-v@VERSION@-aarch64-unknown-linux-gnu.tar.gz
+    file: multizap-v@VERSION@-aarch64-unknown-linux-gnu.tar.gz
+    local: dist/multizap-v@VERSION@-aarch64-unknown-linux-gnu.tar.gz
   MACOS:
-    file: zapfast-v@VERSION@-macos-universal.dmg
-    local: dist/zapfast-v@VERSION@-macos-universal.dmg
+    file: multizap-v@VERSION@-macos-universal.dmg
+    local: dist/multizap-v@VERSION@-macos-universal.dmg
   SOURCE:
-    file: zapfast-@VERSION@.tar.gz
-    url: https://github.com/crmne/zapfast/archive/refs/tags/v@VERSION@.tar.gz
+    file: multizap-@VERSION@.tar.gz
+    url: https://github.com/Dev-Encrypted/multizap/archive/refs/tags/v@VERSION@.tar.gz
     checksummed: false
-    local: dist/zapfast-@VERSION@.tar.gz
+    local: dist/multizap-@VERSION@.tar.gz
 templates:
-  homebrew/zapfast.rb: packaging/homebrew/zapfast.rb.in
-  arch/zapfast/PKGBUILD: packaging/arch/zapfast/PKGBUILD.in
-  arch/zapfast/zapfast.install: packaging/arch/zapfast.install
-  arch/zapfast-bin/PKGBUILD: packaging/arch/zapfast-bin/PKGBUILD.in
-  arch/zapfast-bin/zapfast-bin.install: packaging/arch/zapfast.install
-  arch/zapfast-git/PKGBUILD: packaging/arch/zapfast-git/PKGBUILD.in
-  arch/zapfast-git/zapfast-git.install: packaging/arch/zapfast.install
+  homebrew/multizap.rb: packaging/homebrew/multizap.rb.in
+  arch/multizap/PKGBUILD: packaging/arch/multizap/PKGBUILD.in
+  arch/multizap/multizap.install: packaging/arch/multizap.install
+  arch/multizap-bin/PKGBUILD: packaging/arch/multizap-bin/PKGBUILD.in
+  arch/multizap-bin/multizap-bin.install: packaging/arch/multizap.install
+  arch/multizap-git/PKGBUILD: packaging/arch/multizap-git/PKGBUILD.in
+  arch/multizap-git/multizap-git.install: packaging/arch/multizap.install
 repositories:
   homebrew:
-    url: https://github.com/crmne/homebrew-tap.git
-    push_url: https://github.com/crmne/homebrew-tap.git
+    url: https://github.com/Dev-Encrypted/homebrew-tap.git
+    push_url: https://github.com/Dev-Encrypted/homebrew-tap.git
     branch: main
     package_path: Casks
     files:
-      homebrew/zapfast.rb: Casks/zapfast.rb
-    version_file: Casks/zapfast.rb
+      homebrew/multizap.rb: Casks/multizap.rb
+    version_file: Casks/multizap.rb
     version_pattern: 'version "([^"]+)"'
     publish: push
   aur-source:
     group: aur
-    url: https://aur.archlinux.org/zapfast.git
-    push_url: ssh://aur@aur.archlinux.org/zapfast.git
+    url: https://aur.archlinux.org/multizap.git
+    push_url: ssh://aur@aur.archlinux.org/multizap.git
     branch: master
     package_path: "."
     files:
-      arch/zapfast: "."
+      arch/multizap: "."
     version_file: ".SRCINFO"
     version_pattern: "^\\s*pkgver = (\\S+)"
     publish: push
   aur-bin:
     group: aur
-    url: https://aur.archlinux.org/zapfast-bin.git
-    push_url: ssh://aur@aur.archlinux.org/zapfast-bin.git
+    url: https://aur.archlinux.org/multizap-bin.git
+    push_url: ssh://aur@aur.archlinux.org/multizap-bin.git
     branch: master
     package_path: "."
     files:
-      arch/zapfast-bin: "."
+      arch/multizap-bin: "."
     version_file: ".SRCINFO"
     version_pattern: "^\\s*pkgver = (\\S+)"
     publish: push
   aur-git:
     group: aur
-    url: https://aur.archlinux.org/zapfast-git.git
-    push_url: ssh://aur@aur.archlinux.org/zapfast-git.git
+    url: https://aur.archlinux.org/multizap-git.git
+    push_url: ssh://aur@aur.archlinux.org/multizap-git.git
     branch: master
     package_path: "."
     files:
-      arch/zapfast-git: "."
+      arch/multizap-git: "."
     version_file: ".SRCINFO"
     version_pattern: "^\\s*pkgver = (\\S+)"
     publish: push
 # The signed repositories at https://pkgs.plenty.is that Linux machines
-# install and update ZapFast from, shared with Takt and the other apps
+# install and update MultiZap from, shared with Takt and the other apps
 # published there under one name, "plenty": the DEB in apt, the RPM in dnf
 # and the Arch package in pacman. Stable releases only: native-packages
 # never publishes a prerelease here, and packaging.yml publishes only when

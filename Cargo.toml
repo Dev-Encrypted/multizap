@@ -1,21 +1,21 @@
 [package]
-name = "zapfast"
+name = "multizap"
 version = "0.22.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
 description = "A native WhatsApp client built with Rust and egui"
-homepage = "https://zapfast.rocks"
-repository = "https://github.com/crmne/zapfast"
+homepage = "https://dev-encrypted.github.io/multizap"
+repository = "https://github.com/Dev-Encrypted/multizap"
 keywords = ["whatsapp", "chat", "egui", "messaging"]
 categories = ["gui"]
 
 [lib]
-name = "zapfast"
+name = "multizap"
 path = "src/lib.rs"
 
 [[bin]]
-name = "zapfast"
+name = "multizap"
 path = "src/main.rs"
 
 [dependencies]
@@ -66,7 +66,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # and recent sticker sync events (#1538), boolean AB props (#1539), favorite
 # chats sync (#1544), media re-upload that works and expired downloads that no
 # longer force a media_conn refresh each (#1648, #1653, #1659; the 429s of
-# ZapFast #405), and the typed send, edit, picture and poll APIs (#1614, #1626,
+# MultiZap #405), and the typed send, edit, picture and poll APIs (#1614, #1626,
 # #1630, #1640). Protobuf structs are non-exhaustive since #1676, so they are
 # built from `Default` and assigned field by field. Device-store
 # compatibility retains the legacy created_at column. All carried fixes have
@@ -84,7 +84,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # that #1836 made fail closed: a stale stored primary identity is recovered
 # (#1864, #1866, #1868), kept across PN/LID migration (#1869), and an
 # unverifiable companion message asks for a retry instead of being dropped
-# (#1870, #1880, #1883); ZapFast #1052. Since 0.8.0 it decodes MLow's low-rate
+# (#1870, #1880, #1883); MultiZap #1052. Since 0.8.0 it decodes MLow's low-rate
 # frames (#2067), holds the peer's last video rotation (#2161), keeps pictures
 # the depacketizer was splitting or dropping (#2162), and leaves a Bot
 # placeholder for a bot reply it cannot open (#2163). Timestamps are its own
@@ -158,7 +158,7 @@ openh264-sys2 = { version = "0.9", default-features = false }
 # has it.
 mp4 = { git = "https://github.com/crmne/mp4-rust", rev = "35560e94f5e871a2b2d88bfe964013b39af131e8" }
 # rodio decodes and mixes; fastframe-audio plays and records, so neither of
-# rodio's own device features is on. The crmne/rodio fork (branch `zapfast`)
+# rodio's own device features is on. The crmne/rodio fork (branch `multizap`)
 # is upstream's master, which carries what no release has yet:
 # RustAudio/rodio#833 (https://github.com/RustAudio/rodio/pull/833), without
 # which an MP4 with a picture and a sound track plays a tenth of a second of
@@ -210,10 +210,10 @@ fastframe-theme = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" 
 fastframe-log = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
 # The tray item: StatusNotifier on Linux, tray-icon on Windows and macOS.
 fastframe-tray = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
-# Keeps ZapFast running without a window, remembers its geometry, recovers it
+# Keeps MultiZap running without a window, remembers its geometry, recovers it
 # off screen, and brings it forward on niri.
 fastframe-shell = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
-# Window chrome: centres the macOS traffic lights on ZapFast's own header and
+# Window chrome: centres the macOS traffic lights on MultiZap's own header and
 # lets its headers move the window.
 fastframe-titlebar = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
 # One running copy per user: the lock, and the channel a second launch uses.
@@ -242,14 +242,14 @@ fastframe-file = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
 fastframe-audio = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
 # Self-update from GitHub releases with signed checksums, a helper and rollback.
 fastframe-update = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0", features = ["reqwest"] }
-# The painters fastframe-ui's components draw with, taken from ZapFast's own
+# The painters fastframe-ui's components draw with, taken from MultiZap's own
 # (Apple's Messages balloon, raised surfaces, where capitals centre), and the
 # pacing of decorative animations while a screen reader is attached.
 fastframe-ui = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
 
 [patch.crates-io]
 # crmne/egui apps-0.38, shared with Spotifast, RekordFlash and TonePush: egui
-# 0.38.0 with right-to-left shaping and glyph clusters from crmne/zapfast#144
+# 0.38.0 with right-to-left shaping and glyph clusters from Dev-Encrypted/multizap#144
 # and digits shaped left to right in text without right-to-left letters (#184)
 # (emilk/egui#8577), right-to-left runs wrapped in reading order with the
 # caret, arrows and selection beside them (crmne/egui#2), and each emoji
@@ -283,7 +283,7 @@ epaint_default_fonts = { git = "https://github.com/crmne/egui", rev = "f10a39305
 # `Occluded` for the xdg-shell suspended state with commits on the app's behalf
 # while it isn't presenting (rust-windowing/winit#4709, #4710), macOS Quit
 # through close requests (winit#4692) with `take_quit_request` to tell a Quit
-# from a close click (which ZapFast does not call yet), and Windows drags between monitors of
+# from a close click (which MultiZap does not call yet), and Windows drags between monitors of
 # different scale (winit#4694). eframe from the fork above calls the Occluded
 # API. File drops on Wayland (#178), with egui's clipboard on winit's one
 # data device: Hyprland sends the clipboard only to a client's first data

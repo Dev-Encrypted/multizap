@@ -1,10 +1,10 @@
-//! Menu rows as ZapFast writes them, on fastframe-ui's [`Menu`]: an icon,
+//! Menu rows as MultiZap writes them, on fastframe-ui's [`Menu`]: an icon,
 //! a label, and whether the row can be chosen, or taken focus on to hear why
 //! not. fastframe's menu lays the rows out, sizes itself to them, keeps
 //! itself and its submenus inside the window, and moves through them with
-//! the arrows, Tab and typed letters (folding Arabic alefs as ZapFast did).
+//! the arrows, Tab and typed letters (folding Arabic alefs as MultiZap did).
 //!
-//! A focused row shows by its highlight, so ZapFast's central focus ring
+//! A focused row shows by its highlight, so MultiZap's central focus ring
 //! leaves menu rows alone ([`theme::no_focus_ring_in_layer`]).
 //!
 //! [`Menu`]: fastframe_ui::Menu
