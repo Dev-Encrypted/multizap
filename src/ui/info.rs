@@ -124,7 +124,7 @@ pub fn show_overlay(app: &mut App, ctx: &egui::Context, region: Rect) {
 /// Whether the panel was docked (`true`) or laid over the chat (`false`)
 /// this frame, for interaction tests.
 pub fn docked_id() -> egui::Id {
-    egui::Id::unique("chat-info-docked")
+    super::pane_id("chat-info-docked")
 }
 
 /// The panel's contents. Over a narrow conversation (`overlay`) an item
@@ -219,7 +219,7 @@ fn header(
 
 /// Where the pane header's edge was last drawn, for layout tests.
 pub(crate) fn header_edge_id() -> egui::Id {
-    egui::Id::unique("info-header-edge")
+    super::pane_id("info-header-edge")
 }
 
 /// What the overview shows of the chat, read once per frame from the chat
@@ -466,7 +466,7 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
                         .show(ui, |ui| {
                             ui.add(
                                 egui::TextEdit::singleline(buffer)
-                                    .id(egui::Id::unique(salt))
+                                    .id(super::pane_id(salt))
                                     .hint_text(
                                         egui::RichText::new(hint)
                                             .color(palette.dim)
@@ -596,7 +596,7 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
             let can_change = changeable && !saving;
             let response = ui.interact(
                 drawn.rect.expand2(vec2(8.0, 4.0)),
-                egui::Id::unique(("disappearing-timer-control", id)),
+                super::pane_id(("disappearing-timer-control", id)),
                 if can_change {
                     Sense::click()
                 } else {
@@ -2124,48 +2124,48 @@ fn permission_row(
 
 /// Where the "Group permissions" row was drawn, for interaction tests.
 pub fn permissions_row_id() -> egui::Id {
-    egui::Id::unique("group-permissions-row")
+    super::pane_id("group-permissions-row")
 }
 
 /// Where the "Add members" row was drawn, for interaction tests.
 pub fn add_members_row_id() -> egui::Id {
-    egui::Id::unique("group-add-members-row")
+    super::pane_id("group-add-members-row")
 }
 
 /// Where the invite link block was drawn, for interaction tests.
 pub fn invite_link_id() -> egui::Id {
-    egui::Id::unique("group-invite-link")
+    super::pane_id("group-invite-link")
 }
 
 /// Where Copy link was drawn, for interaction tests.
 pub fn copy_link_id() -> egui::Id {
-    egui::Id::unique("group-copy-link")
+    super::pane_id("group-copy-link")
 }
 
 /// Where Reset link was drawn, for interaction tests.
 pub fn reset_link_id() -> egui::Id {
-    egui::Id::unique("group-reset-link")
+    super::pane_id("group-reset-link")
 }
 
 /// Where a permission's switch was drawn, for interaction tests.
 pub fn permission_switch_id(permission: crate::group_admin::Permission) -> egui::Id {
-    egui::Id::unique(("group-permission", permission))
+    super::pane_id(("group-permission", permission))
 }
 
 /// Where a member's menu button was drawn, for interaction tests.
 #[cfg(any(test, feature = "demo"))]
 pub fn member_menu_id(member: &str) -> egui::Id {
-    egui::Id::unique(("group-member-menu", member))
+    super::pane_id(("group-member-menu", member))
 }
 
 /// Where the pencil that renames a group was drawn, for interaction tests.
 pub fn group_name_button_id() -> egui::Id {
-    egui::Id::unique("group-name-edit")
+    super::pane_id("group-name-edit")
 }
 
 /// Where the group photo that opens its menu was drawn, for interaction tests.
 pub fn group_photo_id() -> egui::Id {
-    egui::Id::unique("group-photo")
+    super::pane_id("group-photo")
 }
 
 /// The group's big photo, which opens a menu to change or remove it.
@@ -2220,7 +2220,7 @@ fn linked_text(
     // Register the emoji placements so a copy restores the original sequences.
     if let Some(rows) = ui.ctx().data(|data| {
         data.get_temp::<std::sync::Arc<std::sync::Mutex<Vec<crate::transcript::Row>>>>(
-            egui::Id::unique("copy-rows"),
+            super::pane_id("copy-rows"),
         )
     }) {
         rows.lock()
@@ -2315,7 +2315,7 @@ fn group_description_field(app: &App, ui: &mut egui::Ui, draft: &mut String) -> 
 }
 
 fn group_description_field_id() -> egui::Id {
-    egui::Id::unique("group-description-field")
+    super::pane_id("group-description-field")
 }
 
 /// The group name being typed. Returns `Some(true)` when Enter or the check
@@ -2403,7 +2403,7 @@ fn group_name_field(app: &App, ui: &mut egui::Ui, draft: &mut String) -> Option<
 
 /// The group name editor's text field.
 pub fn group_name_field_id() -> egui::Id {
-    egui::Id::unique("group-name-field")
+    super::pane_id("group-name-field")
 }
 
 #[cfg(test)]

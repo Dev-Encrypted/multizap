@@ -1113,6 +1113,29 @@ and MultiZap remembers it: your picture at the foot of the rail then offers
 **Show accounts** to bring it back. In a narrow window, or when the contact
 info panel needs the room, the column steps aside before the chat list does.
 
+### Two accounts side by side
+
+To read and answer two numbers at once, open one of them in a pane beside the
+other. Click the two-columns button at the right of a number's row in the
+column (or right-click the number and choose **Open side by side**). The
+number appears in a pane at the window's right edge, with its picture, name and
+connection on a strip above it; the number on screen keeps the rail, the list and
+its chat. The pane shows that number's chat list until you open a chat, then the
+chat, with a back arrow to the list. Both are live: messages arrive, send and
+read in each, each keeps its own draft, and each shows you online while it is
+drawn.
+
+- Drag the pane's left edge to resize it. It needs a window at least 980
+  points wide; in a narrower one it is hidden and only the number on screen is
+  read, and it comes back when the window is wide again.
+- The keyboard belongs to the pane you last clicked in. Files you drop go to the
+  pane they are dropped on.
+- The arrows on the strip swap the two numbers; the cross closes the pane. A
+  number that is not linked cannot be opened beside, and MultiZap remembers the
+  pane for the next run.
+- Voice messages and videos play one at a time across both panes, and the Calls,
+  Updates and Settings pages are those of the number on screen.
+
 ## Communities
 
 **Communities** in the rail lists the WhatsApp Communities you belong to:

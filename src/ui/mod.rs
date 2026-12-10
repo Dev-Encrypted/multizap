@@ -3,6 +3,7 @@
 pub mod account_column;
 pub mod accounts;
 mod attachment_preview;
+pub mod beside;
 mod blocking;
 pub mod call;
 pub mod calls;
@@ -50,6 +51,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let ctx = &ctx;
     track_keyboard_focus(ctx);
+    // The pane beside takes its room first: everything to its left lays out in
+    // what is left of the window.
+    clear_layout_width(ctx);
+    let beside = beside::width(app, ctx);
+    app.beside_shown = beside.is_some();
+    match beside {
+        Some(width) => set_layout_width(ctx, ctx.content_rect().width() - width),
+        None => app.beside_focus = false,
+    }
     // Whether the column of accounts stands at the left this frame, for the
     // headers beside it; none behind the lock or while linking.
     account_column::begin(app, ctx);
@@ -67,7 +77,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         window_chrome(app, ui);
         return;
     }
-    keys::handle(app, ctx);
+    follow_pointer_between_panes(app, ctx);
+    // Keys act on the pane the pointer last pressed in.
+    if !app.beside_focus || app.as_beside(|app| keys::handle(app, ctx)).is_none() {
+        keys::handle(app, ctx);
+    }
     history_buttons(app, ctx);
     let main_navigation = app.is_linked()
         && app.chat_view()
@@ -134,12 +148,40 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     call::show(app, ctx);
     image_editor::show(app, ctx);
     viewfinder::show(app, ctx);
+    // What the pane beside opened (its pickers, dialogs and viewers) is drawn
+    // by its own account, over the whole window.
+    app.as_beside(|app| {
+        picker::show(app, ctx);
+        dialogs::show(app, ctx);
+        image_preview::show(app, ctx);
+        image_preview::show_sticker(app, ctx);
+        image_editor::show(app, ctx);
+    });
     overlay::finish(ctx);
     drop_target(app, ctx);
     toasts(app, ctx);
     focus_ring(app, ctx);
     announce(app, ctx);
     window_chrome(app, ui);
+}
+
+/// Which pane the keyboard belongs to: the one the pointer last pressed in,
+/// the window's own while the pane beside is not drawn.
+fn follow_pointer_between_panes(app: &mut App, ctx: &egui::Context) {
+    let Some(beside) = app.beside_rect.filter(|_| app.beside_shown) else {
+        app.beside_focus = false;
+        return;
+    };
+    let pressed = ctx.input(|input| {
+        input
+            .pointer
+            .any_pressed()
+            .then(|| input.pointer.interact_pos())
+            .flatten()
+    });
+    if let Some(position) = pressed {
+        app.beside_focus = beside.contains(position);
+    }
 }
 
 /// Whether a narrow window shows the list pane: the chat list with no chat
@@ -174,6 +216,9 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
     // too little room for it and the conversation, the list and the rail
     // step aside while the panel is open. The Calls tab's history needs the
     // full list pane: only the chats collapse into the rail's avatars.
+    // The pane beside stands at the right edge before anything else is laid
+    // out, so each of the rest is measured in what remains.
+    beside::show(app, ui);
     let full_list = full_list(app);
     let mut list_width = chats::compact_width(ui.ctx());
     if full_list {
@@ -257,8 +302,8 @@ const SLIDE_SECONDS: f64 = 0.22;
 /// the slide to it has come (0 to 1, eased) while one is under way. A view
 /// shown on widening or narrowing the window appears without one.
 fn narrow_slide(ctx: &egui::Context, view: Option<NarrowView>) -> Option<f32> {
-    let view_id = egui::Id::unique("narrow-view");
-    let start_id = egui::Id::unique("narrow-slide-start");
+    let view_id = pane_id("narrow-view");
+    let start_id = pane_id("narrow-slide-start");
     let now = ctx.input(|input| input.time);
     let before = ctx.data_mut(|data| {
         let before = data.get_temp::<NarrowView>(view_id);
@@ -328,7 +373,7 @@ fn slide_shield(ctx: &egui::Context, narrow: bool, sliding: bool) {
         return;
     }
     let rect = ctx.content_rect();
-    egui::Area::new(egui::Id::unique("narrow-slide-shield"))
+    egui::Area::new(pane_id("narrow-slide-shield"))
         .order(egui::Order::Middle)
         .interactable(sliding)
         .constrain(false)
@@ -349,7 +394,65 @@ pub(crate) const NARROW_WIDTH: f32 = 620.0;
 
 /// Whether the window is too narrow to show the chat list beside a chat.
 pub(crate) fn narrow(ctx: &egui::Context) -> bool {
-    ctx.content_rect().width() < NARROW_WIDTH
+    // The pane beside is always laid out as a narrow window is.
+    in_side_pane() || layout_width(ctx) < NARROW_WIDTH
+}
+
+/// The width the view being drawn lays itself out in: the window's, less the
+/// second account's pane while it stands beside the first, and that pane's own
+/// width while it is the one drawn.
+pub(crate) fn layout_width(ctx: &egui::Context) -> f32 {
+    ctx.data(|data| data.get_temp::<f32>(layout_width_id()))
+        .unwrap_or_else(|| ctx.content_rect().width())
+}
+
+/// Sets what [`layout_width`] answers until [`clear_layout_width`], or until
+/// the next frame's `show` does it again.
+pub(crate) fn set_layout_width(ctx: &egui::Context, width: f32) {
+    ctx.data_mut(|data| data.insert_temp(layout_width_id(), width));
+}
+
+/// Back to the window's own width.
+pub(crate) fn clear_layout_width(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.remove::<f32>(layout_width_id()));
+}
+
+fn layout_width_id() -> egui::Id {
+    egui::Id::unique("layout-width")
+}
+
+/// The pane beside the window's own, as `in_pane` names it.
+pub(crate) const BESIDE: &str = "beside";
+
+thread_local! {
+    /// Which pane is being drawn: `None` for the window's own, the account on
+    /// the left, and `Some` for the one beside it, so two panes never share a
+    /// widget id.
+    static PANE: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// A widget id that belongs to the pane being drawn. The window's own pane
+/// keeps the plain id; another pane's are salted, so the composer, the
+/// search field and every other control exist once in each.
+pub(crate) fn pane_id(source: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
+    match PANE.get() {
+        None => egui::Id::unique(source),
+        Some(pane) => egui::Id::unique((pane, source)),
+    }
+}
+
+/// Runs `body` as the pane `pane`: its widget ids are salted with it, and the
+/// controls the keyboard walks with Tab stay the window's own.
+pub(crate) fn in_pane<R>(pane: &'static str, body: impl FnOnce() -> R) -> R {
+    let before = PANE.replace(Some(pane));
+    let result = body();
+    PANE.set(before);
+    result
+}
+
+/// Whether a pane beside the window's own is being drawn.
+pub(crate) fn in_side_pane() -> bool {
+    PANE.get().is_some()
 }
 
 fn central_background(app: &App) -> egui::Color32 {
@@ -452,7 +555,7 @@ fn history_buttons(app: &mut App, ctx: &egui::Context) {
 
 /// Where the focus ring was drawn this frame, used by interaction tests.
 pub fn focus_ring_id() -> egui::Id {
-    egui::Id::unique("focus-ring")
+    pane_id("focus-ring")
 }
 
 /// Tab shows where focus is; a pointer press hides it again. Widgets scroll
@@ -568,29 +671,35 @@ fn drop_target(app: &mut App, ctx: &egui::Context) {
         return;
     }
     let palette = app.palette;
-    let name = app
-        .current_chat()
-        .map(|chat| app.chat_title(chat))
-        .unwrap_or_default();
-    egui::Area::new(egui::Id::unique("drop-target"))
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
-        .order(egui::Order::Foreground)
-        .interactable(false)
-        .show(ctx, |ui| {
-            Frame::new()
-                .fill(palette.overlay)
-                .stroke(Stroke::new(2.0, palette.accent))
-                .corner_radius(CornerRadius::same(theme::RADIUS + 4))
-                .inner_margin(Margin::symmetric(28, 20))
-                .show(ui, |ui| {
-                    ui.vertical_centered(|ui| {
-                        theme::icon(ui, Icon::Paperclip, 28.0, palette.accent);
-                        let drop_text = crate::i18n::gettext(app.locale, "Drop to send to {name}")
-                            .replace("{name}", &name);
-                        theme::text(ui, drop_text, theme::semibold(15.0), palette.text);
-                    });
+    // Over the pane the files are for: its chat's name, in its middle.
+    let beside = app.drop_beside.then_some(app.beside_rect).flatten();
+    let name = if beside.is_some() {
+        app.as_beside(|app| app.current_chat().map(|chat| app.chat_title(chat)))
+            .flatten()
+    } else {
+        app.current_chat().map(|chat| app.chat_title(chat))
+    }
+    .unwrap_or_default();
+    let area = egui::Area::new(pane_id("drop-target")).order(egui::Order::Foreground);
+    let area = match beside {
+        Some(rect) => area.pivot(Align2::CENTER_CENTER).fixed_pos(rect.center()),
+        None => area.anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)),
+    };
+    area.interactable(false).show(ctx, |ui| {
+        Frame::new()
+            .fill(palette.overlay)
+            .stroke(Stroke::new(2.0, palette.accent))
+            .corner_radius(CornerRadius::same(theme::RADIUS + 4))
+            .inner_margin(Margin::symmetric(28, 20))
+            .show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    theme::icon(ui, Icon::Paperclip, 28.0, palette.accent);
+                    let drop_text = crate::i18n::gettext(app.locale, "Drop to send to {name}")
+                        .replace("{name}", &name);
+                    theme::text(ui, drop_text, theme::semibold(15.0), palette.text);
                 });
-        });
+            });
+    });
 }
 
 /// Connection and history-sync banner.
@@ -711,12 +820,12 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
 
 /// Where the open chat's composer was drawn this frame.
 pub fn composer_rect_id() -> egui::Id {
-    egui::Id::unique("composer-rect")
+    pane_id("composer-rect")
 }
 
 /// Stable id of a toast's close button, used by interaction tests.
 pub fn toast_close_id(index: usize) -> egui::Id {
-    egui::Id::unique(("toast-close", index))
+    pane_id(("toast-close", index))
 }
 
 fn toasts(app: &mut App, ctx: &egui::Context) {
@@ -738,7 +847,7 @@ fn toasts(app: &mut App, ctx: &egui::Context) {
         .map_or(20.0, |composer| {
             ctx.content_rect().bottom() - composer.top() + 12.0
         });
-    egui::Area::new(egui::Id::unique("toasts"))
+    egui::Area::new(pane_id("toasts"))
         .anchor(Align2::RIGHT_BOTTOM, vec2(-20.0, -bottom))
         .order(egui::Order::Tooltip)
         .interactable(has_error)
@@ -899,7 +1008,7 @@ pub fn macos_title_strip(app: &App, ctx: &egui::Context) -> bool {
     let full_list = full_list(app);
     // The info panel can push the rail aside, as `main_view` decides.
     let crowded = app.info_visible()
-        && ctx.content_rect().width() - chats::compact_width(ctx)
+        && layout_width(ctx) - chats::compact_width(ctx)
             < pane::INFO_MIN + pane::INFO_CONVERSATION_MIN;
     !full_list && !crowded
 }
@@ -1052,10 +1161,8 @@ fn window_chrome(app: &App, ui: &mut egui::Ui) {
         if buttons.is_empty() {
             continue;
         }
-        ui.ctx().move_to_top(egui::LayerId::new(
-            egui::Order::Foreground,
-            egui::Id::unique(area),
-        ));
+        ui.ctx()
+            .move_to_top(egui::LayerId::new(egui::Order::Foreground, pane_id(area)));
     }
     fastframe_titlebar::resize(ui);
 }
@@ -1585,9 +1692,9 @@ mod idle_tests {
         };
         // The search field holds the keyboard over the narrow list.
         run(&mut app, Vec::new());
-        ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("chat-search")));
+        ctx.memory_mut(|memory| memory.request_focus(pane_id("chat-search")));
         run(&mut app, Vec::new());
-        assert!(ctx.memory(|memory| memory.has_focus(egui::Id::unique("chat-search"))));
+        assert!(ctx.memory(|memory| memory.has_focus(pane_id("chat-search"))));
         // A chat opens without the field giving the keyboard up (as a
         // notification click does), and slides in over the list.
         app.open_chat = Some(alan.id.clone());

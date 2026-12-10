@@ -137,6 +137,26 @@ protocol. These notes are for coding agents and new contributors.
   keyring key before moving it, and moves SQLite side files before their
   database. Removing an account deletes its folders after its backend has
   stopped, then its keyring entry.
+- A second linked account can stand in a pane beside the one on screen
+  (`src/ui/beside.rs`, `App::beside`, kept as `AccountRoster::beside`; the
+  pane's width is `Settings::beside_pane_width`). Everything a view reads from a
+  conversation lives in `Account`, not `App`, and views draw the active account
+  through `App`'s `Deref`, so the pane draws with `App::as_beside`: it makes its
+  account the active one for the closure, gives widget ids their own salt
+  (`ui::pane_id`, `ui::in_pane(BESIDE, ..)`; never `egui::Id::unique` directly,
+  whose ids are global), and tags what the views queued with that account in
+  `deferred_account_actions`, which `apply_actions` applies with it active.
+  Pane-level actions (`SwitchAccount`, `OpenBeside`, `CloseBeside`) stay the
+  window's own. The pane is laid out as a narrow window (`ui::narrow` is true
+  inside it) in the width left after `ui::set_layout_width` takes its room, so
+  read `ui::layout_width`, never the screen's, for the first pane. It needs
+  `NARROW_WIDTH` plus `beside::MIN_WIDTH` and is not drawn in less; the account
+  then is not on screen (`App::on_screen` is false), so it is not marked read and
+  does not appear online. The keyboard follows the pointer's last press
+  (`beside_focus`); files go to the pane they are dropped on (`drop_beside`).
+  What is single in the window (audio and video players, camera, calls, toasts,
+  tray) stays in `App`; per-account clocks (typing, search debounce, link
+  preview) run through `tick_pane` and `watch_link_preview` for both panes.
 - `src/archive.rs` is the SQLite store of chats, messages, contacts, and
   privacy-id mappings. The phone sends recent history at link time and can
   supply older history on request, but recovery is not guaranteed. Preserve

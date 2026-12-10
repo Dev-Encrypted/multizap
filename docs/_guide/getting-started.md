@@ -85,7 +85,8 @@ and its unread chats count toward neither the dot nor the app icon's badge.
 With two or more numbers, a column at the window's left lists them all with
 their connection and unread chats, and switches with one click; see
 [Several accounts]({{ '/using-multizap/#several-accounts' | relative_url }}) for
-naming a number on this computer and collapsing the column.
+naming a number on this computer, collapsing the column, and opening two
+numbers side by side in one window.
 
 With two or more numbers linked, the inbox button in the rail lists the
 unread chats of every number in one place, newest first, with the number's own

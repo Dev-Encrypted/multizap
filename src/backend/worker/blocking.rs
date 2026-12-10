@@ -287,7 +287,7 @@ mod tests {
             assert_eq!(app.blocklist.contains(PEER), blocked);
             assert!(!app.blocklist.contains(lid));
             assert!(
-                matches!(app.dialog, Some(crate::model::Dialog::ConfirmBlock { chat, .. }) if chat == PEER)
+                matches!(&app.dialog, Some(crate::model::Dialog::ConfirmBlock { chat, .. }) if chat == PEER)
             );
         }
     }

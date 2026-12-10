@@ -70,7 +70,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     let find = find_action(app);
     let archive = archive_action(app);
     let next_account = next_account_action(app);
-    let composer_focused = ctx.memory(|memory| memory.has_focus(egui::Id::unique("composer-text")));
+    let composer_focused = ctx.memory(|memory| memory.has_focus(super::pane_id("composer-text")));
     // Home/End (and Ctrl+End) move the text cursor in a field with text in
     // it, as in any editor; they scroll the chat only from an empty composer
     // or with no field focused.
@@ -199,7 +199,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     drop_shortcut_text(ctx);
     // Escape cancels the topmost state. Menus handle Escape themselves.
     let menu_open = egui::Popup::is_any_open(ctx);
-    let search_focused = ctx.memory(|memory| memory.has_focus(egui::Id::unique("chat-search")));
+    let search_focused = ctx.memory(|memory| memory.has_focus(super::pane_id("chat-search")));
     if app.chat_view()
         && app.selection.as_ref().is_some_and(|(chat, selected)| {
             app.open_chat.as_ref() == Some(chat) && !selected.is_empty()

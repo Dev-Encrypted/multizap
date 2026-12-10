@@ -28,7 +28,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 /// The id of the rect a member row was drawn in, for tests.
 #[cfg(any(test, feature = "demo"))]
 pub fn member_row_id(id: &str) -> egui::Id {
-    egui::Id::unique(("new-group-member", id))
+    super::pane_id(("new-group-member", id))
 }
 
 /// The dialog's heading, with Back before it and Close after it.
@@ -166,7 +166,7 @@ fn member_picker(app: &mut App, ui: &mut egui::Ui, members: &[String], adding: b
         ui,
         app.locale,
         &palette,
-        egui::Id::unique("new-chat-search"),
+        super::pane_id("new-chat-search"),
         &mut app.new_chat_search,
         &hint,
         width,
@@ -527,5 +527,5 @@ fn naming_details(app: &mut App, ui: &mut egui::Ui, draft: &Draft) -> bool {
 
 /// The new group's name field.
 pub fn name_field_id() -> egui::Id {
-    egui::Id::unique("new-group-name")
+    super::pane_id("new-group-name")
 }

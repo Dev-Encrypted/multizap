@@ -59,6 +59,24 @@ pub fn full_show(app: &mut App, ui: &mut egui::Ui) {
         });
 }
 
+/// The chat list as the pane beside shows it, with no chat open: the whole
+/// pane, with no rail, as a narrow window shows it. Opening a chat replaces
+/// it.
+pub fn side_show(app: &mut App, ui: &mut egui::Ui) {
+    search_keyboard(app, ui);
+    let palette = app.palette;
+    egui::CentralPanel::default()
+        .frame(Frame::new().fill(palette.panel).inner_margin(Margin::ZERO))
+        .show(ui, |ui| {
+            egui::Panel::top("narrow-chat-header")
+                .show_separator_line(false)
+                .frame(Frame::NONE)
+                .show(ui, |ui| header(app, ui));
+            super::banner(app, ui);
+            list(app, ui);
+        });
+}
+
 /// What the list pane holds under its header: the chats, or on the Calls
 /// tab the call history or the new-call list.
 fn body(app: &mut App, ui: &mut egui::Ui) {
@@ -78,7 +96,7 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
 /// disabled list (beneath a narrow window's sliding chat) leaves the keys
 /// to the view coming in.
 fn search_keyboard(app: &mut App, ui: &egui::Ui) {
-    let field = egui::Id::unique("chat-search");
+    let field = super::pane_id("chat-search");
     if !ui.is_enabled()
         || app.search.trim().is_empty()
         || app.locked_folder_open()
@@ -336,7 +354,7 @@ fn search_and_filters(app: &mut App, ui: &mut egui::Ui) {
             ui,
             app.locale,
             &palette,
-            egui::Id::unique("communities-search"),
+            super::pane_id("communities-search"),
             &mut text,
             hint.as_ref(),
             width,
@@ -356,7 +374,7 @@ fn search_and_filters(app: &mut App, ui: &mut egui::Ui) {
             ui,
             app.locale,
             &palette,
-            egui::Id::unique(id),
+            super::pane_id(id),
             &mut text,
             hint.as_ref(),
             width,
@@ -379,7 +397,7 @@ fn search_and_filters(app: &mut App, ui: &mut egui::Ui) {
         ui,
         app.locale,
         &palette,
-        egui::Id::unique("chat-search"),
+        super::pane_id("chat-search"),
         &mut text,
         crate::i18n::gettext(app.locale, "Search").as_ref(),
         width,
@@ -609,7 +627,7 @@ fn title_fits(width: f32, available: f32, buttons: f32, spacing: f32) -> bool {
 
 /// Where the chat list header's first row was laid out, for layout tests.
 pub(crate) fn header_row_id() -> egui::Id {
-    egui::Id::unique("chat-list-header-row")
+    super::pane_id("chat-list-header-row")
 }
 
 fn macos_header(app: &mut App, ui: &mut egui::Ui) {
@@ -727,18 +745,18 @@ fn macos_header(app: &mut App, ui: &mut egui::Ui) {
 
 /// Stable main-list row id used by interaction tests.
 pub fn chat_row_id(chat: &str) -> egui::Id {
-    egui::Id::unique(("chat-row", chat))
+    super::pane_id(("chat-row", chat))
 }
 
 /// Stable id of the menu `App::open_chat_menu` keeps open, for tests.
 #[cfg(any(test, feature = "demo"))]
 pub fn chat_menu_id(chat: &str) -> egui::Id {
-    egui::Id::unique(("chat-menu", chat))
+    super::pane_id(("chat-menu", chat))
 }
 
 /// Stable filter-chip id used by interaction tests.
 pub fn filter_chip_id(filter: ChatFilter) -> egui::Id {
-    egui::Id::unique(("chat-filter", filter as u8))
+    super::pane_id(("chat-filter", filter as u8))
 }
 
 /// Width of the fade over the filter chips' right edge.
@@ -843,7 +861,7 @@ fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
 /// Stable id for a starred row, so its menu can be addressed by the demo,
 /// by tests, and by the row that keeps it open.
 pub(crate) fn list_row_id(chat: &str, id: &str) -> egui::Id {
-    egui::Id::unique(("list-row", chat, id))
+    super::pane_id(("list-row", chat, id))
 }
 
 /// The starred messages, in the place the chat list usually takes. Newest
@@ -892,7 +910,7 @@ fn starred_list(app: &mut App, ui: &mut egui::Ui) {
 
 /// Stable id of a row in every account's unread chats, for tests.
 pub fn all_unread_row_id(account: &str, chat: &str) -> egui::Id {
-    egui::Id::unique(("all-unread-row", account, chat))
+    super::pane_id(("all-unread-row", account, chat))
 }
 
 /// The unread chats of every linked account, newest first. A row wears its
@@ -1401,18 +1419,18 @@ fn near_top(ui: &egui::Ui, salt: &str, row_height: f32) -> bool {
 
 /// Set while a narrow window's slide draws copies of the list.
 pub(crate) fn slide_copy_id() -> egui::Id {
-    egui::Id::unique("chat-list-slide-copy")
+    super::pane_id("chat-list-slide-copy")
 }
 
 /// The real list's scroll offset, for the copies a slide draws.
 fn shared_offset_id() -> egui::Id {
-    egui::Id::unique("chat-list-real-offset")
+    super::pane_id("chat-list-real-offset")
 }
 
 /// Where the chat list's scroll offset is kept for tests.
 #[cfg(test)]
 pub(crate) fn list_offset_id() -> egui::Id {
-    egui::Id::unique("chat-list-offset")
+    super::pane_id("chat-list-offset")
 }
 
 /// The row the secret code reveals: the only thing the search then shows.
@@ -1755,7 +1773,7 @@ pub(super) fn self_row(app: &mut App, ui: &mut egui::Ui) {
 
 /// The contact whose row New chat last scrolled into view as its first match.
 pub(super) fn revealed_row_id() -> egui::Id {
-    egui::Id::unique("person-row-revealed")
+    super::pane_id("person-row-revealed")
 }
 
 /// A row that starts something, drawn like a person's: an icon on the
@@ -2252,7 +2270,7 @@ const FULL_PREVIEW_CHARS: usize = 2_000;
 
 /// Where a chat row's latest-message preview sits, for hover tests.
 pub fn preview_id(chat: &str) -> egui::Id {
-    egui::Id::unique(("chat-preview", chat))
+    super::pane_id(("chat-preview", chat))
 }
 
 /// Shows the whole last message while the pointer rests on a chat row's
@@ -2301,7 +2319,7 @@ const COMPACT_FADE: f32 = 16.0;
 
 /// Where one avatar in the collapsed chat list was drawn.
 pub fn compact_chat_id(chat: &str) -> egui::Id {
-    egui::Id::unique(("chat-rail", chat))
+    super::pane_id(("chat-rail", chat))
 }
 
 /// Width of the navigation rail, which the chats' avatars fill while the
@@ -2499,7 +2517,7 @@ fn compact_locked_entry(app: &mut App, ui: &mut egui::Ui) {
 
 /// Where the collapsed locked-chats entry was drawn.
 fn compact_locked_id() -> egui::Id {
-    egui::Id::unique("chat-rail-locked")
+    super::pane_id("chat-rail-locked")
 }
 
 /// One avatar in the collapsed chat list: a click opens the chat, hovering

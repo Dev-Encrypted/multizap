@@ -100,7 +100,7 @@ pub trait TabStop: Sized {
 
 impl TabStop for Response {
     fn tab_stop(self, stop: Stop) -> Self {
-        if self.enabled() {
+        if self.enabled() && !super::in_side_pane() {
             // `reveal_focus` has queued the scroll while this control's
             // scroll area is open. Re-layout so its ring is visible now.
             if self.gained_focus() && self.interact_rect != self.rect {

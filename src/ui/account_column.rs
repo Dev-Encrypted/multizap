@@ -22,6 +22,9 @@ use super::widgets;
 /// a status line beside the unread count, and on macOS for the traffic
 /// lights beside its title.
 pub const WIDTH: f32 = 232.0;
+/// The square button at the right of an account's row that opens it beside
+/// the account on screen.
+const BESIDE_BUTTON: f32 = 28.0;
 /// Height of one account's row.
 const ROW: f32 = 56.0;
 /// An account's picture in its row.
@@ -43,21 +46,26 @@ const CONNECTED_GREEN: &str = "#22c55e";
 
 /// Where the column was laid out, for layout tests.
 pub(crate) fn rect_id() -> egui::Id {
-    egui::Id::unique("account-column")
+    super::pane_id("account-column")
 }
 
 /// Stable id of an account's row, for tests and the demo.
 pub fn row_id(id: &AccountId) -> egui::Id {
-    egui::Id::unique(("account-column-row", id.as_str()))
+    super::pane_id(("account-column-row", id.as_str()))
+}
+
+/// Stable id of an account's button for opening it beside the one on screen.
+pub fn beside_button_id(id: &AccountId) -> egui::Id {
+    super::pane_id(("account-column-beside", id.as_str()))
 }
 
 /// Stable id of Add account at the column's foot.
 pub fn add_account_id() -> egui::Id {
-    egui::Id::unique("account-column-add")
+    super::pane_id("account-column-add")
 }
 
 fn width_id() -> egui::Id {
-    egui::Id::unique("account-column-width")
+    super::pane_id("account-column-width")
 }
 
 /// Whether the column stands at the window's left: two or more accounts,
@@ -72,7 +80,7 @@ pub fn shown(app: &App, ctx: &egui::Context) -> bool {
     {
         return false;
     }
-    let width = ctx.content_rect().width();
+    let width = super::layout_width(ctx);
     if width - WIDTH < super::NARROW_WIDTH {
         return false;
     }
@@ -158,11 +166,17 @@ struct Entry {
     current: bool,
     /// Whether this account's desktop notifications are off.
     muted: bool,
+    /// Whether the account stands in the pane beside the one on screen.
+    beside: bool,
+    /// Whether it can be opened or closed beside now: linked, not the one on
+    /// screen, and the window has room for two.
+    can_beside: bool,
 }
 
-fn entries(app: &mut App) -> Vec<Entry> {
+fn entries(app: &mut App, room: bool) -> Vec<Entry> {
     let locale = app.locale;
     let active = app.active;
+    let beside = app.beside.clone();
     (0..app.accounts.len())
         .map(|index| {
             let account = &mut app.accounts[index];
@@ -179,6 +193,10 @@ fn entries(app: &mut App) -> Vec<Entry> {
                 unread: account.unread_chat_count(),
                 current: index == active,
                 muted: !account.settings.notifications,
+                beside: beside.as_ref() == Some(&account.id),
+                can_beside: account.is_linked()
+                    && index != active
+                    && (room || beside.as_ref() == Some(&account.id)),
             }
         })
         .collect()
@@ -201,7 +219,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let response = panel.show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         header(app, ui);
-        let entries = entries(app);
+        let entries = entries(app, super::beside::fits(ui.ctx()));
         let rows = (ui.available_height() - FOOT_ROW - 2.0 * INSET).max(0.0);
         ui.allocate_ui_with_layout(
             vec2(ui.available_width(), rows),
@@ -354,6 +372,15 @@ fn row(app: &mut App, ui: &mut egui::Ui, index: usize, entry: &Entry) {
         // The unread count and the muted bell at the right, as the chat
         // rows have them; the name and status take what is left.
         let mut right = card.right() - 10.0;
+        // Opening the account in a pane beside the one on screen, or closing
+        // that pane: offered while the window has room for two.
+        let beside_button = entry.can_beside.then(|| {
+            right -= BESIDE_BUTTON + 4.0;
+            Rect::from_center_size(
+                pos2(card.right() - 10.0 - BESIDE_BUTTON / 2.0, card.center().y),
+                Vec2::splat(BESIDE_BUTTON),
+            )
+        });
         if entry.unread > 0 {
             let width = widgets::badge(
                 ui,
@@ -399,6 +426,48 @@ fn row(app: &mut App, ui: &mut egui::Ui, index: usize, entry: &Entry) {
             tone_color(entry.tone, &palette),
         );
         status.paint(ui, pos2(x + dot + 6.0, status_top), palette.secondary);
+        if let Some(button) = beside_button {
+            let toggle = ui.interact(button, beside_button_id(&entry.id), Sense::click());
+            let label = if entry.beside {
+                gettext(app.locale, "Close side by side")
+            } else {
+                gettext(app.locale, "Open side by side")
+            };
+            let lit = toggle.hovered() || toggle.has_focus();
+            if lit || entry.beside {
+                widgets::highlight_card(
+                    ui,
+                    &palette,
+                    button,
+                    if lit {
+                        palette.surface_hover
+                    } else {
+                        palette.surface_active
+                    },
+                );
+            }
+            let tint = if entry.beside {
+                palette.accent
+            } else if lit {
+                palette.text
+            } else {
+                palette.dim
+            };
+            Icon::Columns2.image(tint, 16.0).paint_at(
+                ui,
+                Rect::from_center_size(button.center(), Vec2::splat(16.0)),
+            );
+            if toggle.clicked() {
+                app.actions.push(if entry.beside {
+                    Action::CloseBeside
+                } else {
+                    Action::OpenBeside(entry.id.clone())
+                });
+            }
+            toggle
+                .on_hover_text(label)
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
     }
     let response = response.tab_stop(Stop::Account(u8::try_from(index).unwrap_or(u8::MAX)));
     if response.clicked() && !entry.current {
@@ -429,6 +498,19 @@ fn context_menu(app: &mut App, menu: &mut fastframe_ui::MenuUi<'_>, entry: &Entr
             entry.id.clone(),
             entry.muted,
         ));
+    }
+    if entry.can_beside {
+        let (label, action) = if entry.beside {
+            (gettext(locale, "Close side by side"), Action::CloseBeside)
+        } else {
+            (
+                gettext(locale, "Open side by side"),
+                Action::OpenBeside(entry.id.clone()),
+            )
+        };
+        if super::menu::item(menu, Some(Icon::Columns2), &label) {
+            app.actions.push(action);
+        }
     }
     if super::menu::item(menu, Some(Icon::Pencil), &gettext(locale, "Rename…")) {
         app.actions

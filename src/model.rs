@@ -3778,6 +3778,11 @@ pub enum Action {
     CloseWindow,
     /// Shows another linked account in the window.
     SwitchAccount(AccountId),
+    /// Shows another linked account in a pane beside the one on screen, so
+    /// both can be read and written to without switching.
+    OpenBeside(AccountId),
+    /// Closes the pane beside the account on screen.
+    CloseBeside,
     /// Moves to the next (`1`) or previous (`-1`) account, wrapping round.
     CycleAccount(i8),
     /// Starts linking another number beside the ones already here.

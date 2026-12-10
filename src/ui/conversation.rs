@@ -274,7 +274,7 @@ fn pin_banner(app: &mut App, ui: &mut egui::Ui, chat: &Chat) {
 
 /// Where the pin line keeps the id of the pin it shows, per chat.
 fn pin_cursor_id(chat: &str) -> egui::Id {
-    egui::Id::unique(("pin-cursor", chat))
+    super::pane_id(("pin-cursor", chat))
 }
 
 fn empty(app: &mut App, ui: &mut egui::Ui) {
@@ -975,17 +975,17 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
 
 /// Where the chat header was last laid out, for the panes beside it.
 pub(crate) fn header_rect_id() -> egui::Id {
-    egui::Id::unique("conversation-header")
+    super::pane_id("conversation-header")
 }
 
 /// Where a narrow window's Back was laid out, for interaction tests.
 pub(crate) fn back_button_id() -> egui::Id {
-    egui::Id::unique("conversation-back")
+    super::pane_id("conversation-back")
 }
 
 /// Where the conversation header's row was laid out, for layout tests.
 pub(crate) fn header_row_id() -> egui::Id {
-    egui::Id::unique("conversation-header-row")
+    super::pane_id("conversation-header-row")
 }
 
 /// What the header says of `names` doing `activity` in a group. Filled in
@@ -1353,7 +1353,7 @@ fn emoji_suggestions(app: &mut App, ui: &mut egui::Ui, field: egui::Id) {
 /// Where the chosen member's row was drawn, for interaction tests.
 #[cfg(test)]
 pub(crate) fn mention_row_test_id() -> egui::Id {
-    egui::Id::unique("mention-selected-row")
+    super::pane_id("mention-selected-row")
 }
 
 /// How many members the mention list shows before it scrolls.
@@ -1405,7 +1405,7 @@ fn mention_picker(app: &mut App, ui: &mut egui::Ui, chat: &Chat, field: egui::Id
 
     // The list draws only the rows in view, so a row the keys pick off screen
     // cannot scroll itself in: the list scrolls to it instead.
-    let offset_id = egui::Id::unique("mention-members-offset");
+    let offset_id = super::pane_id("mention-members-offset");
     let pointer_moved = ui.input(|input| input.pointer.is_moving());
 
     let list = widgets::raised(ui, &palette, suggestion_frame(&palette), |ui| {
@@ -1916,18 +1916,18 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                 let selection_before = egui::TextEdit::load_state(ui.ctx(), id)
                                     .and_then(|state| state.cursor.char_range())
                                     .filter(|range| !range.is_empty());
+                                let hint = if app.pending.is_empty() {
+                                    crate::i18n::gettext(app.locale, "Type a message")
+                                        .into_owned()
+                                } else {
+                                    crate::i18n::gettext(app.locale, "Add a caption").into_owned()
+                                };
                                 let mut output = egui::TextEdit::multiline(&mut app.composer)
                                     .id(id)
                                     .frame(Frame::NONE)
                                     .margin(Margin::ZERO)
                                     .hint_text(
-                                        egui::RichText::new(if app.pending.is_empty() {
-                                            crate::i18n::gettext(app.locale, "Type a message")
-                                                .into_owned()
-                                        } else {
-                                            crate::i18n::gettext(app.locale, "Add a caption")
-                                                .into_owned()
-                                        })
+                                        egui::RichText::new(hint)
                                         .color(palette.dim)
                                         .font(theme::regular(BODY_SIZE)),
                                     )
@@ -2275,7 +2275,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
     // grows or shrinks, lay the frame out again so it never shows the field
     // hanging below the window or a gap above it for a frame.
     let height = shown.response.rect.height();
-    let height_id = egui::Id::unique("composer-panel-height");
+    let height_id = super::pane_id("composer-panel-height");
     let previous = ui.ctx().data_mut(|data| {
         let previous = data.get_temp::<f32>(height_id);
         data.insert_temp(height_id, height);
@@ -2314,25 +2314,25 @@ const PLUS_EDGE: f32 = 34.0;
 
 /// The message field.
 pub(crate) fn composer_id() -> egui::Id {
-    egui::Id::unique("composer-text")
+    super::pane_id("composer-text")
 }
 
 /// Where the composer's text was painted in the frame's last pass, for
 /// layout tests.
 pub(crate) fn composer_text_id() -> egui::Id {
-    egui::Id::unique("composer-text-rect")
+    super::pane_id("composer-text-rect")
 }
 
 /// Where the composer's rounded field was drawn, for layout tests.
 pub(crate) fn composer_pill_id() -> egui::Id {
-    egui::Id::unique("composer-pill")
+    super::pane_id("composer-pill")
 }
 
 /// The open chat's message list scroll offset and viewport height, as
 /// `(offset.y, height)`, as of its last frame: for tests that need them
 /// precisely. `App::at_bottom` covers ordinary UI checks.
 pub(crate) fn scroll_metrics_id(chat: &ChatId) -> egui::Id {
-    egui::Id::unique(("message-scroll-metrics", chat))
+    super::pane_id(("message-scroll-metrics", chat))
 }
 
 /// How far below the top of a composer text row the middle of its ink sits,
@@ -2494,7 +2494,7 @@ fn unsent_voice_strip(app: &mut App, ui: &mut egui::Ui, samples: usize) {
                 );
                 #[cfg(test)]
                 ui.ctx().data_mut(|data| {
-                    data.insert_temp(egui::Id::unique("unsent-voice-discard"), button.rect)
+                    data.insert_temp(super::pane_id("unsent-voice-discard"), button.rect)
                 });
                 if button.clicked() {
                     app.actions.push(Action::DiscardUnsentVoice);
@@ -2545,10 +2545,7 @@ fn upload_strips(app: &mut App, ui: &mut egui::Ui, chat: &str) {
                     );
                     #[cfg(test)]
                     ui.ctx().data_mut(|data| {
-                        data.insert_temp(
-                            egui::Id::unique(("upload-cancel", upload.id)),
-                            button.rect,
-                        )
+                        data.insert_temp(super::pane_id(("upload-cancel", upload.id)), button.rect)
                     });
                     if button.clicked() {
                         cancelled = Some(upload.id);
@@ -2568,7 +2565,7 @@ fn upload_strips(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         #[cfg(test)]
         ui.ctx().data_mut(|data| {
             data.insert_temp(
-                egui::Id::unique(("upload-strip", upload.id)),
+                super::pane_id(("upload-strip", upload.id)),
                 _strip.response.rect,
             )
         });
@@ -2719,7 +2716,7 @@ fn link_preview_strip(app: &mut App, ui: &mut egui::Ui) {
                             #[cfg(test)]
                             ui.ctx().data_mut(|data| {
                                 data.insert_temp(
-                                    egui::Id::unique("link-preview-dismiss"),
+                                    super::pane_id("link-preview-dismiss"),
                                     button.rect,
                                 )
                             });
@@ -2748,17 +2745,17 @@ fn composer_thumbnail_id(url: &str) -> String {
 
 /// Where the composer's link preview was drawn, for layout tests.
 pub(crate) fn link_preview_strip_id() -> egui::Id {
-    egui::Id::unique("link-preview-strip")
+    super::pane_id("link-preview-strip")
 }
 
 /// Where the emoji or @mention suggestion list was drawn, for layout tests.
 pub(crate) fn suggestion_list_id() -> egui::Id {
-    egui::Id::unique("suggestion-list")
+    super::pane_id("suggestion-list")
 }
 
 /// Where the reply strip was drawn, for layout tests.
 pub(crate) fn reply_strip_id() -> egui::Id {
-    egui::Id::unique("reply-strip")
+    super::pane_id("reply-strip")
 }
 
 /// App data needed while drawing a checked-out conversation.
@@ -3064,7 +3061,7 @@ fn sticky_date<R>(
     output: &egui::scroll_area::ScrollAreaOutput<R>,
     visible_day: Option<(i64, f32)>,
 ) {
-    let id = egui::Id::unique(("visible-message-date", &chat.id));
+    let id = super::pane_id(("visible-message-date", &chat.id));
     let ctx = ui.ctx().clone();
     let now = ui.input(|input| input.time);
     let offset = output.state.clamped_offset().y;
@@ -4864,7 +4861,7 @@ fn typing_bubble(ui: &mut egui::Ui, view: &View<'_>, typers: &[(String, String, 
 
 /// The typing bubble's rect, recorded each frame it is drawn.
 pub fn typing_bubble_id(chat: &str) -> egui::Id {
-    egui::Id::unique(("typing-bubble", chat))
+    super::pane_id(("typing-bubble", chat))
 }
 
 /// The recording icon's size in the typing bubble.
@@ -5698,12 +5695,12 @@ fn album_label(view: &View<'_>, members: &[Message]) -> String {
 /// The id salt of a message row's scope; the scope `Ui`'s unique id is the
 /// row's accessibility node.
 pub fn message_row_id(chat: &str, message: &str) -> egui::Id {
-    egui::Id::unique(("message-row", chat, message))
+    super::pane_id(("message-row", chat, message))
 }
 
 /// The open chat's message list: its one Tab stop and its ListBox node.
 pub fn messages_list_id(chat: &str) -> egui::Id {
-    egui::Id::unique(("messages-list", chat))
+    super::pane_id(("messages-list", chat))
 }
 
 /// Where a voice or audio player keeps the rect around its controls this
@@ -5714,18 +5711,18 @@ fn player_controls_id(chat: &str, message: &str) -> egui::Id {
 
 /// Stable message-bubble id used by interaction tests.
 pub fn bubble_id(chat: &str, message: &str) -> egui::Id {
-    egui::Id::unique(("bubble", chat, message))
+    super::pane_id(("bubble", chat, message))
 }
 
 /// Where a voice message's speed chip was drawn, for interaction tests.
 pub fn speed_chip_id(chat: &str, message: &str) -> egui::Id {
-    egui::Id::unique(("speed-chip", chat, message))
+    super::pane_id(("speed-chip", chat, message))
 }
 
 /// Where a speed choice in a voice message's menu was drawn, for
 /// interaction tests.
 pub fn speed_button_id(chat: &str, message: &str, speed: f32) -> egui::Id {
-    egui::Id::unique(("speed", chat, message, speed.to_bits()))
+    super::pane_id(("speed", chat, message, speed.to_bits()))
 }
 
 /// Draws a playback speed pill labelled with `speed`, highlighted when
@@ -8403,7 +8400,7 @@ fn context_link_id(popup: egui::Id) -> egui::Id {
 /// Cleared before each bubble draws its contents so nested bodies (album
 /// member captions, carousel cards) report to their enclosing bubble.
 fn right_clicked_link_id() -> egui::Id {
-    egui::Id::unique("bubble-right-clicked-link")
+    super::pane_id("bubble-right-clicked-link")
 }
 
 /// The address copied by "Copy link". Phone links already have "Copy number";
@@ -10965,7 +10962,7 @@ fn picture(
                 fit_picture(pixels.x, pixels.y, max_width, max_height)
             }
         };
-        let pixels_id = egui::Id::unique(("picture-pixels", path));
+        let pixels_id = super::pane_id(("picture-pixels", path));
         let drawn = ui.ctx().data(|data| data.get_temp::<Vec2>(pixels_id));
         let reserved = drawn.map_or_else(|| frame_size(media, None, max_width, max_height), fit);
         let position = ui.next_widget_position();
@@ -11599,7 +11596,7 @@ pub(crate) fn video_controls(
     let window =
         Rect::from_center_size(pos2(bar.right() - 18.0, bar.center().y), Vec2::splat(26.0));
     ui.ctx()
-        .data_mut(|data| data.insert_temp(egui::Id::unique(("video-window", message)), window));
+        .data_mut(|data| data.insert_temp(super::pane_id(("video-window", message)), window));
     theme::paint_icon(
         ui,
         if controls.expanded {
@@ -12481,7 +12478,7 @@ fn recording_strip(app: &mut App, ui: &mut egui::Ui) {
 
 /// Where the recorder's waveform was drawn, for layout tests.
 pub(crate) fn recording_wave_id() -> egui::Id {
-    egui::Id::unique("recording-wave")
+    super::pane_id("recording-wave")
 }
 
 /// A selecting row's check box: an outline, or ticked in the accent.

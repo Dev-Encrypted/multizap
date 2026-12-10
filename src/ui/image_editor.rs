@@ -31,13 +31,13 @@ enum Change {
 
 /// The cropper's layer.
 pub(crate) fn area_id() -> egui::Id {
-    egui::Id::unique("picture-editor")
+    super::pane_id("picture-editor")
 }
 
 /// Where the cropper notes its "Keep this crop" button, which focus enters
 /// on when the keys or a screen reader opened it.
 pub(crate) fn keep_note_id() -> egui::Id {
-    egui::Id::unique("picture-editor-keep")
+    super::pane_id("picture-editor-keep")
 }
 
 /// Draws the cropper over the whole window and records whatever its controls

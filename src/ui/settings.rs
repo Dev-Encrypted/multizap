@@ -309,7 +309,7 @@ const TITLE_MIN_CONTENT: f32 = 220.0;
 
 /// Where the settings column was laid out, for layout tests.
 pub fn column_id() -> egui::Id {
-    egui::Id::unique("settings-column")
+    super::pane_id("settings-column")
 }
 
 /// The search field above the settings. Ctrl+F focuses it.
@@ -320,7 +320,7 @@ fn search(app: &mut App, ui: &mut egui::Ui) {
         ui,
         app.locale,
         &palette,
-        egui::Id::unique(SEARCH_ID),
+        super::pane_id(SEARCH_ID),
         &mut text,
         &crate::i18n::gettext(app.locale, "Search settings"),
         ui.available_width(),
@@ -524,7 +524,7 @@ fn sections(app: &App) -> Vec<Section> {
         move |ui, app| {
             // The buffer lives in egui memory: the hash is the only
             // stored form, so there is nothing to read it back from.
-            let code_id = egui::Id::unique("settings-chat-lock-code");
+            let code_id = super::pane_id("settings-chat-lock-code");
             let mut code: String = ui.data_mut(|data| data.get_temp(code_id).unwrap_or_default());
             let response = ui.add(
                 egui::TextEdit::singleline(&mut code)
@@ -782,7 +782,7 @@ fn sections(app: &App) -> Vec<Section> {
         ),
     };
     system.row(translated(locale, "Proxy"), description, move |ui, app| {
-        let id = egui::Id::unique("settings-proxy-draft");
+        let id = super::pane_id("settings-proxy-draft");
         let mut draft = ui
             .data(|data| data.get_temp::<String>(id))
             .unwrap_or_else(|| app.settings.proxy.clone());
@@ -1070,7 +1070,7 @@ fn app_lock_form(ui: &mut egui::Ui, app: &mut App) {
     }
     let focus_first = ui.memory(|memory| memory.focused().is_none());
     for (index, (text, hint, id)) in fields.into_iter().enumerate() {
-        let id = egui::Id::unique(id);
+        let id = super::pane_id(id);
         // TextEdit surrenders focus on Enter; take the key before drawing it.
         submit |= ui.memory(|memory| memory.has_focus(id))
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));

@@ -9,12 +9,18 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::app::{AttachmentDraft, ComposerMention, Conversation};
-use crate::backend::{Backend, LinkStatus, Waker};
-use crate::model::{
-    AccountId, Chat, ChatActivity, ChatFilter, ChatId, Contact, Label, Message, PollDraft,
-    StatusUpdate, StickerPack,
+use crate::app::{
+    AttachmentDraft, AttachmentId, ComposerMention, ComposerPreview, Conversation, InfoFocus,
+    JumpHighlight, PendingFollow, Staged, Sweep, UnreadDivider,
 };
+use crate::backend::{Backend, LinkStatus, Waker};
+use crate::image_preview::PreviewState;
+use crate::model::{
+    AccountId, Chat, ChatActivity, ChatFilter, ChatId, ChatMedia, Contact, Dialog, Gif, GifError,
+    InfoPanel, Label, MediaState, Message, Page, PickerTab, PollDraft, Scroll, StatusUpdate,
+    StickerPack, StickerShelf,
+};
+use crate::nav::History;
 use crate::paths::{AccountDirs, AppDirs};
 use crate::settings::AccountSettings;
 
@@ -202,6 +208,312 @@ pub struct Account {
     /// The `CreateCommunity` the window waits for; an earlier one's answer
     /// files its community and selects nothing.
     pub(crate) new_community_request: Option<u64>,
+    // View state of the pane that shows this account: the composer, popups,
+    // selection, scrolling and dialogs. Two accounts can be on screen at once,
+    // so each keeps its own.
+    pub(crate) composer: String,
+    pub(crate) composer_mentions: Vec<ComposerMention>,
+    /// The link preview above the composer.
+    pub(crate) composer_preview: Option<ComposerPreview>,
+    /// egui time of the last composer change, while its pause runs.
+    pub(crate) preview_typed_at: Option<f64>,
+    /// The account, chat and composer text the preview watch saw last, to
+    /// tell when it changes.
+    pub(crate) preview_seen: Option<(AccountId, Option<ChatId>, String)>,
+    /// Whether attachments were staged when the watch last saw a change, so
+    /// staging or removing them makes it look again.
+    pub(crate) preview_staged: bool,
+    /// Byte offset of the `:` starting the active emoji query.
+    pub(crate) emoji_start: Option<usize>,
+    /// Keyboard-highlighted emoji in suggestions or the full picker.
+    pub(crate) emoji_selected: usize,
+    /// Byte offset of the `@` starting the active mention query.
+    pub(crate) mention_start: Option<usize>,
+    /// Keyboard-highlighted member in the mention suggestions.
+    pub(crate) mention_selected: usize,
+    /// Private quotes kept with their direct chat while switching conversations.
+    /// Deletion tombstones prevent refused private sends from reviving a replacement chat.
+    /// Account baseline, advanced on unlink without reusing an old destination lifetime.
+    /// Reply target in the open chat.
+    pub(crate) reply_to: Option<crate::model::ReplyTarget>,
+    /// Outgoing message being edited.
+    pub(crate) editing: Option<String>,
+    pub(crate) composing: bool,
+    pub(crate) last_keystroke: Option<Instant>,
+    /// The search pane beside the open chat: its query, day filter and the
+    /// matches it lists.
+    pub(crate) chat_search_open: bool,
+    pub(crate) chat_search: String,
+    /// Matches in the open chat, newest first.
+    pub(crate) chat_search_hits: Vec<Message>,
+    /// Whether the archive held more matches than the pane lists.
+    pub(crate) chat_search_truncated: bool,
+    /// Whether an answer for the current query and day is still due.
+    pub(crate) chat_search_pending: bool,
+    /// The result the arrow keys have reached, if any.
+    pub(crate) chat_search_selected: Option<usize>,
+    /// Local day the in-chat search is limited to, if any.
+    pub(crate) chat_search_day: Option<jiff::civil::Date>,
+    /// Month the day filter shows.
+    pub(crate) chat_search_month: jiff::civil::Date,
+    pub(crate) chat_search_calendar: bool,
+    /// Whether the pane's field should take focus.
+    pub(crate) focus_chat_search: bool,
+    /// The info panel beside the conversation, when open.
+    pub(crate) info: Option<InfoPanel>,
+    /// The listing of the panel's chat, once the worker has answered.
+    pub(crate) info_media: Option<ChatMedia>,
+    /// Whether a listing is on its way from the worker.
+    pub(crate) info_media_pending: bool,
+    /// Whether the chat changed while a listing was on its way, so it is
+    /// asked for again once that one is in.
+    pub(crate) info_media_stale: bool,
+    /// The thumbnails the panel has registered with egui, freed when it
+    /// closes or a listing drops them, rather than when they fall out of
+    /// the resident window.
+    pub(crate) info_textures: HashSet<String>,
+    /// The texture name of each listed picture, in the listing's order.
+    pub(crate) info_uris: Vec<String>,
+    /// Texture names a new listing or another chat's left out, freed on
+    /// the panel's next frame though the panel stays open.
+    pub(crate) info_released: Vec<String>,
+    /// The request the panel is waiting for; an earlier one's answer is
+    /// ignored.
+    pub(crate) info_media_request: u64,
+    /// Whether the worker could not make the listing asked for last.
+    pub(crate) info_media_failed: bool,
+    /// The shown group's members in display order, sorted once per change
+    /// rather than every frame.
+    pub(crate) info_members: Option<(ChatId, Vec<(String, String)>)>,
+    /// The shown group's invite link, asked for when its row is drawn and
+    /// dropped with the panel: it is a secret, never kept longer.
+    pub(crate) info_invite: Option<(ChatId, crate::group_admin::LinkState)>,
+    /// The panel control that takes the keyboard on the next frame.
+    pub(crate) info_focus: Option<InfoFocus>,
+    /// Whether the locked-chats folder is open.
+    pub(crate) locked_folder: bool,
+    /// The verifier authenticated for this window session, never the code.
+    pub(crate) chat_lock_session: Option<String>,
+    pub(crate) chat_lock_entry: String,
+    pub(crate) chat_lock_confirm: String,
+    pub(crate) chat_lock_error: bool,
+    pub(crate) new_chat_search: String,
+    /// Last answer from the slow code verifier, keyed by what was checked.
+    pub(crate) chat_lock_check: std::cell::RefCell<Option<(String, Option<String>, bool)>>,
+    /// Receipts of the message whose "Message info" is open.
+    pub(crate) message_receipts: Option<crate::model::MessageReceipts>,
+    /// The group message the backend is following receipts for.
+    pub(crate) receipts_watch: Option<(ChatId, String)>,
+    /// The group invite link being previewed or joined.
+    pub(crate) invite: Option<crate::model::GroupInvite>,
+    /// Where the unread messages began when the open chat was opened.
+    pub(crate) unread_divider: Option<UnreadDivider>,
+    /// Messages selected in a chat, in the chat's order.
+    pub(crate) selection: Option<(ChatId, Vec<String>)>,
+    /// The message a Shift-click range starts from.
+    pub(crate) selection_anchor: Option<String>,
+    /// Messages being swept with the mouse held down, if any.
+    pub(crate) sweep: Option<Sweep>,
+    /// Open emoji, GIF, or sticker picker tab.
+    pub(crate) picker: Option<PickerTab>,
+    /// Picker anchor at the composer button.
+    pub(crate) picker_anchor: Option<egui::Rect>,
+    pub(crate) picker_search: String,
+    /// Recent emoji as they stood when the emoji picker opened. The row keeps
+    /// that order while the picker is open, so the same emoji can be sent
+    /// again from where it was; it catches up the next time it opens (#294).
+    pub(crate) picker_recent: Option<Vec<String>>,
+    /// Whether the newly opened picker should focus search.
+    pub(crate) picker_focus: bool,
+    /// Message the full emoji reaction picker is targeting.
+    pub(crate) reaction_target: Option<(ChatId, String)>,
+    /// Control that opened the reaction picker.
+    pub(crate) reaction_anchor: Option<egui::Rect>,
+    /// The reaction picker came from a message's context menu, which stays
+    /// open beside it.
+    pub(crate) reaction_beside_menu: bool,
+    /// One-shot: open this message's context menu, by chat and message id,
+    /// when its bubble is next drawn. Set by the message list's keys that
+    /// open it, and by demo pages; the menu then stays open until it is
+    /// closed. A chat or page change drops a request not yet drawn.
+    pub(crate) open_message_menu: Option<(ChatId, String)>,
+    /// The reaction picker came from the message list's E: closing it
+    /// returns focus to the list.
+    pub(crate) reaction_from_list: bool,
+    /// Demo/test: keep this chat row's context menu open.
+    #[cfg(any(test, feature = "demo"))]
+    pub(crate) open_chat_menu: Option<ChatId>,
+    /// Demo/test: keep the open chat's header menu open.
+    #[cfg(any(test, feature = "demo"))]
+    pub(crate) open_header_menu: Option<ChatId>,
+    /// Demo/test: keep this group member's menu open in the info panel.
+    #[cfg(any(test, feature = "demo"))]
+    pub(crate) open_member_menu: Option<ChatId>,
+    /// Demo/test: keep the info panel's disappearing-timer menu open.
+    #[cfg(any(test, feature = "demo"))]
+    pub(crate) open_timer_menu: Option<ChatId>,
+    /// Demo/test: keep the selection bar's delete menu open.
+    #[cfg(any(test, feature = "demo"))]
+    pub(crate) open_selection_delete_menu: bool,
+    /// Emoji-grid header to scroll into view.
+    pub(crate) emoji_jump: Option<&'static str>,
+    /// Attachments pending in the composer.
+    pub(crate) pending: Vec<Staged>,
+    /// Whether the single staged photo will be sent as view-once media.
+    pub(crate) pending_view_once: bool,
+    /// The next identity to give a staged attachment.
+    pub(crate) next_pending_id: AttachmentId,
+    /// Whether the composer plus menu is open or closing.
+    pub(crate) composer_tools_open: bool,
+    /// The replied message the keys asked to go to while it was not loaded:
+    /// the list moves to it once history brings it, and stays put until then.
+    pub(crate) pending_follow: Option<PendingFollow>,
+    /// Image currently shown in the native preview.
+    pub(crate) image_preview: Option<PreviewState>,
+    /// Sticker currently shown large.
+    pub(crate) sticker_view: Option<crate::image_preview::StickerPreview>,
+    /// Photos and playable videos of the open chat, oldest first, as the viewer
+    /// album lists them. Loaded when the viewer opens.
+    pub(crate) viewer_media: Vec<crate::model::MediaItem>,
+    /// Chat whose album `viewer_media` belongs to, so a late answer for another
+    /// chat is dropped instead of shown.
+    pub(crate) viewer_media_chat: Option<ChatId>,
+    /// What each viewer item's download is doing, keyed by message id. The
+    /// album reaches messages the transcript has not paged in, so their
+    /// progress and their failure have nowhere else to live.
+    pub(crate) viewer_media_state: HashMap<String, MediaState>,
+    pub(crate) gif_query: String,
+    pub(crate) gif_results: Vec<Gif>,
+    pub(crate) gif_next_offset: Option<usize>,
+    pub(crate) gif_request: u64,
+    /// GIF ids whose animated preview was requested for the current results.
+    pub(crate) gif_requested: HashSet<String>,
+    /// Whether a GIF search is active.
+    pub(crate) gif_pending: bool,
+    pub(crate) gif_error: Option<GifError>,
+    /// The list the sticker tab shows.
+    pub(crate) sticker_shelf: StickerShelf,
+    /// Text in the sticker search field.
+    pub(crate) sticker_search: String,
+    /// Emojis each listed sticker is tagged with.
+    pub(crate) sticker_emojis: std::collections::HashMap<PathBuf, Vec<String>>,
+    /// Text in the "New pack" field.
+    pub(crate) sticker_pack_name: String,
+    /// The picture being made into a sticker.
+    pub(crate) sticker_draft: Option<crate::model::StickerDraft>,
+    /// The staged picture being cropped, while the cropper is open.
+    pub(crate) picture_edit: Option<crate::model::PictureEdit>,
+    /// The staged picture whose size was asked for, and whose cropper that
+    /// answer may still open. A size that arrives for anything else has been
+    /// overtaken by a cancellation or by another picture, and opening the
+    /// cropper on it would take the window off whoever has it now.
+    pub(crate) picture_inspecting: Option<AttachmentId>,
+    /// Whether the cropper asked for follows focus: asked for from the keys
+    /// or with a screen reader, as `ui::overlay::followed` says at the time
+    /// of asking. A file opens the cropper only once its size is read, in a
+    /// later frame that no longer knows how it was asked for.
+    pub(crate) picture_edit_followed: Option<bool>,
+    /// Where the picture being written came from, by the attachment it will
+    /// replace, so two edits in flight cannot swap their origins.
+    pub(crate) picture_applying:
+        std::collections::HashMap<AttachmentId, crate::model::PictureOrigin>,
+    /// Where each cropped staged picture came from, by the attachment it
+    /// replaced. Cropping it again starts from that original, and two pictures
+    /// that happen to be written to the same file keep their own answer.
+    pub(crate) picture_origins:
+        std::collections::HashMap<AttachmentId, crate::model::PictureOrigin>,
+    /// The pixels of a pasted picture being cropped again, keyed by the buffer
+    /// they came from. Cropping a pasted picture leaves a file where the strip
+    /// had the pixels, so the cropper has to draw from the buffer itself.
+    pub(crate) picture_texture: Option<(usize, egui::TextureHandle)>,
+    /// A pack shared in a chat, being viewed: the pack and its publisher.
+    pub(crate) sticker_preview: Option<(StickerPack, String)>,
+    /// Whether the viewed pack is still downloading.
+    pub(crate) sticker_preview_pending: bool,
+    /// A pack just created here, selected once the backend lists it.
+    pub(crate) sticker_pack_created: Option<String>,
+    pub(crate) page: Page,
+    pub(crate) dialog: Option<Dialog>,
+    /// Places visited in this window, for the mouse's back and forward
+    /// buttons. Cleared when the account on screen changes.
+    pub(crate) nav_history: History,
+    /// Chat filter in the forwarding destination dialog.
+    pub(crate) forward_search: String,
+    /// Recipients chosen in the forwarding dialog, all chats of the account
+    /// on screen, in the order they were picked.
+    pub(crate) forward_recipients: Vec<ChatId>,
+    /// Whether the forwarding dialog shows its recipients for confirmation.
+    pub(crate) forward_reviewing: bool,
+    /// How many recipients the forwarding dialog's messages may have.
+    pub(crate) forward_limit: usize,
+    /// The group name being typed in the group info dialog.
+    pub(crate) group_name_edit: Option<String>,
+    /// The group description being typed in the info panel.
+    pub(crate) group_description_edit: Option<String>,
+    /// The new-contact dialog's "Save to phone" box.
+    pub(crate) new_contact_to_phone: bool,
+    pub(crate) sidebar_visible: bool,
+    /// Demo/test: keep this starred row's context menu open.
+    #[cfg(any(test, feature = "demo"))]
+    pub(crate) open_list_menu: Option<(ChatId, String)>,
+    /// Name typed in the label manager.
+    pub(crate) label_name: String,
+    /// Colour the manager will use for the next label.
+    pub(crate) label_color: String,
+    /// Label being renamed, with the name being typed.
+    pub(crate) label_editing: Option<(String, String)>,
+    /// Label the chat list shows; `None` shows every chat.
+    pub(crate) label_filter: Option<String>,
+    /// Chats opened from the Unread list, kept there until the filter changes.
+    pub(crate) unread_kept: HashSet<ChatId>,
+    /// Invalidates editor history when a composer closes and reopens before
+    /// another frame, including a new session reusing the same account id.
+    pub(crate) composer_undo_epoch: u64,
+    /// Text a link put in the composer, with the chat it belongs to. Text the
+    /// reader never changed is not their draft, so a chat they leave does not
+    /// store it in place of the one they wrote.
+    pub(crate) prefilled: Option<(ChatId, String)>,
+    /// Whether to scroll the conversation to its newest message.
+    pub(crate) scroll_to_bottom: bool,
+    /// One-shot: an explicit jump (Ctrl+End, or the return-to-bottom button)
+    /// must reach the bottom even while a message bubble retains keyboard
+    /// focus, unlike `scroll_to_bottom` set for other reasons (opening a
+    /// chat, sending a message), which still defers to that focus so it is
+    /// not pulled out from under a keyboard-navigating reader.
+    pub(crate) scroll_to_bottom_forced: bool,
+    /// A pending page-relative scroll for the open chat, consumed by its
+    /// message list on the next frame.
+    pub(crate) scroll_page: Option<Scroll>,
+    /// Whether the conversation was at the bottom last frame.
+    pub(crate) at_bottom: bool,
+    /// Message id to scroll into view.
+    pub(crate) scroll_anchor: Option<String>,
+    /// A message reached from a quote or a search result, which flashes
+    /// once it is in view so the eye finds it.
+    pub(crate) jump_highlight: Option<JumpHighlight>,
+    /// The current message of each chat's message list, by id: where the
+    /// arrows move from and what a screen reader reads. A chat without one
+    /// starts on its newest message.
+    pub(crate) message_cursor: HashMap<ChatId, String>,
+    /// The newest message the keys took the list's cursor to, with its chat,
+    /// at the true bottom. While the cursor stays on it, the list holds the
+    /// view at the bottom as the return-to-bottom button does, so messages
+    /// arriving after it are followed.
+    pub(crate) cursor_followed: Option<(ChatId, String)>,
+    /// One-shot: scroll the open chat's current message into view.
+    pub(crate) reveal_cursor: bool,
+    /// Whether the open chat's message list had keyboard focus in the last
+    /// frame drawn. Actions cannot see egui focus, so the list records it.
+    pub(crate) messages_focused: bool,
+    /// One-shot: give the open chat's message list keyboard focus when it is
+    /// next drawn.
+    pub(crate) focus_messages: bool,
+    /// A read-only chat's message list asked for focus in a pass that drew
+    /// it hidden: the chat it was for, which a later visible pass of that
+    /// chat honours, and no other chat.
+    pub(crate) list_focus_deferred: Option<ChatId>,
+    pub(crate) focus_composer: bool,
+    pub(crate) focus_search: bool,
 }
 
 /// A status draft as the composer holds it.
@@ -362,6 +674,142 @@ impl Account {
             new_community: None,
             new_community_sequence: 0,
             new_community_request: None,
+            composer: String::new(),
+            composer_mentions: Vec::new(),
+            composer_preview: None,
+            preview_typed_at: None,
+            preview_seen: None,
+            preview_staged: false,
+            emoji_start: None,
+            emoji_selected: 0,
+            mention_start: None,
+            mention_selected: 0,
+            reply_to: None,
+            editing: None,
+            composing: false,
+            last_keystroke: None,
+            chat_search_open: false,
+            chat_search: String::new(),
+            chat_search_hits: Vec::new(),
+            chat_search_truncated: false,
+            chat_search_pending: false,
+            chat_search_selected: None,
+            chat_search_day: None,
+            chat_search_month: crate::util::today(),
+            chat_search_calendar: false,
+            focus_chat_search: false,
+            info: None,
+            info_media: None,
+            info_media_pending: false,
+            info_media_stale: false,
+            info_textures: HashSet::new(),
+            info_uris: Vec::new(),
+            info_released: Vec::new(),
+            info_media_request: 0,
+            info_media_failed: false,
+            info_members: None,
+            info_invite: None,
+            info_focus: None,
+            locked_folder: false,
+            chat_lock_session: None,
+            chat_lock_entry: String::new(),
+            chat_lock_confirm: String::new(),
+            chat_lock_error: false,
+            new_chat_search: String::new(),
+            chat_lock_check: Default::default(),
+            message_receipts: None,
+            receipts_watch: None,
+            invite: None,
+            unread_divider: None,
+            selection: None,
+            selection_anchor: None,
+            sweep: None,
+            picker: None,
+            picker_anchor: None,
+            picker_search: String::new(),
+            picker_recent: None,
+            picker_focus: false,
+            reaction_target: None,
+            reaction_anchor: None,
+            reaction_beside_menu: false,
+            open_message_menu: None,
+            reaction_from_list: false,
+            #[cfg(any(test, feature = "demo"))]
+            open_chat_menu: None,
+            #[cfg(any(test, feature = "demo"))]
+            open_header_menu: None,
+            #[cfg(any(test, feature = "demo"))]
+            open_member_menu: None,
+            #[cfg(any(test, feature = "demo"))]
+            open_timer_menu: None,
+            #[cfg(any(test, feature = "demo"))]
+            open_selection_delete_menu: false,
+            emoji_jump: None,
+            pending: Vec::new(),
+            pending_view_once: false,
+            next_pending_id: 0,
+            composer_tools_open: false,
+            pending_follow: None,
+            image_preview: None,
+            sticker_view: None,
+            viewer_media: Vec::new(),
+            viewer_media_chat: None,
+            viewer_media_state: HashMap::new(),
+            gif_query: String::new(),
+            gif_results: Vec::new(),
+            gif_next_offset: None,
+            gif_request: 0,
+            gif_requested: HashSet::new(),
+            gif_pending: false,
+            gif_error: None,
+            sticker_shelf: StickerShelf::default(),
+            sticker_search: String::new(),
+            sticker_emojis: std::collections::HashMap::new(),
+            sticker_pack_name: String::new(),
+            sticker_draft: None,
+            sticker_pack_created: None,
+            picture_edit: None,
+            picture_inspecting: None,
+            picture_edit_followed: None,
+            picture_applying: Default::default(),
+            picture_origins: Default::default(),
+            picture_texture: None,
+            sticker_preview: None,
+            sticker_preview_pending: false,
+            page: Page::Chats,
+            dialog: None,
+            nav_history: History::default(),
+            forward_search: String::new(),
+            forward_recipients: Vec::new(),
+            forward_reviewing: false,
+            forward_limit: crate::model::FORWARD_LIMIT,
+            group_name_edit: None,
+            group_description_edit: None,
+            new_contact_to_phone: true,
+            sidebar_visible: true,
+            #[cfg(any(test, feature = "demo"))]
+            open_list_menu: None,
+            label_name: String::new(),
+            label_color: crate::archive::DEFAULT_COLOR.to_owned(),
+            label_editing: None,
+            label_filter: None,
+            unread_kept: HashSet::new(),
+            composer_undo_epoch: 0,
+            prefilled: None,
+            scroll_to_bottom: true,
+            scroll_to_bottom_forced: false,
+            scroll_page: None,
+            at_bottom: true,
+            scroll_anchor: None,
+            jump_highlight: None,
+            message_cursor: HashMap::new(),
+            cursor_followed: None,
+            reveal_cursor: false,
+            messages_focused: false,
+            focus_messages: false,
+            list_focus_deferred: None,
+            focus_composer: false,
+            focus_search: false,
         }
     }
 

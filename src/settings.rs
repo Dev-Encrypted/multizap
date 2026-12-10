@@ -457,6 +457,8 @@ pub struct Settings {
     pub search_pane_width: f32,
     /// Width of the info panel beside the open chat.
     pub info_pane_width: f32,
+    /// Width of the second account's pane, beside the first.
+    pub beside_pane_width: f32,
     /// Whether the column of accounts stands at the window's left while two
     /// or more numbers are linked. Collapsed from its header, and shown
     /// again from the account switcher.
@@ -581,6 +583,7 @@ impl Default for Settings {
             sidebar_width: 300.0,
             search_pane_width: 380.0,
             info_pane_width: 380.0,
+            beside_pane_width: 440.0,
             show_account_column: true,
             enter_sends: true,
             send_read_receipts: true,
@@ -933,6 +936,9 @@ pub struct AccountRoster {
     pub next_id: u32,
     pub active: String,
     pub order: Vec<String>,
+    /// The account shown beside the active one, in a pane of its own.
+    #[serde(default)]
+    pub beside: Option<String>,
 }
 
 impl Default for AccountRoster {
@@ -941,6 +947,7 @@ impl Default for AccountRoster {
             next_id: 2,
             active: "1".into(),
             order: vec!["1".into()],
+            beside: None,
         }
     }
 }
@@ -965,6 +972,14 @@ impl AccountRoster {
             .retain(|id| crate::model::AccountId::is_safe(id) && seen.insert(id.clone()));
         if !self.order.iter().any(|id| id == &self.active) {
             self.active = self.order.first().cloned().unwrap_or_else(|| "1".into());
+        }
+        // An account stands beside another, never beside itself.
+        if self
+            .beside
+            .as_ref()
+            .is_some_and(|id| id == &self.active || !self.order.contains(id))
+        {
+            self.beside = None;
         }
         let highest = self
             .order
@@ -1456,6 +1471,7 @@ mod tests {
             next_id: 4,
             active: "../etc".into(),
             order: vec!["1".into(), "..".into(), "/tmp".into()],
+            beside: None,
         };
         roster.sanitize();
         assert_eq!(roster.order, ["1".to_string()]);
@@ -1469,6 +1485,7 @@ mod tests {
             next_id: 3,
             active: "1".into(),
             order: vec!["1".into(), "1".into(), "2".into()],
+            beside: None,
         };
         roster.sanitize();
         assert_eq!(roster.order, ["1".to_string(), "2".to_string()]);

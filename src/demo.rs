@@ -3578,7 +3578,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             // adds a third number, named here and waiting to be linked, and
             // `accounts-rename` names the second in the Rename dialog.
             "accounts" | "accounts-closed" | "accounts-muted" | "accounts-column"
-            | "accounts-collapsed" | "accounts-rename" => {
+            | "accounts-collapsed" | "accounts-rename" | "beside" | "beside-list" => {
                 if app.accounts.len() < 2 {
                     let id = crate::model::AccountId::parse("2").expect("demo account");
                     if let Ok((mut work, _)) = crate::account::Account::detached(
@@ -3626,6 +3626,67 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 }
                 if part == "accounts-collapsed" {
                     app.settings.show_account_column = false;
+                }
+                // The second number in a pane of its own beside the first:
+                // with a chat open, or still at its list. Draw it wide.
+                if part == "beside" || part == "beside-list" {
+                    const CHAT: &str = "15550003333@s.whatsapp.net";
+                    let now = crate::util::now();
+                    if let Some(work) = app.accounts.get_mut(1) {
+                        if part == "beside" {
+                            let messages = vec![
+                                message(
+                                    CHAT,
+                                    "beside-1",
+                                    false,
+                                    now - 900,
+                                    Content::Text {
+                                        text: "Can you send the final cut tonight?".into(),
+                                        preview: None,
+                                    },
+                                ),
+                                message(
+                                    CHAT,
+                                    "beside-2",
+                                    true,
+                                    now - 840,
+                                    Content::Text {
+                                        text: "Rendering it now, twenty minutes.".into(),
+                                        preview: None,
+                                    },
+                                ),
+                                message(
+                                    CHAT,
+                                    "beside-3",
+                                    false,
+                                    now - 120,
+                                    Content::Text {
+                                        text: "Perfect, thank you!".into(),
+                                        preview: None,
+                                    },
+                                ),
+                            ];
+                            if let Some(chat) = work.chats.iter_mut().find(|row| row.id == CHAT) {
+                                chat.unread = 0;
+                            }
+                            work.conversations.insert(
+                                CHAT.into(),
+                                Conversation {
+                                    messages,
+                                    complete: true,
+                                    requested: true,
+                                    phone_exhausted: true,
+                                    ..Default::default()
+                                },
+                            );
+                            work.open_chat = Some(CHAT.into());
+                            work.scroll_to_bottom = true;
+                        } else {
+                            work.open_chat = None;
+                        }
+                    }
+                    app.beside = crate::model::AccountId::parse("2");
+                    app.beside_shown = true;
                 }
                 if part == "accounts-rename"
                     && let Some(work) = app.accounts.get(1)
@@ -10539,6 +10600,9 @@ mod tests {
             "accounts-column",
             "accounts-column,light",
             "accounts-column,nosidebar",
+            "beside",
+            "beside,light",
+            "beside-list",
             "accounts-collapsed",
             "accounts-collapsed,light",
             "accounts-collapsed,account-menu",
@@ -14339,7 +14403,7 @@ mod tests {
                 ],
             );
             render(&mut app, &ctx);
-            (chat, id, app.dialog)
+            (chat, id, app.dialog.clone())
         }
 
         let (_, _, dialog) = click_footer(false, 7.5);
@@ -19571,7 +19635,7 @@ mod tests {
             &format!("Info about {}", name.trim_start_matches('~')),
         );
         assert_eq!(
-            app.info.map(|info| info.chat),
+            app.info.as_ref().map(|info| info.chat.clone()),
             by_click,
             "the menu does what the click does"
         );
@@ -23127,7 +23191,7 @@ mod tests {
         ] {
             frame_with(&mut app, &ctx, events);
         }
-        app.reply_to.map(|target| target.id)
+        app.reply_to.as_ref().map(|target| target.id.clone())
     }
 
     #[test]
@@ -29772,6 +29836,139 @@ mod rail_tests {
             })
             .map(|(stop, id)| (stop, ctx.read_response(id).unwrap().rect))
             .collect()
+    }
+
+    /// The pane beside takes the window's right edge, the rest lays out in
+    /// what is left of it as a window that wide would, and the pane's own
+    /// views are laid out as a narrow window is. A window too narrow to
+    /// hold both keeps only the account on screen.
+    #[test]
+    fn the_pane_beside_stands_at_the_right_edge_when_the_window_has_room() {
+        use crate::ui::beside;
+        for page in ["beside", "beside-list"] {
+            let (mut app, ctx) = open(page, false);
+            let pane = app.beside_rect.expect("the pane is drawn");
+            assert!(app.beside_shown, "{page}");
+            assert!((pane.right() - 1180.0).abs() < 0.5, "{page}: {pane:?}");
+            assert!(
+                (pane.width() - app.settings.beside_pane_width).abs() < 0.5,
+                "{page}: asked for {}, drawn {pane:?}",
+                app.settings.beside_pane_width
+            );
+            assert!(pane.width() >= beside::MIN_WIDTH - 0.5, "{page}");
+            assert_eq!(
+                crate::ui::layout_width(&ctx),
+                1180.0 - pane.width(),
+                "{page}: the rest lays out in what is left"
+            );
+            let rail = rail_rect(&ctx).expect("the rail is drawn");
+            assert!(
+                rail.right() < pane.left(),
+                "{page}: the rail stays at the left"
+            );
+            assert_eq!(app.active, 0, "{page}: the window's account is unchanged");
+
+            // The same window, narrowed below what two panes need.
+            frame(&mut app, &ctx, 900.0, Vec::new());
+            assert!(!app.beside_shown, "{page}: no room for the pane");
+            assert!(app.beside_rect.is_none(), "{page}");
+            assert_eq!(crate::ui::layout_width(&ctx), 900.0, "{page}");
+            // Back to the wide window, and the pane comes back with it.
+            frame(&mut app, &ctx, 1180.0, Vec::new());
+            assert!(app.beside_shown, "{page}");
+        }
+    }
+
+    /// A press inside the pane gives it the keyboard, one outside takes it
+    /// back, and the strip's buttons swap the two accounts or close the pane.
+    #[test]
+    fn the_pane_beside_takes_the_keyboard_by_pointer_and_its_buttons_work() {
+        let (mut app, ctx) = open("beside", false);
+        let pane = app.beside_rect.expect("the pane is drawn");
+        assert!(!app.beside_focus);
+        let inside = egui::pos2(pane.center().x, pane.center().y);
+        click(&mut app, &ctx, 1180.0, inside);
+        assert!(app.beside_focus, "pressed inside the pane");
+        click(
+            &mut app,
+            &ctx,
+            1180.0,
+            egui::pos2(pane.left() - 200.0, 300.0),
+        );
+        assert!(!app.beside_focus, "pressed in the first pane");
+
+        // The swap button, left of the close button on the strip.
+        let swap = egui::pos2(pane.right() - 23.0 - 36.0, 20.0);
+        click(&mut app, &ctx, 1180.0, swap);
+        assert_eq!(app.active, 1, "the account beside is now on screen");
+        assert_eq!(app.beside, crate::model::AccountId::parse("1"));
+        let pane = app.beside_rect.expect("the first account moved over");
+        let close = egui::pos2(pane.right() - 23.0, 20.0);
+        click(&mut app, &ctx, 1180.0, close);
+        assert!(app.beside.is_none(), "the pane closed");
+        assert!(app.beside_rect.is_none());
+        assert_eq!(app.active, 1);
+    }
+
+    /// What is typed after a press in the pane goes to its account's
+    /// composer, and the first pane's own draft is left as it was.
+    #[test]
+    fn typing_in_the_pane_beside_fills_its_own_composer() {
+        let (mut app, ctx) = open("beside", false);
+        app.composer = "first account".into();
+        let field = crate::ui::in_pane(crate::ui::BESIDE, || crate::ui::pane_id("composer-text"));
+        let rect = ctx
+            .read_response(field)
+            .expect("the pane's composer is drawn")
+            .rect;
+        click(&mut app, &ctx, 1180.0, rect.center());
+        assert!(app.beside_focus);
+        assert_eq!(ctx.memory(|memory| memory.focused()), Some(field));
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![egui::Event::Text("hello there".into())],
+        );
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        assert_eq!(app.accounts[1].composer, "hello there");
+        assert_eq!(app.accounts[0].composer, "first account");
+    }
+
+    /// An account that was cut off from its phone has no pane: it is drawn
+    /// again once it is linked.
+    #[test]
+    fn the_pane_beside_is_not_drawn_for_an_account_that_is_not_linked() {
+        let (mut app, ctx) = open("beside", false);
+        assert!(app.beside_shown);
+        let linked = app.accounts[1].link.clone();
+        app.accounts[1].link = crate::backend::LinkStatus::LoggedOut;
+        app.accounts[1].chats.clear();
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        assert!(!app.beside_shown);
+        assert!(app.beside_rect.is_none());
+        app.accounts[1].link = linked;
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        assert!(app.beside_shown);
+    }
+
+    /// An asked-for width the window cannot spare is trimmed to what it can,
+    /// never below the least a chat needs.
+    #[test]
+    fn the_pane_beside_is_trimmed_to_the_room_the_window_has() {
+        use crate::ui::beside;
+        let (mut app, ctx) = open("beside", false);
+        app.settings.beside_pane_width = 4000.0;
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        let pane = app.beside_rect.expect("the pane is drawn");
+        assert!(
+            pane.width() <= 1180.0 - crate::ui::NARROW_WIDTH + 0.5,
+            "{pane:?}"
+        );
+        app.settings.beside_pane_width = 10.0;
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        let pane = app.beside_rect.expect("the pane is drawn");
+        assert!(pane.width() >= beside::MIN_WIDTH - 0.5, "{pane:?}");
     }
 
     /// With several accounts the column stands at the window's left, the

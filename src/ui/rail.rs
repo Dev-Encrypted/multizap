@@ -41,12 +41,12 @@ const LIGHTS_CLEARANCE: f32 = theme::TOP_BAR_HEIGHT / 2.0 + 12.0;
 
 /// Where the rail was laid out, for layout tests.
 pub(crate) fn rect_id() -> egui::Id {
-    egui::Id::unique("nav-rail")
+    super::pane_id("nav-rail")
 }
 
 /// Stable id of a destination's button, for tests and the demo.
 pub fn destination_id(destination: Destination) -> egui::Id {
-    egui::Id::unique(("nav-rail-destination", destination as u8))
+    super::pane_id(("nav-rail-destination", destination as u8))
 }
 
 /// How far the macOS traffic lights reach past the rail: what a header

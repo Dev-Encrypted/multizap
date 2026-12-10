@@ -26,18 +26,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
 /// The community's name field.
 pub fn name_field_id() -> egui::Id {
-    egui::Id::unique("new-community-name")
+    super::pane_id("new-community-name")
 }
 
 /// The community's description field.
 pub fn description_field_id() -> egui::Id {
-    egui::Id::unique("new-community-description")
+    super::pane_id("new-community-description")
 }
 
 /// The id of the rect a group's row was drawn in, for tests.
 #[cfg(any(test, feature = "demo"))]
 pub fn group_row_id(id: &str) -> egui::Id {
-    egui::Id::unique(("new-community-group", id))
+    super::pane_id(("new-community-group", id))
 }
 
 /// The groups that may join the new community, as the chat list orders them.

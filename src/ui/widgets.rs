@@ -268,7 +268,7 @@ pub fn selectable_rich_text(
     // Register emoji placements so copied text restores the original sequences.
     if let Some(rows) = ui.ctx().data(|data| {
         data.get_temp::<std::sync::Arc<std::sync::Mutex<Vec<crate::transcript::Row>>>>(
-            egui::Id::unique("copy-rows"),
+            super::pane_id("copy-rows"),
         )
     }) {
         rows.lock()
@@ -799,7 +799,7 @@ struct MenuRows {
 }
 
 fn menu_rows_id() -> egui::Id {
-    egui::Id::unique("menu-rows")
+    super::pane_id("menu-rows")
 }
 
 /// Notes a menu row that takes focus, for [`menu_letters`].

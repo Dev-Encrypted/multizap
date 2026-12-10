@@ -274,7 +274,7 @@ fn history(app: &mut App, ui: &mut egui::Ui) {
 
 /// Stable id of a call filter chip, for tests.
 pub fn filter_chip_id(filter: CallFilter) -> egui::Id {
-    egui::Id::unique(("call-filter", filter as u8))
+    super::pane_id(("call-filter", filter as u8))
 }
 
 /// The chips under the Calls page's search field, drawn as the chat list's
@@ -310,7 +310,7 @@ pub fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
 
 /// Stable id of a history row, for tests.
 pub fn row_id(chat: &str, message: &str) -> egui::Id {
-    egui::Id::unique(("call-row", chat, message))
+    super::pane_id(("call-row", chat, message))
 }
 
 /// One history row, as WhatsApp draws it: the person, a count when calls
@@ -643,7 +643,7 @@ fn new_call_list(app: &mut App, ui: &mut egui::Ui) {
 
 /// Stable id of the new-call list's Create call link row, for tests.
 pub fn create_link_row_id() -> egui::Id {
-    egui::Id::unique("create-call-link-row")
+    super::pane_id("create-call-link-row")
 }
 
 /// The new-call list's first row: Create call link, which asks for the kind

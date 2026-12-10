@@ -14,10 +14,10 @@ use crate::i18n::Locale;
 use crate::image_preview::PreviewState;
 use crate::model::{
     AccountId, Action, Chat, ChatFilter, ChatId, ChatMedia, Contact, Content, Delivery, Dialog,
-    Gif, GifError, InfoPanel, InfoView, Label, Media, MediaState, Message, Page, PickerTab, Scroll,
+    InfoPanel, InfoView, Label, Media, MediaState, Message, Page, PickerTab, Scroll,
     SidebarDisplayMode, StickerPack, StickerShelf, Toast, ToastKind,
 };
-use crate::nav::{History, Location};
+use crate::nav::Location;
 use crate::paths::AppDirs;
 use crate::settings::{AccountRoster, NotificationSound, Settings, ThemeChoice};
 use crate::single_instance::{ControlCommand, Guard};
@@ -398,7 +398,7 @@ pub struct UnreadDivider {
 /// A replied message the keys asked to go to while it was not loaded. It
 /// ends quietly as soon as the reader moves on, as Alt+3's jump does.
 #[derive(Clone)]
-struct PendingFollow {
+pub(crate) struct PendingFollow {
     chat: ChatId,
     message: String,
     /// The widget focused when it was asked: focus moved elsewhere ends it.
@@ -493,6 +493,19 @@ pub struct App {
     pub roster: AccountRoster,
     pub accounts: Vec<Account>,
     pub active: usize,
+    /// The account shown in a pane beside the one in `active`, when two or
+    /// more are linked. Both are on screen at once, each with its own chat,
+    /// composer and dialogs; the account in `active` owns the rail, the list
+    /// and the keyboard, unless the pointer last pressed in this pane.
+    pub beside: Option<AccountId>,
+    /// Whether the window had room for that pane in the last frame. While it
+    /// did not, its account is as hidden as any other.
+    pub(crate) beside_shown: bool,
+    /// Whether keys, paste and shortcuts act on the pane beside: the one the
+    /// pointer last pressed in, or whose field has the keyboard.
+    pub(crate) beside_focus: bool,
+    /// Where the pane beside was drawn, to tell which pane a press is in.
+    pub(crate) beside_rect: Option<egui::Rect>,
     pub adding_account: bool,
     /// The account on screen when "Add account" was chosen, for Cancel.
     account_before_adding: Option<AccountId>,
@@ -521,166 +534,15 @@ pub struct App {
     stale_images: Vec<String>,
     /// When remembered profile pictures were last checked against the disk.
     pictures_checked: Instant,
-    pub composer: String,
-    composer_mentions: Vec<ComposerMention>,
-    /// The link preview above the composer.
-    pub composer_preview: Option<ComposerPreview>,
-    /// egui time of the last composer change, while its pause runs.
-    preview_typed_at: Option<f64>,
-    /// The account, chat and composer text the preview watch saw last, to
-    /// tell when it changes.
-    preview_seen: Option<(AccountId, Option<ChatId>, String)>,
-    /// Whether attachments were staged when the watch last saw a change, so
-    /// staging or removing them makes it look again.
-    preview_staged: bool,
-    /// Byte offset of the `:` starting the active emoji query.
-    pub emoji_start: Option<usize>,
-    /// Keyboard-highlighted emoji in suggestions or the full picker.
-    pub emoji_selected: usize,
-    /// Byte offset of the `@` starting the active mention query.
-    pub mention_start: Option<usize>,
-    /// Keyboard-highlighted member in the mention suggestions.
-    pub mention_selected: usize,
-    /// Private quotes kept with their direct chat while switching conversations.
-    /// Deletion tombstones prevent refused private sends from reviving a replacement chat.
-    /// Account baseline, advanced on unlink without reusing an old destination lifetime.
-    /// Reply target in the open chat.
-    pub reply_to: Option<crate::model::ReplyTarget>,
-    /// Outgoing message being edited.
-    pub editing: Option<String>,
-    composing: bool,
-    last_keystroke: Option<Instant>,
-    /// The search pane beside the open chat: its query, day filter and the
-    /// matches it lists.
-    pub chat_search_open: bool,
-    pub chat_search: String,
-    /// Matches in the open chat, newest first.
-    pub chat_search_hits: Vec<Message>,
-    /// Whether the archive held more matches than the pane lists.
-    pub chat_search_truncated: bool,
-    /// Whether an answer for the current query and day is still due.
-    pub chat_search_pending: bool,
-    /// The result the arrow keys have reached, if any.
-    pub chat_search_selected: Option<usize>,
-    /// Local day the in-chat search is limited to, if any.
-    pub chat_search_day: Option<jiff::civil::Date>,
-    /// Month the day filter shows.
-    pub chat_search_month: jiff::civil::Date,
-    pub chat_search_calendar: bool,
-    /// Whether the pane's field should take focus.
-    pub focus_chat_search: bool,
-    /// The info panel beside the conversation, when open.
-    pub info: Option<InfoPanel>,
-    /// The listing of the panel's chat, once the worker has answered.
-    pub info_media: Option<ChatMedia>,
-    /// Whether a listing is on its way from the worker.
-    pub info_media_pending: bool,
-    /// Whether the chat changed while a listing was on its way, so it is
-    /// asked for again once that one is in.
-    info_media_stale: bool,
-    /// The thumbnails the panel has registered with egui, freed when it
-    /// closes or a listing drops them, rather than when they fall out of
-    /// the resident window.
-    pub(crate) info_textures: HashSet<String>,
-    /// The texture name of each listed picture, in the listing's order.
-    pub(crate) info_uris: Vec<String>,
-    /// Texture names a new listing or another chat's left out, freed on
-    /// the panel's next frame though the panel stays open.
-    pub(crate) info_released: Vec<String>,
-    /// The request the panel is waiting for; an earlier one's answer is
-    /// ignored.
-    info_media_request: u64,
-    /// Whether the worker could not make the listing asked for last.
-    pub info_media_failed: bool,
-    /// The shown group's members in display order, sorted once per change
-    /// rather than every frame.
-    pub(crate) info_members: Option<(ChatId, Vec<(String, String)>)>,
-    /// The shown group's invite link, asked for when its row is drawn and
-    /// dropped with the panel: it is a secret, never kept longer.
-    pub info_invite: Option<(ChatId, crate::group_admin::LinkState)>,
-    /// The panel control that takes the keyboard on the next frame.
-    pub(crate) info_focus: Option<InfoFocus>,
-    /// Whether the locked-chats folder is open.
-    pub locked_folder: bool,
-    /// The verifier authenticated for this window session, never the code.
-    chat_lock_session: Option<String>,
-    pub chat_lock_entry: String,
-    pub chat_lock_confirm: String,
-    pub chat_lock_error: bool,
-    pub new_chat_search: String,
-    /// Last answer from the slow code verifier, keyed by what was checked.
-    chat_lock_check: std::cell::RefCell<Option<(String, Option<String>, bool)>>,
-    /// Receipts of the message whose "Message info" is open.
-    pub message_receipts: Option<crate::model::MessageReceipts>,
-    /// The group message the backend is following receipts for.
-    pub(crate) receipts_watch: Option<(ChatId, String)>,
-    /// The group invite link being previewed or joined.
-    pub invite: Option<crate::model::GroupInvite>,
-    /// Where the unread messages began when the open chat was opened.
-    pub unread_divider: Option<UnreadDivider>,
-    /// Messages selected in a chat, in the chat's order.
-    pub selection: Option<(ChatId, Vec<String>)>,
-    /// The message a Shift-click range starts from.
-    selection_anchor: Option<String>,
-    /// Messages being swept with the mouse held down, if any.
-    pub(crate) sweep: Option<Sweep>,
     /// Whether files are being dragged over the window.
     pub dropping: bool,
+    /// Whether the files being dragged over the window are for the pane
+    /// beside, not the main one.
+    pub(crate) drop_beside: bool,
     /// Where the Ctrl/Cmd+V shortcut stands across frames.
     paste_keys: PasteKeys,
     /// The paste the composer menu queued, and the draft that asked for it.
     pending_paste: Option<PendingPaste>,
-    /// Open emoji, GIF, or sticker picker tab.
-    pub picker: Option<PickerTab>,
-    /// Picker anchor at the composer button.
-    pub picker_anchor: Option<egui::Rect>,
-    pub picker_search: String,
-    /// Recent emoji as they stood when the emoji picker opened. The row keeps
-    /// that order while the picker is open, so the same emoji can be sent
-    /// again from where it was; it catches up the next time it opens (#294).
-    pub picker_recent: Option<Vec<String>>,
-    /// Whether the newly opened picker should focus search.
-    pub picker_focus: bool,
-    /// Message the full emoji reaction picker is targeting.
-    pub reaction_target: Option<(ChatId, String)>,
-    /// Control that opened the reaction picker.
-    pub reaction_anchor: Option<egui::Rect>,
-    /// The reaction picker came from a message's context menu, which stays
-    /// open beside it.
-    pub reaction_beside_menu: bool,
-    /// One-shot: open this message's context menu, by chat and message id,
-    /// when its bubble is next drawn. Set by the message list's keys that
-    /// open it, and by demo pages; the menu then stays open until it is
-    /// closed. A chat or page change drops a request not yet drawn.
-    pub open_message_menu: Option<(ChatId, String)>,
-    /// The reaction picker came from the message list's E: closing it
-    /// returns focus to the list.
-    pub reaction_from_list: bool,
-    /// Demo/test: keep this chat row's context menu open.
-    #[cfg(any(test, feature = "demo"))]
-    pub open_chat_menu: Option<ChatId>,
-    /// Demo/test: keep the open chat's header menu open.
-    #[cfg(any(test, feature = "demo"))]
-    pub open_header_menu: Option<ChatId>,
-    /// Demo/test: keep this group member's menu open in the info panel.
-    #[cfg(any(test, feature = "demo"))]
-    pub open_member_menu: Option<ChatId>,
-    /// Demo/test: keep the info panel's disappearing-timer menu open.
-    #[cfg(any(test, feature = "demo"))]
-    pub open_timer_menu: Option<ChatId>,
-    /// Demo/test: keep the selection bar's delete menu open.
-    #[cfg(any(test, feature = "demo"))]
-    pub open_selection_delete_menu: bool,
-    /// Emoji-grid header to scroll into view.
-    pub emoji_jump: Option<&'static str>,
-    /// Attachments pending in the composer.
-    pub pending: Vec<Staged>,
-    /// Whether the single staged photo will be sent as view-once media.
-    pub(crate) pending_view_once: bool,
-    /// The next identity to give a staged attachment.
-    next_pending_id: AttachmentId,
-    /// Whether the composer plus menu is open or closing.
-    pub composer_tools_open: bool,
     /// In-chat audio player.
     pub player: Player,
     /// In-chat video player.
@@ -689,9 +551,6 @@ pub struct App {
     video_chat: Option<ChatId>,
     /// Video to play once its download finishes.
     video_wanted: Option<(ChatId, String)>,
-    /// The replied message the keys asked to go to while it was not loaded:
-    /// the list moves to it once history brings it, and stays put until then.
-    pending_follow: Option<PendingFollow>,
     /// Chat whose voice messages carry on into the next unheard one when a
     /// clip ends. Leaving the chat, or playing a video, ends the run.
     voice_chat: Option<ChatId>,
@@ -710,45 +569,12 @@ pub struct App {
     media_hold: Option<crate::media_pause::Hold>,
     /// Only the real app pauses other apps' media, never tests or demos.
     pauses_media: bool,
-    /// Image currently shown in the native preview.
-    pub image_preview: Option<PreviewState>,
     /// The motion photo whose clip plays over it: its chat and message.
     pub motion_playing: Option<(ChatId, String)>,
-    /// Sticker currently shown large.
-    pub sticker_view: Option<crate::image_preview::StickerPreview>,
-    /// Photos and playable videos of the open chat, oldest first, as the viewer
-    /// album lists them. Loaded when the viewer opens.
-    pub viewer_media: Vec<crate::model::MediaItem>,
-    /// Chat whose album `viewer_media` belongs to, so a late answer for another
-    /// chat is dropped instead of shown.
-    pub viewer_media_chat: Option<ChatId>,
-    /// What each viewer item's download is doing, keyed by message id. The
-    /// album reaches messages the transcript has not paged in, so their
-    /// progress and their failure have nowhere else to live.
-    pub viewer_media_state: HashMap<String, MediaState>,
     /// Message bodies registered for transcript copy formatting.
     pub copy_rows: std::sync::Arc<std::sync::Mutex<Vec<crate::transcript::Row>>>,
     /// Previous message-list rect used by the selection hook.
     pub selection_view: std::sync::Arc<std::sync::Mutex<Option<egui::Rect>>>,
-    pub gif_query: String,
-    pub gif_results: Vec<Gif>,
-    pub gif_next_offset: Option<usize>,
-    gif_request: u64,
-    /// GIF ids whose animated preview was requested for the current results.
-    pub gif_requested: HashSet<String>,
-    /// Whether a GIF search is active.
-    pub gif_pending: bool,
-    pub gif_error: Option<GifError>,
-    /// The list the sticker tab shows.
-    pub sticker_shelf: StickerShelf,
-    /// Text in the sticker search field.
-    pub sticker_search: String,
-    /// Emojis each listed sticker is tagged with.
-    pub sticker_emojis: std::collections::HashMap<PathBuf, Vec<String>>,
-    /// Text in the "New pack" field.
-    pub sticker_pack_name: String,
-    /// The picture being made into a sticker.
-    pub sticker_draft: Option<crate::model::StickerDraft>,
     /// The camera, while it is open to take a photo.
     pub camera: Option<crate::camera::Viewfinder>,
     /// The account and chat the camera was opened for, the only ones its
@@ -756,75 +582,11 @@ pub struct App {
     pub camera_chat: Option<(AccountId, ChatId)>,
     /// The viewfinder's picture on the GPU.
     pub camera_texture: Option<CallTexture>,
-    /// The staged picture being cropped, while the cropper is open.
-    pub picture_edit: Option<crate::model::PictureEdit>,
-    /// The staged picture whose size was asked for, and whose cropper that
-    /// answer may still open. A size that arrives for anything else has been
-    /// overtaken by a cancellation or by another picture, and opening the
-    /// cropper on it would take the window off whoever has it now.
-    pub picture_inspecting: Option<AttachmentId>,
-    /// Whether the cropper asked for follows focus: asked for from the keys
-    /// or with a screen reader, as `ui::overlay::followed` says at the time
-    /// of asking. A file opens the cropper only once its size is read, in a
-    /// later frame that no longer knows how it was asked for.
-    pub picture_edit_followed: Option<bool>,
-    /// Where the picture being written came from, by the attachment it will
-    /// replace, so two edits in flight cannot swap their origins.
-    pub picture_applying: std::collections::HashMap<AttachmentId, crate::model::PictureOrigin>,
-    /// Where each cropped staged picture came from, by the attachment it
-    /// replaced. Cropping it again starts from that original, and two pictures
-    /// that happen to be written to the same file keep their own answer.
-    pub picture_origins: std::collections::HashMap<AttachmentId, crate::model::PictureOrigin>,
-    /// The pixels of a pasted picture being cropped again, keyed by the buffer
-    /// they came from. Cropping a pasted picture leaves a file where the strip
-    /// had the pixels, so the cropper has to draw from the buffer itself.
-    pub picture_texture: Option<(usize, egui::TextureHandle)>,
-    /// A pack shared in a chat, being viewed: the pack and its publisher.
-    pub sticker_preview: Option<(StickerPack, String)>,
-    /// Whether the viewed pack is still downloading.
-    pub sticker_preview_pending: bool,
-    /// A pack just created here, selected once the backend lists it.
-    sticker_pack_created: Option<String>,
     /// The wheel step, and on Linux the touchpad's scale, glide and axis
     /// lock.
     pub(crate) scrolling: fastframe_scroll::Scrolling,
     /// Keeps a scroll gesture with the pane it began over.
     pub scroll_route: ScrollRoute,
-
-    pub page: Page,
-    pub dialog: Option<Dialog>,
-    /// Places visited in this window, for the mouse's back and forward
-    /// buttons. Cleared when the account on screen changes.
-    nav_history: History,
-    /// Chat filter in the forwarding destination dialog.
-    pub forward_search: String,
-    /// Recipients chosen in the forwarding dialog, all chats of the account
-    /// on screen, in the order they were picked.
-    pub forward_recipients: Vec<ChatId>,
-    /// Whether the forwarding dialog shows its recipients for confirmation.
-    pub forward_reviewing: bool,
-    /// How many recipients the forwarding dialog's messages may have.
-    pub forward_limit: usize,
-    /// The group name being typed in the group info dialog.
-    pub group_name_edit: Option<String>,
-    /// The group description being typed in the info panel.
-    pub group_description_edit: Option<String>,
-    /// The new-contact dialog's "Save to phone" box.
-    pub new_contact_to_phone: bool,
-    pub sidebar_visible: bool,
-    /// Demo/test: keep this starred row's context menu open.
-    #[cfg(any(test, feature = "demo"))]
-    pub open_list_menu: Option<(ChatId, String)>,
-    /// Name typed in the label manager.
-    pub label_name: String,
-    /// Colour the manager will use for the next label.
-    pub label_color: String,
-    /// Label being renamed, with the name being typed.
-    pub label_editing: Option<(String, String)>,
-    /// Label the chat list shows; `None` shows every chat.
-    pub label_filter: Option<String>,
-    /// Chats opened from the Unread list, kept there until the filter changes.
-    unread_kept: HashSet<ChatId>,
     /// Whether the left panel lists the unread chats of every account.
     pub show_all_unread: bool,
     /// Those chats as the list draws them, written before the frame's views
@@ -837,13 +599,6 @@ pub struct App {
     all_unread_kept: HashSet<(AccountId, ChatId)>,
     pub toasts: Vec<Toast>,
     pub actions: Vec<Action>,
-    /// Invalidates editor history when a composer closes and reopens before
-    /// another frame, including a new session reusing the same account id.
-    composer_undo_epoch: u64,
-    /// Text a link put in the composer, with the chat it belongs to. Text the
-    /// reader never changed is not their draft, so a chat they leave does not
-    /// store it in place of the one they wrote.
-    prefilled: Option<(ChatId, String)>,
     /// Actions queued by a backend event, applied on that account after the frame.
     deferred_account_actions: Vec<(AccountId, Action)>,
     /// Set while the events of an account that is not on screen are being
@@ -858,47 +613,6 @@ pub struct App {
     pub update_support: Option<Result<crate::updates::Installation, String>>,
     update_inspecting: bool,
     pub update_arguments: Vec<String>,
-    /// Whether to scroll the conversation to its newest message.
-    pub scroll_to_bottom: bool,
-    /// One-shot: an explicit jump (Ctrl+End, or the return-to-bottom button)
-    /// must reach the bottom even while a message bubble retains keyboard
-    /// focus, unlike `scroll_to_bottom` set for other reasons (opening a
-    /// chat, sending a message), which still defers to that focus so it is
-    /// not pulled out from under a keyboard-navigating reader.
-    pub scroll_to_bottom_forced: bool,
-    /// A pending page-relative scroll for the open chat, consumed by its
-    /// message list on the next frame.
-    pub scroll_page: Option<Scroll>,
-    /// Whether the conversation was at the bottom last frame.
-    pub at_bottom: bool,
-    /// Message id to scroll into view.
-    pub scroll_anchor: Option<String>,
-    /// A message reached from a quote or a search result, which flashes
-    /// once it is in view so the eye finds it.
-    pub jump_highlight: Option<JumpHighlight>,
-    /// The current message of each chat's message list, by id: where the
-    /// arrows move from and what a screen reader reads. A chat without one
-    /// starts on its newest message.
-    pub message_cursor: HashMap<ChatId, String>,
-    /// The newest message the keys took the list's cursor to, with its chat,
-    /// at the true bottom. While the cursor stays on it, the list holds the
-    /// view at the bottom as the return-to-bottom button does, so messages
-    /// arriving after it are followed.
-    pub cursor_followed: Option<(ChatId, String)>,
-    /// One-shot: scroll the open chat's current message into view.
-    pub reveal_cursor: bool,
-    /// Whether the open chat's message list had keyboard focus in the last
-    /// frame drawn. Actions cannot see egui focus, so the list records it.
-    pub messages_focused: bool,
-    /// One-shot: give the open chat's message list keyboard focus when it is
-    /// next drawn.
-    pub focus_messages: bool,
-    /// A read-only chat's message list asked for focus in a pass that drew
-    /// it hidden: the chat it was for, which a later visible pass of that
-    /// chat honours, and no other chat.
-    pub(crate) list_focus_deferred: Option<ChatId>,
-    pub focus_composer: bool,
-    pub focus_search: bool,
     /// What the Settings page is filtered by.
     pub settings_search: String,
     pub focus_settings_search: bool,
@@ -1637,6 +1351,17 @@ impl App {
         // With a password set, MultiZap starts locked.
         let app_lock = crate::app_lock::AppLock::new(settings.app_lock_hash.is_some());
         let tray_lockable = settings.app_lock_hash.is_some();
+        let beside = roster
+            .beside
+            .as_deref()
+            .and_then(AccountId::parse)
+            .filter(|id| {
+                accounts
+                    .iter()
+                    .position(|account| &account.id == id)
+                    .is_some_and(|index| index != active && accounts[index].is_linked())
+            });
+        let beside_on_start = beside.is_some();
         let mut app = Self {
             dirs,
             settings,
@@ -1648,6 +1373,10 @@ impl App {
             roster,
             accounts,
             active,
+            beside,
+            beside_shown: beside_on_start,
+            beside_focus: false,
+            beside_rect: None,
             adding_account: false,
             account_before_adding: None,
             account_menu: false,
@@ -1662,156 +1391,35 @@ impl App {
             scroll_chats_to_top: false,
             stale_images: Vec::new(),
             pictures_checked: Instant::now(),
-            composer: String::new(),
-            composer_mentions: Vec::new(),
-            composer_preview: None,
-            preview_typed_at: None,
-            preview_seen: None,
-            preview_staged: false,
-            emoji_start: None,
-            emoji_selected: 0,
-            mention_start: None,
-            mention_selected: 0,
-            reply_to: None,
-            editing: None,
             unsent_voice: None,
-            composing: false,
-            last_keystroke: None,
-            chat_search_open: false,
-            info: None,
-            info_media: None,
-            info_media_pending: false,
-            info_media_stale: false,
-            info_textures: HashSet::new(),
-            info_uris: Vec::new(),
-            info_released: Vec::new(),
-            info_media_request: 0,
-            info_media_failed: false,
-            info_members: None,
-            info_invite: None,
-            info_focus: None,
-            chat_search: String::new(),
-            chat_search_hits: Vec::new(),
-            chat_search_truncated: false,
-            chat_search_pending: false,
-            chat_search_selected: None,
-            chat_search_day: None,
-            chat_search_month: crate::util::today(),
-            chat_search_calendar: false,
-            focus_chat_search: false,
-            locked_folder: false,
-            chat_lock_session: None,
-            chat_lock_entry: String::new(),
-            chat_lock_confirm: String::new(),
-            chat_lock_error: false,
-            new_chat_search: String::new(),
-            chat_lock_check: Default::default(),
-            message_receipts: None,
-            receipts_watch: None,
-            invite: None,
-            unread_divider: None,
-            selection: None,
-            selection_anchor: None,
-            sweep: None,
             dropping: false,
+            drop_beside: false,
             paste_keys: PasteKeys::default(),
             pending_paste: None,
-            picker: None,
-            picker_anchor: None,
-            picker_search: String::new(),
-            picker_recent: None,
-            picker_focus: false,
-            reaction_target: None,
-            reaction_anchor: None,
-            reaction_beside_menu: false,
-            open_message_menu: None,
-            reaction_from_list: false,
-            #[cfg(any(test, feature = "demo"))]
-            open_chat_menu: None,
-            #[cfg(any(test, feature = "demo"))]
-            open_header_menu: None,
-            #[cfg(any(test, feature = "demo"))]
-            open_member_menu: None,
-            #[cfg(any(test, feature = "demo"))]
-            open_timer_menu: None,
-            #[cfg(any(test, feature = "demo"))]
-            open_selection_delete_menu: false,
-            emoji_jump: None,
-            pending: Vec::new(),
-            pending_view_once: false,
-            next_pending_id: 0,
-            composer_tools_open: false,
             player: Player::new(waker.clone()),
             video: crate::video::Player::new(waker.clone()),
             video_chat: None,
             video_wanted: None,
-            pending_follow: None,
             voice_chat: None,
             voice_clip_chat: None,
             voice_wanted: None,
             recording: None,
             media_hold: None,
             pauses_media: false,
-            image_preview: None,
             motion_playing: None,
-            sticker_view: None,
-            viewer_media: Vec::new(),
-            viewer_media_chat: None,
-            viewer_media_state: HashMap::new(),
             copy_rows: Default::default(),
             selection_view: Default::default(),
-            gif_query: String::new(),
-            gif_results: Vec::new(),
-            gif_next_offset: None,
-            gif_request: 0,
-            gif_requested: HashSet::new(),
-            gif_pending: false,
-            gif_error: None,
-            sticker_shelf: StickerShelf::default(),
-            sticker_search: String::new(),
-            sticker_emojis: std::collections::HashMap::new(),
-            sticker_pack_name: String::new(),
-            sticker_pack_created: None,
-            sticker_preview: None,
-            sticker_preview_pending: false,
-            sticker_draft: None,
             camera: None,
             camera_chat: None,
             camera_texture: None,
-            picture_edit: None,
-            picture_inspecting: None,
-            picture_edit_followed: None,
-            picture_applying: Default::default(),
-            picture_origins: Default::default(),
-            picture_texture: None,
             scrolling: fastframe_scroll::Scrolling::default(),
             scroll_route: ScrollRoute::default(),
-            page: Page::Chats,
-            dialog: None,
-            nav_history: History::default(),
-            forward_search: String::new(),
-            forward_recipients: Vec::new(),
-            forward_reviewing: false,
-            forward_limit: crate::model::FORWARD_LIMIT,
-            group_name_edit: None,
-            group_description_edit: None,
-            new_contact_to_phone: true,
-            sidebar_visible: true,
-            #[cfg(any(test, feature = "demo"))]
-            open_list_menu: None,
-            label_name: String::new(),
-            label_color: crate::archive::DEFAULT_COLOR.to_owned(),
-            label_editing: None,
-            label_filter: None,
-            unread_kept: HashSet::new(),
             show_all_unread: false,
             all_unread: Vec::new(),
             all_unread_stale: true,
             all_unread_kept: HashSet::new(),
             toasts: Vec::new(),
             actions: Vec::new(),
-            composer_undo_epoch: 0,
-            prefilled: None,
             deferred_account_actions: Vec::new(),
             events_hidden: false,
             update: None,
@@ -1821,20 +1429,6 @@ impl App {
             update_support: None,
             update_inspecting: false,
             update_arguments: Vec::new(),
-            scroll_to_bottom: true,
-            scroll_to_bottom_forced: false,
-            scroll_page: None,
-            at_bottom: true,
-            scroll_anchor: None,
-            jump_highlight: None,
-            message_cursor: HashMap::new(),
-            cursor_followed: None,
-            reveal_cursor: false,
-            messages_focused: false,
-            focus_messages: false,
-            list_focus_deferred: None,
-            focus_composer: false,
-            focus_search: false,
             settings_search: String::new(),
             focus_settings_search: false,
             quit_requested: false,
@@ -1959,6 +1553,7 @@ impl App {
 
     fn save_roster(&mut self) {
         self.roster.active = self.account().id.0.clone();
+        self.roster.beside = self.beside.as_ref().map(|id| id.0.clone());
         self.roster.order = self
             .accounts
             .iter()
@@ -2057,6 +1652,126 @@ impl App {
         self.switch_account(&id);
     }
 
+    /// The index of the account shown in the pane beside the one in `active`,
+    /// while there is one and it is linked.
+    pub fn beside_index(&self) -> Option<usize> {
+        let id = self.beside.as_ref()?;
+        let index = self.accounts.iter().position(|account| &account.id == id)?;
+        (index != self.active && self.accounts[index].is_linked()).then_some(index)
+    }
+
+    /// Whether the account at `index` is being looked at: the one in `active`,
+    /// and the one beside it while the window has room to draw it. What an
+    /// account does for a reader (marks chats read, appears online, stays quiet
+    /// about a chat already open) it does only then.
+    pub(crate) fn on_screen(&self, index: usize) -> bool {
+        index == self.active || (self.beside_shown && self.beside_index() == Some(index))
+    }
+
+    /// Runs `body` as the pane beside: the account there is the active one
+    /// while it runs, its widget ids are its own, and what the views queue is
+    /// applied to that account afterwards. `None` with no pane beside.
+    pub(crate) fn as_beside<R>(&mut self, body: impl FnOnce(&mut Self) -> R) -> Option<R> {
+        let index = self.beside_index()?;
+        let id = self.accounts[index].id.clone();
+        let main = self.active;
+        let queued = self.actions.len();
+        self.active = index;
+        let result = crate::ui::in_pane(crate::ui::BESIDE, || body(self));
+        self.active = main;
+        let mine: Vec<Action> = self.actions.drain(queued..).collect();
+        for action in mine {
+            // What concerns the panes themselves is the window's own to
+            // apply: the account beside cannot swap with itself.
+            if matches!(
+                action,
+                Action::SwitchAccount(_) | Action::OpenBeside(_) | Action::CloseBeside
+            ) {
+                self.actions.push(action);
+            } else {
+                self.deferred_account_actions.push((id.clone(), action));
+            }
+        }
+        Some(result)
+    }
+
+    /// Takes an account's composer, popups and selection out of its pane, as
+    /// leaving it does: what was typed becomes a draft.
+    fn park_pane(&mut self, index: usize) {
+        let main = self.active;
+        self.active = index;
+        self.park_composer();
+        self.clear_pane_ui();
+        self.page = Page::Chats;
+        self.active = main;
+    }
+
+    /// Puts an account's draft back in the composer of the pane it enters.
+    fn restore_pane(&mut self, index: usize) {
+        let main = self.active;
+        self.active = index;
+        self.restore_composer();
+        // The pane beside has no rail: it shows chats, whatever page the
+        // account was last left on.
+        self.page = Page::Chats;
+        // Opening a pane must not take the keyboard from the other one.
+        self.focus_composer = false;
+        self.active = main;
+    }
+
+    /// Shows `id` in a pane beside the account on screen.
+    fn open_beside(&mut self, id: &AccountId) {
+        let Some(index) = self.accounts.iter().position(|account| &account.id == id) else {
+            return;
+        };
+        if index == self.active
+            || !self.accounts[index].is_linked()
+            || self.beside.as_ref() == Some(id)
+        {
+            return;
+        }
+        if let Some(previous) = self.beside_index() {
+            self.park_pane(previous);
+        }
+        self.beside = Some(id.clone());
+        self.beside_focus = false;
+        self.restore_pane(index);
+        self.save_roster();
+        self.report_presence();
+    }
+
+    /// Closes the pane beside, leaving what was typed there as a draft.
+    fn close_beside(&mut self) {
+        if let Some(index) = self.beside_index() {
+            self.park_pane(index);
+        }
+        if self.beside.take().is_some() {
+            self.beside_focus = false;
+            self.beside_rect = None;
+            self.beside_shown = false;
+            self.save_roster();
+            self.report_presence();
+        }
+    }
+
+    /// Drops the pane beside when its account is gone or is now the one on
+    /// screen.
+    fn settle_beside(&mut self) {
+        let active = self
+            .accounts
+            .get(self.active)
+            .map(|account| account.id.clone());
+        let stale = self.beside.as_ref().is_some_and(|id| {
+            Some(id) == active.as_ref() || !self.accounts.iter().any(|account| &account.id == id)
+        });
+        if stale {
+            self.beside = None;
+            self.beside_focus = false;
+            self.beside_rect = None;
+            self.beside_shown = false;
+        }
+    }
+
     fn switch_account(&mut self, id: &AccountId) {
         let Some(index) = self.accounts.iter().position(|account| &account.id == id) else {
             return;
@@ -2067,13 +1782,31 @@ impl App {
         // An account left before it was linked was never really added.
         let abandoned =
             (self.adding_account && !self.is_linked()).then(|| self.account().id.clone());
+        // Showing the account that stands beside swaps the two panes: the one
+        // shown until now moves over, with what was typed in it kept.
+        let leaving = self.active;
+        let swapping = abandoned.is_none() && self.beside_index() == Some(index);
+        if swapping {
+            self.park_pane(index);
+        }
+        // The page and the hidden chat list are the window's, not an account's:
+        // the next account is shown on the same tab.
+        let (page, sidebar_visible) = (self.page.clone(), self.sidebar_visible);
         self.park_composer();
         self.clear_account_ui();
+        self.page = Page::Chats;
         self.active = index;
+        self.page = page;
+        self.sidebar_visible = sidebar_visible;
         self.adding_account = false;
+        if swapping {
+            self.beside = Some(self.accounts[leaving].id.clone());
+            self.restore_pane(leaving);
+        }
         if let Some(abandoned) = abandoned {
             self.remove_account(abandoned);
         }
+        self.settle_beside();
         self.restore_composer();
         // Labels belong to their account: show the one this account showed.
         self.label_filter = self.remembered_label();
@@ -2093,6 +1826,19 @@ impl App {
 
     /// Drops App-owned pointers into the previous account's chats and media.
     fn clear_account_ui(&mut self) {
+        self.stop_window_media();
+        self.clear_pane_ui();
+        // The offline episode announced was the previous account's link.
+        self.announced_offline = false;
+        self.announced_connecting = false;
+        // Messages and typing spoken for the previous account are not
+        // left readable in the tree.
+        self.announcer.forget_private();
+    }
+
+    /// Drops what the pane of the active account holds: popups, selection,
+    /// open panels and their pointers into its chats.
+    fn clear_pane_ui(&mut self) {
         self.invalidate_composer_undo();
         self.gif_request = self.gif_request.wrapping_add(1);
         self.gif_query.clear();
@@ -2142,6 +1888,12 @@ impl App {
         self.unread_divider = None;
         self.scroll_anchor = None;
         self.dialog = None;
+        self.clear_pane_rest();
+    }
+
+    /// Stops what is playing or recording in the window: the sound, the
+    /// clip and the microphone belong to the window, not to a pane.
+    fn stop_window_media(&mut self) {
         self.player.stop();
         self.video.stop();
         self.video_chat = None;
@@ -2152,16 +1904,14 @@ impl App {
         self.voice_wanted = None;
         self.recording = None;
         self.camera = None;
+    }
+
+    /// What an account's pane holds that is not a field the window shares.
+    fn clear_pane_rest(&mut self) {
         self.image_preview = None;
         self.viewer_media.clear();
         self.viewer_media_chat = None;
         self.viewer_media_state.clear();
-        // The offline episode announced was the previous account's link.
-        self.announced_offline = false;
-        self.announced_connecting = false;
-        // Messages and typing spoken for the previous account are not
-        // left readable in the tree.
-        self.announcer.forget_private();
         // A request for the message list to take focus was for the
         // previous account's chat.
         self.focus_messages = false;
@@ -2291,6 +2041,7 @@ impl App {
             self.wallpaper_image.reload();
             self.nav_history.clear();
         }
+        self.settle_beside();
         self.save_roster();
         self.report_presence();
         if let Some(error) = state_error.or(cache_error) {
@@ -2867,12 +2618,14 @@ impl App {
         self.call_member_textures.clear();
         self.camera_texture = None;
         self.picture_texture = None;
-        for staged in self.pending.iter_mut().chain(
-            self.accounts
-                .iter_mut()
-                .flat_map(|account| account.attachment_drafts.values_mut())
-                .flat_map(|draft| draft.pending.iter_mut()),
-        ) {
+        for staged in self.accounts.iter_mut().flat_map(|account| {
+            account.pending.iter_mut().chain(
+                account
+                    .attachment_drafts
+                    .values_mut()
+                    .flat_map(|draft| draft.pending.iter_mut()),
+            )
+        }) {
             if let Pending::Picture { texture, .. } = &mut staged.item {
                 *texture = None;
             }
@@ -2895,7 +2648,7 @@ impl App {
         });
         ctx.data_mut(|data| {
             data.insert_temp(
-                egui::Id::unique("copy-rows"),
+                crate::ui::pane_id("copy-rows"),
                 std::sync::Arc::clone(&self.copy_rows),
             );
         });
@@ -4116,7 +3869,8 @@ impl App {
                 continue;
             }
             let origin = self.accounts[index].id.clone();
-            let live = index == real_active;
+            let live = self.on_screen(index);
+            let beside = index != real_active && self.beside.as_ref() == Some(&origin);
             self.all_unread_stale = true;
             let pending_before = self.actions.len();
             self.active = index;
@@ -4126,7 +3880,11 @@ impl App {
                     continue;
                 }
                 self.events_hidden = !live;
-                self.apply_backend_event(event, live);
+                if beside {
+                    crate::ui::in_pane(crate::ui::BESIDE, || self.apply_backend_event(event, live));
+                } else {
+                    self.apply_backend_event(event, live);
+                }
                 self.events_hidden = false;
             }
             let queued: Vec<_> = self.actions.drain(pending_before..).collect();
@@ -5355,13 +5113,18 @@ impl App {
             Event::PicturePreviewReady { target, image } => {
                 // A stable attachment id and this account's drafts prevent a late
                 // preview from landing on another file or account's composer.
-                let staged = if self.events_hidden {
+                let hidden = self.events_hidden;
+                let account = &mut **self;
+                let staged = if hidden {
                     None
                 } else {
-                    self.pending.iter_mut().find(|staged| staged.id == target)
+                    account
+                        .pending
+                        .iter_mut()
+                        .find(|staged| staged.id == target)
                 };
                 let staged = staged.or_else(|| {
-                    self.accounts[self.active]
+                    account
                         .attachment_drafts
                         .values_mut()
                         .flat_map(|draft| &mut draft.pending)
@@ -6108,7 +5871,8 @@ impl App {
     /// answer on its way is for a chat the panel no longer shows.
     fn reset_info_media(&mut self) {
         self.info_media = None;
-        self.info_released.append(&mut self.info_uris);
+        let account = &mut **self;
+        account.info_released.append(&mut account.info_uris);
         self.info_media_request += 1;
         self.info_media_pending = false;
         self.info_media_stale = false;
@@ -6184,12 +5948,12 @@ impl App {
         if !self.info_media_allowed() {
             return;
         }
-        if let Some(info) = &self.info {
+        if let Some(chat) = self.info.as_ref().map(|info| info.chat.clone()) {
             self.info_media_request += 1;
             self.info_media_pending = true;
             self.info_media_failed = false;
             self.backend.send(Command::ListChatShared {
-                chat: info.chat.clone(),
+                chat,
                 request: self.info_media_request,
             });
         }
@@ -6220,16 +5984,18 @@ impl App {
             .collect();
         let listed: HashSet<&str> = uris.iter().map(String::as_str).collect();
         // One dropped earlier and listed again before a frame stays.
-        self.info_released
+        let account = &mut **self;
+        account
+            .info_released
             .retain(|uri| !listed.contains(uri.as_str()));
-        let dropped = self
+        let dropped = account
             .info_uris
             .drain(..)
             .filter(|uri| !listed.contains(uri.as_str()));
-        self.info_released.extend(dropped);
-        self.info_textures.extend(uris.iter().cloned());
-        self.info_uris = uris;
-        self.info_media = Some(media);
+        account.info_released.extend(dropped);
+        account.info_textures.extend(uris.iter().cloned());
+        account.info_uris = uris;
+        account.info_media = Some(media);
     }
 
     fn close_chat_search(&mut self) {
@@ -6631,10 +6397,9 @@ impl App {
                     self.viewer_media_state.remove(id);
                 }
                 Err(error) => {
-                    self.viewer_media_state.insert(
-                        id.to_owned(),
-                        MediaState::Failed(download_notice(self.locale, error.clone())),
-                    );
+                    let notice = download_notice(self.locale, error.clone());
+                    self.viewer_media_state
+                        .insert(id.to_owned(), MediaState::Failed(notice));
                 }
             }
         }
@@ -6833,16 +6598,18 @@ impl App {
     /// place is built only when it changed, so an idle frame allocates
     /// nothing.
     fn record_location(&mut self) {
-        if self
+        let account = &mut **self;
+        if account
             .nav_history
-            .is_current(&self.page, self.open_chat.as_deref())
+            .is_current(&account.page, account.open_chat.as_deref())
         {
             return;
         }
-        self.nav_history.visit(Location {
-            page: self.page.clone(),
-            chat: self.open_chat.clone(),
-        });
+        let place = Location {
+            page: account.page.clone(),
+            chat: account.open_chat.clone(),
+        };
+        account.nav_history.visit(place);
     }
 
     /// Steps to the place visited before this one, as the mouse's back button
@@ -7051,7 +6818,8 @@ impl App {
     /// Returns keyboard focus to the open conversation when no search or
     /// overlay is active.
     fn refocus_composer(&mut self, ctx: &egui::Context) {
-        let search_focused = ctx.memory(|memory| memory.has_focus(egui::Id::unique("chat-search")));
+        let search_focused =
+            ctx.memory(|memory| memory.has_focus(crate::ui::pane_id("chat-search")));
         if self.chat_view()
             && self.dialog.is_none()
             && self.picker.is_none()
@@ -7663,17 +7431,10 @@ impl App {
     fn tick(&mut self, ctx: &egui::Context) {
         let now = Instant::now();
         self.tick_call(ctx);
-        if self.composing
-            && let Some(last) = self.last_keystroke
-            && now.duration_since(last) > COMPOSING_TIMEOUT
-            && let Some(chat) = self.open_chat.clone()
-        {
-            self.stop_composing(&chat);
-        }
-        for typers in self.typing.values_mut() {
-            typers.retain(|(_, _, since)| now.duration_since(*since) < TYPING_TIMEOUT);
-        }
-        self.typing.retain(|_, typers| !typers.is_empty());
+        self.tick_pane(ctx, now);
+        // The account beside keeps its own clocks: its typing marks, its
+        // composing state and its search wait on the same timers.
+        self.as_beside(|app| app.tick_pane(ctx, now));
         self.toasts.retain(|toast| {
             toast.kind == ToastKind::Error || toast.created.elapsed() < INFO_TOAST_LIFETIME
         });
@@ -7690,6 +7451,27 @@ impl App {
         if self.settings_dirty && self.last_settings_save.elapsed() > SETTINGS_SAVE_DELAY {
             self.save_settings();
         }
+        for account in &mut self.accounts {
+            if account.settings_dirty {
+                account.save_settings(&self.files);
+            }
+        }
+    }
+
+    /// What waits on the clock for one account's pane: the typing state it
+    /// shows and sends, its list's search, and its pinned messages.
+    fn tick_pane(&mut self, ctx: &egui::Context, now: Instant) {
+        if self.composing
+            && let Some(last) = self.last_keystroke
+            && now.duration_since(last) > COMPOSING_TIMEOUT
+            && let Some(chat) = self.open_chat.clone()
+        {
+            self.stop_composing(&chat);
+        }
+        for typers in self.typing.values_mut() {
+            typers.retain(|(_, _, since)| now.duration_since(*since) < TYPING_TIMEOUT);
+        }
+        self.typing.retain(|_, typers| !typers.is_empty());
         // The chat list's search scans the archive once the reader stops
         // typing: a whole-history scan takes seconds, so one per word rather
         // than one per letter.
@@ -7699,11 +7481,6 @@ impl App {
                 self.request_search();
             } else {
                 ctx.request_repaint_after(left);
-            }
-        }
-        for account in &mut self.accounts {
-            if account.settings_dirty {
-                account.save_settings(&self.files);
             }
         }
         if let Some(wait) = self.typing_expiry(now) {
@@ -7784,17 +7561,17 @@ impl App {
 
     /// Tells each account's worker whether it may fetch older history in the
     /// background, and which chat is on screen so it goes first. Only the
-    /// account on screen has one: a hidden account's remembered chat is not
-    /// being read. Sent only when it changes, so it can run every frame and
+    /// accounts on screen (the main pane and the one beside) have one: a
+    /// hidden account's remembered chat is not being read. Sent only when it changes, so it can run every frame and
     /// follow every way a chat opens, closes or disappears.
     fn sync_prefetch(&mut self) {
-        let active = self.active;
-        for (index, account) in self.accounts.iter_mut().enumerate() {
+        let shown: Vec<bool> = (0..self.accounts.len())
+            .map(|index| self.on_screen(index))
+            .collect();
+        for (account, shown) in self.accounts.iter_mut().zip(shown) {
             let wanted = (
                 account.settings.history_prefetch,
-                (index == active)
-                    .then(|| account.open_chat.clone())
-                    .flatten(),
+                shown.then(|| account.open_chat.clone()).flatten(),
             );
             if account.prefetch_sent.as_ref() != Some(&wanted) {
                 account.backend.send(Command::SetHistoryPrefetch {
@@ -8003,8 +7780,13 @@ impl App {
                 continue;
             };
             let previous = self.active;
+            let beside = index != previous && self.beside.as_ref() == Some(&id);
             self.active = index;
-            self.apply(action, ctx);
+            if beside {
+                crate::ui::in_pane(crate::ui::BESIDE, || self.apply(action, ctx));
+            } else {
+                self.apply(action, ctx);
+            }
             self.active = previous;
         }
         let mut actions = std::mem::take(&mut self.actions);
@@ -8773,13 +8555,14 @@ impl App {
                 else {
                     // The photo on screen, back from its motion clip, even
                     // when the album does not hold it.
-                    if let Some(preview) = &mut self.image_preview
-                        && preview.message() == message
-                        && preview.motion().is_some()
-                    {
+                    if self.image_preview.as_ref().is_some_and(|preview| {
+                        preview.message() == message && preview.motion().is_some()
+                    }) {
                         self.video.stop();
-                        let path = preview.path().map(std::path::Path::to_path_buf);
-                        preview.show_item(path, message);
+                        if let Some(preview) = &mut self.image_preview {
+                            let path = preview.path().map(std::path::Path::to_path_buf);
+                            preview.show_item(path, message);
+                        }
                     }
                     return;
                 };
@@ -9375,7 +9158,7 @@ impl App {
                 self.stage_files(paths);
                 if !self.pending.is_empty() {
                     ctx.memory_mut(|memory| {
-                        memory.request_focus(egui::Id::unique("composer-text"))
+                        memory.request_focus(crate::ui::pane_id("composer-text"))
                     });
                 }
             }
@@ -9887,7 +9670,7 @@ impl App {
                     });
                     self.focus_composer = true;
                     ctx.memory_mut(|memory| {
-                        memory.request_focus(egui::Id::unique("composer-text"));
+                        memory.request_focus(crate::ui::pane_id("composer-text"));
                     });
                 }
             }
@@ -10569,10 +10352,11 @@ impl App {
                 self.refocus_composer(ctx);
             }
             Action::ShowInfo(view) => {
-                if let Some(info) = self.info.as_mut() {
+                let account = &mut **self;
+                if let Some(info) = account.info.as_mut() {
                     // The keyboard follows the view: Back after the media row
                     // opened the media view, the row after Back closed it.
-                    self.info_focus = match (info.view, view) {
+                    account.info_focus = match (info.view, view) {
                         (InfoView::Overview, InfoView::Media(_) | InfoView::Permissions) => {
                             Some(InfoFocus::Back)
                         }
@@ -11096,6 +10880,8 @@ impl App {
             // Route through the configured window-close behavior.
             Action::CloseWindow => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::SwitchAccount(id) => self.switch_account(&id),
+            Action::OpenBeside(id) => self.open_beside(&id),
+            Action::CloseBeside => self.close_beside(),
             Action::CycleAccount(step) => self.cycle_account(step, Instant::now()),
             Action::AddAccount => self.add_account(),
             Action::CancelAddAccount => {
@@ -11610,9 +11396,10 @@ impl App {
     fn report_presence(&mut self) {
         let looking =
             self.window_focused && !self.window_hidden && !self.power.conditions().display_off;
+        let beside = self.beside_index().filter(|_| self.beside_shown);
         let active = self.active;
         for (index, account) in self.accounts.iter_mut().enumerate() {
-            let online = looking && index == active;
+            let online = looking && (index == active || Some(index) == beside);
             if account.reported_online != Some(online) {
                 account.reported_online = Some(online);
                 account.backend.send(Command::SetOnline(online));
@@ -12595,6 +12382,7 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         self.settle_pending_reply();
+        self.as_beside(|app| app.settle_pending_reply());
         self.copy_rows
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -12630,7 +12418,7 @@ impl App {
         if regained_focus
             && ctx
                 .memory(|memory| memory.focused())
-                .is_none_or(|id| id == egui::Id::unique(crate::ui::lock::PASSWORD_ID))
+                .is_none_or(|id| id == crate::ui::pane_id(crate::ui::lock::PASSWORD_ID))
         {
             self.refocus_composer(ctx);
         }
@@ -12652,16 +12440,21 @@ impl App {
                 && paste.editing == self.editing
                 && self.chat_view()
             {
-                ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("composer-text")));
+                ctx.memory_mut(|memory| memory.request_focus(crate::ui::pane_id("composer-text")));
                 ctx.input_mut(|input| input.events.push(paste.event));
                 self.focus_composer = true;
             }
             Self::paste_shift_insert(ctx);
             // The camera covers the window: nothing is staged behind it.
-            if self.camera.is_none() {
-                self.take_drops_and_pastes(ctx);
-            } else {
+            // Files dropped go to the pane they are dropped on, and pasted
+            // ones to the pane the pointer last pressed in.
+            self.drop_beside = self.beside_receives(ctx);
+            if self.camera.is_some() {
                 self.dropping = false;
+            } else if self.drop_beside {
+                self.as_beside(|app| app.take_drops_and_pastes(ctx));
+            } else {
+                self.take_drops_and_pastes(ctx);
             }
         }
         self.refresh_all_unread();
@@ -12669,8 +12462,15 @@ impl App {
         self.apply_actions(ctx);
         // After the view and its actions, so a change this frame starts the
         // pause from now. Nobody types behind the lock screen.
-        if !locked && let Some(wait) = self.watch_link_preview(ctx.input(|input| input.time)) {
-            ctx.request_repaint_after(wait);
+        if !locked {
+            let now = ctx.input(|input| input.time);
+            let waits = [
+                self.watch_link_preview(now),
+                self.as_beside(|app| app.watch_link_preview(now)).flatten(),
+            ];
+            if let Some(wait) = waits.into_iter().flatten().min() {
+                ctx.request_repaint_after(wait);
+            }
         }
         crate::ui::overlay::settle(self, ctx);
         // The old colours, if a change is being revealed, go over everything.
@@ -12732,7 +12532,7 @@ impl App {
             .iter()
             .map(|&(from, to)| (byte(from), byte(to)))
             .collect();
-        let id = egui::Id::unique("composer-text");
+        let id = crate::ui::pane_id("composer-text");
         let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
         let original = egui::text::CCursorRange::two(
             egui::text::CCursor::new(start),
@@ -12776,7 +12576,7 @@ impl App {
             return;
         };
         ctx.copy_text(text);
-        let id = egui::Id::unique("composer-text");
+        let id = crate::ui::pane_id("composer-text");
         let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
         let original = egui::text::CCursorRange::two(
             egui::text::CCursor::new(start),
@@ -12803,7 +12603,7 @@ impl App {
 
     /// Selects the composer's whole draft.
     fn select_composer_all(&mut self, ctx: &egui::Context) {
-        let id = egui::Id::unique("composer-text");
+        let id = crate::ui::pane_id("composer-text");
         let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
         let range = egui::text::CCursorRange::two(
             egui::text::CCursor::new(0),
@@ -12820,7 +12620,7 @@ impl App {
         // text here and queue the event the shortcut would have delivered.
         let text = if cfg!(test) {
             ctx.data_mut(|data| {
-                data.remove_temp::<String>(egui::Id::unique("fixture-clipboard-text"))
+                data.remove_temp::<String>(crate::ui::pane_id("fixture-clipboard-text"))
             })
             .unwrap_or_default()
         } else {
@@ -12839,7 +12639,7 @@ impl App {
 
     /// Inserts text at the composer cursor or end.
     fn insert_in_composer(&mut self, ctx: &egui::Context, text: &str) {
-        let id = egui::Id::unique("composer-text");
+        let id = crate::ui::pane_id("composer-text");
         let at = egui::TextEdit::load_state(ctx, id)
             .and_then(|state| state.cursor.char_range())
             .map(|range| range.primary.index.0)
@@ -12861,7 +12661,7 @@ impl App {
     /// Keep the fixed editor id for focus/cursor handling, but discard undo
     /// snapshots before keyboard input reaches a different composer owner.
     pub(crate) fn prepare_composer_undo(&self, ctx: &egui::Context) {
-        let id = egui::Id::unique("composer-text");
+        let id = crate::ui::pane_id("composer-text");
         let owner_id = id.with("undo-owner");
         let owner = (
             self.account().id.clone(),
@@ -12882,7 +12682,7 @@ impl App {
     }
 
     fn set_composer_cursor(&self, ctx: &egui::Context, at: usize) {
-        let id = egui::Id::unique("composer-text");
+        let id = crate::ui::pane_id("composer-text");
         let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
         state
             .cursor
@@ -12926,7 +12726,7 @@ impl App {
         // Tests inject fixtures and must never read the system clipboard.
         let text = if cfg!(test) {
             ctx.data_mut(|data| {
-                data.remove_temp::<String>(egui::Id::unique("fixture-clipboard-text"))
+                data.remove_temp::<String>(crate::ui::pane_id("fixture-clipboard-text"))
             })
         } else {
             clipboard_text()
@@ -12951,6 +12751,26 @@ impl App {
     }
 
     /// Handles dropped files and pasted images for the open chat.
+    /// Whether the pane beside takes the files dragged over the window and
+    /// what is pasted: the files go where the pointer is, a paste to the pane
+    /// the pointer last pressed in.
+    fn beside_receives(&self, ctx: &egui::Context) -> bool {
+        let Some(rect) = self.beside_rect.filter(|_| self.beside_shown) else {
+            return false;
+        };
+        let (dragging, pointer) = ctx.input(|input| {
+            (
+                !input.raw.hovered_files.is_empty() || !input.raw.dropped_files.is_empty(),
+                input.pointer.latest_pos(),
+            )
+        });
+        if dragging {
+            pointer.is_some_and(|position| rect.contains(position))
+        } else {
+            self.beside_focus
+        }
+    }
+
     fn take_drops_and_pastes(&mut self, ctx: &egui::Context) {
         let (dropped, hovering) = ctx.input(|input| {
             let dropped: Vec<PathBuf> = input
@@ -12966,7 +12786,7 @@ impl App {
         let text_only = self.current_chat().is_some_and(Chat::can_publish);
         self.dropping = hovering && self.open_chat.is_some() && !text_only;
         let frame = ctx.cumulative_frame_nr();
-        let drop_id = egui::Id::unique("dropped-files-input-frame");
+        let drop_id = crate::ui::pane_id("dropped-files-input-frame");
         let already_staged = ctx.data(|data| data.get_temp::<u64>(drop_id) == Some(frame));
         if !dropped.is_empty() && !already_staged && !text_only {
             ctx.data_mut(|data| data.insert_temp(drop_id, frame));
@@ -12987,7 +12807,7 @@ impl App {
                 clipboard_contents(
                     || {
                         ctx.data_mut(|data| {
-                            data.remove_temp::<Vec<PathBuf>>(egui::Id::unique(
+                            data.remove_temp::<Vec<PathBuf>>(crate::ui::pane_id(
                                 "fixture-clipboard-files",
                             ))
                         })
@@ -12995,7 +12815,7 @@ impl App {
                     },
                     || {
                         ctx.data_mut(|data| {
-                            data.remove_temp::<(usize, usize, Vec<u8>)>(egui::Id::unique(
+                            data.remove_temp::<(usize, usize, Vec<u8>)>(crate::ui::pane_id(
                                 "fixture-clipboard-image",
                             ))
                         })
@@ -13038,7 +12858,7 @@ impl App {
         }
         if !self.pending.is_empty() {
             self.focus_composer = true;
-            ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("composer-text")));
+            ctx.memory_mut(|memory| memory.request_focus(crate::ui::pane_id("composer-text")));
         }
     }
 
@@ -13049,7 +12869,7 @@ impl App {
         read_clipboard: impl FnOnce() -> Option<ClipboardPaste>,
     ) {
         let frame = ctx.cumulative_frame_nr();
-        let frame_id = egui::Id::unique("clipboard-input-frame");
+        let frame_id = crate::ui::pane_id("clipboard-input-frame");
         if let Some((last, staged)) = ctx.data(|data| data.get_temp::<(u64, bool)>(frame_id))
             && last == frame
         {
@@ -13075,10 +12895,10 @@ impl App {
         // Other text fields still own their clipboard input.
         let editing_text = ctx.text_edit_focused();
         let composing = ctx.memory(|memory| {
-            memory.has_focus(egui::Id::unique("composer-text"))
+            memory.has_focus(crate::ui::pane_id("composer-text"))
                 || (!editing_text
-                    && !memory.has_focus(egui::Id::unique("search"))
-                    && !memory.has_focus(egui::Id::unique("chat-search")))
+                    && !memory.has_focus(crate::ui::pane_id("search"))
+                    && !memory.has_focus(crate::ui::pane_id("chat-search")))
         });
         if requested
             && composing
@@ -13837,6 +13657,7 @@ fn composer_format_spans(
 mod tests {
     use super::*;
     use crate::model::{ChatKind, Content, Dialog, Media, MediaState, ReplyTarget, ToastKind};
+    use crate::model::{Gif, GifError};
 
     fn composer_undo_boundary_frame(
         app: &mut App,
@@ -14284,7 +14105,7 @@ mod tests {
                     let sorted = range.as_sorted_char_range();
                     sorted.start.0..sorted.end.0
                 });
-            (app.composer, range)
+            (app.composer.clone(), range)
         };
         assert_eq!(
             format("say hello there", 3, 10, Bold),
@@ -14804,7 +14625,7 @@ mod tests {
         // Away to the other account, where this picture waits in a draft.
         app.switch_account(&second_id);
         assert!(
-            app.picture_origins.contains_key(&target),
+            app.accounts[0].picture_origins.contains_key(&target),
             "parked in a draft, so not forgotten yet"
         );
         // And back, where it must still know the original it was cropped from.
@@ -15996,6 +15817,195 @@ mod tests {
         (app, commands)
     }
 
+    fn second_id() -> AccountId {
+        AccountId::parse("2").unwrap()
+    }
+
+    /// A second linked account opens in a pane beside the first, and the
+    /// first stays the one on screen with its own page and chat.
+    #[test]
+    fn an_account_opens_in_a_pane_beside_the_one_on_screen() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        app.accounts[0].link = LinkStatus::Connected;
+        let ctx = egui::Context::default();
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        assert_eq!(app.active, 0, "the account on screen does not change");
+        assert_eq!(app.beside, Some(second_id()));
+        assert_eq!(app.beside_index(), Some(1));
+        assert_eq!(
+            app.roster.beside.as_deref(),
+            Some("2"),
+            "kept for the next run"
+        );
+        assert_eq!(app.accounts[1].page, Page::Chats);
+        app.apply(Action::CloseBeside, &ctx);
+        assert_eq!(app.beside, None);
+        assert_eq!(app.roster.beside, None);
+        assert_eq!(app.beside_index(), None);
+    }
+
+    /// The account already on screen, one that is not linked, and one that
+    /// does not exist have no pane to open.
+    #[test]
+    fn only_a_linked_account_other_than_the_one_on_screen_opens_beside() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        app.accounts[0].link = LinkStatus::Connected;
+        let ctx = egui::Context::default();
+        app.apply(Action::OpenBeside(AccountId::parse("1").unwrap()), &ctx);
+        assert_eq!(app.beside, None, "it is the account on screen");
+        app.apply(Action::OpenBeside(AccountId::parse("9").unwrap()), &ctx);
+        assert_eq!(app.beside, None, "there is no such account");
+        app.accounts[1].link = LinkStatus::LoggedOut;
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        assert_eq!(app.beside, None, "it is not linked");
+    }
+
+    /// Showing the account that stands beside swaps the two panes; showing
+    /// a third closes nothing and replaces the pane's account.
+    #[test]
+    fn showing_the_account_beside_swaps_the_two_panes() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        app.accounts[0].link = LinkStatus::Connected;
+        let ctx = egui::Context::default();
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        app.apply(Action::SwitchAccount(second_id()), &ctx);
+        assert_eq!(app.account().id, second_id());
+        assert_eq!(app.beside, AccountId::parse("1"), "the first moved over");
+        assert_eq!(app.roster.active, "2");
+        assert_eq!(app.roster.beside.as_deref(), Some("1"));
+        app.apply(Action::SwitchAccount(AccountId::parse("1").unwrap()), &ctx);
+        assert_eq!(app.account().id.as_str(), "1");
+        assert_eq!(app.beside, Some(second_id()));
+    }
+
+    /// What the pane beside queues is applied to its own account, never to
+    /// the one on screen, and what is about the panes themselves is not.
+    #[test]
+    fn what_the_pane_beside_queues_is_applied_to_its_own_account() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        app.accounts[0].link = LinkStatus::Connected;
+        let ctx = egui::Context::default();
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        let grace = "15550000003@s.whatsapp.net";
+        app.accounts[1].chats = vec![unread_chat(grace, "Grace", 0, 30)];
+        let ran = app.as_beside(|app| {
+            assert_eq!(app.account().id, second_id(), "it draws as that account");
+            app.actions.push(Action::OpenChat(grace.into()));
+            app.actions.push(Action::CloseBeside);
+        });
+        assert!(ran.is_some());
+        assert_eq!(app.active, 0, "the window's account is back");
+        assert_eq!(
+            app.actions,
+            [Action::CloseBeside],
+            "a pane action is the window's"
+        );
+        assert_eq!(app.deferred_account_actions.len(), 1);
+        app.apply_actions(&ctx);
+        assert_eq!(app.accounts[1].open_chat.as_deref(), Some(grace));
+        assert_eq!(
+            app.accounts[0].open_chat, None,
+            "the first account is untouched"
+        );
+        assert_eq!(app.active, 0);
+        assert_eq!(app.beside, None, "the pane closed itself");
+    }
+
+    /// Without a pane beside there is nothing to run as it.
+    #[test]
+    fn nothing_runs_as_the_pane_beside_while_there_is_none() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        assert!(app.as_beside(|_| ()).is_none());
+        assert!(app.on_screen(0));
+        assert!(!app.on_screen(1));
+    }
+
+    /// The account in the pane is read, and so appears online, only while
+    /// the pane is drawn: a window too narrow to hold it reads one account.
+    #[test]
+    fn the_account_beside_is_on_screen_only_while_its_pane_is_drawn() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = two_accounts(directory.path());
+        app.accounts[0].link = LinkStatus::Connected;
+        let ctx = egui::Context::default();
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        app.window_focused = true;
+        app.beside_shown = false;
+        assert!(!app.on_screen(1), "no room for it");
+        app.report_presence();
+        assert_eq!(app.accounts[1].reported_online, Some(false));
+        app.beside_shown = true;
+        assert!(app.on_screen(1));
+        app.report_presence();
+        assert_eq!(app.accounts[1].reported_online, Some(true));
+        let mut sent = Vec::new();
+        while let Ok(command) = commands.try_recv() {
+            sent.push(command);
+        }
+        assert!(
+            sent.iter()
+                .any(|command| matches!(command, Command::SetOnline(true)))
+        );
+    }
+
+    /// Events of the account beside draw its pane at once, as the account on
+    /// screen's do, while a hidden account's wait for it to be shown.
+    #[test]
+    fn events_of_the_account_beside_reach_its_pane() {
+        let directory = tempfile::tempdir().unwrap();
+        let dirs = AppDirs::under(directory.path());
+        let mut app = App::headless(dirs.clone(), Settings::default()).0;
+        let (second, events) = Account::detached(
+            &dirs,
+            second_id(),
+            crate::settings::AccountSettings::default(),
+        )
+        .unwrap();
+        app.accounts.push(second);
+        app.accounts[1].link = LinkStatus::Connected;
+        app.accounts[0].link = LinkStatus::Connected;
+        app.active = 0;
+        let ctx = egui::Context::default();
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        app.beside_shown = true;
+        app.composer = "main draft".into();
+        app.accounts[1].open_chat = Some("1@s.whatsapp.net".into());
+        events
+            .send(crate::backend::Event::Drafts(vec![(
+                "1@s.whatsapp.net".into(),
+                "from the pane".into(),
+            )]))
+            .unwrap();
+        app.handle_events();
+        assert_eq!(app.composer, "main draft", "the first pane is its own");
+        assert_eq!(app.active, 0);
+        assert_eq!(app.accounts[1].composer, "from the pane");
+    }
+
+    /// An account list saved before the pane existed still loads, with no
+    /// pane, and a pane naming an account that is gone or on screen is dropped.
+    #[test]
+    fn the_saved_pane_beside_is_kept_only_for_another_listed_account() {
+        let roster: AccountRoster =
+            serde_json::from_str(r#"{"next_id":3,"active":"1","order":["1","2"]}"#).unwrap();
+        assert_eq!(roster.beside, None);
+        let mut roster = roster;
+        roster.beside = Some("2".into());
+        roster.sanitize();
+        assert_eq!(roster.beside.as_deref(), Some("2"));
+        roster.beside = Some("1".into());
+        roster.sanitize();
+        assert_eq!(roster.beside, None, "it is the account on screen");
+        roster.beside = Some("7".into());
+        roster.sanitize();
+        assert_eq!(roster.beside, None, "it is not listed");
+    }
+
     /// A chat for the unread lists, `unread` messages waiting, last active
     /// at `at`.
     fn unread_chat(id: &str, name: &str, unread: u32, at: i64) -> Chat {
@@ -16312,6 +16322,8 @@ mod tests {
             });
             app.active = 1;
             app.events_hidden = true;
+            // Each account keeps the dialog it opened; the visible one is the
+            // first account's.
             let result = if failed {
                 Err("Synthetic storage failure".into())
             } else {
@@ -16319,11 +16331,11 @@ mod tests {
             };
             app.apply_backend_event(Event::ChatExportFinished { request: 7, result }, false);
             assert!(app.chat_export.is_none());
+            app.events_hidden = false;
+            app.active = 0;
             assert!(
                 matches!(&app.dialog, Some(Dialog::ExportChat { chat, .. }) if chat == "visible")
             );
-            app.events_hidden = false;
-            app.active = 0;
             app.announcer.show(&egui::Context::default(), true);
             let spoken = app.announcer.spoken().join(" ");
             let expected = if failed {

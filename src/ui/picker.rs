@@ -37,17 +37,17 @@ enum Row {
 
 /// The picker's `Area`, the layer it is drawn on.
 pub(crate) fn area_id() -> egui::Id {
-    egui::Id::unique("picker")
+    super::pane_id("picker")
 }
 
 /// The reaction picker's `Area`, the layer it is drawn on.
 pub(crate) fn reaction_area_id() -> egui::Id {
-    egui::Id::unique("reaction-picker")
+    super::pane_id("reaction-picker")
 }
 
 /// The animation cache of the GIF tab's playing tiles.
 pub(crate) fn gif_animations() -> egui::Id {
-    egui::Id::unique("gif-picker")
+    super::pane_id("gif-picker")
 }
 
 /// Whether the GIF tab is what the picker draws this pass.
@@ -174,7 +174,7 @@ fn search_box(
     hint: &str,
 ) -> egui::Response {
     let width = ui.available_width();
-    widgets::search_field(ui, locale, palette, egui::Id::unique(id), text, hint, width)
+    widgets::search_field(ui, locale, palette, super::pane_id(id), text, hint, width)
 }
 
 // --- emoji ---------------------------------------------------------------
@@ -616,7 +616,7 @@ fn reaction_picker(app: &mut App, ctx: &egui::Context) {
             );
         });
     let rect = area.response.rect;
-    ctx.data_mut(|data| data.insert_temp(egui::Id::unique("reaction-picker-rect"), rect));
+    ctx.data_mut(|data| data.insert_temp(super::pane_id("reaction-picker-rect"), rect));
     let clicked_outside = ctx.input(|input| {
         input.pointer.any_pressed()
             && input.pointer.interact_pos().is_some_and(|pos| {
@@ -696,7 +696,7 @@ fn visible_category(ui: &egui::Ui, scroll_salt: &str, query: &str) -> Option<&'s
     }
     ui.ctx()
         .data(|data| {
-            data.get_temp::<Option<&'static str>>(egui::Id::unique(("emoji-visible", scroll_salt)))
+            data.get_temp::<Option<&'static str>>(super::pane_id(("emoji-visible", scroll_salt)))
         })
         .flatten()
 }
@@ -711,7 +711,7 @@ fn emoji_grid(
 ) -> Option<String> {
     let newly_opened = app.picker_focus;
     let search_active =
-        app.picker_focus || ui.memory(|memory| memory.has_focus(egui::Id::unique(search_id)));
+        app.picker_focus || ui.memory(|memory| memory.has_focus(super::pane_id(search_id)));
     let movement = search_active
         .then(|| {
             [
@@ -837,7 +837,7 @@ fn emoji_grid(
         });
     ui.ctx().data_mut(|data| {
         data.insert_temp(
-            egui::Id::unique(("emoji-visible", scroll_salt)),
+            super::pane_id(("emoji-visible", scroll_salt)),
             visible_label,
         );
     });
@@ -1165,7 +1165,7 @@ fn gif_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         }
     }
     let mut query = app.picker_search.clone();
-    let submit = ui.memory(|memory| memory.has_focus(egui::Id::unique("gif-search")))
+    let submit = ui.memory(|memory| memory.has_focus(super::pane_id("gif-search")))
         && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
     let search_hint = gettext(app.locale, "Search GIFs via GIPHY");
     search_box(
@@ -1339,7 +1339,7 @@ fn shelf_entries(packs: &[StickerPack]) -> Vec<StickerShelf> {
 
 /// Where a shelf's tab was drawn, so interaction tests and the tour can click it.
 pub fn shelf_tab_id(shelf: &StickerShelf) -> egui::Id {
-    egui::Id::unique(("sticker-shelf-tab", shelf))
+    super::pane_id(("sticker-shelf-tab", shelf))
 }
 
 /// The row of tabs under the search field. Packs show their first sticker.
@@ -1695,7 +1695,7 @@ fn new_pack_row(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
             .show(ui, |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut app.sticker_pack_name)
-                        .id(egui::Id::unique("sticker-pack-name"))
+                        .id(super::pane_id("sticker-pack-name"))
                         .hint_text(
                             egui::RichText::new(gettext(locale, "New pack…"))
                                 .color(palette.dim)
@@ -1744,7 +1744,7 @@ fn import_row(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
             .show(ui, |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut app.sticker_link)
-                        .id(egui::Id::unique("sticker-link"))
+                        .id(super::pane_id("sticker-link"))
                         .hint_text(
                             egui::RichText::new(gettext(locale, "Paste a signal.art link"))
                                 .color(palette.dim)
@@ -1808,13 +1808,13 @@ enum Shelf {
 
 /// Where the pack header's remove button was drawn, for interaction tests.
 fn remove_pack_id() -> egui::Id {
-    egui::Id::unique("remove-pack-button")
+    super::pane_id("remove-pack-button")
 }
 
 /// Where the first tile of the last grid was drawn, so interaction tests and
 /// the demo tour can click it.
 pub fn first_tile_id() -> egui::Id {
-    egui::Id::unique("first-sticker-tile")
+    super::pane_id("first-sticker-tile")
 }
 
 /// What every sticker grid in the tab shares.
@@ -2032,7 +2032,7 @@ struct HashMemo(HashMap<PathBuf, (FileStamp, String)>);
 /// A sticker's content hash, which names it inside local packs. Read once per
 /// file version, and only while a sticker menu is open.
 fn content_hash(ctx: &egui::Context, path: &Path) -> Option<String> {
-    let id = egui::Id::unique("sticker-content-hashes");
+    let id = super::pane_id("sticker-content-hashes");
     let stamp = FileStamp::of(path);
     let known = ctx.data(|data| {
         data.get_temp::<HashMemo>(id).and_then(|memo| {
@@ -2065,7 +2065,7 @@ fn pack_holds(pack: &StickerPack, hash: &str) -> bool {
 /// only when the file changes on disk.
 pub(crate) fn moves(ctx: &egui::Context, path: &Path) -> bool {
     ctx.data_mut(|data| {
-        data.get_temp_mut_or_default::<MotionMemo>(egui::Id::unique("animated-sticker-paths"))
+        data.get_temp_mut_or_default::<MotionMemo>(super::pane_id("animated-sticker-paths"))
             .moves(path, probe_motion)
     })
 }

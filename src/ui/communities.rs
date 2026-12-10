@@ -226,7 +226,7 @@ fn next_stop(counter: &mut u16, make: fn(u16) -> Stop) -> Stop {
 
 /// Stable id of a community's own row in the list, for tests.
 pub fn community_row_id(id: &str) -> egui::Id {
-    egui::Id::unique(("community-row", id))
+    super::pane_id(("community-row", id))
 }
 
 /// What a list row leads with: a picture, or the Announcements bell.
@@ -446,7 +446,7 @@ fn community_rows(
         let view = ui
             .interact(
                 rect,
-                egui::Id::unique(("community-view-all", &community.id)),
+                super::pane_id(("community-view-all", &community.id)),
                 Sense::click(),
             )
             .tab_stop(next_stop(stop_index, Stop::CommunityList))
@@ -575,12 +575,12 @@ fn subgroup_row(
 
 /// Where the overview's header was last laid out, for layout tests.
 pub(crate) fn header_rect_id() -> egui::Id {
-    egui::Id::unique("community-header")
+    super::pane_id("community-header")
 }
 
 /// Where the overview's contents were last laid out, inside its margins.
 pub(crate) fn body_rect_id() -> egui::Id {
-    egui::Id::unique("community-body")
+    super::pane_id("community-body")
 }
 
 /// The room around the overview's contents, the same on every side.
