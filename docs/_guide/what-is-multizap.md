@@ -38,7 +38,7 @@ Web and its Chromium processes. MultiZap itself has not been measured yet.
   call, group calls included, in its chat and on the Calls page.
   [Calls]({{ '/using-multizap/#calls' | relative_url }}).
 - **Plays media in the chat.** Voice messages, videos, round video messages,
-  GIFs, and animated WebP and supported Lottie stickers play in place. H.264 videos in MP4 files play
+  GIFs, animated WebP and supported Lottie stickers, and the sound of audio stickers play in place. H.264 videos in MP4 files play
   after downloading to the local cache; other formats open in your system
   player. [Download limits and playback controls]({{ '/using-multizap/#videos-and-photos' | relative_url }}).
 - **Uses interactive messages.** Business templates show their text, images,
