@@ -20266,7 +20266,13 @@ mod tests {
         use fastframe_shell::{Closed, Resident};
         let ctx = egui::Context::default();
         let mut app = app();
-        assert!(!app.settings.custom_titlebar, "off by default");
+        // On by default where the desktop's own bar is a plain strip.
+        assert_eq!(app.settings.custom_titlebar, cfg!(windows));
+        app.apply(Action::SetCustomTitlebar(false), &ctx);
+        assert!(!app.settings.custom_titlebar);
+        let replaced = cfg!(windows);
+        assert_eq!(app.reopen, replaced);
+        app.reopen = false;
         app.apply(Action::SetCustomTitlebar(true), &ctx);
         assert!(app.settings.custom_titlebar);
         let replaced = cfg!(any(windows, target_os = "linux"));

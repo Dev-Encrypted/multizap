@@ -951,36 +951,98 @@ fn toasts(app: &mut App, ctx: &egui::Context) {
     app.actions.extend(actions);
 }
 
-/// Draggable space across the top of the linking and lock screens, which
-/// have no header: for the macOS traffic lights, or for the caption buttons
-/// MultiZap draws.
+/// What stands across the window's top before anything else: the title bar
+/// MultiZap draws on Windows and Linux (`title_bar`), or on macOS, over the
+/// linking and lock screens, which have no header, draggable space for the
+/// traffic lights.
 fn titlebar_strip(app: &App, ui: &mut egui::Ui) {
-    let linked = app.is_linked() && !app.app_lock.is_locked();
-    if linked {
+    if theme::drawn_bar(ui.ctx()) {
+        title_bar(app, ui);
         return;
     }
-    let inset = if theme::macos_chrome(ui.ctx()) {
-        theme::titlebar_inset(ui.ctx())
-    } else {
-        theme::caption_footprint(ui.ctx()).height
-    };
+    let linked = app.is_linked() && !app.app_lock.is_locked();
+    if linked || !theme::macos_chrome(ui.ctx()) {
+        return;
+    }
+    let inset = theme::titlebar_inset(ui.ctx());
     if inset == 0.0 {
         return;
     }
-    let fill = if linked {
-        app.palette.panel
-    } else {
-        app.palette.window
-    };
     egui::Panel::top("titlebar")
         .exact_size(inset)
         .show_separator_line(false)
-        .frame(Frame::new().fill(fill))
+        .frame(Frame::new().fill(app.palette.window))
         .show(ui, |ui| {
             let rect = ui.max_rect();
             titlebar_drag(ui, rect);
         });
 }
+
+/// The title bar MultiZap draws across the window's top on Windows and Linux
+/// while Settings > Appearance > Custom title bar is on: the rail's surface,
+/// so it runs on from the rail below it, with the mark and the name at the
+/// left, a hairline under it, and the caption buttons (`window_chrome`) at the
+/// corners. It drags the window and a double click maximizes it. The name
+/// dims while the window is not the one in front, as Windows' own does.
+fn title_bar(app: &App, ui: &mut egui::Ui) {
+    let footprint = theme::caption_footprint(ui.ctx());
+    if footprint.height <= 0.0 {
+        return;
+    }
+    let palette = app.palette;
+    egui::Panel::top("titlebar")
+        .exact_size(footprint.height)
+        .show_separator_line(false)
+        .frame(Frame::new().fill(palette.rail()))
+        .show(ui, |ui| {
+            let rect = ui.max_rect();
+            titlebar_drag(ui, rect);
+            let focused = ui
+                .ctx()
+                .input(|input| input.viewport().focused.unwrap_or(true));
+            let (multi, zap) = if focused {
+                (palette.text, palette.accent)
+            } else {
+                (palette.dim, palette.dim)
+            };
+            let font = theme::semibold(14.0);
+            let format = |color| egui::TextFormat {
+                font_id: font.clone(),
+                color,
+                extra_letter_spacing: 0.25,
+                ..Default::default()
+            };
+            let mut name = egui::text::LayoutJob::default();
+            name.append("Multi", 0.0, format(multi));
+            name.append("Zap", 0.0, format(zap));
+            let name = ui.painter().layout_job(name);
+            let size = TITLE_BAR_MARK;
+            let left = rect.left() + footprint.left + TITLE_BAR_INSET;
+            let middle = rect.center().y;
+            theme::mark(ui, egui::pos2(left + size / 2.0, middle), size);
+            ui.painter().galley(
+                egui::pos2(left + size + 9.0, middle - name.size().y / 2.0),
+                name,
+                multi,
+            );
+            // The hairline the headers below end on, on whole pixels.
+            let ppp = ui.ctx().pixels_per_point();
+            let line = (rect.bottom() * ppp).round() / ppp - 1.0 / ppp;
+            ui.painter().rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(rect.left(), line),
+                    egui::pos2(rect.right(), line + 1.0 / ppp),
+                ),
+                0.0,
+                palette.outline,
+            );
+        });
+}
+
+/// Width of the mark at the title bar's left, and how far in from the
+/// window's edge (or from left-hand caption buttons) it starts.
+const TITLE_BAR_MARK: f32 = 20.0;
+const TITLE_BAR_INSET: f32 = 14.0;
 
 /// Height of the strip that holds the macOS traffic lights over the rail
 /// alone: AppKit's own title bar on macOS 26 and 27.
@@ -1058,11 +1120,13 @@ pub fn titlebar_drag(ui: &mut egui::Ui, rect: egui::Rect) {
 }
 
 /// Makes `rect` drag the window while MultiZap draws the title bar, for the
-/// places macOS leaves to its own title bar strip: the pages, the panels at
-/// the right, and the screens over the window. Call it before the widgets
-/// inside `rect`, so they keep their clicks.
+/// screens that cover the bar (the call, the media viewer): a header below
+/// the bar does not move the window. Call it before the widgets inside
+/// `rect`, so they keep their clicks.
 pub(crate) fn caption_drag(ui: &mut egui::Ui, rect: egui::Rect) {
-    if theme::drawn_titlebar(ui.ctx()) && !theme::macos_chrome(ui.ctx()) {
+    // Under the bar MultiZap draws, only what covers it moves the window.
+    let covers_bar = rect.top() <= ui.ctx().content_rect().top() + 0.5;
+    if theme::drawn_bar(ui.ctx()) && covers_bar {
         titlebar_drag(ui, rect);
     }
 }
@@ -1136,7 +1200,7 @@ fn window_chrome(app: &App, ui: &mut egui::Ui) {
             palette.secondary
         },
         button: palette.surface_hover,
-        header_height: theme::TOP_BAR_HEIGHT,
+        header_height: theme::TITLEBAR_HEIGHT,
     };
     // Literal calls, so xgettext extracts each label.
     let minimize = crate::i18n::gettext(app.locale, "Minimize");

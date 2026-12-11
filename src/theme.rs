@@ -613,6 +613,9 @@ pub const RADIUS_SMALL: u8 = 4;
 pub const FOCUS_STROKE_WIDTH: f32 = 1.0;
 pub const ROW_HEIGHT: f32 = 68.0;
 pub const TOP_BAR_HEIGHT: f32 = 60.0;
+/// Height of the title bar MultiZap draws across the window's top on Windows
+/// and Linux (Linux's buttons keep the height fastframe-titlebar gives them).
+pub const TITLEBAR_HEIGHT: f32 = 40.0;
 
 pub fn regular(size: f32) -> egui::FontId {
     fastframe_fonts::Weight::Regular.font_id(size)
@@ -1060,11 +1063,12 @@ pub fn circle_button(
     }
 }
 
-/// Draws the app's mark as it ships: the indigo disc and the white bubble
-/// with its Z of `packaging/icons/multizap.svg`, rendered once per pixel size.
-pub fn mark(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
+/// Draws the app's mark as it ships: the indigo tile and the folded ribbon M
+/// of `packaging/icons/multizap.svg`, rendered once per pixel size, `size`
+/// points across.
+pub fn mark(ui: &egui::Ui, center: egui::Pos2, size: f32) {
     let ctx = ui.ctx();
-    let pixels = (diameter * ctx.pixels_per_point()).round().max(1.0) as usize;
+    let pixels = (size * ctx.pixels_per_point()).round().max(1.0) as usize;
     let id = egui::Id::unique(("multizap-mark", pixels));
     let texture = match ctx.data_mut(|data| data.get_temp::<egui::TextureHandle>(id)) {
         Some(texture) => texture,
@@ -1080,43 +1084,47 @@ pub fn mark(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
             texture
         }
     };
-    let rect = egui::Rect::from_center_size(center, Vec2::splat(diameter));
+    let rect = egui::Rect::from_center_size(center, Vec2::splat(size));
     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
     ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
 }
 
-/// Draws the logo's shape in two flat colours, for the empty conversation's
-/// faint watermark: the disc, the bubble in `glyph`, and the Z in the disc's
-/// colour. The points are `packaging/icons/multizap.svg`'s, in its 128-unit
-/// square, where the disc is 124 across; the polygons run clockwise.
-pub fn logo(ui: &egui::Ui, center: egui::Pos2, diameter: f32, disc: Color32, glyph: Color32) {
-    let scale = diameter / 124.0;
+/// Draws the logo's shape in flat colours, for the empty conversation's faint
+/// watermark: the rounded tile in `tile`, and the folded ribbon of the M in
+/// `glyph`, its two folds a shade nearer the tile. The points are
+/// `packaging/icons/multizap.svg`'s, in its 128-unit square, where the tile
+/// is 120 across.
+pub fn logo(ui: &egui::Ui, center: egui::Pos2, size: f32, tile: Color32, glyph: Color32) {
+    let scale = size / 120.0;
     let at = |x: f32, y: f32| center + Vec2::new(x - 64.0, y - 64.0) * scale;
     let polygon = |points: &[(f32, f32)], fill: Color32| {
         let points = points.iter().map(|&(x, y)| at(x, y)).collect();
         egui::Shape::convex_polygon(points, fill, Stroke::NONE)
     };
     let painter = ui.painter();
-    painter.circle_filled(center, diameter / 2.0, disc);
-    painter.circle_filled(at(65.0, 63.5), 38.5 * scale, glyph);
-    // The tail, from the body's edge down to its point at the bottom left.
+    painter.rect_filled(
+        egui::Rect::from_center_size(center, Vec2::splat(size)),
+        CornerRadius::same((28.0 * scale).round() as u8),
+        tile,
+    );
+    let fold = tile.lerp_to_gamma(glyph, 0.62);
+    // The ribbon, each segment over the one before: the left stem, the
+    // diagonal down to the valley, the diagonal up, and the right stem.
     painter.add(polygon(
-        &[(47.52, 97.8), (27.0, 102.0), (33.46, 85.58)],
+        &[(30.5, 34.0), (45.5, 34.0), (45.5, 94.0), (30.5, 94.0)],
         glyph,
     ));
-    // The Z in three convex pieces: the bars, and the diagonal reaching into
-    // both so that no seam shows where they meet.
     painter.add(polygon(
-        &[(48.74, 45.0), (86.7, 45.0), (79.39, 53.6), (44.7, 53.6)],
-        disc,
+        &[(30.5, 34.0), (45.5, 34.0), (71.5, 82.0), (56.5, 82.0)],
+        fold,
     ));
     painter.add(polygon(
-        &[(69.8, 51.0), (81.6, 51.0), (61.63, 74.5), (49.83, 74.5)],
-        disc,
+        &[(56.5, 82.0), (71.5, 82.0), (97.5, 34.0), (82.5, 34.0)],
+        glyph,
     ));
     painter.add(polygon(
-        &[(51.61, 72.4), (86.7, 72.4), (82.66, 81.0), (44.3, 81.0)],
-        disc,
+        &[(82.5, 34.0), (97.5, 34.0), (97.5, 94.0), (82.5, 94.0)],
+        fold,
     ));
 }
 
@@ -1478,15 +1486,22 @@ pub fn drawn_titlebar(ctx: &egui::Context) -> bool {
     fastframe_titlebar::enabled()
 }
 
+/// Whether MultiZap draws a title bar of its own across the window's top, with
+/// the caption buttons at its corners: Windows and Linux with Settings >
+/// Appearance > Custom title bar on. Everything else starts under it.
+pub fn drawn_bar(ctx: &egui::Context) -> bool {
+    drawn_titlebar(ctx) && !macos_chrome(ctx)
+}
+
 /// Whether the headers run to the window's top edge and share it with the
-/// window's buttons: macOS's hidden title bar, or the one MultiZap draws.
-/// Status banners then go under the open chat's header, not across the top.
+/// window's buttons: macOS's hidden title bar. Under the bar MultiZap draws
+/// on Windows and Linux they start below it instead.
 pub fn chrome_in_headers(ctx: &egui::Context) -> bool {
-    macos_chrome(ctx) || drawn_titlebar(ctx)
+    macos_chrome(ctx)
 }
 
 /// The room the caption buttons MultiZap draws take at each end of the top
-/// edge, beside a header [`TOP_BAR_HEIGHT`] tall. Zero on macOS (the traffic
+/// edge, in the bar [`TITLEBAR_HEIGHT`] tall. Zero on macOS (the traffic
 /// lights are [`traffic_light_inset`]), under the desktop's own title bar,
 /// and in full screen.
 pub fn caption_footprint(ctx: &egui::Context) -> fastframe_titlebar::Footprint {
@@ -1504,7 +1519,7 @@ pub fn caption_footprint(ctx: &egui::Context) -> fastframe_titlebar::Footprint {
     if cfg!(target_os = "macos") {
         return fastframe_titlebar::Footprint::default();
     }
-    fastframe_titlebar::footprint(ctx, TOP_BAR_HEIGHT)
+    fastframe_titlebar::footprint(ctx, TITLEBAR_HEIGHT)
 }
 
 #[cfg(any(test, feature = "demo"))]

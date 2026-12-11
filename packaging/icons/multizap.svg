@@ -1,26 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
 <defs>
-<linearGradient id="d" x1="0" y1="2" x2="0" y2="126" gradientUnits="userSpaceOnUse">
+<linearGradient id="d" x1="0" y1="4" x2="0" y2="124" gradientUnits="userSpaceOnUse">
 <stop offset="0" stop-color="#8b7cff"/>
 <stop offset="1" stop-color="#5a48d6"/>
 </linearGradient>
-<linearGradient id="r" x1="0" y1="2" x2="0" y2="126" gradientUnits="userSpaceOnUse">
+<linearGradient id="r" x1="0" y1="4" x2="0" y2="124" gradientUnits="userSpaceOnUse">
 <stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
 <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.08"/>
 <stop offset="1" stop-color="#2a1c8c" stop-opacity="0.35"/>
 </linearGradient>
-<linearGradient id="b" x1="0" y1="25" x2="0" y2="102" gradientUnits="userSpaceOnUse">
+<linearGradient id="m1" x1="0" y1="30" x2="0" y2="98" gradientUnits="userSpaceOnUse">
 <stop offset="0" stop-color="#ffffff"/>
 <stop offset="1" stop-color="#ece9ff"/>
 </linearGradient>
-<linearGradient id="z" x1="0" y1="44" x2="0" y2="82" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#6553e8"/>
-<stop offset="1" stop-color="#4a38c4"/>
+<linearGradient id="m2" x1="0" y1="30" x2="0" y2="98" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#d6d0ff"/>
+<stop offset="1" stop-color="#b3a8ff"/>
 </linearGradient>
 </defs>
-<circle cx="64" cy="64" r="62" fill="url(#d)"/>
-<circle cx="64" cy="64" r="61.3" fill="none" stroke="url(#r)" stroke-width="1.4"/>
-<path d="M33.46 85.58L28.10 99.21Q27.00 102.00 29.94 101.40L47.52 97.80A38.50 38.50 0 1 0 33.46 85.58Z" fill="#2a1c8c" fill-opacity="0.16" transform="translate(0 1.2)"/>
-<path d="M33.46 85.58L28.10 99.21Q27.00 102.00 29.94 101.40L47.52 97.80A38.50 38.50 0 1 0 33.46 85.58Z" fill="url(#b)"/>
-<path d="M48.74 45.00L86.70 45.00L63.41 72.40L86.70 72.40L82.66 81.00L44.30 81.00L67.59 53.60L44.70 53.60Z" fill="url(#z)"/>
+<path d="M32 4H96A28 28 0 0 1 124 32V96A28 28 0 0 1 96 124H32A28 28 0 0 1 4 96V32A28 28 0 0 1 32 4Z" fill="url(#d)"/>
+<path d="M32 4H96A28 28 0 0 1 124 32V96A28 28 0 0 1 96 124H32A28 28 0 0 1 4 96V32A28 28 0 0 1 32 4Z" fill="none" stroke="url(#r)" stroke-width="1.4"/>
+<g transform="translate(0 1.6)" opacity="0.18"><path d="M30.50 34.00L45.50 34.00L45.50 94.00L30.50 94.00Z" fill="#2a1c8c"/><path d="M30.50 34.00L45.50 34.00L71.50 82.00L56.50 82.00Z" fill="#2a1c8c"/><path d="M56.50 82.00L71.50 82.00L97.50 34.00L82.50 34.00Z" fill="#2a1c8c"/><path d="M82.50 34.00L97.50 34.00L97.50 94.00L82.50 94.00Z" fill="#2a1c8c"/></g>
+<path d="M30.50 34.00L45.50 34.00L45.50 94.00L30.50 94.00Z" fill="url(#m1)"/><path d="M30.50 34.00L45.50 34.00L71.50 82.00L56.50 82.00Z" fill="url(#m2)"/><path d="M56.50 82.00L71.50 82.00L97.50 34.00L82.50 34.00Z" fill="url(#m1)"/><path d="M82.50 34.00L97.50 34.00L97.50 94.00L82.50 94.00Z" fill="url(#m2)"/>
 </svg>

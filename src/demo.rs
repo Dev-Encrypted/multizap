@@ -11059,7 +11059,8 @@ mod tests {
             },
         );
         assert!(crate::theme::drawn_titlebar(&ctx));
-        assert!(crate::theme::chrome_in_headers(&ctx));
+        assert!(crate::theme::drawn_bar(&ctx));
+        assert!(!crate::theme::chrome_in_headers(&ctx));
         let mut input = egui::RawInput::default();
         input
             .viewports

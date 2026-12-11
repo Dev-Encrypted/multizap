@@ -13,13 +13,13 @@
 <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/>
 <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
 </radialGradient>
-<linearGradient id="b" x1="0" y1="25" x2="0" y2="102" gradientUnits="userSpaceOnUse">
+<linearGradient id="m1" x1="0" y1="30" x2="0" y2="98" gradientUnits="userSpaceOnUse">
 <stop offset="0" stop-color="#ffffff"/>
 <stop offset="1" stop-color="#ece9ff"/>
 </linearGradient>
-<linearGradient id="z" x1="0" y1="44" x2="0" y2="82" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#6553e8"/>
-<stop offset="1" stop-color="#4a38c4"/>
+<linearGradient id="m2" x1="0" y1="30" x2="0" y2="98" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#d6d0ff"/>
+<stop offset="1" stop-color="#b3a8ff"/>
 </linearGradient>
 <filter id="ts" color-interpolation-filters="sRGB" x="-10%" y="-10%" width="120%" height="125%">
 <feGaussianBlur in="SourceAlpha" stdDeviation="10"/>
@@ -37,10 +37,7 @@
 <path d="M285.4 100H738.6A185.4 185.4 0 0 1 924 285.4V738.6A185.4 185.4 0 0 1 738.6 924H285.4A185.4 185.4 0 0 1 100 738.6V285.4A185.4 185.4 0 0 1 285.4 100Z" fill="url(#bg)"/>
 <path d="M285.4 100H738.6A185.4 185.4 0 0 1 924 285.4V738.6A185.4 185.4 0 0 1 738.6 924H285.4A185.4 185.4 0 0 1 100 738.6V285.4A185.4 185.4 0 0 1 285.4 100Z" fill="url(#gl)"/>
 <path d="M285.4 100H738.6A185.4 185.4 0 0 1 924 285.4V738.6A185.4 185.4 0 0 1 738.6 924H285.4A185.4 185.4 0 0 1 100 738.6V285.4A185.4 185.4 0 0 1 285.4 100Z" fill="none" stroke="url(#ed)" stroke-width="4"/>
-<g transform="translate(512 512) scale(6.5123) translate(-64 -64)">
-<g filter="url(#sh)">
-<path d="M33.46 85.58L28.10 99.21Q27.00 102.00 29.94 101.40L47.52 97.80A38.50 38.50 0 1 0 33.46 85.58Z" fill="url(#b)"/>
-</g>
-<path d="M48.74 45.00L86.70 45.00L63.41 72.40L86.70 72.40L82.66 81.00L44.30 81.00L67.59 53.60L44.70 53.60Z" fill="url(#z)"/>
+<g transform="translate(512 512) scale(6.8667) translate(-64 -64)">
+<g filter="url(#sh)"><path d="M30.50 34.00L45.50 34.00L45.50 94.00L30.50 94.00Z" fill="url(#m1)"/><path d="M30.50 34.00L45.50 34.00L71.50 82.00L56.50 82.00Z" fill="url(#m2)"/><path d="M56.50 82.00L71.50 82.00L97.50 34.00L82.50 34.00Z" fill="url(#m1)"/><path d="M82.50 34.00L97.50 34.00L97.50 94.00L82.50 94.00Z" fill="url(#m2)"/></g>
 </g>
 </svg>

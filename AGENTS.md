@@ -686,24 +686,31 @@ protocol. These notes are for coding agents and new contributors.
   the content runs to the top. `src/macos.rs` keeps native application menus alive across window
   recreation; `fastframe_titlebar::align_traffic_lights` centres the traffic
   lights on the chat header. Linking retains
-  `ui::titlebar_strip`; other headers reserve horizontal space for the buttons.
+  `ui::titlebar_strip`.
   On Windows and Linux, Settings > Appearance > Custom title bar
-  (`settings.custom_titlebar`, off by default for Intel drivers that
-  mis-draw a frameless window, Spotifast #348/#554) draws fastframe-titlebar's
-  caption buttons instead: `main` calls `init` and `set_enabled` before the
-  first window, `native_options` sets `with_decorations(!enabled())`, and
-  `SetCustomTitlebar` replaces the window through `Closed::Reopen`.
-  `ui::window_chrome` draws the buttons last each frame and keeps their areas
-  on top, then `resize`. `theme::chrome_in_headers` is true for macOS and the
-  drawn bar alike (banners go under the chat header); `theme::caption_footprint`
-  is the drawn buttons' room (`traffic_light_inset` includes its left end,
-  so the rail starts under left-hand GNOME buttons; `rail::lights_overhang`
-  stays macOS-only, and headers beside the rail measure their own room),
-  and `ui::caption_room(ctx, rect, min_content)` gives any header reaching
-  a top corner its room beside the buttons or under them
-  (`Footprint::reserve`). Every pane's top drags the window
-  (`ui::caption_drag` where macOS has no drag). Mica is unaffected: the crate
-  leaves the frame alone. Layout tests preview the room per context with
+  (`settings.custom_titlebar`, on by default on Windows, off on Linux, and
+  off where Intel drivers mis-draw a frameless window, Spotifast #348/#554)
+  draws MultiZap's own title bar: `main` calls `init` and `set_enabled`
+  before the first window, `native_options` sets
+  `with_decorations(!enabled())`, and `SetCustomTitlebar` replaces the window
+  through `Closed::Reopen`. `ui::title_bar` is the first panel of every
+  screen, `theme::TITLEBAR_HEIGHT` (40 points; Linux keeps the height
+  fastframe-titlebar gives its round buttons) tall, in the rail's surface so
+  it runs on from the rail below it: the mark (`theme::mark`) and the name
+  (its two halves in the text and accent colours, dimmed while the window is
+  not in front) at the left, a hairline under it, and fastframe-titlebar's
+  caption buttons at the corners, which `ui::window_chrome` draws last each
+  frame and keeps on top, then `resize`. Everything else starts below the
+  bar, so `theme::chrome_in_headers` is true on macOS alone and
+  `theme::drawn_bar` says the bar is there; `theme::caption_footprint` is the
+  buttons' room (`traffic_light_inset` includes its left end, so the mark
+  starts after left-hand GNOME buttons; `rail::lights_overhang` stays
+  macOS-only). Only what covers the bar (the call screen, the media viewer)
+  still meets the buttons, and `ui::caption_room(ctx, rect, min_content)`
+  gives such a header its room beside them or under them
+  (`Footprint::reserve`); `ui::caption_drag` moves the window from those
+  alone, since the bar itself drags it. Mica is unaffected: the crate leaves
+  the frame alone. Layout tests preview the room per context with
   `theme::preview_titlebar`, never `set_enabled`, which is process-wide;
   `--demo-titlebar` makes the choice for real in the demo.
 - Group delivery uses `archive::receipts`: save the recipients when filing an

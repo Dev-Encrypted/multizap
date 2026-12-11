@@ -147,17 +147,17 @@ name or description, in the interface language or in English.
   Javanese, Sundanese, Dutch, and Polish are available; otherwise English. Auto picks Brazilian Portuguese
   for a Brazilian system and European Portuguese for any other Portuguese one.
   Message contents, names, and logs are never translated.
-- **Custom title bar** (Windows and Linux, off by default): MultiZap draws
-  its own title bar instead of the desktop's. The window buttons sit in the
-  top corner of whichever pane is there (the open chat's header, the info
-  panel, Settings, the Calls page, the call screen), on the left or the
-  right as GNOME's button layout says, or Windows' three square buttons;
-  the headers drag the window and a double-click maximizes or restores it,
-  and the window's edges resize it. Turning it on or off replaces the
-  window at once, keeping the open chat and any call. It is off by default
-  because some Intel graphics drivers draw a frameless window with a black
-  band at the top, with clicks landing below where they are drawn. macOS
-  always keeps its own traffic lights.
+- **Custom title bar** (Windows and Linux; on by default on Windows, off on
+  Linux): MultiZap draws its own title bar instead of the desktop's, a slim
+  bar across the top of the window with the MultiZap mark and name at the
+  left and the window buttons at the corners, on the left or the right as
+  GNOME's button layout says, or Windows' three square buttons. The bar
+  drags the window and a double-click maximizes or restores it, and the
+  window's edges resize it. Turning it on or off replaces the window at
+  once, keeping the open chat and any call. Turn it off if your graphics
+  driver draws a frameless window with a black band at the top, with clicks
+  landing below where they are drawn, as some Intel drivers do. macOS always
+  keeps its own traffic lights.
 
 **Chats**
 
