@@ -432,7 +432,9 @@ pub struct Account {
     pub(crate) sticker_preview_pending: bool,
     /// A pack just created here, selected once the backend lists it.
     pub(crate) sticker_pack_created: Option<String>,
-    pub(crate) page: Page,
+    /// The page on screen. Public, as `App::page` was before the move into
+    /// `Account`: the macOS menu test reads it from outside the crate.
+    pub page: Page,
     pub(crate) dialog: Option<Dialog>,
     /// Places visited in this window, for the mouse's back and forward
     /// buttons. Cleared when the account on screen changes.
