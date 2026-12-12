@@ -117,8 +117,8 @@ path as the command, `mcp` as its argument, and the token in the
 ## Drafts
 
 When an assistant writes a draft for the chat you have open, it goes into the
-message box with a notice naming the assistant, and **Undo** brings back what
-was there. For any other chat it is kept as that chat's draft, as if you had
+message box with a notice naming the assistant, and undoing there (`Ctrl+Z`,
+Command+Z on macOS) brings back what was there. For any other chat it is kept as that chat's draft, as if you had
 typed it. MultiZap tells nobody that you are typing.
 
 An assistant never replaces a draft you started unless it asks to replace it,
