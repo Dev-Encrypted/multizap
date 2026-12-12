@@ -14,18 +14,29 @@ protocol. These notes are for coding agents and new contributors.
 
 - Keep it a small native client. No browser engine, no telemetry, no
   hosted backend, no MultiZap-operated account system. Features never send
-  message content to a third party.
+  message content to a third party. The one exception is the read-and-draft
+  MCP server below: off by default, it hands what an AI client the person
+  connected asks for to that client, which sends it to its provider; the
+  person turns it on, per account, and chooses the chats.
 - WhatsApp only. MultiZap is a client for WhatsApp accounts and will not
   speak other networks or protocols (Matrix, Signal, Telegram, IRC, XMPP)
   or bridge to them.
 - No automation, ever. MultiZap is for a person reading and writing their
-  own chats by hand. It will not have bots, an MCP server, or any API,
-  command-line, plugin or scripting interface that reads, exports or sends
-  messages for another program, nor scheduled, bulk or automatic replies.
-  WhatsApp's terms forbid automated use, and it bans accounts for it, so such
-  a feature would put every user's account at risk. Opening a chat from a
-  link or `multizap <number>`, which only shows the chat to the person, is
-  not automation.
+  own chats by hand. Nothing a program does may reach WhatsApp: no bots, and
+  no API, command-line, plugin, scripting or MCP interface that sends, reacts,
+  marks read, deletes or does anything else on WhatsApp for another program,
+  nor scheduled, bulk or automatic replies. WhatsApp's terms forbid automated
+  use, and it bans accounts for it, so such a feature would put every user's
+  account at risk. Opening a chat from a link or `multizap <number>`, which
+  only shows the chat to the person, is not automation.
+- The one program interface is `multizap mcp` (docs/specs/mcp.md): an AI
+  client the person connects may list chats, read and search the local
+  archive, and write a draft into a chat's composer, which the person reviews
+  and sends by hand. It is off by default, local only, behind a token, per
+  account and per chat. Reading through it sends no receipt and nothing to
+  WhatsApp at all. Never add a tool that sends, reacts, marks read, deletes,
+  votes, downloads, calls or otherwise acts on WhatsApp, and never let a
+  draft go out without the person's click.
 - Do not copy dependency source into this repository. For a dependency fix,
   use a fork under `github.com/crmne/` pinned to a commit and contribute the
   fix upstream; egui, winit and rodio already come from such

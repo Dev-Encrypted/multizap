@@ -21,11 +21,16 @@ Product boundaries and upstream responsibilities:
   here.
 - MultiZap will not embed a browser engine, add telemetry, or introduce a
   MultiZap-operated service. Features that send message content to a third
-  party are out of scope.
-- MultiZap will never automate WhatsApp: no bots, MCP server, or API,
-  command-line or scripting interface that reads or sends messages, and no
-  scheduled, bulk or automatic replies. WhatsApp's terms forbid automated
-  use and it bans accounts for it.
+  party are out of scope, except the read-and-draft MCP server below, which
+  hands an AI client the person connected only what it asks for, and only
+  when the person turns it on.
+- MultiZap will never automate WhatsApp: no bots, no API, command-line,
+  scripting or MCP interface that sends, reacts, marks read or otherwise acts
+  on WhatsApp, and no scheduled, bulk or automatic replies. WhatsApp's terms
+  forbid automated use and it bans accounts for it. The one program interface
+  is `multizap mcp`, off by default: an AI client may read the local archive
+  and write a draft into a chat's composer, which the person reviews and sends
+  by hand. Requests for tools beyond reading and drafting are out of scope.
 
 The guide's [current limitations](https://dev-encrypted.github.io/multizap/what-is-multizap/#what-it-does-not-do-yet)
 describe what is implemented today, not permanent exclusions. Missing features,
