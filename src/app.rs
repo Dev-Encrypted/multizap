@@ -4418,8 +4418,11 @@ impl App {
                 // Unsent text stored by an earlier session. Text typed in
                 // this session wins over the stored copy.
                 for (chat, text) in drafts {
-                    // The chat reopened at startup shows its draft at once.
-                    if live
+                    // The chat reopened at startup shows its draft at once,
+                    // in the pane beside too while it has no room: its
+                    // composer is the one stored when the window closes, and
+                    // left empty it would erase the draft.
+                    if self.composer_loaded()
                         && self.open_chat.as_deref() == Some(chat.as_str())
                         && self.editing.is_none()
                         && self.composer.is_empty()
@@ -17112,6 +17115,48 @@ mod tests {
         output.textures_delta.clear();
         assert!(app.image_preview.is_none());
         assert!(app.viewer_media_chat.is_none());
+    }
+
+    /// A start in a window too narrow for the pane beside still puts its
+    /// open chat's draft in its composer, so storing the open drafts keeps
+    /// it instead of erasing it with the empty composer.
+    #[test]
+    fn a_draft_reaching_the_pane_beside_without_room_is_kept() {
+        let directory = tempfile::tempdir().unwrap();
+        let dirs = AppDirs::under(directory.path());
+        let mut app = App::headless(dirs.clone(), Settings::default()).0;
+        let (second, events) = Account::detached(
+            &dirs,
+            second_id(),
+            crate::settings::AccountSettings::default(),
+        )
+        .unwrap();
+        app.accounts.push(second);
+        app.accounts[1].link = LinkStatus::Connected;
+        app.accounts[0].link = LinkStatus::Connected;
+        app.active = 0;
+        let ctx = egui::Context::default();
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        app.beside_shown = false;
+        let chat = "15550000003@s.whatsapp.net";
+        app.accounts[1].open_chat = Some(chat.into());
+        events
+            .send(Event::Drafts(vec![(chat.into(), "from before".into())]))
+            .unwrap();
+        app.handle_events();
+        assert_eq!(app.accounts[1].composer, "from before");
+        // The window closing stores every pane's open draft.
+        let (backend, mut commands) = Backend::recording();
+        app.accounts[1].backend = backend;
+        app.flush_open_drafts();
+        let stored: Vec<_> = sent(&mut commands)
+            .into_iter()
+            .filter_map(|command| match command {
+                Command::SaveDraft { chat, text } => Some((chat, text)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stored, [(chat.to_owned(), "from before".to_owned())]);
     }
 
     /// An account list saved before the pane existed still loads, with no
