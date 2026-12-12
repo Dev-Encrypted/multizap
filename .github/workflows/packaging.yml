@@ -167,7 +167,7 @@ jobs:
           set -- dist/native-packages/packages/"$TARGET"/appimage/multizap-*-"$ARCH".AppImage
           test "$#" -eq 1
           chmod +x "$1"
-          "$1" --appimage-extract-and-run --version | grep -Ex '(multizap|fastsapp) [0-9]+\.[0-9]+\.[0-9]+.*'
+          "$1" --appimage-extract-and-run --version | grep -Ex 'multizap [0-9]+\.[0-9]+\.[0-9]+.*'
 
   user-installer:
     name: User installer
