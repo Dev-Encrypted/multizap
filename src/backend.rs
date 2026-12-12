@@ -543,8 +543,8 @@ pub enum Command {
         labels: Vec<String>,
     },
     /// Normalizes, encodes, and sends mono 48 kHz push-to-talk audio.
-    /// `unlinks` is the account's [`crate::account::Account::unlinks`] when
-    /// it was sent, handed back with a refusal.
+    /// `unlinks` is the account's unlink count (`Account::unlinks`) when it
+    /// was sent, handed back with a refusal.
     SendVoice {
         chat: ChatId,
         samples: Vec<f32>,
