@@ -99,8 +99,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"
 # an AI client launches, which relays read and draft requests to the running
 # app (docs/specs/mcp.md). Only that process speaks MCP; the app answers a
 # private protocol of its own. Pinned exactly, without default features: the
-# server, its tool macros and the stdio transport.
-rmcp = { version = "=3.13.0", default-features = false, features = ["server", "macros", "transport-io"] }
+# server and the stdio transport. The tools are listed by hand, so the tool
+# macros are left out.
+rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
 # Queue between the call's audio streams and the engine.
 async-channel = "2.5"
 # Opens the WhatsApp WebSocket through a proxy. Both crates are already

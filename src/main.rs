@@ -15,7 +15,7 @@ mod windows_input;
 #[command(name = "multizap", version, about)]
 struct Cli {
     #[command(subcommand)]
-    command: Option<Control>,
+    command: Option<Subcommand>,
     /// Log more from the WhatsApp library.
     #[arg(short, long)]
     verbose: bool,
@@ -119,6 +119,27 @@ struct Cli {
 }
 
 #[derive(Debug, clap::Subcommand)]
+enum Subcommand {
+    #[command(flatten)]
+    Control(Control),
+    /// Serve AI assistants over the Model Context Protocol on stdin and
+    /// stdout, for an MCP client to launch. They read the chats each account
+    /// shares with them and write drafts the person sends; nothing is sent.
+    /// The access token comes from the MULTIZAP_MCP_TOKEN variable. Needs
+    /// MultiZap running, with assistants turned on in Settings.
+    Mcp(McpArgs),
+}
+
+#[derive(Debug, clap::Args)]
+struct McpArgs {
+    /// Reach the MultiZap whose runtime folder is this one, as a demo run
+    /// prints it (demo only).
+    #[cfg(feature = "demo")]
+    #[arg(long, value_name = "DIR")]
+    runtime: Option<std::path::PathBuf>,
+}
+
+#[derive(Debug, clap::Subcommand)]
 enum Control {
     /// Reload palettes in an already-running MultiZap without showing its window.
     ReloadThemes,
@@ -213,7 +234,19 @@ fn run() -> eframe::Result<()> {
     let discovered = paths::AppDirs::discover();
     // A control command only talks to the running copy: whatever the answer,
     // it never starts MultiZap and never stops a process itself.
-    if let Some(command) = &cli.command {
+    // `multizap mcp` neither: it only relays an AI client's calls to the
+    // running copy, so it takes no slot, opens no window and starts no log.
+    if let Some(Subcommand::Mcp(arguments)) = &cli.command {
+        #[cfg(feature = "demo")]
+        let runtime = arguments.runtime.as_deref().unwrap_or(&discovered.runtime);
+        #[cfg(not(feature = "demo"))]
+        let runtime = {
+            let McpArgs {} = arguments;
+            &discovered.runtime
+        };
+        std::process::exit(multizap::mcp::relay::run(runtime));
+    }
+    if let Some(Subcommand::Control(command)) = &cli.command {
         let (code, message) = control(
             command,
             single_instance::send(&discovered.runtime, command.verb()),
@@ -1012,7 +1045,7 @@ mod target_cli_tests {
             Cli::try_parse_from(["multizap", "reload-themes"])
                 .unwrap()
                 .command,
-            Some(Control::ReloadThemes)
+            Some(Subcommand::Control(Control::ReloadThemes))
         ));
         assert!(Cli::try_parse_from(["multizap", "reload-themes", "20123456789"]).is_err());
         let cli = Cli::try_parse_from(["multizap", "wa.me/20123456789"]).unwrap();
@@ -1024,10 +1057,25 @@ mod target_cli_tests {
     #[test]
     fn quit_is_a_subcommand() {
         let cli = Cli::try_parse_from(["multizap", "quit"]).unwrap();
-        assert!(matches!(cli.command, Some(Control::Quit)));
+        assert!(matches!(
+            cli.command,
+            Some(Subcommand::Control(Control::Quit))
+        ));
         assert!(cli.target.is_none());
         assert_eq!(Control::Quit.verb(), "quit");
         assert!(Cli::try_parse_from(["multizap", "quit", "20123456789"]).is_err());
+    }
+
+    /// `mcp` is the assistants' server, not a chat to open: it takes no chat,
+    /// and only a demo build takes another runtime folder.
+    #[test]
+    fn mcp_is_a_subcommand() {
+        let cli = Cli::try_parse_from(["multizap", "mcp"]).unwrap();
+        assert!(matches!(cli.command, Some(Subcommand::Mcp(_))));
+        assert!(cli.target.is_none());
+        assert!(Cli::try_parse_from(["multizap", "mcp", "20123456789"]).is_err());
+        let runtime = Cli::try_parse_from(["multizap", "mcp", "--runtime", "run"]);
+        assert_eq!(runtime.is_ok(), cfg!(feature = "demo"));
     }
 
     /// Quitting succeeds when the running copy takes it and, quietly, when
