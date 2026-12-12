@@ -95,6 +95,12 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # codecs, and the native UDP relay transport.
 whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "8d17998a49e08ffbc3d7ff24ba0df88819928572", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip", "ring"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "fs", "net", "io-util"] }
+# The official Model Context Protocol SDK, for `multizap mcp`: the stdio server
+# an AI client launches, which relays read and draft requests to the running
+# app (docs/specs/mcp.md). Only that process speaks MCP; the app answers a
+# private protocol of its own. Pinned exactly, without default features: the
+# server, its tool macros and the stdio transport.
+rmcp = { version = "=3.13.0", default-features = false, features = ["server", "macros", "transport-io"] }
 # Queue between the call's audio streams and the engine.
 async-channel = "2.5"
 # Opens the WhatsApp WebSocket through a proxy. Both crates are already

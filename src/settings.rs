@@ -552,6 +552,15 @@ pub struct Settings {
     pub app_lock_hash: Option<String>,
     /// How long MultiZap may go unused before the app lock locks it.
     pub app_lock_after: AutoLock,
+    /// SHA-256 of the access token AI assistants present
+    /// ([`crate::mcp::policy::verifier`]); `None` until one is made. The token
+    /// itself is shown once and never kept.
+    pub mcp_token_hash: Option<String>,
+    /// Unix seconds the access token was made.
+    pub mcp_token_created: Option<i64>,
+    /// The key that turns chat ids into the references assistants see
+    /// ([`crate::mcp::policy::ChatRefs`]), in hex; made with the first token.
+    pub mcp_ref_key: Option<String>,
     /// Last window width in logical pixels (points at zoom 1), remembered
     /// across restarts; see [`fastframe_shell::window::Geometry`]. `None`
     /// uses the default size.
@@ -621,6 +630,9 @@ impl Default for Settings {
             chat_lock_hint_dismissed: false,
             app_lock_hash: None,
             app_lock_after: AutoLock::default(),
+            mcp_token_hash: None,
+            mcp_token_created: None,
+            mcp_ref_key: None,
             window_width: None,
             window_height: None,
             window_x: None,
@@ -868,6 +880,9 @@ pub struct AccountSettings {
     /// profile name wherever the window names the account. Never sent to
     /// WhatsApp; `None` uses the profile name.
     pub nickname: Option<String>,
+    /// What AI assistants connected through `multizap mcp` may see and do in
+    /// this account. Off by default.
+    pub mcp: crate::mcp::policy::McpAccess,
 }
 
 impl Default for AccountSettings {
@@ -885,6 +900,7 @@ impl Default for AccountSettings {
             list_filter: None,
             call_filter: None,
             nickname: None,
+            mcp: crate::mcp::policy::McpAccess::default(),
         }
     }
 }
@@ -904,6 +920,7 @@ impl AccountSettings {
             list_filter: None,
             call_filter: None,
             nickname: None,
+            mcp: crate::mcp::policy::McpAccess::default(),
         }
     }
 
