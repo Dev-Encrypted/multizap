@@ -6,7 +6,7 @@
 use egui::{Rect, Sense, pos2, vec2};
 
 use crate::app::App;
-use crate::i18n::{Locale, gettext};
+use crate::i18n::{Locale, gettext, ngettext};
 use crate::model::{Action, Chat, McpAction, Page};
 use crate::theme::{self, Icon};
 
@@ -365,8 +365,13 @@ fn scope(ui: &mut egui::Ui, app: &mut App) {
         )
         .into_owned()
     } else {
-        gettext(locale, "{count} chosen. Locked chats are never shared.")
-            .replace("{count}", &chosen.to_string())
+        ngettext(
+            locale,
+            "{} chat chosen. Locked chats are never shared.",
+            "{} chats chosen. Locked chats are never shared.",
+            u32::try_from(chosen).unwrap_or(u32::MAX),
+        )
+        .replace("{}", &chosen.to_string())
     };
     widgets::setting_row(
         ui,
