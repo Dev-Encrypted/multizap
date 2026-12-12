@@ -259,8 +259,7 @@ name or description, in the interface language or in English.
   and video do not: they travel over UDP straight to WhatsApp's call relays,
   which see this computer's address.
 - **GIPHY API key**: for GIF search, unless the build includes one. Set
-  `MULTIZAP_GIPHY_KEY` at compile time to include a default key. The earlier
-  `FASTSAPP_GIPHY_KEY` remains a fallback for existing builds.
+  `MULTIZAP_GIPHY_KEY` at compile time to include a default key.
 
 **Account** edits your WhatsApp name, About, and picture, and unlinks this
 computer. **Files** shows the archive, the downloads folder (which you can

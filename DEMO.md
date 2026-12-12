@@ -25,8 +25,6 @@ Settings overrides it:
 MULTIZAP_GIPHY_KEY=your-key cargo build --release
 ```
 
-The earlier `FASTSAPP_GIPHY_KEY` build variable remains supported as a fallback.
-
 CI checks the complete lockfile against RustSec advisories with `cargo audit`.
 Candidate-specific manual checks and results are tracked in the release PR.
 

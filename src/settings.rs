@@ -649,12 +649,10 @@ impl Default for Settings {
 ///    mode) become [`WallpaperColor::Theme`], the new default.
 pub const SETTINGS_VERSION: u32 = 1;
 
-/// Optional build-time GIPHY key from `MULTIZAP_GIPHY_KEY`.
-/// The previous name remains accepted for existing build setups.
-pub const BUILT_IN_GIPHY_KEY: Option<&str> = match option_env!("MULTIZAP_GIPHY_KEY") {
-    Some(key) if !key.is_empty() => Some(key),
-    _ => option_env!("FASTSAPP_GIPHY_KEY"),
-};
+/// Optional build-time GIPHY key from `MULTIZAP_GIPHY_KEY`. A build without
+/// the secret sets it empty, which [`Settings::effective_giphy_key`] reads
+/// as no key.
+pub const BUILT_IN_GIPHY_KEY: Option<&str> = option_env!("MULTIZAP_GIPHY_KEY");
 
 impl Settings {
     pub fn wallpaper_color_for(&self, dark: bool) -> WallpaperColor {

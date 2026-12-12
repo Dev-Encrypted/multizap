@@ -11,7 +11,7 @@ env:
   CARGO_TERM_COLOR: always
   # Baked into the binary by settings.rs; releases built without the
   # secret simply ship keyless and the picker asks for one.
-  MULTIZAP_GIPHY_KEY: ${{ secrets.MULTIZAP_GIPHY_KEY || secrets.FASTSAPP_GIPHY_KEY }}
+  MULTIZAP_GIPHY_KEY: ${{ secrets.MULTIZAP_GIPHY_KEY }}
 
 jobs:
   release-source:
