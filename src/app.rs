@@ -11996,7 +11996,6 @@ impl App {
         #[cfg(target_os = "macos")]
         self.actions.extend(crate::macos::drain(self.window_hidden));
         self.handle_control_commands();
-        self.serve_mcp(ctx);
         self.poll_custom_themes();
         let wallpaper = self.account().settings.wallpaper_image.clone();
         self.wallpaper_image.sync(wallpaper.as_deref(), &self.waker);
@@ -12012,6 +12011,10 @@ impl App {
         self.tick_audio(ctx);
         self.tick_video(ctx);
         self.apply_actions(ctx);
+        // After the events and actions that may lock a chat, lock MultiZap,
+        // unlink an account or take a choice back: assistants are answered
+        // under what holds now.
+        self.serve_mcp(ctx);
         self.sync_chat_export_permission();
         self.sync_prefetch();
         self.hold_media();

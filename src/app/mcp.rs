@@ -101,6 +101,9 @@ struct Pending {
 enum Work {
     Page {
         account: AccountId,
+        /// The account's unlink count when it was asked: an answer for an
+        /// earlier link never reaches the next one.
+        unlinks: u64,
         chat: ChatId,
         waiting: mpsc::Receiver<McpAnswer>,
     },
@@ -115,6 +118,7 @@ enum Work {
 /// One account a search asked.
 struct Searched {
     account: AccountId,
+    unlinks: u64,
     waiting: mpsc::Receiver<McpAnswer>,
     answer: Option<Answered>,
 }
@@ -439,6 +443,48 @@ impl App {
         .ok_or_else(not_found)
     }
 
+    /// The account `account` as it stands now, if it still lets assistants
+    /// use `capability` under the link `unlinks` counted: a call that waited
+    /// for an archive is answered only under what holds when it is, so
+    /// locking MultiZap, taking a choice back or unlinking meanwhile keeps
+    /// the answer in.
+    fn mcp_still(
+        &self,
+        account: &AccountId,
+        unlinks: u64,
+        capability: Capability,
+    ) -> Result<usize, ToolError> {
+        if self.app_lock.is_locked() {
+            return Err(locked());
+        }
+        let index = self
+            .accounts
+            .iter()
+            .position(|held| &held.id == account)
+            .ok_or_else(account_not_found)?;
+        let held = &self.accounts[index];
+        if !held.settings.mcp.enabled || held.unlinks != unlinks {
+            return Err(account_not_found());
+        }
+        if !held.is_linked() {
+            return Err(not_ready());
+        }
+        if !held.settings.mcp.allows(capability) {
+            return Err(capability_off(capability));
+        }
+        Ok(index)
+    }
+
+    /// Whether account `index` still shares `chat`: filed, chosen and not
+    /// locked.
+    fn mcp_still_covers(&self, index: usize, chat: &str) -> bool {
+        let account = &self.accounts[index];
+        account
+            .chats
+            .iter()
+            .any(|held| held.id == chat && account.settings.mcp.covers(held))
+    }
+
     /// Writes a row to account `index`'s access log: never what was read,
     /// searched or drafted.
     fn log_mcp(
@@ -706,6 +752,7 @@ impl App {
                 );
                 Ok(Step::Wait(Work::Page {
                     account: self.accounts[index].id.clone(),
+                    unlinks: self.accounts[index].unlinks,
                     chat,
                     waiting,
                 }))
@@ -862,6 +909,7 @@ impl App {
             .into_iter()
             .map(|(index, chats)| Searched {
                 account: self.accounts[index].id.clone(),
+                unlinks: self.accounts[index].unlinks,
                 waiting: self.mcp_archive(
                     index,
                     McpQuery::Search {
@@ -1045,17 +1093,43 @@ impl App {
         match work {
             Work::Page {
                 account,
+                unlinks,
                 chat,
                 waiting,
             } => {
+                // What held when it was asked may not hold now: the answer
+                // goes out only under what does, and a call no longer
+                // allowed ends at once rather than when its archive answers.
+                let allowed = self
+                    .mcp_still(account, *unlinks, Capability::Read)
+                    .and_then(|index| {
+                        if self.mcp_still_covers(index, chat) {
+                            Ok(index)
+                        } else {
+                            Err(not_found())
+                        }
+                    });
+                let index = match allowed {
+                    Ok(index) => index,
+                    Err(error) => {
+                        if let Some(index) = self.accounts.iter().position(|a| &a.id == account) {
+                            let chat = chat.clone();
+                            self.log_mcp(
+                                index,
+                                client,
+                                "read_messages",
+                                Some(&chat),
+                                Err(error.code),
+                            );
+                        }
+                        return Some(Outcome::Error(error));
+                    }
+                };
                 let answer = match waiting.try_recv() {
                     Ok(answer) => Ok(answer),
                     Err(mpsc::TryRecvError::Empty) if !late => return None,
                     Err(mpsc::TryRecvError::Empty) => Err(timed_out()),
                     Err(mpsc::TryRecvError::Disconnected) => Err(internal()),
-                };
-                let Some(index) = self.accounts.iter().position(|a| &a.id == account) else {
-                    return Some(Outcome::Error(account_not_found()));
                 };
                 let chat = chat.clone();
                 let answer = answer.and_then(|answer| match answer {
@@ -1077,6 +1151,9 @@ impl App {
                 chat,
                 accounts,
             } => {
+                if self.app_lock.is_locked() {
+                    return Some(Outcome::Error(locked()));
+                }
                 for searched in accounts.iter_mut().filter(|s| s.answer.is_none()) {
                     searched.answer = match searched.waiting.try_recv() {
                         Ok(answer) => Some(Answered::Archive(answer)),
@@ -1146,25 +1223,42 @@ impl App {
         let mut answered = false;
         let mut results = Vec::new();
         for Searched {
-            account, answer, ..
+            account,
+            unlinks,
+            answer,
+            ..
         } in searched
         {
             let Some(index) = self.accounts.iter().position(|a| a.id == account) else {
                 continue;
             };
-            let result = match answer {
-                Some(Answered::Archive(McpAnswer::Hits {
-                    messages,
-                    truncated: more,
-                })) => {
+            // Each account's hits go out only under what it allows now, and
+            // only from chats it still shares.
+            let result = match (
+                self.mcp_still(&account, unlinks, Capability::Search),
+                answer,
+            ) {
+                (Err(error), _) => Err(error),
+                (
+                    Ok(_),
+                    Some(Answered::Archive(McpAnswer::Hits {
+                        messages,
+                        truncated: more,
+                    })),
+                ) => {
                     answered = true;
                     truncated |= more;
-                    found.extend(messages.into_iter().map(|message| (index, message)));
+                    found.extend(
+                        messages
+                            .into_iter()
+                            .filter(|message| self.mcp_still_covers(index, &message.chat))
+                            .map(|message| (index, message)),
+                    );
                     Ok(())
                 }
-                Some(Answered::Archive(McpAnswer::NotReady)) => Err(not_ready()),
-                Some(Answered::TimedOut) => Err(timed_out()),
-                _ => Err(internal()),
+                (Ok(_), Some(Answered::Archive(McpAnswer::NotReady))) => Err(not_ready()),
+                (Ok(_), Some(Answered::TimedOut)) => Err(timed_out()),
+                (Ok(_), _) => Err(internal()),
             };
             if let Err(error) = &result
                 && failure
@@ -2037,6 +2131,129 @@ mod tests {
         assert_eq!(
             code(app.settle_mcp_work(&mut gone, CLIENT, false).unwrap()),
             ErrorCode::Internal
+        );
+    }
+
+    /// An answer that waited for an archive goes out only under what holds
+    /// when it does: locking MultiZap, turning reading off, taking the chat
+    /// out of the chosen ones, the chat being locked or the account being
+    /// unlinked meanwhile keeps the messages in, and ends the call at once.
+    #[test]
+    fn a_waiting_page_goes_out_only_under_what_holds_now() {
+        type Change = fn(&mut App);
+        let changes: [(&str, Change, ErrorCode); 5] = [
+            (
+                "the app locked",
+                |app| app.app_lock.lock(),
+                ErrorCode::Locked,
+            ),
+            (
+                "reading off",
+                |app| app.account_mut().settings.mcp.read = false,
+                ErrorCode::CapabilityOff,
+            ),
+            (
+                "the chat no longer chosen",
+                |app| app.account_mut().settings.mcp.all_chats = false,
+                ErrorCode::NotFound,
+            ),
+            (
+                "the chat locked",
+                |app| app.chats[0].locked = true,
+                ErrorCode::NotFound,
+            ),
+            (
+                "the account unlinked",
+                |app| app.account_mut().unlinks += 1,
+                ErrorCode::AccountNotFound,
+            ),
+        ];
+        let ctx = egui::Context::default();
+        for (what, change, expected) in changes {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ana = reference(&mut app, ANA);
+            let (backend, mut commands) = crate::backend::Backend::recording();
+            app.account_mut().backend = backend;
+            let Step::Wait(mut work) = app.answer_mcp(&ctx, CLIENT, read(&ana, None, None)) else {
+                panic!("a page waits for the archive");
+            };
+            let Some(Command::McpQuery { reply, .. }) = commands.try_recv().ok() else {
+                panic!("the worker was asked");
+            };
+            change(&mut app);
+            assert_eq!(
+                app.settle_mcp_work(&mut work, CLIENT, false).map(code),
+                Some(expected),
+                "{what}: ends without waiting for the archive"
+            );
+            let _ = reply.send(McpAnswer::Page {
+                messages: vec![message(ANA, "w1", 10, false, "from the archive")],
+                complete: true,
+            });
+        }
+    }
+
+    /// A search's hits go out only from accounts that still let assistants
+    /// search and chats they still share, and not at all once MultiZap
+    /// locks.
+    #[test]
+    fn a_waiting_search_keeps_to_what_holds_now() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let (backend, mut commands) = crate::backend::Backend::recording();
+        app.account_mut().backend = backend;
+        let ctx = egui::Context::default();
+        let hits = || McpAnswer::Hits {
+            messages: vec![
+                message(ANA, "a1", 20, false, "hello there"),
+                message(GROUP, "g1", 10, false, "hello all"),
+            ],
+            truncated: false,
+        };
+        let ask = |app: &mut App, commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
+            let Step::Wait(work) = app.answer_mcp(&ctx, CLIENT, search("hello")) else {
+                panic!("a search waits for the archive");
+            };
+            // The log of the call before comes first.
+            let reply = std::iter::from_fn(|| commands.try_recv().ok())
+                .find_map(|command| match command {
+                    Command::McpQuery { reply, .. } => Some(reply),
+                    _ => None,
+                })
+                .expect("the worker was asked");
+            (work, reply)
+        };
+
+        let (mut work, reply) = ask(&mut app, &mut commands);
+        app.account_mut().settings.mcp.all_chats = false;
+        let group = GROUP.to_owned();
+        app.account_mut().settings.mcp.chats = vec![group];
+        reply.send(hits()).unwrap();
+        let found = ok(app.settle_mcp_work(&mut work, CLIENT, false).unwrap());
+        let names: Vec<&str> = found["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|hit| hit["chat_name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["Family"], "only the chat still shared");
+
+        let (mut work, reply) = ask(&mut app, &mut commands);
+        app.account_mut().settings.mcp.search = false;
+        reply.send(hits()).unwrap();
+        assert_eq!(
+            code(app.settle_mcp_work(&mut work, CLIENT, false).unwrap()),
+            ErrorCode::CapabilityOff
+        );
+        app.account_mut().settings.mcp.search = true;
+
+        let (mut work, _reply) = ask(&mut app, &mut commands);
+        app.app_lock.lock();
+        assert_eq!(
+            code(app.settle_mcp_work(&mut work, CLIENT, false).unwrap()),
+            ErrorCode::Locked,
+            "locking ends it before the archive answers"
         );
     }
 
