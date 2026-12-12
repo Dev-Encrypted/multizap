@@ -69,11 +69,10 @@ On macOS, settings, state, and the logs are in
 `%LOCALAPPDATA%\dev-encrypted\multizap\data`, and the caches in
 `%LOCALAPPDATA%\dev-encrypted\multizap\cache`.
 
-On first start, MultiZap moves the corresponding `fastsapp` directories (or
-`fastwhatsapp` from earlier versions), including the session, archive, saved
-stickers, and window state. Existing MultiZap directories are never overwritten.
-Quit FastsApp first; launching MultiZap while it is running brings the existing
-window forward. A single-number setup from before 0.19 moves into
+MultiZap keeps to these folders: it never reads, moves, or changes the folders
+of ZapFast or of ZapFast's earlier names (FastsApp), and a ZapFast running at
+the same time is a separate app, linked as its own device. A single-number
+setup from before 0.19 moves into
 `accounts/1/` on first start, keyring key included; if that cannot finish (a
 locked keyring, or a folder already in the way), MultiZap stops without moving
 anything and says why in its log. If `accounts/1/` already holds a linked

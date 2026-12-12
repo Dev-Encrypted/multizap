@@ -662,10 +662,14 @@ protocol. These notes are for coding agents and new contributors.
   both ways through `FavoriteStickerUpdate` and `schemas::FAVORITE_STICKER`;
   `backend/worker/stickers.rs` and `archive/stickers.rs` retain pending local
   changes and recover favourites synced before support was added.
-- `src/paths.rs` moves a setup left by the app's earlier name
-  (`fastsapp`, then `fastwhatsapp`) over once, so the linked device survives
-  the rename. Migration runs after the single-instance guard and outside demos;
-  keep the guard's `fastsapp:` wire identity compatible with running old copies.
+- `src/paths.rs` keeps MultiZap to its own folders
+  (`ProjectDirs::from("io.github", "dev-encrypted", "multizap")`) and never
+  adopts ZapFast's or its earlier names' (`fastsapp`, `fastwhatsapp`): on
+  Linux `ProjectDirs` ignores the qualifier and organization, so adopting
+  them would move another app's linked device, whose archive key lives under
+  another keyring service. Its only migration is the single-account layout
+  into `accounts/1/`, which runs after the single-instance guard and outside
+  demos.
 - The app outlives the window, as in Spotifast: `main` hands the app to
   `fastframe_shell::Shell`, which runs `eframe::run_native` in a loop through
   App's `Resident` impl; closing the window with "keep running"
@@ -698,13 +702,15 @@ protocol. These notes are for coding agents and new contributors.
   `App::check_tray_wait`, then shows the window (#429). A
   hidden start makes the macOS item with `Tray::create_item`, which does not
   bring MultiZap forward; a window's `attach` makes it otherwise.
-  `src/single_instance.rs` claims fastframe-instance's slot in the runtime
-  directory (`Slot::at(runtime, "fastsapp")`, so requests and replies stay
-  `fastsapp:show` and `fastsapp:ok` for older copies), and a second launch
-  asks the first to surface over a private socket (a token-checked loopback
-  port on Windows); the handler queues `ControlCommand`s and declines unknown
-  verbs. The fixed port 47119 that 0.15-era copies look for stays in MultiZap,
-  answered once the slot is claimed. `src/notify.rs` sends desktop notifications
+  `src/single_instance.rs` claims fastframe-instance's slot in MultiZap's own
+  runtime directory (`Slot::at(runtime, "fastsapp")`, so requests and replies
+  stay `fastsapp:show` and `fastsapp:ok`, the internal protocol between
+  MultiZap releases), and a second launch asks the first to surface over a
+  private socket (a token-checked loopback port on Windows); the handler
+  queues `ControlCommand`s and declines unknown verbs. MultiZap neither
+  listens on nor asks ZapFast's fixed port 47119: a ZapFast running beside it
+  holds that port, and either app would answer the other's launches.
+  `src/notify.rs` sends desktop notifications
   for `Event::Incoming` (live messages from others, not history) when the
   reader is away from that chat; a click carries the chat and the message
   id, so the reader lands on the announced message. macOS has no title bar:

@@ -4,32 +4,22 @@
 //! private channel a later launch hands its request over (a socket only the
 //! user can open, or a token-checked loopback port on Windows). MultiZap keeps
 //! its verbs, its directory, and the `fastsapp:` prefix, so a new launch still
-//! reaches an older copy that is already running, and an older launch this
-//! one. Copies from before the lock (0.15 and earlier) only know a fixed
-//! port, which this module still answers.
+//! reaches an older MultiZap that is already running, and an older launch this
+//! one. The slot is in MultiZap's own runtime directory, so it never meets a
+//! ZapFast's. MultiZap neither listens on nor asks a fixed port, which a
+//! ZapFast running beside it could hold: it never had copies from before the
+//! lock to answer there.
 
-use std::io::{Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
-/// Stable wire identity shared with FastsApp so upgrades surface a running
-/// older copy before migrating its session files. On the wire every request
-/// and reply starts with `fastsapp:`.
+/// The slot's name and the prefix every request and reply carries on the
+/// wire (`fastsapp:`), inherited from ZapFast and kept as the protocol
+/// MultiZap releases speak to one another. It is internal: the slot lives in
+/// MultiZap's own runtime directory.
 const NAME: &str = "fastsapp";
-const PREFIX: &str = "fastsapp:";
 /// What MultiZap answers a request it takes: `fastsapp:ok` on the wire.
 const OK: &str = "ok";
-
-/// Fixed port of copies that predate the lock. They never take it.
-const LEGACY_PORT: u16 = 47_119;
-/// Longest request accepted on the legacy port.
-const LEGACY_REQUEST_LIMIT: usize = 256;
-/// Time a client gets to send its whole request on the legacy port.
-const REQUEST_TIME: Duration = Duration::from_secs(1);
-/// Time to wait for an older copy's reply.
-const REPLY_TIME: Duration = Duration::from_secs(5);
 
 pub enum Outcome {
     /// This process owns the instance guard.
@@ -67,9 +57,6 @@ type Queue = Arc<Mutex<Vec<ControlCommand>>>;
 pub struct Guard {
     /// Requests queued by later launches.
     commands: Queue,
-    /// Why the legacy port is not answered, when it is not. Logging starts
-    /// after the guard is taken, so the caller logs it.
-    legacy: Option<String>,
     /// Held until the process exits.
     _claim: fastframe_instance::Guard,
 }
@@ -78,12 +65,6 @@ impl Guard {
     /// Shared request queue drained by the app.
     pub fn commands(&self) -> Queue {
         Arc::clone(&self.commands)
-    }
-
-    /// Why launches from 0.15 and earlier cannot reach this copy, if they
-    /// cannot: the fixed port could not be bound. MultiZap runs regardless.
-    pub fn legacy_unavailable(&self) -> Option<&str> {
-        self.legacy.as_deref()
     }
 }
 
@@ -110,21 +91,8 @@ pub fn acquire(dir: &Path, waker: &crate::backend::Waker, verb: &str) -> Outcome
             return fall_back(verb, || matches!(send(dir, "show"), Sent::Taken));
         }
     };
-    // A copy from before the lock only knows `show` and `ping`. Anything else
-    // asked of one surfaces its window rather than running a second MultiZap
-    // beside it.
-    let legacy = legacy_verb(verb);
-    if legacy_instance_answers(legacy) {
-        return if legacy == verb {
-            Outcome::Surfaced
-        } else {
-            Outcome::Outdated
-        };
-    }
-    let legacy = listen_legacy(Arc::clone(&commands), waker.clone()).err();
     Outcome::Only(Guard {
         commands,
-        legacy,
         _claim: claim,
     })
 }
@@ -143,14 +111,6 @@ fn fall_back(verb: &str, show: impl FnOnce() -> bool) -> Outcome {
         Outcome::Outdated
     } else {
         Outcome::Unanswered
-    }
-}
-
-/// The verb a copy from before the lock understands in place of `verb`.
-fn legacy_verb(verb: &str) -> &str {
-    match verb {
-        "ping" => "ping",
-        _ => "show",
     }
 }
 
@@ -181,10 +141,8 @@ pub enum Sent {
     Taken,
     /// No copy is running.
     NotRunning,
-    /// A copy is running that does not know the request: one with the lock
-    /// declines it or, before declining existed, closes without a word, and
-    /// one from before the lock (0.15 and earlier) only listens on its
-    /// fixed port.
+    /// A copy is running that does not know the request: it declines it
+    /// or, before declining existed, closes without a word.
     Older,
     /// A copy holds the slot but could not be asked.
     Failed(std::io::Error),
@@ -193,23 +151,16 @@ pub enum Sent {
 /// Sends one request to the running copy, without becoming it when there is
 /// none: for a command-line action that only makes sense while MultiZap runs.
 pub fn send(dir: &Path, verb: &str) -> Sent {
-    sent(slot(dir).send(verb).map(drop), legacy_instance_answers_ping)
+    sent(slot(dir).send(verb).map(drop))
 }
 
-/// Reads the result of a request. A copy from before the lock is asked
-/// (`legacy`) only when the slot has none, as it holds no slot.
-fn sent(result: std::io::Result<()>, legacy: impl FnOnce() -> bool) -> Sent {
+/// Reads the result of a request.
+fn sent(result: std::io::Result<()>) -> Sent {
     use std::io::ErrorKind;
     match result {
         Ok(()) => Sent::Taken,
         Err(error) => match error.kind() {
-            ErrorKind::NotFound | ErrorKind::ConnectionRefused => {
-                if legacy() {
-                    Sent::Older
-                } else {
-                    Sent::NotRunning
-                }
-            }
+            ErrorKind::NotFound | ErrorKind::ConnectionRefused => Sent::NotRunning,
             // Only MultiZap listens in the slot, so a refusal or a silent
             // close comes from a copy older than the request.
             ErrorKind::PermissionDenied | ErrorKind::InvalidData | ErrorKind::UnexpectedEof => {
@@ -218,19 +169,6 @@ fn sent(result: std::io::Result<()>, legacy: impl FnOnce() -> bool) -> Sent {
             _ => Sent::Failed(error),
         },
     }
-}
-
-/// Whether a copy from before the lock answers `ping` on its fixed port.
-/// Unlike [`legacy_instance_answers`], a port held by something that does
-/// not answer as MultiZap counts as no copy.
-fn legacy_instance_answers_ping() -> bool {
-    if TcpListener::bind((Ipv4Addr::LOCALHOST, LEGACY_PORT)).is_ok() {
-        return false;
-    }
-    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, LEGACY_PORT));
-    TcpStream::connect_timeout(&address, REPLY_TIME)
-        .and_then(|stream| legacy_request(stream, "ping"))
-        .is_ok()
 }
 
 /// The verbs another launch may send. Anything else is declined.
@@ -255,127 +193,10 @@ fn parse(verb: &str) -> Option<ControlCommand> {
     }
 }
 
-/// Asks a running copy that predates the lock to handle `verb`.
-fn legacy_instance_answers(verb: &str) -> bool {
-    // The port is free, and released at once, when no older copy runs.
-    if TcpListener::bind((Ipv4Addr::LOCALHOST, LEGACY_PORT)).is_ok() {
-        return false;
-    }
-    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, LEGACY_PORT));
-    legacy_port_holds_a_copy(
-        verb,
-        TcpStream::connect_timeout(&address, REPLY_TIME),
-        legacy_request,
-    )
-}
-
-/// What a launch makes of the fixed port it could not bind, given whether a
-/// connection to it was accepted. A port nobody listens on holds no copy of
-/// MultiZap: Windows reserves whole ranges of ports (WSL2's mirrored
-/// networking, Hyper-V's excluded ranges) that no program can bind, and a
-/// hidden start that took one for a running copy quit at login (#1120).
-fn legacy_port_holds_a_copy(
-    verb: &str,
-    connected: std::io::Result<TcpStream>,
-    ask: impl FnOnce(TcpStream, &str) -> std::io::Result<()>,
-) -> bool {
-    let Ok(stream) = connected else {
-        return false;
-    };
-    // A background start never runs beside a copy that may be MultiZap,
-    // including older ones that do not answer `ping`.
-    ask(stream, verb).is_ok() || verb == "ping"
-}
-
-/// Sends `verb` the way copies before the lock expect it, and checks the
-/// reply.
-fn legacy_request(mut stream: TcpStream, verb: &str) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(REPLY_TIME))?;
-    stream.set_write_timeout(Some(REPLY_TIME))?;
-    stream.write_all(format!("{PREFIX}{verb}\n").as_bytes())?;
-    let mut reply = String::new();
-    stream
-        .take(LEGACY_REQUEST_LIMIT as u64)
-        .read_to_string(&mut reply)?;
-    if reply.lines().next() == Some(&format!("{PREFIX}{OK}")) {
-        Ok(())
-    } else {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "the port is held by something other than MultiZap",
-        ))
-    }
-}
-
-/// Answers copies that predate the lock (0.15 and earlier), which only look
-/// for the fixed port: without a reply they would start beside this one on
-/// the same archive and linked device. Only `show` and `ping` are accepted
-/// there, as nothing on that port proves who is asking, and they at most
-/// bring the window forward.
-/// Failing to listen is never fatal: the error says why, for the log.
-fn listen_legacy(commands: Queue, waker: crate::backend::Waker) -> Result<(), String> {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, LEGACY_PORT))
-        .map_err(|error| format!("port {LEGACY_PORT}: {error}"))?;
-    std::thread::Builder::new()
-        .name("multizap-legacy-instance".to_owned())
-        .spawn(move || serve_legacy(listener, &commands, &waker))
-        .map(drop)
-        .map_err(|error| error.to_string())
-}
-
-fn serve_legacy(
-    listener: TcpListener,
-    commands: &Mutex<Vec<ControlCommand>>,
-    waker: &crate::backend::Waker,
-) {
-    for mut stream in listener.incoming().flatten() {
-        let command = read_legacy_line(&mut stream)
-            .as_deref()
-            .and_then(|line| line.trim_end().strip_prefix(PREFIX))
-            .and_then(parse);
-        if let Some(command @ (ControlCommand::Show | ControlCommand::Ping)) = command {
-            let _ = stream.write_all(format!("{PREFIX}{OK}\n").as_bytes());
-            commands
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .push(command);
-            waker.wake();
-        }
-    }
-}
-
-/// Reads one line within the size and time limits. Refuses read errors,
-/// oversized input, and clients that stall.
-fn read_legacy_line(stream: &mut TcpStream) -> Option<String> {
-    let deadline = Instant::now() + REQUEST_TIME;
-    let mut buffer = [0u8; LEGACY_REQUEST_LIMIT];
-    let mut filled = 0;
-    loop {
-        if filled == buffer.len() {
-            return None;
-        }
-        let left = deadline.checked_duration_since(Instant::now())?;
-        stream
-            .set_read_timeout(Some(left.max(Duration::from_millis(1))))
-            .ok()?;
-        match stream.read(&mut buffer[filled..]) {
-            Ok(0) => break,
-            Ok(read) => {
-                filled += read;
-                if buffer[..filled].contains(&b'\n') {
-                    break;
-                }
-            }
-            Err(_) => return None,
-        }
-    }
-    let line = buffer[..filled].split(|&byte| byte == b'\n').next()?;
-    String::from_utf8(line.to_vec()).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
 
     #[test]
     fn only_our_own_verbs_are_understood() {
@@ -471,7 +292,10 @@ mod tests {
         assert!(matches!(outcome, Outcome::Outdated));
         let seen = seen.lock().unwrap();
         assert_eq!(seen.last().map(String::as_str), Some("fastsapp:show"));
-        assert!(seen.iter().any(|line| line == &format!("{PREFIX}{INVITE}")));
+        assert!(
+            seen.iter()
+                .any(|line| line == &format!("fastsapp:{INVITE}"))
+        );
         drop(lock);
     }
 
@@ -491,70 +315,9 @@ mod tests {
         ));
     }
 
-    /// A copy from before the lock knows only `show` and `ping`, so anything
-    /// else is sent to it as `show`.
-    #[test]
-    fn older_copies_are_asked_only_what_they_know() {
-        assert_eq!(legacy_verb("show"), "show");
-        assert_eq!(legacy_verb("ping"), "ping");
-        assert_eq!(legacy_verb(INVITE), "show");
-        assert_eq!(legacy_verb("open 20123456789@s.whatsapp.net"), "show");
-    }
-
-    fn connect(port: u16) -> TcpStream {
-        TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("a connection")
-    }
-
-    /// A port that cannot be bound but takes no connection, as one Windows
-    /// reserves for WSL2, is no running copy, even for a hidden start (#1120).
-    #[test]
-    fn a_reserved_legacy_port_does_not_stop_a_hidden_start() {
-        let refused = || {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::ConnectionRefused,
-                "nothing listens",
-            ))
-        };
-        let never = |_: TcpStream, _: &str| -> std::io::Result<()> {
-            unreachable!("nothing was connected")
-        };
-        assert!(!legacy_port_holds_a_copy("ping", refused(), never));
-        assert!(!legacy_port_holds_a_copy("show", refused(), never));
-        // Something that listens but does not answer may be an old copy that
-        // does not know `ping`, so a hidden start still stays out of its way.
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let silent = |_: TcpStream, _: &str| {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "not MultiZap",
-            ))
-        };
-        assert!(legacy_port_holds_a_copy("ping", Ok(connect(port)), silent));
-        assert!(!legacy_port_holds_a_copy("show", Ok(connect(port)), silent));
-        assert!(legacy_port_holds_a_copy(
-            "show",
-            Ok(connect(port)),
-            |_, _| Ok(())
-        ));
-    }
-
-    #[test]
-    fn older_copies_may_only_ask_for_the_window() {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let commands = Queue::default();
-        let queue = Arc::clone(&commands);
-        std::thread::spawn(move || {
-            serve_legacy(listener, &queue, &crate::backend::Waker::default())
-        });
-        legacy_request(connect(port), "show").expect("an older launch surfaces this one");
-        legacy_request(connect(port), "ping").expect("a background start sees this one");
-        assert!(legacy_request(connect(port), "reload-themes").is_err());
-        assert_eq!(
-            *commands.lock().unwrap(),
-            vec![ControlCommand::Show, ControlCommand::Ping]
-        );
+    #[cfg(not(unix))]
+    fn connect(port: u16) -> std::net::TcpStream {
+        std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).expect("a connection")
     }
 
     /// Sends `line` the way a copy from before fastframe-instance does, with
@@ -674,26 +437,27 @@ mod tests {
         older.join().unwrap();
     }
 
-    /// No copy in the slot means none runs, unless a copy from before the
-    /// lock answers on its fixed port; anything else that goes wrong is
-    /// reported, never read as permission to start.
+    /// No copy in the slot means none runs: MultiZap asks no fixed port,
+    /// where a ZapFast running beside it would answer for it. Anything else
+    /// that goes wrong is reported, never read as permission to start.
     #[test]
     fn a_request_reads_who_answered() {
         use std::io::{Error, ErrorKind};
-        let none = || Error::from(ErrorKind::NotFound);
-        assert!(matches!(sent(Ok(()), || unreachable!()), Sent::Taken));
-        assert!(matches!(sent(Err(none()), || false), Sent::NotRunning));
+        assert!(matches!(sent(Ok(())), Sent::Taken));
         assert!(matches!(
-            sent(Err(ErrorKind::ConnectionRefused.into()), || false),
+            sent(Err(Error::from(ErrorKind::NotFound))),
             Sent::NotRunning
         ));
-        assert!(matches!(sent(Err(none()), || true), Sent::Older));
         assert!(matches!(
-            sent(Err(ErrorKind::PermissionDenied.into()), || unreachable!()),
+            sent(Err(ErrorKind::ConnectionRefused.into())),
+            Sent::NotRunning
+        ));
+        assert!(matches!(
+            sent(Err(ErrorKind::PermissionDenied.into())),
             Sent::Older
         ));
         assert!(matches!(
-            sent(Err(ErrorKind::TimedOut.into()), || unreachable!()),
+            sent(Err(ErrorKind::TimedOut.into())),
             Sent::Failed(_)
         ));
     }
