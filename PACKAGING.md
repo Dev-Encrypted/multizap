@@ -70,23 +70,24 @@ Flatpak bundle, archives, MSI and DMG as plain files on the GitHub release, and
 the download page links them; nothing here installs or updates through apt, dnf,
 zypper or pacman.
 
-`native-packages.yaml` still has the `apt`, `dnf` and `pacman` sections it
-inherited from ZapFast: the repositories at `https://pkgs.plenty.is`, shared
-with Takt and other apps of ZapFast's maintainer, their OpenPGP key
-`B0B95BF2B3E883399AD408210F7B5D50F63E25E8` and their R2 bucket `pkgs`. They
-belong to that maintainer, not to MultiZap, and MultiZap must never publish to
-them or ask users to trust their key. Nothing publishes there today: the shared
-workflow does it only for a stable release, while the repository variable
-`PUBLISH_HOSTED` is `true` and these secrets exist, and none of that is set:
-
-- `NATIVE_PACKAGES_GPG_KEY` (and `NATIVE_PACKAGES_GPG_PASSPHRASE`): the
-  repositories' OpenPGP secret key, ASCII-armoured.
-- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`: an R2 API token with Object
-  Read & Write on the bucket.
+`native-packages.yaml` has no `apt`, `dnf` or `pacman` section. ZapFast's
+had them, pointing at the signed repositories at `https://pkgs.plenty.is`,
+which belong to ZapFast's maintainer and are shared with Takt and other apps:
+their OpenPGP key `B0B95BF2B3E883399AD408210F7B5D50F63E25E8` and their R2
+bucket `pkgs`. They were removed because MultiZap must never publish to them or
+ask users to trust their key, and the sections are optional for the tool (they
+only feed `publish --to apt|dnf|pacman` and the shared workflow's hosted step).
+Without them that step has nothing to do even if the repository variable
+`PUBLISH_HOSTED` were set, and it stops with an error instead of publishing.
+`packaging.yml` and `release.yml` still pass the shared workflow's four optional
+secrets for hosted repositories (`NATIVE_PACKAGES_GPG_KEY`,
+`NATIVE_PACKAGES_GPG_PASSPHRASE`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`)
+because it declares them; none is set for MultiZap.
 
 Do not set `PUBLISH_HOSTED`. To give MultiZap repositories, create its own
-bucket, domain and signing key, replace the three sections' `url`, `signing_key`
-and `bucket` with them, and only then write an installer that pins that key's
+bucket, domain and signing key, add `apt`, `dnf` and `pacman` sections with
+their `url`, `signing_key` and `bucket` (see the shared CLI's guide on hosted
+repositories), and only then write an installer that pins that key's
 fingerprint.
 
 The one-line installer, `docs/install` (served at

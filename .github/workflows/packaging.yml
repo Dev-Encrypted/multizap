@@ -13,7 +13,7 @@ on:
         type: string
         default: ''
       publish:
-        description: Attach packages to the release (AUR, Homebrew and hosted repositories only where their variables and secrets exist, which MultiZap has not set up)
+        description: Attach packages to the release (AUR and Homebrew only where their variables and secrets exist, which MultiZap has not set up)
         type: boolean
         default: false
   workflow_call:
@@ -33,9 +33,9 @@ on:
         required: false
       HOMEBREW_TAP_SSH_KEY:
         required: false
-      # The signed apt, dnf and pacman repositories at pkgs.plenty.is: the
-      # repositories' OpenPGP key and the bucket's R2 credentials. Used only
-      # for a stable release while the variable PUBLISH_HOSTED is true.
+      # For hosted apt, dnf and pacman repositories: an OpenPGP key and the
+      # bucket's R2 credentials. native-packages.yaml has no such sections,
+      # so MultiZap uses none of these (PACKAGING.md, "Package repositories").
       NATIVE_PACKAGES_GPG_KEY:
         required: false
       NATIVE_PACKAGES_GPG_PASSPHRASE:
@@ -52,8 +52,8 @@ jobs:
   packaging:
     permissions:
       contents: write
-    # v0.16.1 and the step that publishes the hosted repositories (apt, dnf
-    # and pacman in native-packages.yaml) when PUBLISH_HOSTED is true.
+    # v0.16.1, which also has a step for hosted repositories (apt, dnf and
+    # pacman sections of native-packages.yaml, which MultiZap does not have).
     uses: crmne/native-packages/.github/workflows/package.yml@76cc4b13f7d7cb02bfe69d520b90623bfe9c1f51 # v0.16.1
     with:
       targets: linux-amd64,linux-arm64
