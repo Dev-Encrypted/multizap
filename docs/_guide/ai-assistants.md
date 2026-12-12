@@ -15,8 +15,8 @@ It is off until you turn it on, for each account separately.
 
 An assistant connected to MultiZap can:
 
-- list the accounts and chats you share with it, with unread counts and the
-  newest message;
+- list the accounts and chats you share with it, with unread counts and, while
+  reading is on, the newest message;
 - read a shared chat's messages, page by page, from MultiZap's local archive;
 - search the shared chats, ignoring case and accents;
 - see a chat's details: its name, members, description and unsent draft;
@@ -32,10 +32,32 @@ Reading through an assistant sends nothing to WhatsApp: no read receipts, no
 "typing…", no presence. Unread counts stay as they were, and MultiZap does not
 ask your phone for older history or download media for it. An assistant sees
 what MultiZap has already archived; for a photo, voice message or document it
-sees the kind, the caption and the file name, not the file. Names reach it as
-MultiZap shows them, so someone you have not saved appears as their phone
-number, as in the window; chats themselves reach it under an opaque reference,
-not their number.
+sees the kind, the caption and the file name, not the file. Very long text
+reaches it cut, ending with a note of how much was left out.
+
+## What it sees instead of phone numbers
+
+No phone number reaches an assistant, and neither does a WhatsApp id. Chats
+and messages reach it under opaque references that mean nothing outside
+MultiZap, and names are replaced where MultiZap would show a number:
+
+- Someone you have not saved appears as "Unnamed contact" and a short label,
+  such as "Unnamed contact q4tz7k". The label stays the same for that person in
+  that account, so the assistant can tell two of them apart without learning
+  who they are. The same goes for senders, quoted authors, group members and
+  mentions.
+- A group with no subject appears as "Group", never as the list of its members.
+- An account with no name of yours or its profile appears as "Account" and its
+  number here, such as "Account 1", never its phone number.
+- Searching the chat list by name does not find a chat by its phone number.
+
+Numbers that someone typed inside a message are part of the conversation, and
+MultiZap passes message text on as it is. If a chat has numbers you do not want
+an assistant to see, do not share that chat.
+
+A reply that quotes a message from a different chat, such as a private reply to
+a message in a group, carries the quote only if that other chat is shared too.
+Otherwise nothing of the quote reaches the assistant, not even who wrote it.
 
 ## Before you turn it on
 
@@ -65,7 +87,10 @@ without asking you.
    chat but locked ones. Locked chats are never shared, even when chosen.
 5. Turn off what the assistant should not do: **Read messages**, **Search
    messages** or **Write drafts**. Without reading, an assistant still sees the
-   chat list, but not messages, members or drafts.
+   chat list, but no messages, members, descriptions or drafts, and searching
+   stops too, because a search hands back messages. **Search messages** is
+   offered only while **Read messages** is on; its setting is kept for when you
+   turn reading back on.
 
 MultiZap has to be open for an assistant to reach it, and can be minimized or
 closed to the tray. While the app lock is on, assistants get nothing.
@@ -107,6 +132,36 @@ claude mcp add multizap --transport stdio --scope user --env MULTIZAP_MCP_TOKEN=
 `--scope user` keeps the token in your own Claude Code configuration. Do not
 add MultiZap to a project's `.mcp.json`, which may end up in a git repository.
 
+That command puts the token on a command line. It stays in your terminal's
+history, and while the command runs, other programs running as you may see it
+in the list of processes. To keep it out of both, do one of these:
+
+- Delete that line from your shell's history afterwards.
+- Start the command with a space, in a shell that skips such lines. Bash does
+  when `HISTCONTROL` includes `ignorespace`.
+- Better, skip the command line and write the token into the configuration
+  file yourself. Claude Code keeps user-scope servers in `.claude.json` in your
+  home folder (`~/.claude.json`, or `%USERPROFILE%\.claude.json` on Windows).
+  With Claude Code closed, add this under the top-level `mcpServers` object,
+  next to any servers already there:
+
+  ```json
+  "multizap": {
+    "type": "stdio",
+    "command": "/path/to/multizap",
+    "args": ["mcp"],
+    "env": {
+      "MULTIZAP_MCP_TOKEN": "mzp_..."
+    }
+  }
+  ```
+
+`claude mcp add-json` takes the same JSON as an argument, so it leaves the
+token in the history just as `claude mcp add` does.
+
+Either way, the token ends up as plain text in a file your client reads. Keep
+that file readable by you alone.
+
 ## Other clients
 
 Any MCP client that starts local servers over stdio works. Give it MultiZap's
@@ -121,6 +176,16 @@ message box with a notice naming the assistant, and undoing there (`Ctrl+Z`,
 Command+Z on macOS) brings back what was there. For any other chat it is kept as that chat's draft, as if you had
 typed it. MultiZap tells nobody that you are typing.
 
+When an assistant changes the text in a message box, an Enter or a click on
+Send made in the same moment, or before you could see the new text, sends
+nothing. That also holds for the message box in the pane beside. Press Send
+again once you have read the draft.
+
+Text an assistant wrote does not get an automatic link preview until you edit
+it or click in the message box, so a link in it is not fetched before you have
+seen it. MultiZap remembers where the text came from, also in a draft it has
+stored for a closed chat.
+
 An assistant never replaces a draft you started unless it asks to replace it,
 and its instructions tell it to show you the draft and ask you first. It
 cannot write a draft while you are recording a voice message, have
@@ -132,7 +197,25 @@ The page lists the latest 200 requests assistants made of the account on
 screen in the last 30 days: when, which client, which tool, which chat and how
 it went, with the number of messages or chats returned. It never records what was read, or the
 text searched for. The log is kept in the account's encrypted archive, and
-**Clear log** empties it.
+**Clear log** empties it. Entries older than 30 days are dropped whenever the
+log is read.
+
+## Unlinking an account
+
+When you unlink an account, what it shared is forgotten. **Allow AI
+assistants** goes back to off with no chats chosen, and the access log is
+deleted with the archive. If you link a number there again, it shares nothing
+until you turn it on again.
+
+The token belongs to the whole app, so it keeps working for your other
+accounts. It gives no access to the unlinked account, or to a number linked
+later, until you turn that account on.
+
+A request that was still waiting for the archive when you changed something is
+answered under what holds at that moment. If you lock MultiZap, turn reading
+off, take a chat off the list, lock the chat or unlink the account while a
+read or search is under way, the assistant gets an error, or a search leaves
+out what no longer applies.
 
 ## The token
 
@@ -159,12 +242,14 @@ The tools answer the assistant with a short code it can explain to you:
 | `locked` | MultiZap's app lock is on. |
 | `not_ready` | The account is still starting or linking. |
 | `account_required` | Several accounts share their chats and the assistant named none. |
-| `not_found` | The chat is not shared, or is locked. |
-| `capability_off` | You turned that capability off for the account. |
+| `account_not_found` | The account does not share its chats, or was unlinked while the request waited. |
+| `not_found` | The chat is not shared, is locked, or stopped being shared while the request waited. |
+| `capability_off` | You turned that capability off for the account. Searching also needs reading on. |
+| `invalid_params` | An argument is out of range, or the page the assistant asked to continue from no longer exists in that chat. |
 | `cannot_post` | Nobody can post in that chat from this account. |
 | `composer_busy` | You are recording, have attachments waiting, or are editing in that chat. |
 | `draft_exists` | The chat already has a draft. |
-| `timeout` | MultiZap did not answer within 30 seconds. |
+| `timeout` | MultiZap did not answer within 30 seconds, or a search ran too long and was stopped. Narrow it to a chat or a few days. |
 
 Claude Desktop writes what `multizap mcp` reports to
 `mcp-server-multizap.log` in its logs folder (`~/Library/Logs/Claude/` on

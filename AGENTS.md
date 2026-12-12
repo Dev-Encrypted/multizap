@@ -819,27 +819,59 @@ protocol. These notes are for coding agents and new contributors.
   without its macros, and holds no state: it reads `mcp.key` from the runtime
   folder and forwards each tool call over `src/mcp/channel.rs`, the app's
   private channel (`mcp.sock`, 0600 in a 0700 folder, on Linux and macOS; a
-  127.0.0.1 port on Windows). The app proves it knows the run's secret before
-  the relay presents `MULTIZAP_MCP_TOKEN`, which the app checks against
+  127.0.0.1 port on Windows). The relay opens each connection with a random
+  challenge, the app answers with an HMAC of it under the run's secret (in
+  `mcp.key` as `secret`, never sent over the channel), and only then does the
+  relay present `MULTIZAP_MCP_TOKEN`, which the app checks against
   `Settings::mcp_token_hash` and never stores. `src/mcp/protocol.rs` holds the
   channel's strict serde types (`deny_unknown_fields`, size limits). The
-  channel exists only while a token does; its threads queue calls for the
+  whole opening runs by one 5 s deadline and four lines of at most 4 KiB; the
+  four places in `CONNECTIONS` count openings and are taken before the thread
+  exists; a connection has `IN_FLIGHT` (8) requests until their replies are
+  written, with a bounded reply queue; the token check, a token change and
+  admission share one lock, so no client of an old token stays admitted. Logs
+  never name the client. The channel exists only while a token does; its threads queue calls for the
   interface thread, which the waker wakes, and `App::serve_mcp`
-  (`src/app/mcp.rs`) answers them from `background_frame`, so a hidden window
-  or a headless run answers too. The `App` decides everything: the app lock,
+  (`src/app/mcp.rs`) answers them from `background_frame`, at most
+  `CALLS_PER_FRAME` (4) a frame through `Channel::take_at_most`, so a hidden
+  window or a headless run answers too. A search stops inside SQLite (a
+  progress handler) when the app stops waiting or after `SEARCH_TIME` (10 s),
+  and every text field has a ceiling with a cut notice, so one message always
+  fits `REPLY_BUDGET`. The `App` decides everything: the app lock,
   the account's `McpAccess` (off by default; all chats or chosen ones; read,
   search, draft) and locked chats come first. What the window holds (chats,
   names, drafts) answers from the `Account`; messages and search go to the
-  account's worker as `Command::McpQuery`, which reads the archive only.
+  account's worker as `Command::McpQuery`, which reads the archive only (a
+  page comes from `Archive::shared_messages`, which returns nothing unless the
+  chat is filed and unlocked, decided inside the query). A call that waits for
+  the archive is checked again on delivery under what holds then: the app lock,
+  the account (shared, linked, same `Account::unlinks`), the capability and the
+  chat; a page that no longer holds ends at once, a search delivers only the
+  accounts and chats that still qualify, and `serve_mcp` runs after the
+  frame's events and actions. Confirmed unlinking resets the account's
+  `McpAccess` to its default (off, nothing chosen) and `Archive::clear` drops
+  `mcp_access`; the token is app-wide and does not reach a number linked
+  later until the person turns it on. Search counts only while reading is on
+  (`McpAccess::allows`), as it returns messages. A quote from another chat
+  travels only if that chat is shared and unlocked.
   Nothing on this path sends to WhatsApp, marks read, asks the phone for
   history, fetches group metadata or downloads, and
   `reading_sends_nothing_to_whatsapp_and_marks_nothing_read` and
   `no_tool_reaches_whatsapp` check every tool. `write_draft` fills the open
   chat's composer (with an undo notice) or the stored draft, never sends a
   typing notice, never replaces a draft unless asked to, and refuses while the
-  composer is recording, editing or holding attachments. Chats reach
-  assistants as opaque `c_` references (`policy::ChatRefs`, an HMAC under
-  `Settings::mcp_ref_key`), never as JIDs. Each call is logged in the archive's
+  composer is recording, editing or holding attachments. A send (Enter or
+  click) made in the same frame as an assistant's text, or before the person
+  saw it, sends nothing, in either pane, and assistant text starts no link
+  preview until the person edits or clicks the composer; that origin is kept
+  with the stored draft. No phone number or JID reaches assistants: chats and
+  messages are opaque `c_` and `m_` references (`policy::ChatRefs`, an HMAC
+  under `Settings::mcp_ref_key`), the `next_before` cursor holds the time and
+  the `m_` reference (the worker refuses one it cannot find), people with no
+  name are "Unnamed contact" plus a stable per-account label, a group with no
+  subject is "Group", an account with no name is "Account" and its local id,
+  and chat search by name does not match numbers. Numbers inside message text
+  are content and pass unchanged. Each call is logged in the archive's
   `mcp_access` table (`Command::McpLogAccess`): tool, chat, client, outcome and
   count, never content or the search text. Tool descriptions and errors are
   read by the model, so they stay English and untranslated. The demo

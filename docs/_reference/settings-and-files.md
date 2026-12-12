@@ -327,33 +327,62 @@ token and turn an account on.
   itself is shown once. **Make another** replaces it and **Revoke** removes it,
   and either disconnects every client. `mcp_ref_key`, made with the first
   token, is the random key behind the opaque references assistants see
-  instead of chat ids; revoking keeps it, so references stay the same.
+  instead of chat and message ids, and behind the labels of unnamed people;
+  revoking keeps it, so they stay the same.
 - **Allow AI assistants**, per account (`mcp` in that account's
   `settings.json`): off by default. With it on, the chats shared are either
   **All** (`all_chats`) or **Chosen**, the ones ticked in the list (`chats`),
-  which starts empty. Locked chats are never shared.
+  which starts empty. Locked chats are never shared. Unlinking the account
+  puts all of `mcp` back to these defaults: off, nothing chosen.
 - **Read messages**, **Search messages**, **Write drafts** (`read`, `search`,
-  `draft`): on by default once the account is allowed.
+  `draft`): on by default once the account is allowed. Search counts only
+  while reading is on, since it returns messages: the page offers its switch
+  only then, and `search` keeps its value for when reading returns.
 - **Connected**: which clients are connected and since when, and when a
   connection was last refused.
 - **Access log**: the account's latest 200 requests, with the time, client,
   tool, chat and result, never what was read or searched for. It lives in the
   account's encrypted `archive.db` and is kept for 30 days, at most 5,000
-  entries; **Clear log** empties it.
+  entries: older entries are dropped when one is added and whenever the log is
+  read. **Clear log** empties it, and unlinking the account deletes it with the
+  archive.
+
+What assistants see of people and messages is not what `archive.db` holds: no
+phone number or WhatsApp id reaches them. Chats and messages go out as opaque
+references (`c_` and `m_`, made with `mcp_ref_key`), someone with no name
+appears as "Unnamed contact" and a short label that stays the same for that
+account, a group with no subject as "Group", and an account with no name as
+"Account" and its number here. Numbers typed inside a message's text are
+content and pass as they are. A quote of a message from another chat travels
+only if that chat is shared too.
 
 While any token exists, MultiZap listens for `multizap mcp` only on this
 computer: a socket, `mcp.sock`, that only your user can open (mode `0600` in a
 `0700` folder) in its runtime folder on Linux and macOS, and a port on
 `127.0.0.1` on Windows. Each run writes a new secret, plus the port on
-Windows, to `mcp.key` in that folder, and proves it knows the secret before
-`multizap mcp` presents the token. The runtime folder is
+Windows, to `mcp.key` in that folder (`secret` and `port`). On every
+connection `multizap mcp` sends a fresh random challenge and MultiZap answers
+with an HMAC of it under the secret, which `multizap mcp` checks before it
+presents the token. The secret itself never travels over the connection, and an
+answer heard on one connection is worthless on the next, so a program that
+took over the port of an earlier run never sees your token. The runtime folder is
 `$XDG_RUNTIME_DIR/multizap` on Linux (`$XDG_RUNTIME_DIR/app/io.github.dev_encrypted.MultiZap`
 in the Flatpak), `$TMPDIR/io.github.dev-encrypted.multizap` on macOS and
 `%LOCALAPPDATA%\dev-encrypted\multizap\data.run` on Windows. Both files go
 when the token is revoked or MultiZap quits.
 
-The log records only that the channel opened or closed and which client
-connected or was refused, never a token, a chat or anything read.
+The channel is bounded. At most four clients may be connected or still
+opening at once, and a fifth is closed without an answer. Opening must finish
+within 5 seconds, with lines of at most 4 KiB, or the connection is dropped. A
+client may have eight requests waiting for answers, and MultiZap stops reading
+from it until one is written. A request may be up to 400 KiB, enough for the
+longest draft, and an answer up to 4 MiB; a longer answer goes as an error.
+Changing or revoking the token closes the connections made with the old one.
+
+The log records only that the channel opened or closed and that a client
+connected, disconnected or was refused (and why), never the client's name, a
+token, a chat or anything read. The client's name appears only on the
+Assistants page, under **Connected**, and in the access log.
 
 ## Updates
 

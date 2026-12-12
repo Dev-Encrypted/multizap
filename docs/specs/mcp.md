@@ -39,7 +39,9 @@ WhatsApp, e o envio continua sendo feito à mão.
    - liga por conta;
    - quais chats a IA vê em cada conta: todos, ou só uma lista escolhida;
    - quais capacidades em cada conta: ler mensagens, buscar, escrever
-     rascunhos;
+     rascunhos. Buscar só conta com a leitura ligada: a busca devolve mensagens
+     inteiras, então com a leitura desligada nenhuma ferramenta devolve texto
+     de mensagem;
    - token de acesso gerado no app, com botões para revogar e gerar outro;
    - estado da conexão (nenhum cliente, quem está conectado e desde quando,
      última conexão recusada);
@@ -56,8 +58,13 @@ WhatsApp, e o envio continua sendo feito à mão.
    `archive.db`, lê a chave do keyring ou guarda estado próprio.
 4. Nada de conteúdo de mensagem, número de telefone, id de chat, token ou
    texto buscado em log, nem em nível `debug`.
-5. Dependências só do crates.io, com versão fixada.
-6. Strings de interface com `gettext`. As descrições das ferramentas e as
+5. Nenhum número de telefone nem id com JID chega à IA, em nenhum campo: nem
+   nome de contato sem nome, nem título de grupo, remetente, autor de citação,
+   menção, nome da conta ou id de mensagem (ver 3.4). A exceção é o que alguém
+   escreveu no texto de uma mensagem, que é conteúdo da conversa e vai como
+   está.
+6. Dependências só do crates.io, com versão fixada.
+7. Strings de interface com `gettext`. As descrições das ferramentas e as
    mensagens de erro entregues à IA ficam em inglês e não são traduzidas: são
    lidas pelo modelo, não pela pessoa.
 
@@ -116,12 +123,20 @@ mesmo modelo de segurança do single instance:
 | Windows | TCP em `127.0.0.1`, porta efêmera | qualquer processo local chega à porta, mas nada passa sem o token |
 
 Em todos os sistemas o app escreve, a cada execução, um `mcp.key` no diretório
-de runtime, legível só pelo usuário e trocado de forma atômica: um segredo
-aleatório desta execução e, no Windows, a porta. Na conexão **o app fala
-primeiro** e apresenta esse segredo; o relay só manda o token depois de
-conferi-lo. Sem isso, um `mcp.key` deixado por um app que caiu apontaria para
-uma porta que outro programa poderia ocupar depois e receber o token do
-usuário.
+de runtime, legível só pelo usuário e trocado de forma atômica, com um segredo
+aleatório desta execução (32 bytes em hex) e, no Windows, a porta:
+`{"secret":"...","port":...}` (`port` só existe no Windows). Em cada conexão
+**o relay fala primeiro**, com um desafio: 32 bytes aleatórios em hex, novos a
+cada conexão. O app responde com o HMAC-SHA256 do desafio sob o segredo da
+execução, precedido de um rótulo de separação de domínio
+(`multizap mcp channel proof v1`), e o relay confere a resposta em tempo
+constante; só então manda o token. O segredo nunca passa pelo canal, e uma
+resposta ouvida numa conexão não vale em outra, porque o desafio é outro. Sem
+isso, um `mcp.key` deixado por um app que caiu apontaria para uma porta que
+outro programa poderia ocupar depois e receber o token do usuário, e uma prova
+fixa, igual em toda conexão, poderia ser ouvida uma vez e reapresentada. Um
+programa que não sabe o segredo não prova nada, e o relay encerra a conexão
+sem lhe mandar o token (a ferramenta responde `not_running`).
 
 O canal só existe enquanto houver token gerado e pelo menos uma conta com o MCP
 ligado. Desligar a última conta, revogar o token ou sair do app fecha o canal,
@@ -148,8 +163,11 @@ cliente MCP ──stdio──> multizap mcp ──canal privado──> app (thre
    Implementa o servidor MCP com `rmcp` sobre stdio, define as seis ferramentas
    com seus esquemas e traduz cada chamada em um pedido no canal privado. Lê o
    token da variável de ambiente `MULTIZAP_MCP_TOKEN` (nunca de argumento, que
-   aparece na lista de processos). Escreve só MCP no stdout; avisos vão ao
-   stderr, sem conteúdo nem token. Conecta ao app na primeira chamada de
+   aparece na lista de processos). Escreve só MCP no stdout; o que vai ao
+   stderr é texto fixo, que nunca cita o que o cliente mandou (um erro de
+   protocolo do cliente pode citar conteúdo, e isso fica de fora). Corta o
+   nome e a versão do cliente em 64 caracteres, sem controles, para o `hello`
+   caber no limite da abertura. Conecta ao app na primeira chamada de
    ferramenta, e de novo na seguinte se a conexão caiu; sem app, a ferramenta
    responde o erro `not_running` em vez de o servidor cair. Só uma build com a
    feature `demo` aceita `--runtime <pasta>`, para achar o app da demo, que
@@ -157,27 +175,61 @@ cliente MCP ──stdio──> multizap mcp ──canal privado──> app (thre
 2. **Canal do app** (`src/mcp/channel.rs`). Threads do processo (`mcp-accept`,
    que aceita, e um leitor e um escritor por conexão), abertas pelo `App`
    enquanto existe um token e fechadas quando ele é revogado ou o app termina.
-   Aceita até 4 conexões (a quinta é fechada sem resposta, e o relay responde
-   `refused`), exige o `hello` com o token em 2 s, limita cada pedido a 64 KiB,
-   encaminha
-   os pedidos à thread da interface por uma fila (como `control_commands`) e
-   acorda a janela, ou o laço sem janela, pelo `Waker`. Mantém o estado da
-   conexão (clientes conectados, desde quando, última recusa) num
-   `Arc<Mutex<..>>` que a página de Configurações lê. O prazo de 2 s vale só
-   para a abertura e é posto e tirado no próprio leitor da conexão: no Windows
-   um socket clonado guarda o prazo do original, e deixá-lo ali derrubava a
-   conexão em toda resposta que demorasse mais que isso.
-3. **`App`** (`src/app/mcp.rs`, submódulo como `src/app/calls.rs`). Drena a
-   fila em `background_frame`, ao lado de `handle_control_commands`, e é o
-   único ponto de decisão: confere trava do app, conta, capacidade e escopo do
+   Os limites, todos em `src/mcp/protocol.rs` ou `channel.rs`:
+   - `CONNECTIONS` = 4: conta as conexões admitidas **e** as negociações em
+     andamento. A vaga é reservada quando a conexão é aceita, antes de a
+     thread existir, e devolvida quando a abertura termina sem admissão, de
+     qualquer forma que termine; a quinta é fechada sem resposta (o relay lê
+     isso como `Closed` e responde `refused`). Assim um programa que abre
+     conexões e nunca termina de se apresentar não acumula threads nem vagas.
+   - `OPENING_TIME` = 5 s, prazo **absoluto** para a negociação inteira, nos
+     dois lados, do aceite até o `welcome`: cada leitura e cada escrita espera
+     só o que sobra dele, então um programa que manda um byte por vez não o
+     estica. Cada linha da abertura tem limite próprio, `OPENING_LIMIT` = 4 KiB.
+     O prazo é posto e tirado no próprio leitor da conexão: no Windows um
+     socket clonado guarda o prazo do original, e deixá-lo ali derrubava a
+     conexão em toda resposta que demorasse mais que isso.
+   - `IN_FLIGHT` = 8 pedidos por conexão, contados **até a resposta ser
+     escrita** na conexão, não até o app responder; com 8, o app para de ler
+     aquela conexão. A fila de respostas de cada conexão é limitada a esse
+     mesmo número, então um cliente que não lê não faz o app acumular
+     respostas; uma resposta que o app não consegue escrever em 10 s fecha a
+     conexão.
+   - `REQUEST_LIMIT` = `DRAFT_MAX * 6 + 16 KiB` (409 600 bytes) por pedido:
+     cabe o rascunho mais longo (65 536 caracteres) com cada caractere
+     escapado em seis bytes (`\uXXXX`). O relay recusa um pedido maior antes
+     de escrevê-lo, com `invalid_params`, e a conexão continua. Uma linha
+     maior que o limite chegando ao app fecha a conexão.
+   - `REPLY_LIMIT` = 4 MiB por resposta: uma resposta maior que isso vai como
+     erro `internal`, para a conexão sobreviver a ela.
+
+   Encaminha os pedidos à thread da interface por uma fila (como
+   `control_commands`) e acorda a janela, ou o laço sem janela, pelo `Waker`.
+   Mantém num único `Mutex` o verificador do token, as conexões, as
+   negociações em andamento, a fila de pedidos e a última recusa, que a página
+   de Configurações lê (3.3 diz por que um só). Uma conexão que fecha leva
+   embora os pedidos que deixou na fila, e nenhum pedido de uma conexão
+   fechada chega à interface.
+3. **`App`** (`src/app/mcp.rs`, submódulo como `src/app/calls.rs`). Atende a
+   fila em `background_frame`, no máximo quatro chamadas por quadro
+   (`CALLS_PER_FRAME`, tiradas com `Channel::take_at_most`; o canal guarda o
+   resto em ordem e acorda a janela para elas), e é o único ponto de decisão: confere trava do app, conta, capacidade e escopo do
    chat com as configurações vivas (fonte de verdade única), responde direto o
    que já está em memória (contas, lista de chats, dados do chat, rascunhos),
-   escreve rascunhos e manda ao worker só o que precisa do arquivo.
+   escreve rascunhos e manda ao worker só o que precisa do arquivo. Uma
+   resposta que espera o arquivo é verificada de novo na entrega (3.5), e o
+   atendimento roda depois dos eventos e das ações do quadro, para valer o que
+   o quadro acabou de mudar (um chat trancado, a trava do app, uma conta
+   desvinculada).
 4. **Worker** (`src/backend/worker/mcp.rs`). Novo
    `Command::McpQuery { query, reply }`, com um `tokio::sync::oneshot::Sender`
    de resposta, como `SendTurn` e `GroupRecipients` já levam canais. Responde
    páginas e buscas lendo só o arquivo, com o mesmo `polish` que a interface
-   recebe. Não chama o `Client`, não enfileira `FetchOlder`, não assina
+   recebe. A página sai de `Archive::shared_messages`, a consulta da janela com
+   uma condição a mais dentro dela: o chat precisa estar registrado no arquivo
+   e destrancado, ou nada volta, mesmo que um trancamento chegue do telefone
+   entre a autorização do app e a leitura. A busca já recebe só os chats em
+   escopo e exclui os trancados na própria consulta. Não chama o `Client`, não enfileira `FetchOlder`, não assina
    presença, não pede metadados de grupo, não baixa nada.
 5. **Registro de acessos** (`src/archive/mcp_access.rs`). Tabela no arquivo
    cifrado de cada conta. O `App` grava por `Command::McpLogAccess`.
@@ -194,22 +246,38 @@ de uma versão anterior à do binário que o cliente lançou.
 
 Os tipos ficam em `src/mcp/protocol.rs`, todos com `deny_unknown_fields`.
 
-Abertura. O app fala primeiro (`ServerHello`), com o segredo da execução lido
-de `mcp.key` (3.1); o relay fecha a conexão sem mandar nada se o segredo não
-confere:
+Abertura, quatro linhas, tudo em até `OPENING_TIME` (5 s, prazo único para a
+negociação inteira nos dois lados) e cada linha com no máximo `OPENING_LIMIT`
+(4 KiB). O relay fala primeiro, com o desafio (`Challenge`): 32 bytes
+aleatórios em hex, novos a cada conexão.
 
 ```json
-{"protocol":1,"proof":"<segredo desta execução>"}
+{"protocol":1,"nonce":"<64 caracteres hex>"}
 ```
 
-Depois o relay se apresenta (`ClientHello`), em até 2 s:
+O app responde (`ServerHello`) com `proof`, o HMAC-SHA256 do desafio sob o
+segredo da execução (o de `mcp.key`, 3.1), com o rótulo de separação de domínio
+na frente, em hex. O app recusa um desafio que não tenha exatamente 32 bytes em
+hex antes de decodificá-lo:
+
+```json
+{"protocol":1,"proof":"<64 caracteres hex>"}
+```
+
+O relay confere a prova em tempo constante e, se não confere, fecha a conexão
+sem mandar o token. Só depois se apresenta (`ClientHello`):
 
 ```json
 {"protocol":1,"token":"mzp_...","client":{"name":"Claude Desktop","version":"1.2.3"}}
 ```
 
 O nome do cliente vem do `clientInfo` do `initialize` do MCP, cortado em 64
-caracteres e sem caracteres de controle. Respostas do app (`Admission`):
+caracteres e sem caracteres de controle, tanto o nome quanto a versão. O app
+decide a admissão com o verificador do token, as contas ligadas e a versão do
+protocolo, tudo sob o mesmo `Mutex` que uma troca ou revogação do token usa
+para fechar as conexões antigas: um cliente que apresentou o token antigo ou
+foi fechado com a troca, ou é recusado, e nenhum fica aberto depois dela.
+Respostas do app (`Admission`):
 
 ```json
 {"welcome":{"protocol":1,"app_version":"0.23.0"}}
@@ -231,9 +299,17 @@ argumentos, vai como `"call":"list_accounts"`) e respostas (`Reply`):
 ```
 
 `id` é escolhido pelo relay; o app pode responder fora de ordem e aceita até 8
-pedidos em andamento por conexão. Uma resposta tem no máximo 4 MiB; o app monta
-páginas e resultados de busca de forma a não passar de 2 MiB (ver 4.4). O relay
-espera até 30 s por uma resposta antes de devolver `timeout`.
+pedidos em andamento por conexão (`IN_FLIGHT`, contados até a resposta ser
+escrita na conexão). Uma resposta tem no máximo 4 MiB (`REPLY_LIMIT`; uma maior
+vai como erro `internal`, com a mensagem de pedir menos mensagens ou
+resultados); o app monta páginas e resultados de busca de forma a não passar de
+2 MiB (ver 4.4). Um pedido tem no máximo `REQUEST_LIMIT` (409 600 bytes), e o
+relay recusa um maior antes de escrevê-lo, com `invalid_params`. O relay
+espera até 30 s por uma resposta antes de devolver `timeout`, e esses 30 s
+contam desde antes de o pedido ser escrito: um app que parou de ler atrasa a
+escrita tanto quanto a resposta. Um pedido que não consegue ser escrito dentro
+do prazo também dá `timeout`; uma escrita que falha no meio fecha a conexão, e
+a chamada seguinte abre outra.
 
 ### 3.4 Identificadores expostos à IA
 
@@ -244,16 +320,42 @@ espera até 30 s por uma resposta antes de devolver `timeout`.
   estável entre sessões e não revela o número de telefone que o JID carrega. O
   `App` resolve a referência percorrendo os chats da conta. Revogar o token não
   muda as referências.
-- **Mensagem**: o id do WhatsApp, que já é opaco.
-- **Cursor de página**: o par (instante, id) da mensagem mais antiga da página,
-  codificado em base64url. O app valida o cursor recebido como qualquer outra
-  entrada.
+- **Mensagem**: uma referência opaca `m_` mais 26 caracteres base32, também um
+  HMAC-SHA256 sob a chave das referências, da conta, do chat e do id da
+  mensagem, com um rótulo próprio que a separa das outras. Não se usa o id do
+  WhatsApp porque o app monta ids que carregam um JID (o aviso de mensagens
+  temporárias sem id de notificação leva o JID de quem mudou o tempo). É
+  estável entre sessões, como a do chat. Vale também no `id` de uma citação.
+- **Cursor de página**: o par (instante, referência `m_` da mensagem) mais
+  antiga da página, codificado em base64url. O app valida o cursor recebido
+  como qualquer outra entrada, e o worker procura a mensagem entre as daquele
+  instante no chat: um cursor que não acha mais a mensagem é recusado com
+  `invalid_params`, nunca lido como outro ponto da conversa.
+- **Pessoa sem nome**: um rótulo curto estável, 6 caracteres base32 de um
+  HMAC sob a mesma chave, da conta e do id da pessoa. Dois contatos sem nome
+  se distinguem sem que a IA saiba quem são.
 
-Nomes chegam à IA como o app os mostra. Para um contato sem nome salvo, o app
-mostra o número, e a IA também o verá; isso está na documentação. Menções no
-texto (`@<número>` no protocolo) chegam como `@Nome`, como na tela. Membros de
-grupo aparecem só por nome. Cartões de contato aparecem só pelo nome, sem o
-número do cartão.
+Nenhum número de telefone nem id com JID chega à IA. Nomes chegam como o app
+os mostra, com estas regras onde o app mostraria um número:
+
+- Contato sem nome salvo (o app mostraria o número, mascarado ou não, ou
+  "Unknown"): "Unnamed contact" seguido do rótulo, por exemplo "Unnamed
+  contact q4tz7k". Vale para o título de um chat direto, remetente, autor de
+  citação, membro de grupo e menção.
+- Grupo sem assunto: "Group", nunca a lista de participantes que a lista de
+  chats mostraria, mesmo com a leitura desligada.
+- A conta sem apelido nem nome de perfil: "Account" e o id local dela, como
+  "Account 1". O número da conta nunca vai.
+- Menções no texto (`@<número>` no protocolo) chegam como `@Nome`, ou como
+  `@Unnamed contact <rótulo>` se a pessoa não tem nome, e o mesmo vale para a
+  prévia da última mensagem e da citação. Cartões de contato aparecem só pelo
+  nome do cartão, sem o número.
+- A busca de chats por nome (`list_chats` com `query`) compara com o título
+  que a IA vê: um número de telefone não acha chat nenhum.
+
+Números que uma pessoa escreveu no texto de uma mensagem são conteúdo da
+conversa e vão como estão; o MultiZap não reescreve texto de mensagem. O guia
+diz isso.
 
 ### 3.5 Escopo, trava e estados que bloqueiam
 
@@ -275,7 +377,42 @@ A ordem das verificações em todo pedido é:
    páginas da interface), leitura e busca respondem `not_ready`.
 
 O worker repete a exclusão de chats trancados na consulta ao arquivo, como
-defesa em profundidade.
+defesa em profundidade: a página só volta de um chat registrado e destrancado
+(`Archive::shared_messages`), e a busca recebe só os chats em escopo.
+
+**Verificação na entrega.** `read_messages` e `search_messages` esperam o
+arquivo, e o que valia ao chegar o pedido pode não valer quando a resposta
+ficar pronta. Cada pedido guarda a contagem de desvínculos da conta
+(`Account::unlinks`) e, na entrega, o `App` confere de novo, com as
+configurações vivas:
+
+- a trava do app (`locked`);
+- a conta: ainda existe, ainda com o MCP ligado e sob o mesmo vínculo (outra
+  contagem de desvínculos é `account_not_found`), e ainda vinculada;
+- a capacidade (`capability_off`, a busca contando só com a leitura);
+- o chat: ainda registrado, escolhido e destrancado (`not_found`).
+
+Uma página que deixou de valer termina na hora, sem esperar o arquivo. A busca
+entrega só as contas que ainda permitem e só os chats ainda compartilhados;
+uma conta que deixou de valer entra na resposta como falha daquela conta, e as
+outras seguem. Sem isso, travar o app, desligar a leitura, tirar o chat da
+escolha, trancá-lo ou desvincular a conta enquanto o pedido esperava não
+seguraria a resposta. O atendimento roda depois dos eventos e das ações do
+quadro (3.2), para que um trancamento já recebido valha antes da resposta.
+
+**Desvínculo.** Quando o desvínculo de uma conta é confirmado, o acesso dela
+volta ao padrão (`McpAccess::default()`: desligado, nenhum chat escolhido, as
+capacidades no padrão) e o registro de acessos é apagado com o arquivo
+(`Archive::clear`). O que a pessoa compartilhava valia para aquele vínculo: um
+número vinculado depois no mesmo lugar começa sem nada compartilhado e só
+passa a ser visto quando a pessoa ligar de novo. O token é do app inteiro e
+continua valendo para as outras contas, mas não dá acesso à conta desvinculada
+nem ao número vinculado depois, enquanto a pessoa não ligar.
+
+**Citação de outro chat.** Uma resposta privada a uma mensagem de grupo cita
+uma mensagem de outro chat. A citação só acompanha a mensagem se esse chat
+também está compartilhado e destrancado; senão nada dela sai, nem de quem era.
+Uma citação do próprio chat vai sempre.
 
 Chats arquivados entram, com o campo `archived`. Canais (newsletters) entram
 como leitura; rascunho neles responde `cannot_post` quando não somos
@@ -286,7 +423,7 @@ administradores.
 Todas recebem `account` opcional: pode ser omitido quando só uma conta tem o
 MCP ligado; com mais de uma, as ferramentas por conta respondem
 `account_required`, e `search_messages` busca em todas as contas com a busca
-ligada. Toda ferramenta devolve `structuredContent` com `outputSchema` e o mesmo
+ligada e a leitura ligada. Toda ferramenta devolve `structuredContent` com `outputSchema` e o mesmo
 JSON como texto, para clientes que não leem saída estruturada. Erros voltam como
 resultado de ferramenta com `isError: true` e um `code`, para que o modelo os
 leia, nunca como erro de JSON-RPC (esses ficam para falhas do próprio
@@ -319,7 +456,11 @@ Contas com o MCP ligado. Sem argumentos.
 }
 ```
 
-`name` é o `display_label` (apelido local ou nome do perfil). `status` vem do
+`name` é o apelido local, ou o nome do perfil, ou "Account" e o id local da
+conta (por exemplo "Account 1"); nunca o número, e um nome que é só um número
+conta como sem nome. `capabilities.search` é falso quando a leitura está
+desligada, mesmo com a busca marcada: a escolha fica guardada para quando a
+leitura voltar. `status` vem do
 `LinkStatus`: `connected`; `connecting` (também `Starting`); `disconnected`
 (também `Failed`); `unlinked` ou `logged_out`. A leitura funciona com a conta
 desconectada, porque vem do arquivo; uma conta ainda sem arquivo aberto responde
@@ -332,7 +473,7 @@ Entrada:
 | Campo | Tipo | Padrão | Notas |
 |---|---|---|---|
 | `account` | string | | ver acima |
-| `query` | string | | filtra pelo nome, com a mesma regra de comparação do filtro da lista de chats |
+| `query` | string | | filtra pelo nome que a IA vê (3.4), com a mesma regra de comparação do filtro da lista de chats; um número de telefone não acha chat |
 | `unread_only` | bool | `false` | |
 | `include_archived` | bool | `true` | |
 | `offset` | inteiro | `0` | |
@@ -346,7 +487,7 @@ quando há mais:
 {
   "chats": [
     {
-      "chat": "c_k3j5q8w2m4n6p7r9t1v3",
+      "chat": "c_k3j5qew2m4n6p7rftgv3",
       "name": "Família",
       "kind": "group",
       "unread": 3,
@@ -373,7 +514,7 @@ Entrada: `account`, `chat` (obrigatório). Saída:
 
 ```json
 {
-  "chat": "c_k3j5q8w2m4n6p7r9t1v3",
+  "chat": "c_k3j5qew2m4n6p7rftgv3",
   "name": "Família",
   "kind": "group",
   "unread": 3,
@@ -412,13 +553,13 @@ desempate de ordem que a interface usa (`history_order`):
 {
   "messages": [
     {
-      "id": "3EB0C431D2A1F0",
+      "id": "m_k3j5qew2m4n6p7rftgv3x5z7b2",
       "from_me": false,
       "sender": {"name": "Ana", "me": false},
       "at": "2026-12-12T14:02:11-03:00",
       "kind": "text",
       "text": "Chego às 8",
-      "quoted": {"id": "3EB0AA", "sender": "Você", "summary": "Que horas você chega?"},
+      "quoted": {"id": "m_d4f6hej2k4m6nep2q4s6uew2y4", "sender": "Você", "summary": "Que horas você chega?"},
       "reactions": [{"emoji": "<emoji da reação>", "count": 2}],
       "edited": false,
       "forwarded": false
@@ -439,16 +580,36 @@ coordenadas. Mensagens próprias trazem `status` (`pending`, `sent`,
 nada mais antigo. A página para antes de passar de 2 MiB e devolve o cursor do
 ponto em que parou, mesmo abaixo de `limit`.
 
+Cada campo de texto tem um teto, para que uma mensagem sempre caiba sozinha no
+orçamento e uma página nunca volte vazia com o mesmo cursor enquanto o chat
+tiver mensagens: 65 536 caracteres para texto, legenda, cartão de contato,
+pergunta de enquete e resumo da citação (o limite do próprio WhatsApp); 1 024
+para nome de arquivo, lugar e opção de enquete; 256 para nomes de pessoa e de
+chat; até 64 opções de enquete e 64 reações diferentes. O que passa do teto é
+cortado e termina com `[cut by MultiZap: N more characters]` (ou `N more
+options` na pergunta), para a IA saber que viu só uma parte.
+
+O `id` da mensagem e o `id` da citação são referências opacas `m_` (3.4), não
+ids do WhatsApp, e `next_before` carrega o instante e a referência da mensagem
+em que a página parou. Se essa mensagem já não está no chat, `before` é
+recusado com `invalid_params`. Uma citação de outro chat só aparece se esse
+chat também está compartilhado e destrancado (3.5). Nomes de remetente, de
+autor da citação e de menção seguem as regras de 3.4: quem não tem nome é
+"Unnamed contact" e um rótulo, nunca o número. Números escritos no texto de
+uma mensagem ficam como estão.
+
 `emoji` traz a reação como ela chegou: é conteúdo da conversa, repassado sem
 mudança, não texto escrito pelo MultiZap.
 
 ### 4.5 `search_messages`
 
-Exige a capacidade de busca. Entrada:
+Exige a capacidade de busca, que só vale com a leitura ligada (a busca devolve
+mensagens inteiras): com a leitura desligada responde `capability_off`.
+Entrada:
 
 | Campo | Tipo | Padrão | Notas |
 |---|---|---|---|
-| `account` | string | | omitido com várias contas: busca em todas as que têm a busca ligada |
+| `account` | string | | omitido com várias contas: busca em todas as que têm a busca e a leitura ligadas |
 | `query` | string | | obrigatório, 2 a 200 caracteres |
 | `chat` | string | | restringe a um chat |
 | `from` | data `AAAA-MM-DD` | | início do dia local, como o filtro de datas da busca do chat |
@@ -460,6 +621,14 @@ Saída: resultados do mais novo para o mais antigo, cada um com `account`,
 havia mais resultados. A consulta ao arquivo já recebe o conjunto de chats em
 escopo (lista escolhida, ou todos menos os trancados): filtrar depois de um
 `LIMIT` devolveria resultados de menos.
+
+A busca roda no worker da conta, que atende os comandos e eventos dela ao
+mesmo tempo, então tem prazo: para dentro do SQLite (o progress handler do
+rusqlite confere o prazo a cada 1 000 passos) quando o app deixa de esperar
+(`ARCHIVE_WAIT`, 25 s) ou depois de 10 s (`SEARCH_TIME`), o que vier antes, e
+responde `timeout` pedindo uma busca mais estreita. Parar uma leitura não
+desfaz nada nem fecha a conexão. Os mesmos tetos de campo da página valem para
+cada resultado.
 
 ### 4.6 `write_draft`
 
@@ -494,7 +663,9 @@ por chat:
    lista já mostra a prévia do rascunho como hoje (`draft_preview`).
 6. Em todos os casos o rascunho é guardado no arquivo por `Command::SaveDraft`,
    como um rascunho digitado, e sobrevive a reiniciar o app. Diferente do texto
-   pré-preenchido por um link, ele conta como rascunho da pessoa.
+   pré-preenchido por um link, ele conta como rascunho da pessoa, mas leva a
+   marca de que um assistente o escreveu, e essa marca fica guardada no arquivo
+   junto do rascunho (ver 10).
 7. Menções vão como texto simples; as menções guardadas do rascunho anterior
    (`draft_mentions`) são limpas. A pessoa marca alguém pelo compositor se
    quiser.
@@ -502,6 +673,17 @@ por chat:
 9. Fora de um compositor numa janela aberta não há desfazer: com
    `replace: true`, um rascunho guardado de um chat fechado é substituído. A
    documentação recomenda que o cliente pergunte antes.
+10. Texto escrito por um assistente não dispara a prévia automática de link
+    (a busca de metadados do link, que é uma requisição de rede feita pelo
+    MultiZap) até a pessoa editar o texto ou clicar no compositor. A marca de
+    origem do item 6 vale para o compositor e para o rascunho guardado, então
+    reabrir o chat ou reiniciar o app não a perde: um link escrito por uma
+    mensagem maliciosa não faz o app ir buscá-lo sem a pessoa tocar no texto.
+11. Quando um assistente troca o texto de um compositor, um Enter ou um
+    clique em enviar produzido no mesmo quadro, ou antes de a pessoa ver o
+    texto novo, não envia nada. Vale também para o compositor do painel ao
+    lado. Sem isso, um Enter já digitado ou um clique já em curso mandaria um
+    texto que a pessoa nunca leu.
 
 Saída:
 
@@ -519,14 +701,14 @@ Saída:
 | `locked` | trava do app ativa |
 | `not_ready` | conta ainda iniciando ou vinculando, ou privacidade ainda não confirmada |
 | `account_required` | várias contas ligadas e `account` omitido |
-| `account_not_found` | conta inexistente ou com MCP desligado |
-| `capability_off` | capacidade desligada nesta conta |
-| `not_found` | chat inexistente, fora do escopo ou trancado |
+| `account_not_found` | conta inexistente, com MCP desligado, ou desvinculada enquanto o pedido esperava |
+| `capability_off` | capacidade desligada nesta conta (a busca também com a leitura desligada) |
+| `not_found` | chat inexistente, fora do escopo, trancado ou que deixou de ser compartilhado enquanto o pedido esperava |
 | `cannot_post` | rascunho num chat onde não podemos postar |
 | `composer_busy` | ver 4.6 |
 | `draft_exists` | ver 4.6 |
-| `invalid_params` | argumento fora dos limites ou cursor inválido |
-| `timeout` | o app não respondeu em 30 s |
+| `invalid_params` | argumento fora dos limites, cursor inválido, ou cursor cuja mensagem o chat já não tem |
+| `timeout` | o app não respondeu em 30 s, ou a busca passou do seu prazo e foi parada |
 | `internal` | o app não conseguiu ler o arquivo da conta |
 
 ## 5. Configurações
@@ -550,10 +732,15 @@ pub struct McpAccess {
     pub all_chats: bool,      // padrão false: só a lista escolhida
     pub chats: Vec<ChatId>,   // a lista escolhida, ids canônicos
     pub read: bool,           // padrão true
-    pub search: bool,         // padrão true
+    pub search: bool,         // padrão true; só conta com `read`
     pub draft: bool,          // padrão true
 }
 ```
+
+`McpAccess::allows(Capability::Search)` é `read && search`. A escolha de
+`search` fica guardada quando a leitura é desligada, para valer de novo quando
+ela voltar, e `capabilities()` (o que `list_accounts` informa) já reflete isso.
+O desvínculo confirmado da conta devolve a estrutura inteira ao padrão (3.5).
 
 A lista de chats fica no arquivo de configurações da conta, ao lado de
 `last_chat`, que já guarda um id de chat ali. Remover a conta apaga a pasta e,
@@ -583,7 +770,8 @@ subpágina tem:
    <hora> (um por conexão); e, se houver, Última conexão recusada às <hora>.
 4. **Esta conta** (a conta na tela, como as outras configurações por conta):
    Permitir assistentes de IA nesta conta; as caixas Ler mensagens, Buscar no
-   arquivo e Escrever rascunhos; Todos os chats ou Só os chats escolhidos, com
+   arquivo (o interruptor só aparece com Ler mensagens ligado) e Escrever
+   rascunhos; Todos os chats ou Só os chats escolhidos, com
    a lista para marcar (o mesmo padrão de escolha com caixas e chips do Novo
    grupo). Chats trancados não aparecem na lista.
 5. **Registro de acessos** desta conta: os 200 mais recentes (hora, cliente,
@@ -607,8 +795,12 @@ CREATE TABLE IF NOT EXISTS mcp_access (
 Sem colunas de conteúdo, de texto buscado ou de texto de rascunho. Uma busca
 em várias contas grava uma linha em cada conta pesquisada; `list_accounts`
 grava uma linha em cada conta que listou. Guarda 30 dias e no máximo 5 000
-linhas por conta, podado ao gravar. Fica no arquivo cifrado porque nomeia chats;
-some com a conta. A página mostra o nome atual do chat a partir do id.
+linhas por conta, podado ao gravar, e ler o registro solta antes as entradas
+de mais de 30 dias, então o prazo vale mesmo para uma conta que não grava
+nada novo. Fica no arquivo cifrado porque nomeia chats; some com a conta, e
+`Archive::clear` o apaga no desvínculo, de modo que o número vinculado depois
+não vê o registro do anterior. A página mostra o nome atual do chat a partir
+do id.
 
 Pedidos recusados antes de chegar a uma conta (token errado, trava do app) não
 vão a esta tabela: a recusa de token aparece no estado da conexão, e a trava
@@ -629,26 +821,56 @@ não deixa ninguém ver a página.
    está fora do controle do MultiZap; as mitigações são o escopo por chat, a
    descrição das ferramentas que marca o texto como dado, e o aviso no guia
    para não combinar este servidor com ferramentas que publicam ou enviam sem
-   confirmação.
+   confirmação. O próprio rascunho também é um canal: por isso um Enter ou
+   clique de enviar que já estava em curso quando o texto mudou não envia o
+   texto novo, e um link escrito por um assistente não gera prévia (uma
+   requisição de rede do MultiZap) até a pessoa tocar no texto (4.6, itens 10
+   e 11).
 3. **Token**: só o hash fica guardado; o token não vai a log, a stdout, a
    argumento de linha de comando nem ao registro de acessos. O guia manda
    configurar o Claude Code em escopo de usuário, nunca num `.mcp.json` de
-   projeto que vá para o git.
+   projeto que vá para o git. O relay lê o token da variável de ambiente, mas o
+   comando `claude mcp add ... --env MULTIZAP_MCP_TOKEN=mzp_...` que a página
+   oferece para copiar leva o token na linha de comando de quem o roda: fica no
+   histórico do terminal e pode aparecer na lista de processos enquanto o
+   comando executa (o MultiZap não controla isso, pois o argumento é do
+   `claude`, não do `multizap`). O guia avisa e mostra como evitar: apagar a
+   linha do histórico, prefixar o comando com um espaço onde o shell o ignora
+   (bash com `HISTCONTROL=ignorespace`), ou, melhor, pôr o token direto no
+   arquivo de configuração do cliente, que guarda o token em texto que o
+   cliente lê e por isso deve ficar legível só para o usuário.
 4. **Canal**: socket `0600` em diretório `0700` no Unix; no Windows, só
-   `127.0.0.1`, nunca `0.0.0.0`. O app se prova primeiro com o segredo da
-   execução de `mcp.key` (arquivo do perfil do usuário, escrito por troca
-   atômica), então o token nunca vai a um programa que ocupou uma porta antiga.
-   Limites de tamanho, prazos e número de conexões contra um cliente travado ou
-   abusivo.
+   `127.0.0.1`, nunca `0.0.0.0`. O relay manda um desafio aleatório em cada
+   conexão e o app responde com o HMAC dele sob o segredo da execução de
+   `mcp.key` (arquivo do perfil do usuário, escrito por troca atômica), então o
+   token nunca vai a um programa que ocupou uma porta antiga, e uma resposta
+   ouvida numa conexão não serve em outra. O segredo nunca passa pelo canal.
+   Limites contra um cliente travado ou abusivo: a abertura tem prazo absoluto
+   de 5 s e linhas de até 4 KiB, no máximo 4 conexões contando as negociações em
+   andamento (a vaga é reservada antes da thread), 8 pedidos por conexão
+   contados até a resposta ser escrita, fila de respostas limitada, pedido de
+   até 409 600 bytes e resposta de até 4 MiB (3.2). Trocar ou revogar o token
+   fecha as conexões abertas com o antigo sob o mesmo `Mutex` que decide a
+   admissão, então nenhuma fica aberta depois.
 5. **Mesma pessoa, outros programas**: qualquer programa do mesmo usuário
    consegue ler a configuração do cliente MCP e achar o token, como consegue
    ler muita coisa do perfil. O token separa clientes autorizados do resto e dá
    revogação; não protege contra malware rodando como o próprio usuário, e o
    guia não promete isso.
-6. **Trava do app e chats trancados**: ver 3.5.
-7. **Logs**: o app registra em `info` só eventos sem dado pessoal (canal aberto
-   ou fechado, conexão aceita com o nome do cliente, conexão recusada, número
-   de pedidos). Nunca conteúdo, id de chat, número, token ou texto buscado.
+6. **Trava do app e chats trancados**: ver 3.5, que também diz como a resposta
+   é verificada de novo na entrega e o que o desvínculo esquece.
+   **Números de telefone**: nenhum chega à IA (3.4); só os que alguém escreveu
+   no texto de uma mensagem, que são conteúdo.
+7. **Logs**: o app registra em `info` só eventos sem dado pessoal: canal
+   aberto ou fechado, "assistant connected", "assistant disconnected", conexão
+   recusada com o motivo (`Token`, `Disabled` ou `Protocol`), conexão
+   encerrada por mandar algo que não é um pedido, e conexão recusada
+   por falta de vaga; em `warn`, uma resposta acima do limite do canal (só o
+   tamanho em bytes) e uma thread de conexão que não pôde iniciar. O nome do
+   cliente não aparece em log nenhum, porque é o cliente que o escolhe e o
+   arquivo de log vai junto com relatos de bug: ele fica só na página de
+   Configurações (Conectado) e no registro de acessos. Nunca conteúdo, id de
+   chat, número, token ou texto buscado. O stderr do relay é texto fixo.
 8. **Isolamento**: JSON-RPC e o SDK rodam no processo do relay. O app só
    desserializa tipos `serde` estritos (`deny_unknown_fields`) do protocolo
    privado, com tamanho limitado.
@@ -672,9 +894,10 @@ não deixa ninguém ver a página.
 3. Página nova no guia, `docs/_guide/ai-assistants.md`, em inglês, sem
    travessão: o que faz e o que não faz; como ligar; configuração no Claude
    Desktop (`claude_desktop_config.json` com `command`, `args: ["mcp"]` e `env`
-   com o token), no Claude Code (`claude mcp add --scope user` com `--env`) e em
-   outros clientes stdio; aviso de privacidade e de risco; o que aparece no
-   registro.
+   com o token), no Claude Code (`claude mcp add --scope user` com `--env`, com
+   o aviso de que o token fica no histórico do terminal e como evitar, 7.3) e
+   em outros clientes stdio; aviso de privacidade e de risco; o que aparece no
+   registro; o que a IA vê no lugar de números de telefone (3.4).
 4. `docs/_reference/settings-and-files.md`: as configurações novas, `mcp.sock`
    e `mcp.key`, e o registro no arquivo.
 5. `docs/_reference/how-it-links.md`, "What stays local": com o MCP ligado, o
@@ -706,20 +929,52 @@ Unidade e integração, em `cargo test`:
    download).
 3. Política: trava do app, conta desligada invisível, capacidade desligada,
    escopo escolhido, chat trancado excluído mesmo na lista, `not_ready`
-   enquanto a privacidade não é confirmada.
+   enquanto a privacidade não é confirmada, e a busca sem a leitura ligada
+   (`capability_off`, sem devolver mensagem, `list_accounts` com a busca
+   desligada).
+   Verificação na entrega: uma página que espera o arquivo e perde, no meio
+   tempo, a trava, a leitura, o chat na escolha, o chat para um trancamento ou
+   o vínculo da conta termina na hora e não entrega nada; uma busca entrega só
+   as contas que ainda permitem e os chats ainda compartilhados.
+   Desvínculo: o acesso da conta volta ao padrão e o registro some, e um
+   pedido que esperava durante o desvínculo não chega à conta seguinte.
+   Citação de outro chat: sai só se esse chat está compartilhado e destrancado.
 4. Referências opacas: estáveis, distintas entre contas, resolvíveis, e sem o
-   número do JID.
+   número do JID; as de mensagem (`m_`) e o rótulo de pessoa sem nome também.
+   Nenhum número de telefone nem id com JID em nenhum campo de nenhuma
+   ferramenta (contato sem nome, grupo sem assunto, conta sem nome, menção por
+   número, remetente, autor de citação, id de mensagem, cursor); busca de chats
+   por número não acha chat; um número escrito no texto de uma mensagem fica
+   como está.
 5. Rascunho: compositor vazio recebe; rascunho existente pede `replace`;
    edição, gravação e anexos recusam; chat sem postagem recusa; nunca
    `Composing`; sempre `SaveDraft`; Ctrl+Z desfaz no compositor; painel do lado
-   recebe na conta certa.
+   recebe na conta certa; um Enter ou clique de enviar do mesmo quadro (ou de
+   antes de a pessoa ver o texto novo) não envia, também no painel ao lado;
+   texto de assistente não dispara a prévia de link até a pessoa editar ou
+   clicar no compositor, e a marca de origem sobrevive no rascunho guardado.
 6. Worker: página e busca com o mesmo resultado que a interface recebe, busca
-   restrita ao conjunto de chats, menções como `@Nome`, limite de 2 MiB.
+   restrita ao conjunto de chats, menções como `@Nome`, limite de 2 MiB; a
+   página de um chat trancado depois da autorização do app volta vazia, e um
+   cursor que não acha mais a mensagem é recusado.
 7. Canal: token errado recusado sem dados, pedido grande demais recusado,
-   versão diferente recusada, limite de conexões, revogar derruba conexões,
-   o relay não manda o token a quem não apresenta o segredo da execução,
-   socket `0600` (teste só Unix), escuta só em `127.0.0.1` (teste só Windows).
-8. Registro: grava sem conteúdo, poda por idade e quantidade, limpa.
+   versão diferente recusada, limite de conexões (negociações em andamento
+   contam), revogar derruba conexões, o relay não manda o token a quem não
+   apresenta o segredo da execução, socket `0600` (teste só Unix), escuta só
+   em `127.0.0.1` (teste só Windows). E, do endurecimento do canal (14.8): uma
+   prova ouvida numa conexão não passa em outra (cada desafio tem a sua) e o
+   segredo não aparece em nada que o canal carrega; a abertura que nunca
+   termina, ou que pinga um byte por vez, acaba no prazo de 5 s e devolve a
+   vaga; uma troca de token com aberturas em curso não deixa nenhuma conexão do
+   token antigo aberta; o rascunho mais longo (65 536 caracteres) chega ao app,
+   e um pedido maior é recusado pelo relay antes de escrever, sem fechar a
+   conexão; um pedido que não pode ser escrito a tempo dá `timeout`; um
+   cliente que não lê não leva o app a acumular mais respostas que
+   `IN_FLIGHT`; os pedidos de uma conexão fechada não chegam à interface; uma
+   resposta acima de 4 MiB vai como erro `internal`; o log de conexão nunca
+   nomeia o cliente.
+8. Registro: grava sem conteúdo, poda por idade e quantidade, limpa; ler o
+   registro solta antes as entradas de mais de 30 dias; o desvínculo o apaga.
 9. Relay: teste de integração que lança o binário (`CARGO_BIN_EXE_multizap mcp`)
    contra um canal falso do próprio teste e faz `initialize`, `tools/list` e
    `tools/call` em stdio; sem app, responde `not_running`; sem token,
@@ -772,7 +1027,8 @@ estiverem com mudanças de outra sessão, conferindo `git status` antes.
 1. **Busca segura o worker**: a busca no arquivo pode levar segundos e roda na
    thread do worker, atrasando eventos do WhatsApp nesse tempo, como já
    acontece com a busca da interface. Mitigação: busca restrita aos chats em
-   escopo, limite de 100 resultados, uma busca por vez por conexão. Abrir uma
+   escopo, limite de 100 resultados, no máximo 8 pedidos em andamento por
+   conexão e 4 conexões, e o worker atende um de cada vez. Abrir uma
    segunda conexão só de leitura ao SQLCipher resolveria, mas exige repensar o
    acesso à chave; fica para depois, se medir problema.
 2. **Executável de janela no Windows**: o release é `windows_subsystem =
@@ -791,6 +1047,20 @@ estiverem com mudanças de outra sessão, conferindo `git status` antes.
 6. **Expectativa de segurança**: o token não protege contra programas
    maliciosos do próprio usuário (ver 7.5). A documentação diz isso sem
    exagero.
+7. **Números no texto das mensagens**: o MultiZap tira os números de telefone
+   de nomes, títulos, menções e ids, mas não reescreve o texto que as pessoas
+   escreveram, então um número que alguém digitou numa mensagem chega à IA. É
+   conteúdo da conversa; o guia diz isso, e quem não quer que a IA o veja não
+   compartilha o chat.
+8. **Token no histórico do terminal**: o comando copiável para o Claude Code
+   leva o token no argumento `--env` do `claude`, que fica no histórico do
+   shell e, enquanto o comando roda, pode aparecer na lista de processos. O
+   guia avisa e aponta o arquivo de configuração do cliente como caminho
+   melhor (7.3). A página não muda por isso.
+9. **Rascunho como canal**: um texto que um assistente põe no compositor pode
+   ser enviado por um Enter ou clique que já estava a caminho, ou carregar um
+   link que o app buscaria sozinho. Mitigação em 4.6, itens 10 e 11; a pessoa
+   continua sendo quem decide enviar.
 
 ## 12. Critério de pronto
 
@@ -825,3 +1095,45 @@ Todas aprovadas como propostas, em 2026-12-12.
    igual ao que o app usa por dentro.
 4. **Um token para o app inteiro**, com cada conta ligada à parte. A
    alternativa é um token por conta.
+
+## 14. Correções de segurança depois da aprovação
+
+Decididas em 2026-12-12, depois de uma revisão do que o servidor entrega. Cada
+item já está descrito na seção que ele muda.
+
+1. **A resposta vale pelo que vale na entrega**, não pelo que valia ao chegar o
+   pedido (3.5). A página lê só de chat registrado e destrancado, dentro da
+   própria consulta (3.2).
+2. **O desvínculo esquece o compartilhamento**: o acesso volta ao padrão, o
+   registro some com o arquivo, e o token, que é do app, não dá acesso à conta
+   desvinculada nem ao número vinculado depois enquanto a pessoa não ligar
+   (3.5, 6).
+3. **Citação de outro chat só com esse chat compartilhado** (3.5).
+4. **A busca exige a leitura**, porque devolve mensagens (2.1, 4.5, 5.1).
+5. **Nenhum número de telefone chega à IA**: pessoa sem nome é "Unnamed
+   contact" com um rótulo estável, grupo sem assunto é "Group", conta sem nome
+   é "Account" e o id local; ids de mensagem e cursor são referências opacas.
+   Números escritos no texto das mensagens ficam, por serem conteúdo (3.4).
+6. **O rascunho de um assistente não envia nem busca link sozinho**: um Enter
+   ou clique de enviar do mesmo quadro não envia, e o texto não dispara prévia
+   de link até a pessoa tocar nele, marca que fica no rascunho guardado (4.6,
+   itens 10 e 11).
+7. **O comando copiável do Claude Code deixa o token no histórico do
+   terminal**: só documentação, com o caminho pelo arquivo de configuração do
+   cliente (7.3, 11.8).
+8. **O canal entre o relay e o app foi endurecido** (3.1 a 3.3): o relay fala
+   primeiro com um desafio aleatório por conexão e o app responde com um HMAC
+   sob o segredo da execução, que nunca passa pelo canal (antes, o app
+   apresentava o próprio segredo, igual em toda conexão, e quem o ouvisse uma
+   vez podia reapresentá-lo); a abertura tem prazo absoluto de 5 s e linhas de
+   até 4 KiB, e a vaga de uma conexão é reservada antes da thread, contando as
+   negociações; trocar o token e admitir um cliente acontecem sob o mesmo
+   `Mutex`; a fila de respostas é limitada e a vaga de um pedido só volta com
+   a resposta escrita; um pedido cabe o rascunho mais longo e uma resposta
+   acima de 4 MiB vira erro; o prazo de 30 s do relay conta desde antes da
+   escrita; e os logs não nomeiam mais o cliente. O protocolo continua na
+   versão 1, e `mcp.key` guarda `secret` no lugar de `proof`.
+9. **O que uma chamada custa ao app tem teto**: no máximo quatro chamadas por
+   quadro, a busca para no prazo dentro do SQLite e responde `timeout`, e cada
+   campo de texto tem um teto com aviso de corte, de modo que o orçamento de
+   2 MiB vale também para o primeiro item (3.2, 4.4, 4.5).
