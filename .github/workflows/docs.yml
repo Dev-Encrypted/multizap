@@ -24,4 +24,4 @@ jobs:
   # no analytics: docs/_includes/jekyll_vitepress/head_end.html only adds the
   # home page's stylesheet.
   docs:
-    uses: crmne/jekyll-vitepress-theme/.github/workflows/publish-docs.yml@v1
+    uses: crmne/jekyll-vitepress-theme/.github/workflows/publish-docs.yml@feddc0ca15f21432737daad2b58a55d2f7af3f8c # v1

@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Install cargo-audit
         run: cargo install cargo-audit --version 0.22.2 --locked --no-default-features
       - name: Audit all locked dependencies
@@ -48,7 +48,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
       - name: GUI build dependencies
@@ -58,7 +58,7 @@ jobs:
       # After the toolchain, so the cache key follows the pinned rustc. The
       # key carries no job name, so each job sets its own generation. Saves
       # only on pushes to main; pull requests restore.
-      - uses: jdx/mr-boxington-action@v1
+      - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1
         with:
           cache-generation: quality-v1
       - name: Formatting
@@ -84,13 +84,13 @@ jobs:
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: GUI build dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev libasound2-dev libpipewire-0.3-dev clang libclang-dev cmake perl
-      - uses: jdx/mr-boxington-action@v1
+      - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1
         with:
           cache-generation: test-v1
       # The demo feature carries the headless layout test of every screen.
@@ -136,7 +136,7 @@ jobs:
             libxkbcommon-dev libwayland-dev libgl1-mesa-dev libasound2-dev \
             libpipewire-0.3-dev clang libclang-dev cmake perl
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - run: cargo build --locked
 
   windows-arm64:
@@ -146,11 +146,11 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-pc-windows-msvc
       - run: rustup target add aarch64-pc-windows-msvc
-      - uses: jdx/mr-boxington-action@v1
+      - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1
         with:
           cache-generation: windows-arm64-v1
       - run: mbx check --locked --all-targets --all-features --target aarch64-pc-windows-msvc
@@ -167,10 +167,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # Frees disk space on Ubuntu runners; macOS runners have enough.
-      - uses: wimpysworld/nothing-but-nix@v12
+      - uses: wimpysworld/nothing-but-nix@b2574ec1cf1462bee0a34de0fb6ff11ad3c43cb2 # v12
         if: runner.os == 'Linux'
-      - uses: cachix/install-nix-action@v32
-      - uses: nix-community/cache-nix-action@v7
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           primary-key: nix-${{ matrix.system }}-${{ hashFiles('**/flake.lock') }}
