@@ -76,6 +76,15 @@ impl McpAccess {
             && (self.all_chats || self.chats.iter().any(|id| id == &chat.id))
     }
 
+    /// Allows `capability`, or takes it back.
+    pub fn allow(&mut self, capability: Capability, allowed: bool) {
+        match capability {
+            Capability::Read => self.read = allowed,
+            Capability::Search => self.search = allowed,
+            Capability::Draft => self.draft = allowed,
+        }
+    }
+
     pub fn capabilities(&self) -> Capabilities {
         Capabilities {
             read: self.read,

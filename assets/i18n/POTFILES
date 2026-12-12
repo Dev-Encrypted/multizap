@@ -60,3 +60,5 @@ src/new_community.rs
 src/ui/new_community.rs
 src/backend/worker/channel_publishing.rs
 src/ui/account_column.rs
+src/ui/assistants.rs
+src/app/mcp.rs

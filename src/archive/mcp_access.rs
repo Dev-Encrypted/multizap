@@ -25,6 +25,9 @@ pub const ACCESS_KEPT: i64 = 30 * 24 * 60 * 60;
 /// The most entries the log keeps per account.
 pub const ACCESS_ROWS: i64 = 5_000;
 
+/// How many of the newest rows the settings page shows.
+pub const LOG_SHOWN: usize = 200;
+
 /// One tool call, as the log keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Access {

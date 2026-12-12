@@ -90,7 +90,10 @@ impl Destination {
             Self::Starred => app.page == Page::Chats && app.show_starred && !every,
             Self::Archived => chats && app.show_archived,
             Self::Locked => chats && app.locked_folder_open(),
-            Self::Settings => matches!(app.page, Page::Settings | Page::Wallpaper),
+            Self::Settings => matches!(
+                app.page,
+                Page::Settings | Page::Wallpaper | Page::Assistants
+            ),
         }
     }
 

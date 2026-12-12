@@ -2955,6 +2955,9 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.settings_search = choice["settings-search=".len()..].to_owned();
             }
             "wallpaper" => app.page = Page::Wallpaper,
+            // Settings > AI assistants with an assistant connected, and with a token just made.
+            "assistants" => assistants_sample(app, false),
+            "assistants-token" => assistants_sample(app, true),
             // The call surface itself: the incoming call waiting to be answered, and a call that
             // has been up for a few minutes.
             "call" => call_sample(app, true, false),
@@ -5083,6 +5086,64 @@ fn call_bubbles_sample(app: &mut App) {
         .sort_by_key(|message| message.timestamp);
     app.open_chat = Some(chat.to_owned());
     app.scroll_to_bottom = true;
+}
+
+/// The access token the demo's AI assistants page makes. It opens nothing
+/// but a demo's own throwaway folders.
+pub const DEMO_MCP_TOKEN: &str = "mzp_demo-token-for-the-offline-sample-only00";
+
+/// Settings > AI assistants: a token made three days ago, Claude Desktop
+/// connected, Family and Jonas shared, and a few requests in the log. With
+/// `fresh`, the token was just made: its snippets show and nobody is
+/// connected yet.
+pub fn assistants_sample(app: &mut App, fresh: bool) {
+    use crate::archive::mcp_access::Access;
+    use crate::mcp::channel::{Client, Status};
+    use crate::mcp::policy::{self, McpAccess};
+    let now = crate::util::now();
+    app.page = Page::Assistants;
+    app.settings.mcp_token_hash = Some(policy::verifier(DEMO_MCP_TOKEN));
+    app.settings.mcp_token_created = Some(if fresh { now } else { now - 3 * 86_400 });
+    app.settings.mcp_ref_key = Some(policy::new_secret());
+    app.account_mut().settings.mcp = McpAccess {
+        enabled: true,
+        all_chats: false,
+        chats: vec![FAMILY.into(), JONAS.into()],
+        ..McpAccess::default()
+    };
+    let client = "Claude Desktop";
+    app.mcp.demo_status = Some(Status {
+        clients: if fresh {
+            Vec::new()
+        } else {
+            vec![Client {
+                name: client.into(),
+                since: now - 40 * 60,
+            }]
+        },
+        last_refused: None,
+    });
+    app.mcp.fresh_token = fresh.then(|| crate::app::mcp::FreshToken(DEMO_MCP_TOKEN.into()));
+    let row = |minutes: i64, tool: &str, chat: Option<&str>, outcome: &str, items: u32| Access {
+        at: now - minutes * 60,
+        client: client.into(),
+        tool: tool.into(),
+        chat: chat.map(str::to_owned),
+        outcome: outcome.into(),
+        items,
+    };
+    let rows = if fresh {
+        Vec::new()
+    } else {
+        vec![
+            row(2, "write_draft", Some(FAMILY), "ok", 0),
+            row(3, "read_messages", Some(FAMILY), "ok", 50),
+            row(4, "search_messages", None, "ok", 12),
+            row(5, "list_chats", None, "ok", 2),
+            row(26 * 60, "get_chat", None, "not_found", 0),
+        ]
+    };
+    app.mcp.log = Some((app.account().id.clone(), rows));
 }
 
 pub fn call_sample(app: &mut App, incoming: bool, video: bool) {
@@ -10651,6 +10712,9 @@ mod tests {
             "wallpaper,wallpaper-image,light",
             "wallpaper,theme=Nord.json",
             "wallpaper-image",
+            "assistants",
+            "assistants,light",
+            "assistants-token",
             "update",
             "update-downloading",
             "update-ready",

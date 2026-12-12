@@ -2247,6 +2247,9 @@ pub enum Page {
     Communities,
     Settings,
     Wallpaper,
+    /// Settings > AI assistants: the MCP server's token, its connections,
+    /// what the account on screen shares, and its access log.
+    Assistants,
 }
 
 /// One status update in the account's status feed. Statuses live for 24
@@ -3865,6 +3868,28 @@ pub enum Action {
     CancelPictureEdit,
     /// Removes all pending attachments and keeps the composer draft.
     ClearPending,
+    /// What the AI assistants page asks of the MCP server.
+    Mcp(McpAction),
+}
+
+/// What the AI assistants page asks of the MCP server
+/// (`docs/specs/mcp.md`). The account ones apply to the account on screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpAction {
+    /// Makes a new access token, which replaces any other and closes the
+    /// connections made with it, and shows it once.
+    NewToken,
+    /// Forgets the token: no client connects until another is made.
+    RevokeToken,
+    /// Shares every chat but locked ones with assistants, or only those
+    /// chosen.
+    ShareAll(bool),
+    /// Shares a chat with assistants, or stops sharing it.
+    Choose { chat: ChatId, chosen: bool },
+    /// Reads the access log again.
+    RefreshLog,
+    /// Empties the access log.
+    ClearLog,
 }
 
 #[cfg(test)]

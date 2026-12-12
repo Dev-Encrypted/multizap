@@ -212,9 +212,53 @@ impl Section {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    let locale = app.locale;
+    let title = crate::i18n::gettext(locale, "Settings");
+    let back = crate::i18n::gettext(locale, "Back (Esc)");
+    column(
+        app,
+        ui,
+        "settings",
+        &title,
+        &back,
+        Page::Chats,
+        |ui, app| {
+            let palette = app.palette;
+            search(app, ui);
+            ui.add_space(6.0);
+            let filter = Filter::new(&app.settings_search);
+            let mut found = false;
+            for section in sections(app) {
+                found |= section.show(ui, app, &filter);
+            }
+            if !found {
+                ui.add_space(24.0);
+                theme::paragraph(
+                    ui,
+                    crate::i18n::gettext(locale, "No settings match “{query}”.")
+                        .replace("{query}", app.settings_search.trim()),
+                    theme::regular(14.0),
+                    palette.secondary,
+                );
+            }
+        },
+    );
+}
+
+/// A page in the settings column: Back to `back` and the title, then
+/// `body`, scrolling in a column of readable width in the middle of the
+/// pane. `salt` keeps each page's scrolling its own.
+pub(super) fn column(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    salt: &str,
+    title: &str,
+    back_label: &str,
+    back: Page,
+    body: impl FnOnce(&mut egui::Ui, &mut App),
+) {
     super::banner(app, ui);
     let palette = app.palette;
-    let locale = app.locale;
     // The caption buttons MultiZap draws, beside the column's title row when
     // it reaches the top-right corner, or above it when the window is narrow.
     // Measured where the row stands unscrolled, so scrolling moves it away.
@@ -232,7 +276,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         TITLE_MIN_CONTENT,
     );
     egui::ScrollArea::vertical()
-        .id_salt("settings")
+        .id_salt(salt)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             // The column keeps a readable width and sits in the middle of a
@@ -260,37 +304,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             20.0,
                             palette.secondary,
                             palette.text,
-                            crate::i18n::gettext(app.locale, "Back (Esc)").as_ref(),
+                            back_label,
                         )
                         .clicked()
                         {
-                            app.actions.push(Action::Open(Page::Chats));
+                            app.actions.push(Action::Open(back));
                         }
-                        theme::text(
-                            ui,
-                            crate::i18n::gettext(locale, "Settings"),
-                            theme::bold(24.0),
-                            palette.text,
-                        );
+                        theme::text(ui, title, theme::bold(24.0), palette.text);
                     });
                     ui.add_space(14.0);
-                    search(app, ui);
-                    ui.add_space(6.0);
-                    let filter = Filter::new(&app.settings_search);
-                    let mut found = false;
-                    for section in sections(app) {
-                        found |= section.show(ui, app, &filter);
-                    }
-                    if !found {
-                        ui.add_space(24.0);
-                        theme::paragraph(
-                            ui,
-                            crate::i18n::gettext(locale, "No settings match “{query}”.")
-                                .replace("{query}", app.settings_search.trim()),
-                            theme::regular(14.0),
-                            palette.secondary,
-                        );
-                    }
+                    body(ui, app);
                 },
             );
             ui.add_space(TOP_MARGIN);
@@ -639,6 +662,23 @@ fn sections(app: &App) -> Vec<Section> {
             {
                 app.actions
                     .push(Action::ShowDialog(Dialog::BlockedContacts));
+            }
+        },
+    );
+    privacy.row(
+        translated(locale, "AI assistants (MCP)"),
+        translated(
+            locale,
+            "Let an AI client read the chats you choose and write drafts you send yourself.",
+        ),
+        move |ui, app| {
+            let label = if app.account().settings.mcp.enabled {
+                crate::i18n::gettext(app.locale, "On")
+            } else {
+                crate::i18n::gettext(app.locale, "Off")
+            };
+            if theme::soft_button(ui, &palette, Some(Icon::ChevronRight), &label, false).clicked() {
+                app.actions.push(Action::Open(Page::Assistants));
             }
         },
     );
@@ -1643,7 +1683,7 @@ fn storage_bar_row(
 }
 
 /// A titled group of settings on a rounded card.
-fn section(
+pub(super) fn section(
     ui: &mut egui::Ui,
     palette: &Palette,
     title: &str,
@@ -2025,7 +2065,7 @@ fn toggle(
     }
 }
 
-fn account_toggle(
+pub(super) fn account_toggle(
     ui: &mut egui::Ui,
     app: &mut App,
     label: &str,

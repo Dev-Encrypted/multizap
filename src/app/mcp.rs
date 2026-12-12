@@ -1,0 +1,2152 @@
+//! The app's side of the read-and-draft MCP server (`docs/specs/mcp.md`).
+//!
+//! `multizap mcp` relays an AI client's tool calls here over the private
+//! channel ([`crate::mcp::channel`]), and this side decides everything: the
+//! app lock, which accounts, chats and capabilities the person shared, and
+//! what each answer holds. Answers come from what the window already holds
+//! (the chat list, drafts, names) or from the account's archive, which its
+//! worker reads through [`Command::McpQuery`]. Nothing here sends a receipt,
+//! marks a chat read or reaches WhatsApp: a draft goes into the chat's
+//! composer, or its stored draft, for the person to send.
+
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use crate::archive::mcp_access::Access;
+use crate::backend::{Command, LinkStatus, McpAnswer, McpQuery, PageKey};
+use crate::mcp::channel::{Channel, Incoming};
+use crate::mcp::policy::{self, Capability, ChatRefs};
+use crate::mcp::protocol::{
+    AccountOut, AccountsOut, CHAT_DEFAULT, CHAT_LIMIT, Call, ChatDetailOut, ChatKindOut, ChatOut,
+    ChatsOut, DRAFT_MAX, DeliveryOut, DraftOut, ErrorCode, GetChatArgs, HIT_DEFAULT, HIT_LIMIT,
+    HitOut, LastMessageOut, LinkState, ListChatsArgs, MemberOut, MessageKind, MessageOut,
+    MessagesOut, Outcome, PAGE_DEFAULT, PAGE_LIMIT, PollOptionOut, QUERY_MAX, QUERY_MIN, QuotedOut,
+    REPLY_BUDGET, ReactionOut, ReadMessagesArgs, Reply, SearchMessagesArgs, SearchOut, SenderOut,
+    ToolError, WriteDraftArgs,
+};
+use crate::model::{
+    AccountId, Chat, ChatId, ChatKind, Content, Delivery, LastMessage, McpAction, Message, Page,
+};
+
+use super::App;
+
+/// How long a call waits for an account's archive. Short of the relay's own
+/// wait, so the client hears why rather than a bare timeout.
+const ARCHIVE_WAIT: Duration = Duration::from_secs(25);
+
+/// What the app keeps for the server.
+#[derive(Default)]
+pub(crate) struct Server {
+    /// Open while there is a token.
+    channel: Option<Channel>,
+    /// The token whose channel could not open, so it is not tried every
+    /// frame; the next token tries again.
+    failed: Option<String>,
+    /// Calls waiting for an archive.
+    pending: Vec<Pending>,
+    /// The token just made, which the settings page shows once.
+    pub(crate) fresh_token: Option<FreshToken>,
+    /// The access log the settings page shows, and whose account's it is.
+    pub(crate) log: Option<(AccountId, Vec<Access>)>,
+    log_wait: Option<(AccountId, mpsc::Receiver<Vec<Access>>)>,
+    /// A call was logged for the account whose log is shown.
+    pub(crate) log_stale: bool,
+    /// What the page's list of chats to share is filtered by.
+    pub(crate) chat_filter: String,
+    /// What an offline demo's archive would have logged.
+    #[cfg(any(test, feature = "demo"))]
+    demo_log: std::collections::HashMap<AccountId, Vec<Access>>,
+    /// The connection a demo shows in place of the channel's.
+    #[cfg(any(test, feature = "demo"))]
+    pub(crate) demo_status: Option<crate::mcp::channel::Status>,
+}
+
+impl Server {
+    /// Who is connected, and when a connection was last refused.
+    pub(crate) fn status(&self) -> Option<crate::mcp::channel::Status> {
+        #[cfg(any(test, feature = "demo"))]
+        if let Some(status) = &self.demo_status {
+            return Some(status.clone());
+        }
+        self.channel.as_ref().map(Channel::status)
+    }
+
+    /// Whether the log shown is `account`'s, current, and no fresher one is
+    /// on its way.
+    pub(crate) fn log_wanted(&self, account: &AccountId) -> bool {
+        let shown = self.log.as_ref().is_some_and(|(id, _)| id == account);
+        let coming = self.log_wait.as_ref().is_some_and(|(id, _)| id == account);
+        !coming && (!shown || self.log_stale)
+    }
+}
+
+/// A token just made: shown once, kept nowhere else, never logged.
+pub(crate) struct FreshToken(pub(crate) String);
+
+impl std::fmt::Debug for FreshToken {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("FreshToken(..)")
+    }
+}
+
+/// A call waiting for an archive.
+struct Pending {
+    connection: u64,
+    id: u64,
+    client: String,
+    deadline: Instant,
+    work: Work,
+}
+
+enum Work {
+    Page {
+        account: AccountId,
+        chat: ChatId,
+        waiting: mpsc::Receiver<McpAnswer>,
+    },
+    Search {
+        limit: usize,
+        /// The chat named, which the log carries.
+        chat: Option<ChatId>,
+        accounts: Vec<Searched>,
+    },
+}
+
+/// One account a search asked.
+struct Searched {
+    account: AccountId,
+    waiting: mpsc::Receiver<McpAnswer>,
+    answer: Option<Answered>,
+}
+
+enum Answered {
+    Archive(McpAnswer),
+    TimedOut,
+}
+
+/// The page `read_messages` asks the archive for.
+struct PageAsked {
+    chat: ChatId,
+    before: Option<PageKey>,
+    limit: usize,
+}
+
+/// A call answered now, or left waiting for an archive.
+enum Step {
+    Done(Outcome),
+    Wait(Work),
+}
+
+fn error(code: ErrorCode, message: impl Into<String>) -> ToolError {
+    ToolError::new(code, message)
+}
+
+fn locked() -> ToolError {
+    error(
+        ErrorCode::Locked,
+        "MultiZap is locked. Ask the person to unlock it.",
+    )
+}
+
+fn account_not_found() -> ToolError {
+    error(
+        ErrorCode::AccountNotFound,
+        "No account with that id shares its chats with assistants. Call list_accounts.",
+    )
+}
+
+fn not_ready() -> ToolError {
+    error(
+        ErrorCode::NotReady,
+        "This account is not linked, or MultiZap is still opening it. Try again shortly.",
+    )
+}
+
+fn not_found() -> ToolError {
+    error(
+        ErrorCode::NotFound,
+        "No chat with that id is shared with assistants. Call list_chats.",
+    )
+}
+
+fn invalid(message: impl Into<String>) -> ToolError {
+    error(ErrorCode::InvalidParams, message)
+}
+
+fn internal() -> ToolError {
+    error(
+        ErrorCode::Internal,
+        "MultiZap could not read its archive. Try again.",
+    )
+}
+
+fn timed_out() -> ToolError {
+    error(
+        ErrorCode::Timeout,
+        "MultiZap's archive did not answer in time. Try again.",
+    )
+}
+
+fn capability_off(capability: Capability) -> ToolError {
+    let what = match capability {
+        Capability::Read => "reading messages",
+        Capability::Search => "searching messages",
+        Capability::Draft => "writing drafts",
+    };
+    error(
+        ErrorCode::CapabilityOff,
+        format!("The person has not allowed {what} in this account."),
+    )
+}
+
+/// The log's word for an outcome: "ok", or the error's code.
+fn outcome_name(outcome: &Result<u32, ErrorCode>) -> String {
+    match outcome {
+        Ok(_) => "ok".to_owned(),
+        Err(code) => serde_json::to_value(code)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default(),
+    }
+}
+
+/// `value`, or `default` when left out, refused outside 1 to `max`.
+fn bounded(value: Option<u32>, default: u32, max: u32, name: &str) -> Result<usize, ToolError> {
+    match value.unwrap_or(default) {
+        value @ 1.. if value <= max => Ok(value as usize),
+        _ => Err(invalid(format!("{name} must be 1 to {max}."))),
+    }
+}
+
+/// A day the search starts or ends on, as Unix seconds: its start, or the
+/// next day's start for `until`.
+fn day(text: Option<&str>, name: &str, end: bool) -> Result<Option<i64>, ToolError> {
+    let Some(text) = text else {
+        return Ok(None);
+    };
+    let date = text
+        .trim()
+        .parse::<jiff::civil::Date>()
+        .map_err(|_| invalid(format!("{name} must be a day, as YYYY-MM-DD.")))?;
+    let (start, next) = crate::util::day_bounds(date)
+        .ok_or_else(|| invalid(format!("{name} is not a day MultiZap can use.")))?;
+    Ok(Some(if end { next } else { start }))
+}
+
+fn kind_of(chat: &Chat) -> ChatKindOut {
+    match chat.kind {
+        ChatKind::Direct => ChatKindOut::Direct,
+        ChatKind::Group => ChatKindOut::Group,
+        ChatKind::Broadcast => ChatKindOut::Channel,
+    }
+}
+
+fn link_state(link: &LinkStatus) -> LinkState {
+    match link {
+        LinkStatus::Connected => LinkState::Connected,
+        LinkStatus::Starting | LinkStatus::Connecting => LinkState::Connecting,
+        LinkStatus::Disconnected { .. } | LinkStatus::Failed(_) => LinkState::Disconnected,
+        LinkStatus::Unlinked { .. } => LinkState::Unlinked,
+        LinkStatus::LoggedOut => LinkState::LoggedOut,
+    }
+}
+
+fn stamp(unix_seconds: i64) -> String {
+    crate::util::rfc3339(unix_seconds).unwrap_or_default()
+}
+
+/// Messages newest first, as the archive's order breaks ties.
+fn newest_first(a: &Message, b: &Message) -> std::cmp::Ordering {
+    (b.timestamp, b.history_order.unwrap_or(i64::MAX))
+        .cmp(&(a.timestamp, a.history_order.unwrap_or(i64::MAX)))
+}
+
+/// How many bytes `value` takes in the reply.
+fn size(value: &impl serde::Serialize) -> usize {
+    serde_json::to_vec(value).map_or(0, |bytes| bytes.len())
+}
+
+impl App {
+    /// Runs the server for this frame: keeps the channel in step with the
+    /// settings, answers the calls that came in, and finishes those whose
+    /// archive answered or ran out of time.
+    pub(super) fn serve_mcp(&mut self, ctx: &egui::Context) {
+        self.settle_mcp_channel();
+        if self.page != Page::Assistants {
+            // Shown once: leaving the page forgets it.
+            self.mcp.fresh_token = None;
+        }
+        let incoming = self
+            .mcp
+            .channel
+            .as_ref()
+            .map(Channel::take)
+            .unwrap_or_default();
+        for call in incoming {
+            self.take_mcp_call(ctx, call);
+        }
+        self.finish_mcp_calls(Instant::now());
+        self.poll_mcp_log();
+    }
+
+    /// When the next waiting call gives up on its archive.
+    pub(super) fn mcp_deadline(&self) -> Option<Instant> {
+        self.mcp.pending.iter().map(|call| call.deadline).min()
+    }
+
+    /// Closes the channel, and with it every connection and its files.
+    pub(super) fn stop_mcp(&mut self) {
+        self.mcp.pending.clear();
+        self.mcp.channel = None;
+    }
+
+    /// Opens the channel while there is a token and closes it when there is
+    /// none; it turns clients away while no account shares its chats.
+    fn settle_mcp_channel(&mut self) {
+        let Some(verifier) = self.settings.mcp_token_hash.clone() else {
+            if self.mcp.channel.take().is_some() {
+                log::info!("assistants: channel closed");
+            }
+            self.mcp.pending.clear();
+            return;
+        };
+        let enabled = self
+            .accounts
+            .iter()
+            .any(|account| account.settings.mcp.enabled);
+        if let Some(channel) = &self.mcp.channel {
+            channel.set_enabled(enabled);
+            return;
+        }
+        if self.mcp.failed.as_deref() == Some(verifier.as_str()) {
+            return;
+        }
+        let waker = self.waker.clone();
+        match Channel::start(&self.dirs.runtime, verifier.clone(), enabled, move || {
+            waker.wake();
+        }) {
+            Ok(channel) => {
+                log::info!("assistants: channel open");
+                self.mcp.channel = Some(channel);
+                self.mcp.failed = None;
+            }
+            Err(error) => {
+                log::warn!("assistants: could not open the channel: {error}");
+                self.mcp.failed = Some(verifier);
+            }
+        }
+    }
+
+    fn take_mcp_call(&mut self, ctx: &egui::Context, incoming: Incoming) {
+        let Incoming {
+            connection,
+            client,
+            request,
+        } = incoming;
+        match self.answer_mcp(ctx, &client, request.call) {
+            Step::Done(outcome) => self.reply_mcp(connection, request.id, outcome),
+            Step::Wait(work) => self.mcp.pending.push(Pending {
+                connection,
+                id: request.id,
+                client,
+                deadline: Instant::now() + ARCHIVE_WAIT,
+                work,
+            }),
+        }
+    }
+
+    fn reply_mcp(&self, connection: u64, id: u64, outcome: Outcome) {
+        if let Some(channel) = &self.mcp.channel {
+            channel.reply(connection, &Reply { id, outcome });
+        }
+    }
+
+    /// Answers one call, or starts the archive read it waits for.
+    fn answer_mcp(&mut self, ctx: &egui::Context, client: &str, call: Call) -> Step {
+        // Whoever sits at a locked MultiZap cannot read it, and an assistant
+        // running there is no exception.
+        if self.app_lock.is_locked() {
+            return Step::Done(Outcome::Error(locked()));
+        }
+        let answered = match call {
+            Call::ListAccounts => Ok(self.mcp_list_accounts(client)),
+            Call::ListChats(args) => self.mcp_list_chats(client, &args),
+            Call::GetChat(args) => self.mcp_get_chat(client, &args),
+            Call::ReadMessages(args) => self.mcp_read_messages(client, &args),
+            Call::SearchMessages(args) => self.mcp_search(client, &args),
+            Call::WriteDraft(args) => self.mcp_write_draft(ctx, client, args),
+        };
+        answered.unwrap_or_else(|error| Step::Done(Outcome::Error(error)))
+    }
+
+    /// The accounts whose chats are shared, in the window's order.
+    fn mcp_shared(&self) -> Vec<usize> {
+        self.accounts
+            .iter()
+            .enumerate()
+            .filter(|(_, account)| account.settings.mcp.enabled)
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// The account a call names, or the only one shared: it must share its
+    /// chats and be linked.
+    fn mcp_account(&self, named: Option<&str>) -> Result<usize, ToolError> {
+        let shared = self.mcp_shared();
+        let index = match named {
+            Some(id) => shared
+                .into_iter()
+                .find(|&index| self.accounts[index].id.0 == id)
+                .ok_or_else(account_not_found)?,
+            None => match shared.as_slice() {
+                [only] => *only,
+                [] => return Err(account_not_found()),
+                _ => {
+                    return Err(error(
+                        ErrorCode::AccountRequired,
+                        "More than one account shares its chats. Pass account, as \
+                         list_accounts gives it.",
+                    ));
+                }
+            },
+        };
+        if !self.accounts[index].is_linked() {
+            return Err(not_ready());
+        }
+        Ok(index)
+    }
+
+    /// The key behind chat references, made the first time one is needed.
+    fn mcp_refs(&mut self) -> ChatRefs {
+        if let Some(refs) = self.settings.mcp_ref_key.as_deref().and_then(ChatRefs::new) {
+            return refs;
+        }
+        let key = policy::new_secret();
+        let refs = ChatRefs::new(&key).expect("a new key is long enough");
+        self.settings.mcp_ref_key = Some(key);
+        self.save_settings();
+        refs
+    }
+
+    /// The shared chat of account `index` that `reference` names.
+    fn mcp_chat(&self, index: usize, refs: &ChatRefs, reference: &str) -> Result<Chat, ToolError> {
+        let account = &self.accounts[index];
+        let access = &account.settings.mcp;
+        refs.find(
+            &account.id.0,
+            reference.trim(),
+            account.chats.iter().filter(|chat| access.covers(chat)),
+        )
+        .cloned()
+        .ok_or_else(not_found)
+    }
+
+    /// Writes a row to account `index`'s access log: never what was read,
+    /// searched or drafted.
+    fn log_mcp(
+        &mut self,
+        index: usize,
+        client: &str,
+        tool: &str,
+        chat: Option<&str>,
+        outcome: Result<u32, ErrorCode>,
+    ) {
+        let access = Access {
+            at: crate::util::now(),
+            client: client.to_owned(),
+            tool: tool.to_owned(),
+            chat: chat.map(str::to_owned),
+            outcome: outcome_name(&outcome),
+            items: outcome.unwrap_or(0),
+        };
+        let account = &self.accounts[index];
+        let id = account.id.clone();
+        #[cfg(any(test, feature = "demo"))]
+        if account.backend.is_offline() {
+            let log = self.mcp.demo_log.entry(id.clone()).or_default();
+            log.insert(0, access.clone());
+            log.truncate(crate::archive::mcp_access::LOG_SHOWN);
+        }
+        account.backend.send(Command::McpLogAccess(access));
+        if self.mcp.log.as_ref().is_some_and(|(shown, _)| shown == &id) {
+            self.mcp.log_stale = true;
+        }
+    }
+
+    /// Logs a call that ends here and turns its answer into the reply.
+    fn finish_mcp(
+        &mut self,
+        index: usize,
+        client: &str,
+        tool: &str,
+        chat: Option<&str>,
+        answer: Result<(serde_json::Value, u32), ToolError>,
+    ) -> Result<Step, ToolError> {
+        let outcome = answer.as_ref().map(|(_, items)| *items).map_err(|e| e.code);
+        self.log_mcp(index, client, tool, chat, outcome);
+        answer.map(|(value, _)| Step::Done(Outcome::Ok(value)))
+    }
+
+    /// Asks account `index`'s archive. An offline demo has no worker, so
+    /// the sample in memory answers instead.
+    fn mcp_archive(&mut self, index: usize, query: McpQuery) -> mpsc::Receiver<McpAnswer> {
+        let (reply, waiting) = mpsc::channel();
+        #[cfg(any(test, feature = "demo"))]
+        if self.accounts[index].backend.is_offline() {
+            let answer = self.run_as(index, |app| app.mcp_demo_answer(&query));
+            let _ = reply.send(answer);
+        }
+        self.accounts[index]
+            .backend
+            .send(Command::McpQuery { query, reply });
+        waiting
+    }
+
+    fn mcp_list_accounts(&mut self, client: &str) -> Step {
+        let shared = self.mcp_shared();
+        let accounts: Vec<AccountOut> = shared
+            .iter()
+            .map(|&index| {
+                let account = &self.accounts[index];
+                let access = &account.settings.mcp;
+                AccountOut {
+                    account: account.id.0.clone(),
+                    name: account.display_label(self.locale),
+                    status: link_state(&account.link),
+                    unread_chats: account.unread_chat_count(),
+                    capabilities: access.capabilities(),
+                    scope: access.scope(),
+                }
+            })
+            .collect();
+        let items = u32::try_from(accounts.len()).unwrap_or(u32::MAX);
+        for &index in &shared {
+            self.log_mcp(index, client, "list_accounts", None, Ok(items));
+        }
+        let value = serde_json::to_value(AccountsOut { accounts }).expect("accounts serialize");
+        Step::Done(Outcome::Ok(value))
+    }
+
+    fn mcp_list_chats(&mut self, client: &str, args: &ListChatsArgs) -> Result<Step, ToolError> {
+        let index = self.mcp_account(args.account.as_deref())?;
+        let refs = self.mcp_refs();
+        let answer = bounded(args.limit, CHAT_DEFAULT, CHAT_LIMIT, "limit")
+            .map(|limit| self.run_as(index, |app| app.mcp_chats(&refs, args, limit)));
+        self.finish_mcp(index, client, "list_chats", None, answer)
+    }
+
+    /// `list_chats` as the active account: pinned chats first, then the
+    /// newest activity, as the chat list orders them.
+    fn mcp_chats(
+        &self,
+        refs: &ChatRefs,
+        args: &ListChatsArgs,
+        limit: usize,
+    ) -> (serde_json::Value, u32) {
+        let access = &self.account().settings.mcp;
+        let needle = crate::util::search_key(args.query.as_deref().unwrap_or("").trim());
+        let mut chats: Vec<&Chat> = self
+            .chats
+            .iter()
+            .filter(|chat| access.covers(chat))
+            .filter(|chat| args.include_archived || !chat.archived)
+            .filter(|chat| !args.unread_only || chat.looks_unread())
+            .filter(|chat| needle.is_empty() || self.name_matches(&self.chat_title(chat), &needle))
+            .collect();
+        chats.sort_by(|a, b| {
+            b.pinned.cmp(&a.pinned).then_with(|| {
+                if a.pinned && b.pinned {
+                    b.pinned_at.cmp(&a.pinned_at)
+                } else {
+                    b.last_activity.cmp(&a.last_activity)
+                }
+                .then_with(|| a.id.cmp(&b.id))
+            })
+        });
+        let offset = args.offset.unwrap_or(0) as usize;
+        let more = chats.len() > offset.saturating_add(limit);
+        let now = crate::util::now();
+        let read = access.allows(Capability::Read);
+        let page: Vec<ChatOut> = chats
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(|chat| ChatOut {
+                chat: refs.of(&self.account().id.0, &chat.id),
+                name: self.chat_title(chat),
+                kind: kind_of(chat),
+                unread: chat.unread,
+                marked_unread: chat.marked_unread,
+                last_activity: (chat.last_activity > 0).then(|| stamp(chat.last_activity)),
+                archived: chat.archived,
+                pinned: chat.pinned,
+                muted: chat.muted(now),
+                has_draft: self.has_draft(&chat.id),
+                last_message: chat
+                    .last
+                    .as_ref()
+                    .filter(|_| read)
+                    .map(|last| self.mcp_last(chat, last)),
+            })
+            .collect();
+        let items = u32::try_from(page.len()).unwrap_or(u32::MAX);
+        let out = ChatsOut {
+            chats: page,
+            next_offset: more.then(|| u32::try_from(offset + limit).unwrap_or(u32::MAX)),
+        };
+        (serde_json::to_value(out).expect("chats serialize"), items)
+    }
+
+    fn mcp_last(&self, chat: &Chat, last: &LastMessage) -> LastMessageOut {
+        LastMessageOut {
+            from_me: last.from_me,
+            sender: (chat.is_group() && !last.from_me)
+                .then(|| self.display_name_or(&last.sender, last.sender_name.as_deref())),
+            summary: self.resolve_mention_tokens(&last.summary),
+        }
+    }
+
+    fn mcp_get_chat(&mut self, client: &str, args: &GetChatArgs) -> Result<Step, ToolError> {
+        let index = self.mcp_account(args.account.as_deref())?;
+        let refs = self.mcp_refs();
+        let found = self.mcp_chat(index, &refs, &args.chat);
+        let chat_id = found.as_ref().ok().map(|chat| chat.id.clone());
+        let answer = found.map(|chat| {
+            let detail = self.run_as(index, |app| app.mcp_detail(&refs, &chat));
+            (serde_json::to_value(detail).expect("a chat serializes"), 1)
+        });
+        self.finish_mcp(index, client, "get_chat", chat_id.as_deref(), answer)
+    }
+
+    /// `get_chat` as the active account.
+    fn mcp_detail(&self, refs: &ChatRefs, chat: &Chat) -> ChatDetailOut {
+        let read = self.account().settings.mcp.allows(Capability::Read);
+        let now = crate::util::now();
+        let admins = chat
+            .group_settings
+            .as_ref()
+            .map_or(&[][..], |settings| settings.admins.as_slice());
+        let super_admins = chat
+            .group_settings
+            .as_ref()
+            .map_or(&[][..], |settings| settings.super_admins.as_slice());
+        let members = if read {
+            chat.participants
+                .iter()
+                .map(|id| MemberOut {
+                    name: self.display_name(id),
+                    admin: admins.contains(id) || super_admins.contains(id),
+                    me: self.me.as_deref() == Some(id.as_str()),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        ChatDetailOut {
+            chat: refs.of(&self.account().id.0, &chat.id),
+            name: self.chat_title(chat),
+            kind: kind_of(chat),
+            unread: chat.unread,
+            unread_mention: chat.unread_mention.is_some(),
+            archived: chat.archived,
+            muted: chat.muted(now),
+            muted_until: chat.muted_until.filter(|&until| until > now).map(stamp),
+            can_post: chat.can_write(),
+            disappearing_seconds: chat.ephemeral_expiration.filter(|&seconds| seconds > 0),
+            description: chat
+                .group_description
+                .clone()
+                .filter(|text| read && !text.trim().is_empty()),
+            members,
+            member_count: u32::try_from(chat.participants.len()).unwrap_or(u32::MAX),
+            draft: self.draft_text(&chat.id).filter(|_| read),
+        }
+    }
+
+    /// The chat's unsent text: the composer's while it is open there, else
+    /// the stored draft.
+    fn draft_text(&self, chat: &str) -> Option<String> {
+        let text = if self.open_chat.as_deref() == Some(chat) {
+            self.composer.clone()
+        } else {
+            self.drafts.get(chat).cloned().unwrap_or_default()
+        };
+        (!text.trim().is_empty()).then_some(text)
+    }
+
+    fn mcp_read_messages(
+        &mut self,
+        client: &str,
+        args: &ReadMessagesArgs,
+    ) -> Result<Step, ToolError> {
+        let index = self.mcp_account(args.account.as_deref())?;
+        let refs = self.mcp_refs();
+        let asked = self.mcp_page_asked(index, &refs, args);
+        match asked {
+            Err((chat, error)) => {
+                self.log_mcp(
+                    index,
+                    client,
+                    "read_messages",
+                    chat.as_deref(),
+                    Err(error.code),
+                );
+                Err(error)
+            }
+            Ok(PageAsked {
+                chat,
+                before,
+                limit,
+            }) => {
+                let waiting = self.mcp_archive(
+                    index,
+                    McpQuery::Page {
+                        chat: chat.clone(),
+                        before,
+                        limit,
+                    },
+                );
+                Ok(Step::Wait(Work::Page {
+                    account: self.accounts[index].id.clone(),
+                    chat,
+                    waiting,
+                }))
+            }
+        }
+    }
+
+    /// What `read_messages` asks the archive for, once it is allowed; a
+    /// refusal carries the chat once it is known, for the log.
+    fn mcp_page_asked(
+        &self,
+        index: usize,
+        refs: &ChatRefs,
+        args: &ReadMessagesArgs,
+    ) -> Result<PageAsked, (Option<ChatId>, ToolError)> {
+        if !self.accounts[index].settings.mcp.allows(Capability::Read) {
+            return Err((None, capability_off(Capability::Read)));
+        }
+        let chat = self
+            .mcp_chat(index, refs, &args.chat)
+            .map_err(|e| (None, e))?;
+        let checked = bounded(args.limit, PAGE_DEFAULT, PAGE_LIMIT, "limit").and_then(|limit| {
+            let before = match args.before.as_deref() {
+                None => None,
+                Some(cursor) => {
+                    Some(crate::mcp::protocol::parse_cursor(cursor).ok_or_else(|| {
+                        invalid("before must be a next_before that read_messages gave.")
+                    })?)
+                }
+            };
+            Ok((before, limit))
+        });
+        match checked {
+            Ok((before, limit)) => Ok(PageAsked {
+                chat: chat.id,
+                before,
+                limit,
+            }),
+            Err(error) => Err((Some(chat.id), error)),
+        }
+    }
+
+    fn mcp_search(&mut self, client: &str, args: &SearchMessagesArgs) -> Result<Step, ToolError> {
+        // Which accounts: the one named, or every shared account that
+        // allows searching.
+        let candidates: Vec<usize> = match args.account.as_deref() {
+            Some(_) => vec![self.mcp_account(args.account.as_deref())?],
+            None => {
+                let shared = self.mcp_shared();
+                if shared.is_empty() {
+                    return Err(account_not_found());
+                }
+                let searching: Vec<usize> = shared
+                    .into_iter()
+                    .filter(|&index| self.accounts[index].settings.mcp.allows(Capability::Search))
+                    .collect();
+                if searching.is_empty() {
+                    return Err(capability_off(Capability::Search));
+                }
+                let linked: Vec<usize> = searching
+                    .into_iter()
+                    .filter(|&index| self.accounts[index].is_linked())
+                    .collect();
+                if linked.is_empty() {
+                    return Err(not_ready());
+                }
+                linked
+            }
+        };
+        let refs = self.mcp_refs();
+        let checked = (|| {
+            let query = args.query.trim();
+            let length = query.chars().count();
+            if !(QUERY_MIN..=QUERY_MAX).contains(&length) {
+                return Err(invalid(format!(
+                    "query must be {QUERY_MIN} to {QUERY_MAX} characters."
+                )));
+            }
+            let limit = bounded(args.limit, HIT_DEFAULT, HIT_LIMIT, "limit")?;
+            let from = day(args.from.as_deref(), "from", false)?;
+            let until = day(args.until.as_deref(), "until", true)?;
+            if let (Some(from), Some(until)) = (from, until)
+                && from >= until
+            {
+                return Err(invalid("from must not be after until."));
+            }
+            Ok((query.to_owned(), limit, from, until))
+        })();
+        let (needle, limit, from, until) = match checked {
+            Ok(checked) => checked,
+            Err(error) => {
+                for &index in &candidates {
+                    self.log_mcp(index, client, "search_messages", None, Err(error.code));
+                }
+                return Err(error);
+            }
+        };
+        // The chat named picks its account: a reference is one account's.
+        let mut asked: Vec<(usize, Vec<ChatId>)> = Vec::new();
+        let mut chat_named = None;
+        match args.chat.as_deref() {
+            Some(reference) => {
+                let found = candidates.iter().find_map(|&index| {
+                    self.mcp_chat(index, &refs, reference)
+                        .ok()
+                        .map(|c| (index, c))
+                });
+                let Some((index, chat)) = found else {
+                    if let [only] = candidates.as_slice() {
+                        self.log_mcp(
+                            *only,
+                            client,
+                            "search_messages",
+                            None,
+                            Err(ErrorCode::NotFound),
+                        );
+                    }
+                    return Err(not_found());
+                };
+                if !self.accounts[index].settings.mcp.allows(Capability::Search) {
+                    let error = capability_off(Capability::Search);
+                    self.log_mcp(
+                        index,
+                        client,
+                        "search_messages",
+                        Some(&chat.id),
+                        Err(error.code),
+                    );
+                    return Err(error);
+                }
+                chat_named = Some(chat.id.clone());
+                asked.push((index, vec![chat.id]));
+            }
+            None => {
+                for &index in &candidates {
+                    let account = &self.accounts[index];
+                    if !account.settings.mcp.allows(Capability::Search) {
+                        let error = capability_off(Capability::Search);
+                        self.log_mcp(index, client, "search_messages", None, Err(error.code));
+                        return Err(error);
+                    }
+                    let access = &account.settings.mcp;
+                    let chats = account
+                        .chats
+                        .iter()
+                        .filter(|chat| access.covers(chat))
+                        .map(|chat| chat.id.clone())
+                        .collect();
+                    asked.push((index, chats));
+                }
+            }
+        }
+        let accounts = asked
+            .into_iter()
+            .map(|(index, chats)| Searched {
+                account: self.accounts[index].id.clone(),
+                waiting: self.mcp_archive(
+                    index,
+                    McpQuery::Search {
+                        chats,
+                        needle: needle.clone(),
+                        from,
+                        until,
+                        limit,
+                    },
+                ),
+                answer: None,
+            })
+            .collect();
+        Ok(Step::Wait(Work::Search {
+            limit,
+            chat: chat_named,
+            accounts,
+        }))
+    }
+
+    fn mcp_write_draft(
+        &mut self,
+        ctx: &egui::Context,
+        client: &str,
+        args: WriteDraftArgs,
+    ) -> Result<Step, ToolError> {
+        let index = self.mcp_account(args.account.as_deref())?;
+        let refs = self.mcp_refs();
+        let found = if self.accounts[index].settings.mcp.allows(Capability::Draft) {
+            self.mcp_chat(index, &refs, &args.chat)
+        } else {
+            Err(capability_off(Capability::Draft))
+        };
+        let chat = match found {
+            Ok(chat) => chat,
+            Err(error) => {
+                self.log_mcp(index, client, "write_draft", None, Err(error.code));
+                return Err(error);
+            }
+        };
+        let answer = self.mcp_draft(ctx, index, &chat, client, args);
+        let answer = answer.map(|out| (serde_json::to_value(out).expect("a draft serializes"), 1));
+        self.finish_mcp(index, client, "write_draft", Some(&chat.id), answer)
+    }
+
+    /// Writes the draft as `docs/specs/mcp.md` 4.6 says: into the composer
+    /// while the chat is open in a pane, else into its stored draft, and to
+    /// the archive either way, never sending anything.
+    fn mcp_draft(
+        &mut self,
+        ctx: &egui::Context,
+        index: usize,
+        chat: &Chat,
+        client: &str,
+        args: WriteDraftArgs,
+    ) -> Result<DraftOut, ToolError> {
+        if args.text.trim().is_empty() {
+            return Err(invalid("text must not be empty."));
+        }
+        if args.text.chars().count() > DRAFT_MAX {
+            return Err(invalid(format!(
+                "text must be at most {DRAFT_MAX} characters."
+            )));
+        }
+        if !chat.can_write() {
+            return Err(error(
+                ErrorCode::CannotPost,
+                "The person cannot post in this chat, so it takes no draft.",
+            ));
+        }
+        let account = &self.accounts[index];
+        // A pane holds its account's composer: the window's, or the one
+        // beside it, drawn or not.
+        let live = index == self.active || self.beside_index() == Some(index);
+        let open = live && account.open_chat.as_deref() == Some(chat.id.as_str());
+        let recording = self
+            .recording_chat
+            .as_ref()
+            .is_some_and(|(id, recorded)| id == &account.id && recorded == &chat.id);
+        let staged = if open {
+            !account.pending.is_empty()
+        } else {
+            account
+                .attachment_drafts
+                .get(&chat.id)
+                .is_some_and(|draft| !draft.pending.is_empty())
+        };
+        if recording || staged || (open && account.editing.is_some()) {
+            return Err(error(
+                ErrorCode::ComposerBusy,
+                "The person is editing a message, recording a voice message or has \
+                 attachments ready in this chat. Try again later.",
+            ));
+        }
+        let existing = if open {
+            account.composer.clone()
+        } else {
+            account.drafts.get(&chat.id).cloned().unwrap_or_default()
+        };
+        let replaced = !existing.trim().is_empty();
+        if replaced && !args.replace {
+            return Err(error(
+                ErrorCode::DraftExists,
+                "The chat already has a draft. Read it with get_chat and ask the person \
+                 before replacing it, with replace set.",
+            ));
+        }
+        let text = args.text;
+        let undoable = !self.window_hidden;
+        self.run_as(index, |app| {
+            if open {
+                app.put_in_composer(ctx, text, undoable);
+                app.store_draft(&chat.id, &app.composer);
+            } else {
+                app.draft_mentions.remove(&chat.id);
+                app.store_draft(&chat.id, &text);
+                app.drafts.insert(chat.id.clone(), text);
+            }
+        });
+        if open && undoable {
+            self.toast(
+                crate::i18n::gettext(self.locale, "Draft written by {client}")
+                    .replace("{client}", client),
+            );
+        }
+        Ok(DraftOut {
+            replaced,
+            shown_in_composer: open,
+        })
+    }
+
+    /// Replaces the active account's composer text, without taking the
+    /// keyboard or sending a typing notice. With the window open the change
+    /// goes into the composer's undo history, so Ctrl+Z brings the earlier
+    /// text back.
+    fn put_in_composer(&mut self, ctx: &egui::Context, text: String, undoable: bool) {
+        if undoable {
+            let id = crate::ui::pane_id("composer-text");
+            let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+            let end = |text: &str| {
+                egui::text::CCursorRange::one(egui::text::CCursor::new(text.chars().count()))
+            };
+            let before = state
+                .cursor
+                .char_range()
+                .unwrap_or_else(|| end(&self.composer));
+            let mut undo = state.undoer();
+            undo.add_undo(&(before, self.composer.clone()));
+            let after = end(&text);
+            // Feeding the new state clears redos left by an earlier Undo.
+            undo.feed_state(ctx.input(|input| input.time), &(after, text.clone()));
+            state.set_undoer(undo);
+            state.cursor.set_char_range(Some(after));
+            egui::TextEdit::store_state(ctx, id, state);
+        }
+        self.composer = text;
+        // What an assistant wrote counts as the person's draft, never as a
+        // link's text, and carries no mentions of its own.
+        self.prefilled = None;
+        self.composer_mentions.clear();
+        self.emoji_start = None;
+        self.mention_start = None;
+    }
+
+    /// Finishes the calls whose archive answered, or whose time ran out.
+    fn finish_mcp_calls(&mut self, now: Instant) {
+        if self.mcp.pending.is_empty() {
+            return;
+        }
+        for mut call in std::mem::take(&mut self.mcp.pending) {
+            let late = now >= call.deadline;
+            match self.settle_mcp_work(&mut call.work, &call.client, late) {
+                Some(outcome) => self.reply_mcp(call.connection, call.id, outcome),
+                None => self.mcp.pending.push(call),
+            }
+        }
+    }
+
+    /// The reply for `work`, once its archive has answered.
+    fn settle_mcp_work(&mut self, work: &mut Work, client: &str, late: bool) -> Option<Outcome> {
+        match work {
+            Work::Page {
+                account,
+                chat,
+                waiting,
+            } => {
+                let answer = match waiting.try_recv() {
+                    Ok(answer) => Ok(answer),
+                    Err(mpsc::TryRecvError::Empty) if !late => return None,
+                    Err(mpsc::TryRecvError::Empty) => Err(timed_out()),
+                    Err(mpsc::TryRecvError::Disconnected) => Err(internal()),
+                };
+                let Some(index) = self.accounts.iter().position(|a| &a.id == account) else {
+                    return Some(Outcome::Error(account_not_found()));
+                };
+                let chat = chat.clone();
+                let answer = answer.and_then(|answer| match answer {
+                    McpAnswer::Page { messages, complete } => {
+                        Ok(self.run_as(index, |app| app.mcp_page(messages, complete)))
+                    }
+                    McpAnswer::NotReady => Err(not_ready()),
+                    McpAnswer::Hits { .. } | McpAnswer::Failed => Err(internal()),
+                });
+                let outcome = answer.as_ref().map(|(_, items)| *items).map_err(|e| e.code);
+                self.log_mcp(index, client, "read_messages", Some(&chat), outcome);
+                Some(match answer {
+                    Ok((value, _)) => Outcome::Ok(value),
+                    Err(error) => Outcome::Error(error),
+                })
+            }
+            Work::Search {
+                limit,
+                chat,
+                accounts,
+            } => {
+                for searched in accounts.iter_mut().filter(|s| s.answer.is_none()) {
+                    searched.answer = match searched.waiting.try_recv() {
+                        Ok(answer) => Some(Answered::Archive(answer)),
+                        Err(mpsc::TryRecvError::Empty) if !late => None,
+                        Err(mpsc::TryRecvError::Empty) => Some(Answered::TimedOut),
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            Some(Answered::Archive(McpAnswer::Failed))
+                        }
+                    };
+                }
+                if accounts.iter().any(|searched| searched.answer.is_none()) {
+                    return None;
+                }
+                let (limit, chat) = (*limit, chat.clone());
+                let searched = std::mem::take(accounts);
+                Some(self.mcp_hits(client, limit, chat.as_deref(), searched))
+            }
+        }
+    }
+
+    /// `read_messages`' page as the active account: oldest first, cut short
+    /// of the reply budget from the oldest end, with the cursor where it
+    /// stopped.
+    fn mcp_page(&self, messages: Vec<Message>, complete: bool) -> (serde_json::Value, u32) {
+        let mut kept: Vec<MessageOut> = Vec::new();
+        let mut used = 0;
+        let mut cut = false;
+        for message in messages.iter().rev() {
+            let out = self.mcp_message(message);
+            used += size(&out);
+            if used > REPLY_BUDGET && !kept.is_empty() {
+                cut = true;
+                break;
+            }
+            kept.push(out);
+        }
+        kept.reverse();
+        let oldest = messages.len() - kept.len();
+        let next_before = (cut || !complete)
+            .then(|| messages.get(oldest))
+            .flatten()
+            .map(|message| crate::mcp::protocol::cursor(message.timestamp, &message.id));
+        let items = u32::try_from(kept.len()).unwrap_or(u32::MAX);
+        let out = MessagesOut {
+            messages: kept,
+            next_before,
+            complete: complete && !cut,
+        };
+        (
+            serde_json::to_value(out).expect("messages serialize"),
+            items,
+        )
+    }
+
+    /// `search_messages`' answer from every account it asked, newest first
+    /// across them, logged in each.
+    fn mcp_hits(
+        &mut self,
+        client: &str,
+        limit: usize,
+        chat: Option<&str>,
+        searched: Vec<Searched>,
+    ) -> Outcome {
+        let mut found: Vec<(usize, Message)> = Vec::new();
+        let mut truncated = false;
+        let mut failure: Option<ToolError> = None;
+        let mut answered = false;
+        let mut results = Vec::new();
+        for Searched {
+            account, answer, ..
+        } in searched
+        {
+            let Some(index) = self.accounts.iter().position(|a| a.id == account) else {
+                continue;
+            };
+            let result = match answer {
+                Some(Answered::Archive(McpAnswer::Hits {
+                    messages,
+                    truncated: more,
+                })) => {
+                    answered = true;
+                    truncated |= more;
+                    found.extend(messages.into_iter().map(|message| (index, message)));
+                    Ok(())
+                }
+                Some(Answered::Archive(McpAnswer::NotReady)) => Err(not_ready()),
+                Some(Answered::TimedOut) => Err(timed_out()),
+                _ => Err(internal()),
+            };
+            if let Err(error) = &result
+                && failure
+                    .as_ref()
+                    .is_none_or(|first| first.code != ErrorCode::NotReady)
+            {
+                failure = Some(error.clone());
+            }
+            results.push((index, result.map_err(|error| error.code)));
+        }
+        found.sort_by(|(_, a), (_, b)| newest_first(a, b));
+        if found.len() > limit {
+            truncated = true;
+            found.truncate(limit);
+        }
+        let refs = self.mcp_refs();
+        let mut hits = Vec::new();
+        let mut used = 0;
+        for (index, message) in &found {
+            let hit = self.run_as(*index, |app| HitOut {
+                account: app.account().id.0.clone(),
+                chat: refs.of(&app.account().id.0, &message.chat),
+                chat_name: app
+                    .chat(&message.chat)
+                    .map_or_else(|| app.display_name(&message.chat), |c| app.chat_title(c)),
+                message: app.mcp_message(message),
+            });
+            used += size(&hit);
+            if used > REPLY_BUDGET && !hits.is_empty() {
+                truncated = true;
+                break;
+            }
+            hits.push(hit);
+        }
+        let shown = hits.len();
+        for (index, result) in results {
+            let items = found
+                .iter()
+                .take(shown)
+                .filter(|(hit, _)| *hit == index)
+                .count();
+            let outcome = result.map(|()| u32::try_from(items).unwrap_or(u32::MAX));
+            self.log_mcp(index, client, "search_messages", chat, outcome);
+        }
+        if !answered {
+            return Outcome::Error(failure.unwrap_or_else(internal));
+        }
+        let out = SearchOut { hits, truncated };
+        Outcome::Ok(serde_json::to_value(out).expect("hits serialize"))
+    }
+
+    /// A message as an assistant reads it, named as the window names it.
+    fn mcp_message(&self, message: &Message) -> MessageOut {
+        let named = |text: &str| crate::markup::name_mentions(text, &self.mention_list(message));
+        let caption = |caption: &Option<String>| {
+            caption
+                .as_deref()
+                .filter(|text| !text.trim().is_empty())
+                .map(named)
+        };
+        let mut out = MessageOut {
+            id: message.id.clone(),
+            from_me: message.from_me,
+            sender: SenderOut {
+                name: if message.from_me {
+                    self.display_name_or(self.me.as_deref().unwrap_or(""), None)
+                } else {
+                    self.display_name_or(&message.sender, message.sender_name.as_deref())
+                },
+                me: message.from_me,
+            },
+            at: stamp(message.timestamp),
+            kind: MessageKind::Other,
+            text: None,
+            file_name: None,
+            duration_seconds: None,
+            question: None,
+            options: Vec::new(),
+            place: None,
+            quoted: message.quoted.as_ref().map(|quoted| QuotedOut {
+                id: quoted.id.clone(),
+                sender: self.display_name_or(&quoted.sender, quoted.sender_name.as_deref()),
+                summary: self.resolve_mention_tokens(&quoted.summary),
+            }),
+            reactions: reactions(message),
+            edited: message.edited,
+            forwarded: message.forwarded,
+            status: message.from_me.then(|| delivery(message.status)).flatten(),
+        };
+        match &message.content {
+            Content::Text { text, .. } | Content::Interactive { text, .. } => {
+                out.kind = MessageKind::Text;
+                out.text = Some(named(text));
+            }
+            Content::Image { caption: text, .. } => {
+                out.kind = MessageKind::Image;
+                out.text = caption(text);
+            }
+            Content::Video {
+                caption: text,
+                seconds,
+                ..
+            } => {
+                out.kind = MessageKind::Video;
+                out.text = caption(text);
+                out.duration_seconds = *seconds;
+            }
+            Content::Audio {
+                seconds,
+                voice_note,
+                ..
+            } => {
+                out.kind = if *voice_note {
+                    MessageKind::Voice
+                } else {
+                    MessageKind::Audio
+                };
+                out.duration_seconds = *seconds;
+            }
+            Content::Document {
+                file_name,
+                caption: text,
+                ..
+            } => {
+                out.kind = MessageKind::Document;
+                out.file_name = Some(file_name.clone()).filter(|name| !name.is_empty());
+                out.text = caption(text);
+            }
+            Content::Sticker { .. } => out.kind = MessageKind::Sticker,
+            Content::Location { name, address, .. } => {
+                out.kind = MessageKind::Location;
+                // The place, never where it is.
+                out.place = name
+                    .clone()
+                    .or_else(|| address.clone())
+                    .filter(|place| !place.trim().is_empty());
+            }
+            Content::LiveLocation { .. } => out.kind = MessageKind::Location,
+            Content::Contact { display_name, .. } => {
+                // The card's name, never its number.
+                out.kind = MessageKind::Contact;
+                out.text = Some(display_name.clone());
+            }
+            Content::Poll {
+                question,
+                options,
+                state,
+            } => {
+                out.kind = MessageKind::Poll;
+                out.question = Some(question.clone());
+                out.options = options
+                    .iter()
+                    .enumerate()
+                    .map(|(at, option)| PollOptionOut {
+                        option: option.clone(),
+                        votes: state
+                            .counts
+                            .get(at)
+                            .map_or(0, |&count| u32::try_from(count).unwrap_or(u32::MAX)),
+                    })
+                    .collect();
+            }
+            Content::Revoked => out.kind = MessageKind::Deleted,
+            Content::DisappearingTimer { .. } => {
+                out.kind = MessageKind::System;
+                out.text = Some(message.summary());
+            }
+            Content::Call { duration, .. } => {
+                out.kind = MessageKind::Call;
+                out.text = Some(message.summary());
+                out.duration_seconds =
+                    (*duration > 0).then(|| u32::try_from(*duration).unwrap_or(u32::MAX));
+            }
+            Content::StickerPack { .. }
+            | Content::Unsupported { .. }
+            | Content::PhoneOnly { .. } => {
+                out.text = Some(message.summary());
+            }
+        }
+        out
+    }
+
+    /// Answers an archive query from the sample in memory, for an offline
+    /// demo, which has no worker: the same rules the worker follows.
+    #[cfg(any(test, feature = "demo"))]
+    fn mcp_demo_answer(&self, query: &McpQuery) -> McpAnswer {
+        match query {
+            McpQuery::Page {
+                chat,
+                before,
+                limit,
+            } => {
+                let mut messages: Vec<Message> = self
+                    .conversations
+                    .get(chat)
+                    .map(|conversation| conversation.messages.clone())
+                    .unwrap_or_default();
+                messages.sort_by(|a, b| newest_first(b, a));
+                if let Some((time, id)) = before {
+                    let end = messages
+                        .iter()
+                        .position(|message| &message.id == id)
+                        .unwrap_or_else(|| messages.partition_point(|m| m.timestamp < *time));
+                    messages.truncate(end);
+                }
+                let complete = messages.len() <= *limit;
+                let start = messages.len().saturating_sub(*limit);
+                McpAnswer::Page {
+                    messages: messages.split_off(start),
+                    complete,
+                }
+            }
+            McpQuery::Search {
+                chats,
+                needle,
+                from,
+                until,
+                limit,
+            } => {
+                let needle = crate::util::search_key(needle);
+                let mut messages: Vec<Message> = chats
+                    .iter()
+                    .filter_map(|chat| self.conversations.get(chat))
+                    .flat_map(|conversation| conversation.messages.iter())
+                    .filter(|message| {
+                        from.is_none_or(|from| message.timestamp >= from)
+                            && until.is_none_or(|until| message.timestamp < until)
+                            && crate::util::search_key(&message.summary()).contains(&needle)
+                    })
+                    .cloned()
+                    .collect();
+                messages.sort_by(newest_first);
+                let truncated = messages.len() > *limit;
+                messages.truncate(*limit);
+                McpAnswer::Hits {
+                    messages,
+                    truncated,
+                }
+            }
+        }
+    }
+
+    /// Applies what the AI assistants page asked.
+    pub(super) fn apply_mcp(&mut self, action: McpAction) {
+        match action {
+            McpAction::NewToken => {
+                let token = policy::new_token();
+                let verifier = policy::verifier(&token);
+                // The connections made with the old token close now.
+                if let Some(channel) = &self.mcp.channel {
+                    channel.set_verifier(verifier.clone());
+                }
+                self.mcp.pending.clear();
+                self.settings.mcp_token_hash = Some(verifier);
+                self.settings.mcp_token_created = Some(crate::util::now());
+                self.mcp_refs();
+                self.save_settings();
+                self.mcp.fresh_token = Some(FreshToken(token));
+                log::info!("assistants: new access token");
+            }
+            McpAction::RevokeToken => {
+                self.settings.mcp_token_hash = None;
+                self.settings.mcp_token_created = None;
+                self.save_settings();
+                self.mcp.fresh_token = None;
+                self.stop_mcp();
+                log::info!("assistants: access token revoked");
+            }
+            McpAction::ShareAll(all) => {
+                self.account_mut().settings.mcp.all_chats = all;
+                self.account_mut().mark_settings_dirty();
+            }
+            McpAction::Choose { chat, chosen } => {
+                self.account_mut().settings.mcp.choose(&chat, chosen);
+                self.account_mut().mark_settings_dirty();
+            }
+            McpAction::RefreshLog => {
+                let account = self.account().id.clone();
+                self.read_mcp_log(&account, false);
+            }
+            McpAction::ClearLog => {
+                let account = self.account().id.clone();
+                self.read_mcp_log(&account, true);
+            }
+        }
+    }
+
+    /// Asks account `account`'s archive for its access log, or clears it.
+    fn read_mcp_log(&mut self, account: &AccountId, clear: bool) {
+        let Some(index) = self.accounts.iter().position(|a| &a.id == account) else {
+            return;
+        };
+        let (reply, waiting) = mpsc::channel();
+        #[cfg(any(test, feature = "demo"))]
+        if self.accounts[index].backend.is_offline() {
+            let log = self.mcp.demo_log.entry(account.clone()).or_default();
+            if clear {
+                log.clear();
+            }
+            let _ = reply.send(log.clone());
+        }
+        self.accounts[index]
+            .backend
+            .send(Command::McpReadLog { clear, reply });
+        self.mcp.log_wait = Some((account.clone(), waiting));
+        self.mcp.log_stale = false;
+    }
+
+    fn poll_mcp_log(&mut self) {
+        let Some((account, waiting)) = &self.mcp.log_wait else {
+            return;
+        };
+        match waiting.try_recv() {
+            Ok(rows) => {
+                self.mcp.log = Some((account.clone(), rows));
+                self.mcp.log_wait = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => self.mcp.log_wait = None,
+        }
+    }
+}
+
+/// Reactions by emoji, in the order they first came.
+fn reactions(message: &Message) -> Vec<ReactionOut> {
+    let mut out: Vec<ReactionOut> = Vec::new();
+    for reaction in &message.reactions {
+        match out.iter_mut().find(|seen| seen.emoji == reaction.emoji) {
+            Some(seen) => seen.count += 1,
+            None => out.push(ReactionOut {
+                emoji: reaction.emoji.clone(),
+                count: 1,
+            }),
+        }
+    }
+    out
+}
+
+fn delivery(status: Delivery) -> Option<DeliveryOut> {
+    Some(match status {
+        Delivery::None => return None,
+        Delivery::Pending => DeliveryOut::Pending,
+        Delivery::Sent => DeliveryOut::Sent,
+        Delivery::Delivered => DeliveryOut::Delivered,
+        Delivery::Read | Delivery::Played => DeliveryOut::Read,
+        Delivery::Failed => DeliveryOut::Failed,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::account::Account;
+    use crate::app::Conversation;
+    use crate::mcp::policy::McpAccess;
+    use crate::mcp::protocol::ListChatsArgs;
+    use crate::paths::AppDirs;
+    use crate::settings::Settings;
+
+    const ME: &str = "15550000001@s.whatsapp.net";
+    const ANA: &str = "15550000002@s.whatsapp.net";
+    const GROUP: &str = "120363000000000001@g.us";
+    const SECRET: &str = "15550000003@s.whatsapp.net";
+    const CLIENT: &str = "Test client";
+
+    fn message(chat: &str, id: &str, at: i64, from_me: bool, text: &str) -> Message {
+        Message {
+            id: id.into(),
+            chat: chat.into(),
+            sender: if from_me { ME.into() } else { chat.into() },
+            sender_name: None,
+            from_me,
+            timestamp: at,
+            content: Content::text(text),
+            status: if from_me {
+                Delivery::Read
+            } else {
+                Delivery::None
+            },
+            delivered_at: None,
+            read_at: None,
+            quoted: None,
+            reactions: Vec::new(),
+            history_order: None,
+            edited: false,
+            mentions: Vec::new(),
+            forwarded: false,
+            thumbnail: None,
+        }
+    }
+
+    fn conversation(messages: Vec<Message>) -> Conversation {
+        Conversation {
+            messages,
+            complete: true,
+            ..Conversation::default()
+        }
+    }
+
+    /// One linked account sharing every chat: Ana with five messages, a
+    /// group, and a locked chat.
+    fn app(root: &std::path::Path) -> App {
+        let (mut app, _) = App::headless(AppDirs::under(root), Settings::default());
+        app.backend.record_demo_commands();
+        app.link = LinkStatus::Connected;
+        app.me = Some(ME.into());
+        let mut ana = Chat::new(ANA.into(), "Ana".into());
+        ana.unread = 2;
+        ana.last_activity = 500;
+        let mut group = Chat::new(GROUP.into(), "Family".into());
+        group.last_activity = 900;
+        group.participants = vec![ME.into(), ANA.into()];
+        let mut secret = Chat::new(SECRET.into(), "Secret".into());
+        secret.locked = true;
+        secret.last_activity = 1_000;
+        app.chats = vec![ana, group, secret];
+        let messages = (1..=5)
+            .map(|n| {
+                message(
+                    ANA,
+                    &format!("m{n}"),
+                    100 * n,
+                    n % 2 == 0,
+                    &format!("hello {n}"),
+                )
+            })
+            .collect();
+        app.conversations.insert(ANA.into(), conversation(messages));
+        app.conversations.insert(
+            SECRET.into(),
+            conversation(vec![message(SECRET, "s1", 600, false, "hello secret")]),
+        );
+        app.account_mut().settings.mcp = McpAccess {
+            enabled: true,
+            all_chats: true,
+            ..McpAccess::default()
+        };
+        app
+    }
+
+    /// Runs one call to its end, as the frame loop would.
+    fn run(app: &mut App, call: Call) -> Outcome {
+        let ctx = egui::Context::default();
+        match app.answer_mcp(&ctx, CLIENT, call) {
+            Step::Done(outcome) => outcome,
+            Step::Wait(mut work) => app
+                .settle_mcp_work(&mut work, CLIENT, false)
+                .expect("the sample answers at once"),
+        }
+    }
+
+    fn ok(outcome: Outcome) -> serde_json::Value {
+        match outcome {
+            Outcome::Ok(value) => value,
+            Outcome::Error(error) => panic!("refused: {error:?}"),
+        }
+    }
+
+    fn code(outcome: Outcome) -> ErrorCode {
+        match outcome {
+            Outcome::Error(error) => error.code,
+            Outcome::Ok(value) => panic!("answered {value}"),
+        }
+    }
+
+    fn reference(app: &mut App, chat: &str) -> String {
+        let refs = app.mcp_refs();
+        refs.of(&app.account().id.0, chat)
+    }
+
+    fn get(chat: &str) -> Call {
+        Call::GetChat(GetChatArgs {
+            account: None,
+            chat: chat.into(),
+        })
+    }
+
+    fn read(chat: &str, before: Option<String>, limit: Option<u32>) -> Call {
+        Call::ReadMessages(ReadMessagesArgs {
+            account: None,
+            chat: chat.into(),
+            before,
+            limit,
+        })
+    }
+
+    fn search(query: &str) -> Call {
+        Call::SearchMessages(SearchMessagesArgs {
+            account: None,
+            query: query.into(),
+            chat: None,
+            from: None,
+            until: None,
+            limit: None,
+        })
+    }
+
+    fn draft(chat: &str, text: &str, replace: bool) -> Call {
+        Call::WriteDraft(WriteDraftArgs {
+            account: None,
+            chat: chat.into(),
+            text: text.into(),
+            replace,
+        })
+    }
+
+    fn ids(page: &serde_json::Value) -> Vec<String> {
+        page["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| message["id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn reading_sends_nothing_to_whatsapp_and_marks_nothing_read() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        let chats = ok(run(&mut app, Call::ListChats(ListChatsArgs::default())));
+        let names: Vec<&str> = chats["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|chat| chat["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            ["Family", "Ana"],
+            "newest first, never the locked chat"
+        );
+        ok(run(&mut app, get(&ana)));
+        assert_eq!(ids(&ok(run(&mut app, read(&ana, None, None)))).len(), 5);
+        let hits = ok(run(&mut app, search("hello")));
+        let hits = hits["hits"].as_array().unwrap();
+        assert_eq!(hits.len(), 5, "the locked chat is not searched");
+        assert!(hits.iter().all(|hit| hit["chat"] == ana.as_str()));
+        assert_eq!(hits[0]["message"]["id"], "m5", "newest first");
+        for command in app.backend.take_demo_commands() {
+            assert!(
+                matches!(command, Command::McpQuery { .. } | Command::McpLogAccess(_)),
+                "reading sent {command:?}"
+            );
+        }
+        assert_eq!(app.chat(ANA).unwrap().unread, 2, "nothing was marked read");
+        assert_eq!(app.open_chat, None, "and no chat was opened");
+    }
+
+    #[test]
+    fn no_tool_reaches_whatsapp() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        ok(run(&mut app, Call::ListAccounts));
+        ok(run(&mut app, draft(&ana, "See you at 8", false)));
+        app.open_chat = Some(ANA.into());
+        app.drafts.remove(ANA);
+        ok(run(&mut app, draft(&ana, "See you at 9", false)));
+        for command in app.backend.take_demo_commands() {
+            assert!(
+                matches!(
+                    command,
+                    Command::McpLogAccess(_) | Command::SaveDraft { .. } | Command::McpQuery { .. }
+                ),
+                "a tool sent {command:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_lock_the_account_and_its_choices_come_first() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        let secret = reference(&mut app, SECRET);
+        app.app_lock.lock();
+        assert_eq!(code(run(&mut app, Call::ListAccounts)), ErrorCode::Locked);
+        app.app_lock.release();
+        assert_eq!(code(run(&mut app, get(&secret))), ErrorCode::NotFound);
+        // Only the chosen chats, and a locked chat even when chosen.
+        let access = &mut app.account_mut().settings.mcp;
+        access.all_chats = false;
+        access.chats = vec![GROUP.into(), SECRET.into()];
+        assert_eq!(code(run(&mut app, get(&ana))), ErrorCode::NotFound);
+        assert_eq!(code(run(&mut app, get(&secret))), ErrorCode::NotFound);
+        let chats = ok(run(&mut app, Call::ListChats(ListChatsArgs::default())));
+        assert_eq!(chats["chats"].as_array().unwrap().len(), 1);
+        // A capability turned off, and what stays without reading.
+        app.account_mut().settings.mcp = McpAccess {
+            enabled: true,
+            all_chats: true,
+            read: false,
+            ..McpAccess::default()
+        };
+        assert_eq!(
+            code(run(&mut app, read(&ana, None, None))),
+            ErrorCode::CapabilityOff
+        );
+        app.drafts.insert(ANA.into(), "unsent".into());
+        let chat = ok(run(&mut app, get(&ana)));
+        assert!(chat.get("draft").is_none(), "{chat}");
+        let chats = ok(run(&mut app, Call::ListChats(ListChatsArgs::default())));
+        assert!(chats["chats"][0].get("last_message").is_none());
+        // An account that does not share is not there at all.
+        app.account_mut().settings.mcp.enabled = false;
+        let accounts = ok(run(&mut app, Call::ListAccounts));
+        assert_eq!(accounts["accounts"], serde_json::json!([]));
+        assert_eq!(
+            code(run(&mut app, Call::ListChats(ListChatsArgs::default()))),
+            ErrorCode::AccountNotFound
+        );
+        app.account_mut().settings.mcp.enabled = true;
+        app.link = LinkStatus::LoggedOut;
+        assert_eq!(code(run(&mut app, get(&ana))), ErrorCode::NotReady);
+    }
+
+    #[test]
+    fn pages_go_back_by_their_cursor() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        let page = ok(run(&mut app, read(&ana, None, Some(2))));
+        assert_eq!(ids(&page), ["m4", "m5"], "the newest, oldest first");
+        assert_eq!(page["complete"], false);
+        let before = page["next_before"].as_str().unwrap().to_owned();
+        let page = ok(run(&mut app, read(&ana, Some(before), Some(2))));
+        assert_eq!(ids(&page), ["m2", "m3"]);
+        let before = page["next_before"].as_str().unwrap().to_owned();
+        let page = ok(run(&mut app, read(&ana, Some(before), Some(2))));
+        assert_eq!(ids(&page), ["m1"]);
+        assert_eq!(page["complete"], true);
+        assert!(page.get("next_before").is_none());
+        assert_eq!(
+            code(run(&mut app, read(&ana, Some("nonsense".into()), None))),
+            ErrorCode::InvalidParams
+        );
+        assert_eq!(
+            code(run(&mut app, read(&ana, None, Some(0)))),
+            ErrorCode::InvalidParams
+        );
+        assert_eq!(
+            code(run(&mut app, read(&ana, None, Some(201)))),
+            ErrorCode::InvalidParams
+        );
+    }
+
+    #[test]
+    fn a_page_stops_short_of_the_reply_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let app = app(root.path());
+        let long = "x".repeat(600 * 1024);
+        let messages: Vec<Message> = (1..=5)
+            .map(|n| message(ANA, &format!("m{n}"), 100 * n, false, &long))
+            .collect();
+        let (page, items) = app.mcp_page(messages, true);
+        assert_eq!(items, 3);
+        assert_eq!(ids(&page), ["m3", "m4", "m5"]);
+        assert_eq!(
+            page["complete"], false,
+            "more is left, though the archive ended"
+        );
+        let before = page["next_before"].as_str().unwrap();
+        assert_eq!(
+            crate::mcp::protocol::parse_cursor(before),
+            Some((300, "m3".into()))
+        );
+    }
+
+    #[test]
+    fn messages_read_as_the_window_shows_them() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let mut poll = message(GROUP, "p1", 700, false, "");
+        poll.sender = ANA.into();
+        poll.content = Content::Poll {
+            question: "Dinner?".into(),
+            options: vec!["Pizza".into(), "Soup".into()],
+            state: crate::model::PollState {
+                counts: vec![2, 1],
+                ..crate::model::PollState::default()
+            },
+        };
+        poll.reactions = vec![
+            crate::model::Reaction {
+                sender: ANA.into(),
+                from_me: false,
+                emoji: "+".into(),
+            },
+            crate::model::Reaction {
+                sender: ME.into(),
+                from_me: true,
+                emoji: "+".into(),
+            },
+        ];
+        let mut place = message(GROUP, "l1", 800, true, "");
+        place.content = Content::Location {
+            latitude: 1.5,
+            longitude: 2.5,
+            name: Some("Harbour".into()),
+            address: None,
+        };
+        let out = app.mcp_message(&poll);
+        assert_eq!(out.kind, MessageKind::Poll);
+        assert_eq!(out.question.as_deref(), Some("Dinner?"));
+        assert_eq!(out.options[0].votes, 2);
+        assert_eq!(
+            out.reactions,
+            [ReactionOut {
+                emoji: "+".into(),
+                count: 2
+            }]
+        );
+        assert_eq!(out.status, None, "only our own messages carry a status");
+        let out = app.mcp_message(&place);
+        assert_eq!(out.kind, MessageKind::Location);
+        assert_eq!(out.place.as_deref(), Some("Harbour"));
+        assert!(out.sender.me);
+        assert_eq!(out.status, Some(DeliveryOut::Read));
+        let text = serde_json::to_string(&out).unwrap();
+        assert!(!text.contains("1.5"), "never where a place is: {text}");
+        // Group members by name, never by number.
+        let group = reference(&mut app, GROUP);
+        let chat = ok(run(&mut app, get(&group)));
+        assert_eq!(chat["member_count"], 2);
+        assert!(!chat.to_string().contains("15550000002"), "{chat}");
+    }
+
+    #[test]
+    fn a_draft_goes_into_the_open_chat_s_composer_and_undoes() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        app.open_chat = Some(ANA.into());
+        app.composer = "Hi".into();
+        let ctx = egui::Context::default();
+        let Step::Done(outcome) = app.answer_mcp(&ctx, CLIENT, draft(&ana, "See you at 8", false))
+        else {
+            panic!("a draft is written at once");
+        };
+        assert_eq!(
+            code(outcome),
+            ErrorCode::DraftExists,
+            "the person's text stays"
+        );
+        let Step::Done(outcome) = app.answer_mcp(&ctx, CLIENT, draft(&ana, "See you at 8", true))
+        else {
+            panic!("a draft is written at once");
+        };
+        let out = ok(outcome);
+        assert_eq!(
+            out,
+            serde_json::json!({"replaced": true, "shown_in_composer": true})
+        );
+        assert_eq!(app.composer, "See you at 8");
+        assert!(!app.focus_composer, "the keyboard stays where it was");
+        assert!(
+            app.toasts
+                .iter()
+                .any(|toast| toast.message.contains(CLIENT))
+        );
+        let state = egui::TextEdit::load_state(&ctx, crate::ui::pane_id("composer-text")).unwrap();
+        let mut undo = state.undoer();
+        let current = (state.cursor.char_range().unwrap(), app.composer.clone());
+        assert_eq!(
+            undo.undo(&current).map(|(_, text)| text.as_str()),
+            Some("Hi")
+        );
+        let commands = app.backend.take_demo_commands();
+        assert!(commands.iter().any(|command| matches!(
+            command,
+            Command::SaveDraft { chat, text } if chat == ANA && text == "See you at 8"
+        )));
+        assert!(
+            !commands
+                .iter()
+                .any(|command| matches!(command, Command::Composing { .. }))
+        );
+        // Busy while editing a sent message.
+        app.editing = Some("m4".into());
+        assert_eq!(
+            code(run(&mut app, draft(&ana, "Later", true))),
+            ErrorCode::ComposerBusy
+        );
+    }
+
+    #[test]
+    fn a_draft_for_a_closed_chat_is_stored_as_typed() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        let out = ok(run(&mut app, draft(&ana, "See you at 8", false)));
+        assert_eq!(
+            out,
+            serde_json::json!({"replaced": false, "shown_in_composer": false})
+        );
+        assert_eq!(
+            app.drafts.get(ANA).map(String::as_str),
+            Some("See you at 8")
+        );
+        assert!(app.composer.is_empty());
+        let chat = ok(run(&mut app, get(&ana)));
+        assert_eq!(chat["draft"], "See you at 8");
+        assert_eq!(
+            code(run(&mut app, draft(&ana, "Other", false))),
+            ErrorCode::DraftExists
+        );
+        assert_eq!(
+            code(run(&mut app, draft(&ana, "  ", true))),
+            ErrorCode::InvalidParams
+        );
+        let long = "x".repeat(DRAFT_MAX + 1);
+        assert_eq!(
+            code(run(&mut app, draft(&ana, &long, true))),
+            ErrorCode::InvalidParams
+        );
+        app.chats[0].read_only = true;
+        assert_eq!(
+            code(run(&mut app, draft(&ana, "Hi", true))),
+            ErrorCode::CannotPost
+        );
+    }
+
+    #[test]
+    fn the_archive_answers_through_the_worker() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        let (backend, mut commands) = crate::backend::Backend::recording();
+        app.account_mut().backend = backend;
+        let ctx = egui::Context::default();
+        let Step::Wait(mut work) = app.answer_mcp(&ctx, CLIENT, read(&ana, None, None)) else {
+            panic!("a page waits for the archive");
+        };
+        let Some(Command::McpQuery { query, reply }) = commands.try_recv().ok() else {
+            panic!("the worker was asked");
+        };
+        assert_eq!(
+            query,
+            McpQuery::Page {
+                chat: ANA.into(),
+                before: None,
+                limit: PAGE_DEFAULT as usize,
+            }
+        );
+        assert!(
+            app.settle_mcp_work(&mut work, CLIENT, false).is_none(),
+            "still waiting"
+        );
+        reply
+            .send(McpAnswer::Page {
+                messages: vec![message(ANA, "w1", 10, false, "from the archive")],
+                complete: true,
+            })
+            .unwrap();
+        let page = ok(app.settle_mcp_work(&mut work, CLIENT, false).unwrap());
+        assert_eq!(page["messages"][0]["text"], "from the archive");
+        // One that never answers runs out of time; a gone worker fails.
+        let Step::Wait(mut late) = app.answer_mcp(&ctx, CLIENT, read(&ana, None, None)) else {
+            panic!("a page waits for the archive");
+        };
+        assert_eq!(
+            code(app.settle_mcp_work(&mut late, CLIENT, true).unwrap()),
+            ErrorCode::Timeout
+        );
+        let Step::Wait(mut gone) = app.answer_mcp(&ctx, CLIENT, search("hello")) else {
+            panic!("a search waits for the archive");
+        };
+        while commands.try_recv().is_ok() {}
+        assert_eq!(
+            code(app.settle_mcp_work(&mut gone, CLIENT, false).unwrap()),
+            ErrorCode::Internal
+        );
+    }
+
+    #[test]
+    fn a_search_spans_every_shared_account() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let dirs = AppDirs::under(root.path());
+        let mut second = Account::detached(
+            &dirs,
+            AccountId::parse("2").unwrap(),
+            crate::settings::AccountSettings::default(),
+        )
+        .unwrap()
+        .0;
+        second.link = LinkStatus::Connected;
+        second.chats = vec![Chat::new(GROUP.into(), "Work".into())];
+        second.conversations.insert(
+            GROUP.into(),
+            conversation(vec![message(GROUP, "w1", 450, false, "hello from work")]),
+        );
+        second.settings.mcp = McpAccess {
+            enabled: true,
+            all_chats: true,
+            ..McpAccess::default()
+        };
+        app.accounts.push(second);
+        assert_eq!(
+            code(run(&mut app, Call::ListChats(ListChatsArgs::default()))),
+            ErrorCode::AccountRequired
+        );
+        let hits = ok(run(&mut app, search("hello")));
+        let order: Vec<(&str, &str)> = hits["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|hit| {
+                (
+                    hit["account"].as_str().unwrap(),
+                    hit["message"]["id"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                ("1", "m5"),
+                ("2", "w1"),
+                ("1", "m4"),
+                ("1", "m3"),
+                ("1", "m2"),
+                ("1", "m1")
+            ]
+        );
+        assert_eq!(hits["hits"][1]["chat_name"], "Work");
+        // Each account logged its own part.
+        let second = AccountId::parse("2").unwrap();
+        let logged = &app.mcp.demo_log[&second][0];
+        assert_eq!((logged.tool.as_str(), logged.items), ("search_messages", 1));
+    }
+
+    #[test]
+    fn the_log_names_the_call_never_its_content() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        ok(run(&mut app, read(&ana, None, Some(3))));
+        code(run(&mut app, read("c_aaaaaaaaaaaaaaaaaaaa", None, None)));
+        let id = app.account().id.clone();
+        let log = &app.mcp.demo_log[&id];
+        assert_eq!(log[0].outcome, "not_found");
+        assert_eq!(log[0].chat, None);
+        assert_eq!(
+            (
+                log[1].tool.as_str(),
+                log[1].chat.as_deref(),
+                log[1].outcome.as_str(),
+                log[1].items
+            ),
+            ("read_messages", Some(ANA), "ok", 3)
+        );
+        assert!(log.iter().all(|row| row.client == CLIENT));
+        // The page reads it back, and empties it.
+        app.apply_mcp(McpAction::RefreshLog);
+        app.poll_mcp_log();
+        assert_eq!(app.mcp.log.as_ref().map(|(_, rows)| rows.len()), Some(2));
+        app.apply_mcp(McpAction::ClearLog);
+        app.poll_mcp_log();
+        assert_eq!(app.mcp.log.as_ref().map(|(_, rows)| rows.len()), Some(0));
+    }
+
+    #[test]
+    fn a_new_token_is_shown_once_and_revoking_forgets_it() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.apply_mcp(McpAction::NewToken);
+        let token = app.mcp.fresh_token.as_ref().unwrap().0.clone();
+        assert!(token.starts_with(policy::TOKEN_PREFIX));
+        let verifier = app.settings.mcp_token_hash.clone().unwrap();
+        assert!(policy::token_matches(&verifier, &token));
+        assert!(!format!("{:?}", app.mcp.fresh_token).contains(&token));
+        assert!(app.settings.mcp_ref_key.is_some());
+        app.page = Page::Settings;
+        app.serve_mcp(&egui::Context::default());
+        assert!(app.mcp.fresh_token.is_none(), "leaving the page forgets it");
+        assert!(app.mcp.channel.is_some(), "a token opens the channel");
+        app.apply_mcp(McpAction::RevokeToken);
+        assert_eq!(app.settings.mcp_token_hash, None);
+        assert!(app.mcp.channel.is_none());
+    }
+}

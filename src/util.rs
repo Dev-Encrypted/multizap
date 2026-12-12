@@ -301,6 +301,13 @@ pub fn clock(unix_seconds: i64) -> String {
         .unwrap_or_default()
 }
 
+/// A moment as RFC 3339 in the computer's time zone, with its offset, such
+/// as `2026-12-12T14:02:11-03:00`: what a program reads, for the assistants'
+/// server.
+pub fn rfc3339(unix_seconds: i64) -> Option<String> {
+    zoned(unix_seconds).map(|when| when.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string())
+}
+
 /// WhatsApp transcript timestamp such as `22:41, 8/18/2026`.
 pub fn copy_stamp(unix_seconds: i64) -> String {
     zoned(unix_seconds)
@@ -1203,6 +1210,24 @@ mod tests {
                 second("2018-11-04T03:00:00Z"),
                 second("2018-11-05T02:00:00Z")
             ))
+        );
+    }
+
+    #[test]
+    fn rfc3339_carries_the_local_offset() {
+        let zone = jiff::tz::TimeZone::posix("<-03>3").expect("a zone");
+        let _clock = super::fixed_clock::set(super::fixed_clock::Clock {
+            now: 0,
+            zone,
+            twelve_hour: false,
+        });
+        let moment = "2026-12-12T17:02:11Z"
+            .parse::<jiff::Timestamp>()
+            .expect("a timestamp")
+            .as_second();
+        assert_eq!(
+            super::rfc3339(moment).as_deref(),
+            Some("2026-12-12T14:02:11-03:00")
         );
     }
 

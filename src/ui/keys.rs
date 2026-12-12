@@ -351,7 +351,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             } else {
                 Action::CloseInfo
             });
-        } else if app.page == Page::Wallpaper {
+        } else if matches!(app.page, Page::Wallpaper | Page::Assistants) {
             actions.push(Action::Open(Page::Settings));
         } else if app.page == Page::Settings && !app.settings_search.is_empty() {
             actions.push(Action::SearchSettings(String::new()));

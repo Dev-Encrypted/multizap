@@ -770,6 +770,9 @@ pub struct App {
     reopen: bool,
     /// Requests received from later launches.
     control_commands: Option<std::sync::Arc<std::sync::Mutex<Vec<ControlCommand>>>>,
+    /// The AI assistants' MCP server: its channel, the calls waiting for an
+    /// archive, and what its settings page shows.
+    pub(crate) mcp: mcp::Server,
     /// Chats and messages from clicked notifications, with their tokens.
     notification_opens: std::sync::Arc<std::sync::Mutex<Vec<crate::notify::Click>>>,
     /// The activation token of the latest clicked notification, kept for the
@@ -1546,6 +1549,7 @@ impl App {
             wayland: wayland_session(),
             reopen: false,
             control_commands: None,
+            mcp: mcp::Server::default(),
             notification_opens: Default::default(),
             window_activation: Default::default(),
             notifications: Default::default(),
@@ -2322,7 +2326,7 @@ impl App {
             .map(|checked| checked + TRAY_COLOUR_EVERY);
         #[cfg(not(windows))]
         let tray_colour = None;
-        [tray_wait, settings, tray_colour]
+        [tray_wait, settings, tray_colour, self.mcp_deadline()]
             .into_iter()
             .flatten()
             .min()
@@ -8240,6 +8244,7 @@ impl App {
             return;
         }
         match action {
+            Action::Mcp(action) => self.apply_mcp(action),
             Action::FetchBlocklist => self.backend.send(Command::FetchBlocklist),
             Action::SetBlocked { chat, blocked } => {
                 if self.is_connected() && self.blocklist.editable() {
@@ -11823,6 +11828,7 @@ impl App {
         #[cfg(target_os = "macos")]
         self.actions.extend(crate::macos::drain(self.window_hidden));
         self.handle_control_commands();
+        self.serve_mcp(ctx);
         self.poll_custom_themes();
         let wallpaper = self.account().settings.wallpaper_image.clone();
         self.wallpaper_image.sync(wallpaper.as_deref(), &self.waker);
@@ -13614,6 +13620,7 @@ impl App {
     }
 
     pub fn shutdown(&mut self) {
+        self.stop_mcp();
         self.call_tones.set(None);
         self.save_state();
         self.flush_open_drafts();
@@ -14278,6 +14285,7 @@ fn notification_eligible(chat: &Chat, now: i64, message_at: i64) -> bool {
 }
 
 mod calls;
+pub(crate) mod mcp;
 pub use calls::CallPerson;
 
 /// The composer characters in `start..end`, if the range is a real one.

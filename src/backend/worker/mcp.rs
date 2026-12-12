@@ -10,11 +10,8 @@
 use super::*;
 use std::sync::mpsc::Sender;
 
-use crate::archive::mcp_access::Access;
+use crate::archive::mcp_access::{Access, LOG_SHOWN};
 use crate::backend::{McpAnswer, McpQuery};
-
-/// How many entries of the access log the settings page shows.
-pub(crate) const LOG_SHOWN: usize = 200;
 
 impl Worker {
     pub(super) fn mcp_query(&self, query: McpQuery, reply: &Sender<McpAnswer>) {
