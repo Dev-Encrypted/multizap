@@ -1963,6 +1963,15 @@ impl App {
         // shown until now moves over, with what was typed in it kept.
         let leaving = self.active;
         let swapping = abandoned.is_none() && self.beside_index() == Some(index);
+        // A recording or the camera for a chat that stays on screen carries
+        // on: a swap keeps both panes' chats where they were, and a switch to
+        // a third number keeps the pane beside. What the number leaving the
+        // screen captured ends with its chat, once the switch is done.
+        let capture = (
+            self.recording.take(),
+            self.recording_chat.take(),
+            self.camera.take(),
+        );
         // What was typed in the pane beside becomes a draft before its account
         // moves over, or `restore_composer` would replace it with the draft
         // the pane took when it opened.
@@ -1987,6 +1996,8 @@ impl App {
             self.remove_account(abandoned);
         }
         self.settle_beside();
+        (self.recording, self.recording_chat, self.camera) = capture;
+        self.settle_capture();
         self.restore_composer();
         // Labels belong to their account: show the one this account showed.
         self.label_filter = self.remembered_label();
@@ -17371,6 +17382,34 @@ mod tests {
         app.background_frame(&ctx);
         assert!(app.recording.is_none());
         assert!(app.recording_chat.is_none());
+    }
+
+    /// Swapping the panes keeps a recording in either of them: both chats
+    /// stay on screen. Switching to a number not beside ends only the one
+    /// whose chat leaves the screen.
+    #[test]
+    fn swapping_the_panes_keeps_a_recording_in_either() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        let ada = "15550000001@s.whatsapp.net";
+        let grace = "15550000003@s.whatsapp.net";
+        app.accounts[0].open_chat = Some(ada.into());
+        app.accounts[1].open_chat = Some(grace.into());
+        app.as_beside(|app| app.record_here(Recorder::rehearsal()));
+        app.apply(Action::SwitchAccount(second_id()), &ctx);
+        assert_eq!(app.account().id, second_id(), "the panes swapped");
+        assert!(app.recording.is_some(), "the recording beside carried on");
+        assert!(
+            app.recording_here(),
+            "in its own chat, now in the first pane"
+        );
+
+        app.apply(Action::CancelRecording, &ctx);
+        app.record_here(Recorder::rehearsal());
+        app.apply(Action::SwitchAccount(AccountId::first()), &ctx);
+        assert!(app.recording.is_some(), "it moved beside with its chat");
+        assert_eq!(app.recording_chat, Some((second_id(), grace.into())));
     }
 
     /// A voice message the worker refused waits in its own account: the pane

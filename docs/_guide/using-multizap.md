@@ -597,7 +597,9 @@ Starting a reply before recording includes the quoted message. A recording
 belongs to the chat it started in: it is discarded when that chat leaves the
 screen (another chat opened, the pane beside closed or too narrow to show, or
 the window closed to the tray), so it never goes to a chat it was not recorded
-for, and the microphone never keeps listening without a window. While one chat records, the
+for, and the microphone never keeps listening without a window. Swapping the
+two sides, or showing another number while the pane beside records, keeps the
+recording, since its chat stays on screen. While one chat records, the
 others cannot start a recording of their own.
 When someone else records a voice message, a microphone replaces the typing dots.
 Their next message ends the dots right away, even when WhatsApp's own "stopped typing" update is lost, including while history is still syncing; a message that arrives late leaves a newer typing state alone.

@@ -195,7 +195,9 @@ protocol. These notes are for coding agents and new contributors.
   in every account in the group (a download that lands for one account never
   starts the other's video or voice run). It is shown only in that pane
   (`recording_here`, `voice_elsewhere`), ends once its chat leaves the screen
-  or the window goes away (`settle_capture`, `chat_on_screen`), and what the window does for it later
+  or the window goes away (`settle_capture`, `chat_on_screen`); a switch of
+  accounts keeps a recording or the camera whose chat stays on screen (a swap
+  of the panes, or the pane beside), and what the window does for it later
   runs as its account (`App::as_account`). The voice clip in the player
   outlives a chat switch but not its account leaving the screen
   (`settle_voice_clip`), as a switch of accounts stops it. A voice message

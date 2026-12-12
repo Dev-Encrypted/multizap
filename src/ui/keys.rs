@@ -1132,8 +1132,8 @@ fn next_account_action(app: &App) -> Option<Action> {
         || app.show_update
         || app.picker.is_some()
         || app.reaction_target.is_some()
-        // Another account takes the window, and its media with it: a
-        // recording in either pane would be lost.
+        // Another account takes the window: a recording in the pane it
+        // leaves would be lost.
         || app.recording.is_some()
     {
         return None;
