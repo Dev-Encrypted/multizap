@@ -994,6 +994,7 @@ fn all_unread_row(app: &App, ui: &mut egui::Ui, row: &crate::app::UnreadRow) -> 
             line_y,
             badge_right,
             preview_color,
+            ..
         } = paint_row_head(
             ui,
             &palette,
@@ -1923,6 +1924,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
             line_y,
             badge_right,
             preview_color,
+            accent,
         } = paint_row_head(
             ui,
             &palette,
@@ -1963,14 +1965,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
             } else {
                 crate::i18n::gettext(app.locale, "typing…").into_owned()
             };
-            widgets::line(
-                ui,
-                &who,
-                theme::medium(13.0),
-                palette.accent,
-                badge_right - x,
-                1,
-            )
+            widgets::line(ui, &who, theme::medium(13.0), accent, badge_right - x, 1)
         } else if let Some(draft) = app.draft_preview(&chat.id) {
             // Unsent text waits here as in WhatsApp, marked in the accent.
             let label = format!("{} ", crate::i18n::gettext(app.locale, "Draft:"));
@@ -1978,12 +1973,12 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
                 ui,
                 &label,
                 theme::medium(13.0),
-                palette.accent,
+                accent,
                 (badge_right - x) * 0.5,
                 1,
             );
             let width = label.size().x;
-            label.paint(ui, pos2(x, line_y), palette.accent);
+            label.paint(ui, pos2(x, line_y), accent);
             x += width;
             widgets::line(
                 ui,
@@ -2108,6 +2103,8 @@ struct RowLine {
     line_y: f32,
     badge_right: f32,
     preview_color: egui::Color32,
+    /// The accent, for typing and draft lines, readable on the row.
+    accent: egui::Color32,
 }
 
 /// Paints a chat row's highlight, avatar, name, time and badges.
@@ -2118,6 +2115,16 @@ fn paint_row_head(
     rect: Rect,
     head: &RowHead<'_>,
 ) -> RowLine {
+    // What the row's text sits on: its time and preview stay readable on
+    // the selected and hovered highlight as well as on the list.
+    let fill = if head.selected {
+        palette.surface_active
+    } else if head.hovered {
+        palette.surface_hover
+    } else {
+        palette.panel
+    };
+    let readable = |color| theme::readable_on(fill, color, palette.text, 4.5);
     if head.selected {
         widgets::row_highlight(ui, palette, rect, palette.surface_active);
     } else if head.hovered {
@@ -2133,11 +2140,11 @@ fn paint_row_head(
     let right = rect.right() - row_layout::RIGHT_INSET;
     let unread = head.unread;
     let muted = head.muted;
-    let stamp_color = if unread && !muted {
+    let stamp_color = readable(if unread && !muted {
         palette.accent
     } else {
         palette.dim
-    };
+    });
     let stamp = if head.last_activity > 0 {
         crate::util::chat_stamp(locale, head.last_activity)
     } else {
@@ -2216,16 +2223,17 @@ fn paint_row_head(
         Icon::Pin.image(palette.dim, 14.0).paint_at(ui, icon_rect);
         badge_right -= 20.0;
     }
-    let preview_color = if unread && !muted {
+    let preview_color = readable(if unread && !muted {
         palette.secondary
     } else {
         palette.dim
-    };
+    });
     RowLine {
         left,
         line_y,
         badge_right,
         preview_color,
+        accent: readable(palette.accent),
     }
 }
 
@@ -2978,6 +2986,57 @@ mod tests {
         app.page = Page::Chats;
         app.show_starred = true;
         assert!(list_header_buttons(&app, &ctx).is_empty());
+    }
+
+    /// An unread chat's time, its preview and the accent of a typing or
+    /// draft line stay readable on the selected and hovered highlight, not
+    /// only on the list: the dark palette's accent falls under 4.5:1 there.
+    #[test]
+    fn row_text_reads_on_its_highlight() {
+        for palette in [Palette::dark(), Palette::light()] {
+            for (selected, hovered, fill) in [
+                (true, false, palette.surface_active),
+                (false, true, palette.surface_hover),
+                (false, false, palette.panel),
+            ] {
+                let ctx = egui::Context::default();
+                let mut line = None;
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    line = Some(paint_row_head(
+                        ui,
+                        &palette,
+                        crate::i18n::Locale::default(),
+                        Rect::from_min_size(egui::Pos2::ZERO, vec2(360.0, 72.0)),
+                        &RowHead {
+                            selected,
+                            hovered,
+                            title: "Ada",
+                            id: "ada@s.whatsapp.net",
+                            picture: None,
+                            disappearing: false,
+                            last_activity: 0,
+                            unread: true,
+                            count: 1,
+                            marked_unread: false,
+                            mention: false,
+                            community: None,
+                            muted: false,
+                            pinned: false,
+                        },
+                    ));
+                });
+                output.textures_delta.clear();
+                let line = line.unwrap();
+                for (what, color) in [("preview", line.preview_color), ("accent", line.accent)] {
+                    let ratio = theme::contrast(color, fill);
+                    assert!(
+                        ratio >= 4.5,
+                        "dark {}, selected {selected}, hovered {hovered}: {what} {ratio:.2}:1",
+                        palette.dark
+                    );
+                }
+            }
+        }
     }
 
     use crate::paths::AppDirs;

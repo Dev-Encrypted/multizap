@@ -1674,8 +1674,15 @@ fn dotted_chip(
     count: usize,
     selected: bool,
 ) -> egui::Response {
+    let fill = palette.accent.gamma_multiply(0.18);
     let color = if selected {
-        palette.accent
+        // The accent on its own wash, over the list it sits on.
+        theme::readable_on(
+            theme::blend(palette.panel, palette.accent, 0.18),
+            palette.accent,
+            palette.text,
+            4.5,
+        )
     } else {
         palette.secondary
     };
@@ -1693,8 +1700,7 @@ fn dotted_chip(
     if ui.is_rect_visible(rect) {
         let radius = rect.height() / 2.0;
         if selected {
-            ui.painter()
-                .rect_filled(rect, radius, palette.accent.gamma_multiply(0.18));
+            ui.painter().rect_filled(rect, radius, fill);
         } else {
             let (hover, edge) = if palette.vibrant() {
                 (

@@ -92,9 +92,9 @@ impl Palette {
             outline: Color32::from_rgb(0x25, 0x2a, 0x38),
             text: Color32::from_rgb(0xec, 0xee, 0xf6),
             // Secondary and dim text reach WCAG AA (4.5:1) on the window,
-            // panel, surface, and menu colours.
+            // panel, surface, and menu colours, and on hovered and selected rows.
             secondary: Color32::from_rgb(0xa3, 0xa8, 0xbc),
-            dim: Color32::from_rgb(0x95, 0x9b, 0xb0),
+            dim: Color32::from_rgb(0x98, 0x9e, 0xb2),
             accent: Color32::from_rgb(0x8b, 0x7c, 0xff),
             accent_hover: Color32::from_rgb(0xa4, 0x97, 0xff),
             on_accent: Color32::from_rgb(0x0f, 0x11, 0x17),
@@ -192,10 +192,11 @@ impl Palette {
             outline: Color32::from_rgb(0xe6, 0xe4, 0xef),
             text: Color32::from_rgb(0x16, 0x17, 0x2b),
             // Secondary and dim text reach WCAG AA (4.5:1) on the window,
-            // panel, surface, chat, and menu colours. The accent reads as
-            // text on white and under white button labels.
+            // panel, surface, chat, and menu colours, and on hovered and
+            // selected rows. The accent reads as text on white and under
+            // white button labels.
             secondary: Color32::from_rgb(0x54, 0x57, 0x72),
-            dim: Color32::from_rgb(0x5f, 0x62, 0x78),
+            dim: Color32::from_rgb(0x5c, 0x5e, 0x74),
             accent: Color32::from_rgb(0x5a, 0x48, 0xd6),
             accent_hover: Color32::from_rgb(0x4a, 0x39, 0xc0),
             on_accent: Color32::WHITE,
@@ -438,12 +439,13 @@ impl Palette {
         }
     }
 
-    /// Avatar background derived from the chat hue.
+    /// Avatar background derived from the chat hue, dark enough in either
+    /// palette for the white initials on it to read at 3:1 on every hue.
     pub fn avatar(&self, hue: f32) -> Color32 {
         let (saturation, lightness) = if self.dark {
             (0.38, 0.42)
         } else {
-            (0.45, 0.62)
+            (0.45, 0.40)
         };
         hsl(hue, saturation, lightness)
     }
@@ -1721,6 +1723,36 @@ mod tests {
             ],
             4.5,
         );
+        // MultiZap's own palettes keep them readable on the hovered and
+        // selected rows too; the Messages palettes take Apple's greys.
+        for (name, p) in [("dark", Palette::dark()), ("light", Palette::light())] {
+            assert_readable(
+                name,
+                &[
+                    ("secondary on hover", p.secondary, p.surface_hover),
+                    ("dim on hover", p.dim, p.surface_hover),
+                    ("secondary on selected", p.secondary, p.surface_active),
+                    ("dim on selected", p.dim, p.surface_active),
+                ],
+                4.5,
+            );
+        }
+    }
+
+    /// Initials and the group icon are white on the avatar's colour, at the
+    /// size of large text: 3:1 on every hue, in either palette.
+    #[test]
+    fn avatar_initials_read_on_every_hue() {
+        for palette in [Palette::dark(), Palette::light()] {
+            for hue in 0..360 {
+                let ratio = contrast(Color32::WHITE, palette.avatar(hue as f32));
+                assert!(
+                    ratio >= 3.0,
+                    "dark {}, hue {hue}: {ratio:.2}:1",
+                    palette.dark
+                );
+            }
+        }
     }
 
     /// Links in others' Messages bubbles reach WCAG AA, as does their

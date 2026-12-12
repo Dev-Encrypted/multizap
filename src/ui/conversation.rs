@@ -6079,7 +6079,16 @@ fn bubble_frame(
                 ui,
                 &name,
                 theme::semibold(13.0),
-                palette.sender(crate::util::hue(&message.sender)),
+                theme::readable_on(
+                    if message.from_me {
+                        palette.bubble_out
+                    } else {
+                        palette.bubble_in
+                    },
+                    palette.sender(crate::util::hue(&message.sender)),
+                    palette.text,
+                    4.5,
+                ),
             );
             let response = ui
                 .interact(
@@ -6602,6 +6611,17 @@ fn settled_width(ui: &egui::Ui, view: &View<'_>, message: &Message, cap: f32) ->
 }
 
 /// Widest wrapped text row, including footer space on the last line.
+/// Mentions in a message's text: the accent, kept readable on its bubble
+/// (the dark palette's accent all but vanishes on your own indigo bubble).
+fn mention_colour(palette: &Palette, message: &Message) -> Color32 {
+    let bubble = if message.from_me {
+        palette.bubble_out
+    } else {
+        palette.bubble_in
+    };
+    theme::readable_on(bubble, palette.accent, palette.text, 4.5)
+}
+
 fn natural_text_width(ui: &egui::Ui, view: &View<'_>, message: &Message, cap: f32) -> Option<f32> {
     let palette = view.palette;
     let text = match &message.content {
@@ -6625,7 +6645,7 @@ fn natural_text_width(ui: &egui::Ui, view: &View<'_>, message: &Message, cap: f3
         color: palette.text,
         secondary: palette.secondary,
         link: palette.link,
-        mention: palette.accent,
+        mention: mention_colour(&palette, message),
     };
     let laid = markup::layout(ui, text, &mentions_of(view, message), &style, cap);
     let widest = laid
@@ -6666,7 +6686,12 @@ struct QuoteColours {
 /// (`CKUITheme.blue_balloonTranslationSecondaryTextColor`), the bar at 60%
 /// and the fill a 15% white wash over the bubble. Elsewhere the bar and name
 /// take `tint`, the quoted sender's colour, over the window's.
-fn quote_colours(palette: &Palette, own: bool, tint: impl FnOnce() -> Color32) -> QuoteColours {
+fn quote_colours(
+    palette: &Palette,
+    own: bool,
+    bubble: Color32,
+    tint: impl FnOnce() -> Color32,
+) -> QuoteColours {
     if own && palette.bubbles == theme::BubbleStyle::Messages {
         return QuoteColours {
             fill: Color32::WHITE.gamma_multiply(0.15),
@@ -6676,10 +6701,19 @@ fn quote_colours(palette: &Palette, own: bool, tint: impl FnOnce() -> Color32) -
         };
     }
     let tint = tint();
+    // The name is text on the quote's wash, where the bar beside it only
+    // needs to be seen: it takes the same colour, darkened or lightened
+    // until it reads.
+    let fill = palette.window.gamma_multiply(0.35);
     QuoteColours {
-        fill: palette.window.gamma_multiply(0.35),
+        fill,
         bar: tint,
-        name: tint,
+        name: theme::readable_on(
+            theme::blend(bubble, palette.window, 0.35),
+            tint,
+            palette.text,
+            4.5,
+        ),
         text: palette.secondary,
     }
 }
@@ -6722,7 +6756,7 @@ fn quote_block(
     } else {
         palette.bubble_in
     };
-    let colours = quote_colours(&palette, message.from_me, || {
+    let colours = quote_colours(&palette, message.from_me, bubble, || {
         theme::readable_on(
             bubble,
             if mine {
@@ -10439,7 +10473,7 @@ fn rich_body(
         color: palette.text,
         secondary: palette.secondary,
         link: palette.link,
-        mention: palette.accent,
+        mention: mention_colour(&palette, message),
     };
     let laid = markup::layout(ui, text, &mentions, &style, width);
     let rtl = crate::bidi::message_rtl(text);
@@ -14999,18 +15033,46 @@ mod reaction_tests {
     fn quotes_on_own_messages_balloons_are_white() {
         let tint = Color32::from_rgb(0x80, 0x40, 0xc0);
         for palette in [Palette::messages(), Palette::messages_light()] {
-            let own = quote_colours(&palette.on_bubble(true), true, || tint);
+            let own = quote_colours(&palette.on_bubble(true), true, palette.bubble_out, || tint);
             assert_eq!(own.name, Color32::WHITE);
             assert_eq!(own.text, Color32::WHITE.gamma_multiply(0.6));
             assert_eq!(own.bar, Color32::WHITE.gamma_multiply(0.6));
             assert_eq!(own.fill, Color32::WHITE.gamma_multiply(0.15));
-            let theirs = quote_colours(&palette.on_bubble(false), false, || tint);
-            assert_eq!((theirs.name, theirs.bar), (tint, tint));
+            let theirs =
+                quote_colours(&palette.on_bubble(false), false, palette.bubble_in, || tint);
+            assert_eq!(theirs.bar, tint);
         }
         for palette in [Palette::dark(), Palette::light()] {
-            let own = quote_colours(&palette.on_bubble(true), true, || tint);
-            assert_eq!((own.name, own.bar), (tint, tint));
+            let own = quote_colours(&palette.on_bubble(true), true, palette.bubble_out, || tint);
+            assert_eq!(own.bar, tint);
             assert_eq!(own.fill, palette.window.gamma_multiply(0.35));
+        }
+        // The name is text on the quote's wash and reads at 4.5:1 there, in
+        // every palette and on either bubble, whatever the sender's colour.
+        for palette in [
+            Palette::dark(),
+            Palette::light(),
+            Palette::messages(),
+            Palette::messages_light(),
+        ] {
+            for own in [true, false] {
+                let bubble = if own {
+                    palette.bubble_out
+                } else {
+                    palette.bubble_in
+                };
+                let inside = palette.on_bubble(own);
+                if own && palette.bubbles == theme::BubbleStyle::Messages {
+                    continue;
+                }
+                for hue in (0..360).step_by(15) {
+                    let tint = palette.sender(hue as f32);
+                    let colours = quote_colours(&inside, own, bubble, || tint);
+                    let wash = theme::blend(bubble, inside.window, 0.35);
+                    let ratio = theme::contrast(colours.name, wash);
+                    assert!(ratio >= 4.5, "hue {hue}, own {own}: {ratio:.2}:1");
+                }
+            }
         }
     }
 
