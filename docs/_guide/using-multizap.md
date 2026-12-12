@@ -1172,7 +1172,10 @@ account's archive; the refresh button in the list's header reads them again.
   **Create** makes it, with WhatsApp's own Announcements group, and selects
   it. If WhatsApp refuses a group, the community is still made and a notice
   names the groups that were not added. If the community could not be made,
-  the dialog keeps what you typed so you can try again.
+  the dialog keeps what you typed so you can try again. If WhatsApp does not
+  answer in time, it may have made the community anyway: MultiZap reads your
+  communities again, and **Create** waits until that list is back, so the
+  community is not made twice.
 
 ## Notifications and the tray
 

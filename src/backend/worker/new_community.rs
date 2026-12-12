@@ -56,46 +56,35 @@ impl Worker {
         let commands = self.commands.clone();
         let waker = self.waker.clone();
         tokio::spawn(async move {
-            let (jid, description_failed) = match client.community().create(options).await {
-                Ok(created) => (created.metadata.id, false),
-                Err(CommunityError::ConfigurationFailed { created_jid, .. }) => {
-                    log::warn!("created a community, but not its description");
-                    (created_jid, true)
-                }
-                Err(error) => {
+            let answer = client
+                .community()
+                .create(options)
+                .await
+                .map(|created| created.metadata.id);
+            let (jid, description_failed) = match made(answer) {
+                Ok(made) => made,
+                Err(failure) => {
                     let _ = commands.send(Command::CommunityCreated {
                         session,
                         request,
-                        result: Err(failure_of(&error)),
+                        result: Err(failure),
                     });
                     waker.wake();
                     return;
                 }
             };
-            let mut linked = Vec::new();
-            if !picked.is_empty() {
+            let (linked, refused) = if picked.is_empty() {
+                (Vec::new(), Vec::new())
+            } else {
                 let jids: Vec<Jid> = picked.iter().map(|(_, group)| group.clone()).collect();
-                match client.community().link_subgroups(&jid, &jids).await {
-                    Ok(answer) => {
-                        for (id, group) in picked {
-                            let group = group.to_non_ad_string();
-                            if answer
-                                .linked_jids
-                                .iter()
-                                .any(|done| done.to_non_ad_string() == group)
-                            {
-                                linked.push(id);
-                            } else {
-                                unlinked.push(id);
-                            }
-                        }
-                    }
-                    Err(_) => {
-                        log::warn!("could not link groups to a new community");
-                        unlinked.extend(picked.into_iter().map(|(id, _)| id));
-                    }
-                }
-            }
+                let answer = client
+                    .community()
+                    .link_subgroups(&jid, &jids)
+                    .await
+                    .map(|answer| answer.linked_jids);
+                joined(picked, answer)
+            };
+            unlinked.extend(refused);
             let _ = commands.send(Command::CommunityCreated {
                 session,
                 request,
@@ -155,6 +144,12 @@ impl Worker {
                     request,
                     result: Err(failure),
                 });
+                // Unanswered is not refused: WhatsApp may have made it. The
+                // communities read again say whether, before another try
+                // would make a second one.
+                if failure == Failure::Timeout {
+                    self.refresh_communities();
+                }
                 return;
             }
         };
@@ -225,6 +220,43 @@ impl Worker {
         }
         self.emit_chats();
     }
+}
+
+/// What `community().create` answered, by the community's JID: the
+/// community and whether WhatsApp refused its description, a request of its
+/// own once the community exists, or why there is no community.
+fn made(answer: Result<Jid, CommunityError>) -> Result<(Jid, bool), Failure> {
+    match answer {
+        Ok(jid) => Ok((jid, false)),
+        Err(CommunityError::ConfigurationFailed { created_jid, .. }) => {
+            log::warn!("created a community, but not its description");
+            Ok((created_jid, true))
+        }
+        Err(error) => Err(failure_of(&error)),
+    }
+}
+
+/// The groups `picked` that `link_subgroups` linked, and those it did not:
+/// it answers group by group, so a group missing from its answer was
+/// refused, and a failed request linked none.
+fn joined(
+    picked: Vec<(ChatId, Jid)>,
+    answer: Result<Vec<Jid>, CommunityError>,
+) -> (Vec<ChatId>, Vec<ChatId>) {
+    let Ok(linked_jids) = answer else {
+        log::warn!("could not link groups to a new community");
+        return (Vec::new(), picked.into_iter().map(|(id, _)| id).collect());
+    };
+    let (linked, refused): (Vec<_>, Vec<_>) = picked.into_iter().partition(|(_, group)| {
+        let group = group.to_non_ad_string();
+        linked_jids
+            .iter()
+            .any(|done| done.to_non_ad_string() == group)
+    });
+    (
+        linked.into_iter().map(|(id, _)| id).collect(),
+        refused.into_iter().map(|(id, _)| id).collect(),
+    )
 }
 
 /// What a failed `community().create` comes to, in the window's terms.
@@ -414,6 +446,123 @@ mod tests {
             .await;
         assert!(answers(&events).is_empty());
         assert!(worker.archive.communities().unwrap().is_empty());
+    }
+
+    /// An unanswered create may still have made the community: the window
+    /// hears so, and the communities are read again to say whether. A
+    /// refusal reads nothing again.
+    #[tokio::test]
+    async fn an_unanswered_create_reads_the_communities_again() {
+        let (mut worker, events) = worker();
+        let refreshed = |events: &std::sync::mpsc::Receiver<Event>| {
+            let seen: Vec<_> = events.try_iter().collect();
+            let answered = seen
+                .iter()
+                .position(|event| matches!(event, Event::CommunityCreated { .. }));
+            // Without a client the refresh says it cannot read them.
+            let read = seen
+                .iter()
+                .position(|event| matches!(event, Event::CommunitiesRefreshFailed(_)));
+            (answered, read)
+        };
+        for (failure, reads) in [
+            (Failure::Timeout, true),
+            (Failure::Failed, false),
+            (Failure::Offline, false),
+        ] {
+            worker
+                .handle_command(Command::CommunityCreated {
+                    session: worker.account_session,
+                    request: 6,
+                    result: Err(failure),
+                })
+                .await;
+            let (answered, read) = refreshed(&events);
+            assert!(answered.is_some(), "{failure:?}");
+            if reads {
+                assert!(answered < read, "answered, then read again: {failure:?}");
+            } else {
+                assert_eq!(read, None, "{failure:?}");
+            }
+        }
+    }
+
+    fn jid(text: &str) -> Jid {
+        text.parse().unwrap()
+    }
+
+    /// A created community, one whose description WhatsApp refused, and
+    /// the ways there is none, as the task inside `create_community` reads
+    /// them.
+    #[test]
+    fn the_create_answer_reads_as_a_community_or_a_reason() {
+        use whatsapp_rust::{CommunityConfigurationStep, IqError};
+        let community = jid("120363000000000009@g.us");
+        assert_eq!(made(Ok(community.clone())), Ok((community.clone(), false)));
+        assert_eq!(
+            made(Err(CommunityError::ConfigurationFailed {
+                created_jid: community.clone(),
+                step: CommunityConfigurationStep::SetDescription,
+                source: Box::new(GroupError::Iq(IqError::Timeout)),
+            })),
+            Ok((community, true)),
+            "made, with its description refused: never a failure to retry"
+        );
+        // `create` reports its own IQ through `GroupError`.
+        assert_eq!(
+            made(Err(CommunityError::Group(GroupError::Iq(IqError::Timeout)))),
+            Err(Failure::Timeout)
+        );
+        assert_eq!(
+            made(Err(CommunityError::Iq(IqError::InternalChannelClosed))),
+            Err(Failure::Offline)
+        );
+        assert_eq!(
+            made(Err(CommunityError::InvalidRequest("bad".into()))),
+            Err(Failure::Failed)
+        );
+    }
+
+    /// `link_subgroups` answers group by group: the groups it names joined,
+    /// the rest did not, and a failed request joined none.
+    #[test]
+    fn linked_groups_are_the_ones_the_answer_names() {
+        use whatsapp_rust::IqError;
+        let picked = || {
+            [
+                "120363000000000001@g.us",
+                "120363000000000002@g.us",
+                "120363000000000003@g.us",
+            ]
+            .into_iter()
+            .map(|id| (id.to_owned(), jid(id)))
+            .collect::<Vec<_>>()
+        };
+        let (linked, refused) = joined(
+            picked(),
+            Ok(vec![
+                jid("120363000000000003@g.us"),
+                jid("120363000000000001@g.us"),
+            ]),
+        );
+        assert_eq!(
+            linked,
+            ["120363000000000001@g.us", "120363000000000003@g.us"]
+        );
+        assert_eq!(refused, ["120363000000000002@g.us"]);
+        let (linked, refused) = joined(picked(), Ok(Vec::new()));
+        assert!(linked.is_empty());
+        assert_eq!(refused.len(), 3);
+        let (linked, refused) = joined(picked(), Err(CommunityError::Iq(IqError::Timeout)));
+        assert!(linked.is_empty(), "a failed request linked nothing");
+        assert_eq!(
+            refused,
+            [
+                "120363000000000001@g.us",
+                "120363000000000002@g.us",
+                "120363000000000003@g.us"
+            ]
+        );
     }
 
     #[test]

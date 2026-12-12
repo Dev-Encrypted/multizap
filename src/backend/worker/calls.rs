@@ -497,16 +497,7 @@ impl Worker {
             } else {
                 CallLinkMedia::Audio
             };
-            let result = match client.voip().create_call_link(media).await {
-                Ok(link) => calls::CallLink::new(link.url()).ok_or_else(|| {
-                    log::warn!("[CALL] WhatsApp answered with a call link MultiZap cannot use");
-                    calls::CallLinkFailure::Failed
-                }),
-                Err(error) => {
-                    log::warn!("[CALL] could not create a call link: {error}");
-                    Err(calls::CallLinkFailure::Failed)
-                }
-            };
+            let result = call_link_of(client.voip().create_call_link(media).await);
             if let Ok(link) = &result {
                 log::info!("[CALL] created a call link (video: {})", link.video());
             }
@@ -1500,6 +1491,23 @@ async fn discover_devices() -> calls::DeviceList {
         .unwrap_or_default()
 }
 
+/// What WhatsApp answered for a new call link, in the window's terms: only a
+/// link MultiZap would join itself is handed over.
+fn call_link_of(
+    answer: Result<whatsapp_rust::types::group_call::CallLink, whatsapp_rust::CallError>,
+) -> Result<calls::CallLink, calls::CallLinkFailure> {
+    match answer {
+        Ok(link) => calls::CallLink::new(link.url()).ok_or_else(|| {
+            log::warn!("[CALL] WhatsApp answered with a call link MultiZap cannot use");
+            calls::CallLinkFailure::Failed
+        }),
+        Err(error) => {
+            log::warn!("[CALL] could not create a call link: {error}");
+            Err(calls::CallLinkFailure::Failed)
+        }
+    }
+}
+
 /// What the window says when the call service refused a group call we started. The plain words
 /// are a catalog key the window translates; any other refusal keeps the generic failure.
 fn group_refusal_text(locale: crate::i18n::Locale, refusal: &calls::GroupRefusal) -> String {
@@ -1537,6 +1545,35 @@ fn rings_in(chat: &str, group: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The task inside `create_call_link` hands the window WhatsApp's link,
+    /// and turns a refusal, or a link MultiZap would not join itself, into a
+    /// plain failure that names no link.
+    #[test]
+    fn a_created_call_link_is_handed_over_and_anything_else_fails() {
+        use whatsapp_rust::CallError;
+        use whatsapp_rust::types::group_call::{CallLink as Made, CallLinkMedia};
+        let made =
+            |token: &str, media| Made::builder().token(token.to_owned()).media(media).build();
+        let link = call_link_of(Ok(made("AbCdEf1234567890", CallLinkMedia::Video))).unwrap();
+        assert!(link.video());
+        assert_eq!(link.token(), "AbCdEf1234567890");
+        let voice = call_link_of(Ok(made("AbCdEf1234567890", CallLinkMedia::Audio))).unwrap();
+        assert!(!voice.video());
+        // `CallLink::new` takes no link without a token.
+        assert_eq!(
+            call_link_of(Ok(made("", CallLinkMedia::Audio))),
+            Err(calls::CallLinkFailure::Failed)
+        );
+        assert_eq!(
+            call_link_of(Err(CallError::Response("refused".into()))),
+            Err(calls::CallLinkFailure::Failed)
+        );
+        assert_eq!(
+            call_link_of(Err(CallError::EmptyCallId)),
+            Err(calls::CallLinkFailure::Failed)
+        );
+    }
 
     /// A call that rang here and whose end never arrived must not keep the account busy: the next
     /// offer would be refused at once, and the caller would hear one ring and the call drop.

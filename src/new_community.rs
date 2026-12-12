@@ -32,6 +32,10 @@ pub struct Draft {
     pub groups: Vec<ChatId>,
     /// Whether the community was asked for and WhatsApp has not answered yet.
     pub creating: bool,
+    /// Whether WhatsApp did not answer in time and the communities are being
+    /// read again to learn whether it made the community anyway. Create
+    /// waits for that, so a community is not made twice.
+    pub checking: bool,
 }
 
 impl Draft {
@@ -106,7 +110,7 @@ impl Draft {
 
     /// Whether Create is offered: from the groups, which may be none.
     pub fn can_create(&self) -> bool {
-        self.stage == Stage::Linking && !self.creating && self.problem().is_none()
+        self.stage == Stage::Linking && !self.creating && !self.checking && self.problem().is_none()
     }
 }
 
@@ -137,7 +141,8 @@ pub enum Failure {
     DescriptionTooLong,
     /// There is no link to WhatsApp.
     Offline,
-    /// WhatsApp did not answer in time; the community may still have been made.
+    /// WhatsApp did not answer in time; the community may still have been
+    /// made, so the communities are read again before another try.
     Timeout,
     /// Anything else.
     Failed,
@@ -161,10 +166,11 @@ impl Failure {
         use crate::i18n::gettext;
         match self {
             Self::NoName => gettext(locale, "Enter a name for the community.").into_owned(),
-            Self::NameTooLong => {
-                gettext(locale, "A community name can have at most {count} characters.")
-                    .replace("{count}", &GROUP_NAME_LIMIT.to_string())
-            }
+            Self::NameTooLong => gettext(
+                locale,
+                "A community name can have at most {count} characters.",
+            )
+            .replace("{count}", &GROUP_NAME_LIMIT.to_string()),
             Self::DescriptionTooLong => gettext(
                 locale,
                 "A community description can have at most {count} characters.",
@@ -175,7 +181,7 @@ impl Failure {
             }
             Self::Timeout => gettext(
                 locale,
-                "WhatsApp did not answer in time. If the community does not appear shortly, try again.",
+                "WhatsApp did not answer in time. Checking whether the community was created…",
             )
             .into_owned(),
             Self::Failed => {
@@ -264,6 +270,15 @@ mod tests {
         draft.toggle("2@g.us");
         assert_eq!(draft.groups, ["2@g.us"]);
         assert!(!draft.can_create(), "Create is not offered twice");
+        draft.creating = false;
+        draft.checking = true;
+        assert!(
+            !draft.can_create(),
+            "nor while the list says whether WhatsApp made it"
+        );
+        draft.checking = false;
+        assert!(draft.can_create());
+        draft.creating = true;
         assert_eq!(draft.back(), Step::Stay);
         assert_eq!(draft.stage, Stage::Linking);
     }
@@ -312,6 +327,9 @@ mod tests {
             limit.contains(&GROUP_DESCRIPTION_LIMIT.to_string()),
             "{limit}"
         );
+        // WhatsApp may have made it: another try waits for the list.
+        let unanswered = Failure::Timeout.message(Locale::English);
+        assert!(!unanswered.contains("try again"), "{unanswered}");
         assert_eq!(
             unlinked_message(Locale::English, &["Family".into(), "Book club".into()]),
             "Family, Book club could not be added to the community."

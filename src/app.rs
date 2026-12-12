@@ -4314,6 +4314,9 @@ impl App {
             Event::Communities(communities) => {
                 self.communities = communities;
                 self.communities_loading = false;
+                if let Some(draft) = self.new_community.as_mut() {
+                    draft.checking = false;
+                }
                 if let Some(selected) = &self.selected_community
                     && !self.communities.iter().any(|c| c.id == *selected)
                 {
@@ -4330,6 +4333,9 @@ impl App {
             }
             Event::CommunitiesRefreshFailed(error) => {
                 self.communities_loading = false;
+                if let Some(draft) = self.new_community.as_mut() {
+                    draft.checking = false;
+                }
                 if live {
                     let message =
                         crate::i18n::gettext(self.locale, "Could not refresh communities: {error}")
@@ -11374,7 +11380,7 @@ impl App {
         let Some(draft) = self.new_community.as_mut() else {
             return;
         };
-        if draft.stage != crate::new_community::Stage::Linking || draft.creating {
+        if draft.stage != crate::new_community::Stage::Linking || draft.creating || draft.checking {
             return;
         }
         if let Some(problem) = draft.problem() {
@@ -11401,6 +11407,11 @@ impl App {
     /// and the toasts name the groups that did not join it, or the dialog
     /// says why not and stays for another try. An answer the window no
     /// longer waits for selects nothing; its community is filed all the same.
+    /// Unanswered is not refused: the worker reads the communities again, and
+    /// Create waits for them. An account that is not on screen still names
+    /// the groups left out and a refused description, as its other toasts
+    /// do (the screen reader hears its name first, `toast_said`), since
+    /// nothing else would tell once its community is made.
     fn community_created(
         &mut self,
         request: u64,
@@ -11417,13 +11428,13 @@ impl App {
                 // The worker filed it and is reading the communities again.
                 self.selected_community = Some(created.community.clone());
                 self.communities_loading = true;
-                if !live {
-                    return;
+                if live {
+                    if self.dialog == Some(Dialog::NewCommunity) {
+                        self.dialog = None;
+                    }
+                    self.actions
+                        .push(Action::OpenCommunity(created.community.clone()));
                 }
-                if self.dialog == Some(Dialog::NewCommunity) {
-                    self.dialog = None;
-                }
-                self.actions.push(Action::OpenCommunity(created.community));
                 if !created.unlinked.is_empty() {
                     let names: Vec<String> = created
                         .unlinked
@@ -11446,9 +11457,16 @@ impl App {
                 }
             }
             Err(failure) => {
+                let unanswered = failure == crate::new_community::Failure::Timeout;
                 if let Some(draft) = self.new_community.as_mut() {
                     draft.creating = false;
+                    draft.checking = unanswered;
                 }
+                if unanswered {
+                    // The worker is reading the communities again.
+                    self.communities_loading = true;
+                }
+                // A hidden account's dialog is not on screen to try again from.
                 if live {
                     let said = failure.message(self.locale);
                     self.toast_error(said);
@@ -23333,6 +23351,122 @@ mod tests {
         assert!(app.new_community.is_none());
         app.apply(Action::ShowDialog(Dialog::NewCommunity), &ctx);
         assert_eq!(app.new_community, Some(Default::default()));
+    }
+
+    /// Unanswered is not refused: the list is read again, and Create waits
+    /// for it, so a community WhatsApp made anyway is not made twice. The
+    /// toast no longer invites another try before the list says.
+    #[test]
+    fn an_unanswered_community_waits_for_the_list_before_another_try() {
+        use crate::new_community::Failure;
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.dialog = Some(Dialog::NewCommunity);
+        community_draft(&mut app, &ctx, "120363000000000001@g.us");
+        app.apply(Action::CreateCommunity, &ctx);
+        let Ok(Command::CreateCommunity { request, .. }) = commands.try_recv() else {
+            panic!("sent");
+        };
+        app.apply_backend_event(
+            Event::CommunityCreated {
+                request,
+                result: Err(Failure::Timeout),
+            },
+            true,
+        );
+        assert!(app.communities_loading, "the worker reads them again");
+        let draft = app.new_community.as_ref().unwrap();
+        assert!(!draft.creating && draft.checking);
+        assert!(!draft.can_create());
+        let said = Failure::Timeout.message(app.locale);
+        assert!(!said.to_lowercase().contains("try again"), "{said}");
+        assert!(app.toasts.iter().any(|toast| toast.message == said));
+        app.apply(Action::CreateCommunity, &ctx);
+        assert!(commands.try_recv().is_err(), "not before the list says");
+
+        // The list read again, without the community: Create is back.
+        app.apply_backend_event(Event::Communities(Vec::new()), true);
+        assert!(!app.communities_loading);
+        assert!(app.new_community.as_ref().unwrap().can_create());
+        app.apply(Action::CreateCommunity, &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::CreateCommunity { .. })
+        ));
+        let Some(draft) = app.new_community.as_mut() else {
+            panic!("kept");
+        };
+        // A list that could not be read lets it try again too.
+        draft.creating = false;
+        draft.checking = true;
+        app.apply_backend_event(Event::CommunitiesRefreshFailed("fixture".into()), true);
+        assert!(!app.new_community.as_ref().unwrap().checking);
+    }
+
+    /// An account not on screen when its community is made still names the
+    /// groups left out and a refused description, its name said first, and
+    /// its community is the one selected when it is back on screen.
+    #[test]
+    fn a_hidden_accounts_community_still_names_what_did_not_join() {
+        use crate::new_community::Created;
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        let book_club = "120363000000000002@g.us";
+        let community = "120363000000000009@g.us";
+        app.accounts[1].me_name = Some("Studio".into());
+        app.accounts[1]
+            .chats
+            .push(Chat::new(book_club.into(), "Book club".into()));
+        app.accounts[1].new_community = Some(crate::new_community::Draft {
+            creating: true,
+            ..Default::default()
+        });
+        app.accounts[1].new_community_request = Some(3);
+        app.active = 1;
+        app.events_hidden = true;
+        app.apply_backend_event(
+            Event::CommunityCreated {
+                request: 3,
+                result: Ok(Created {
+                    community: community.into(),
+                    unlinked: vec![book_club.into()],
+                    description_failed: true,
+                }),
+            },
+            false,
+        );
+        app.events_hidden = false;
+        app.active = 0;
+        let shown: Vec<_> = app.toasts.iter().map(|toast| &toast.message).collect();
+        assert!(
+            shown.contains(&&"Book club could not be added to the community.".to_owned()),
+            "{shown:?}"
+        );
+        assert!(
+            shown.contains(
+                &&"The community was created, but its description could not be saved.".to_owned()
+            ),
+            "{shown:?}"
+        );
+        app.announcer.show(&egui::Context::default(), true);
+        let spoken = app.announcer.spoken().join(" ");
+        assert!(
+            spoken.contains("Studio: Book club could not be added"),
+            "{spoken}"
+        );
+        assert!(
+            !app.actions
+                .iter()
+                .any(|action| matches!(action, Action::OpenCommunity(_))),
+            "nothing opens over the account on screen"
+        );
+        assert!(app.accounts[1].new_community.is_none());
+        assert_eq!(
+            app.accounts[1].selected_community.as_deref(),
+            Some(community)
+        );
     }
 
     #[test]
