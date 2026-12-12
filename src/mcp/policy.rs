@@ -30,7 +30,8 @@ pub struct McpAccess {
     pub chats: Vec<ChatId>,
     /// Reading messages, a chat's description, members and draft.
     pub read: bool,
-    /// Searching the archive.
+    /// Searching the archive. A search hands back the messages it finds,
+    /// so it counts only while reading is allowed too.
     pub search: bool,
     /// Writing drafts.
     pub draft: bool,
@@ -61,7 +62,7 @@ impl McpAccess {
     pub fn allows(&self, capability: Capability) -> bool {
         match capability {
             Capability::Read => self.read,
-            Capability::Search => self.search,
+            Capability::Search => self.read && self.search,
             Capability::Draft => self.draft,
         }
     }
@@ -88,7 +89,7 @@ impl McpAccess {
     pub fn capabilities(&self) -> Capabilities {
         Capabilities {
             read: self.read,
-            search: self.search,
+            search: self.allows(Capability::Search),
             draft: self.draft,
         }
     }
@@ -258,6 +259,19 @@ mod tests {
         assert!(access.covers(&other));
         access.choose(&picked.id, false);
         assert!(access.chats.is_empty());
+    }
+
+    /// A search hands back messages, so it is allowed only with reading.
+    #[test]
+    fn searching_needs_reading() {
+        let mut access = McpAccess::default();
+        assert!(access.allows(Capability::Search));
+        access.read = false;
+        assert!(access.search, "the choice is kept for when reading returns");
+        assert!(!access.allows(Capability::Search));
+        assert!(!access.capabilities().search);
+        access.read = true;
+        assert!(access.allows(Capability::Search));
     }
 
     #[test]

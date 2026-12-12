@@ -194,7 +194,8 @@ fn timed_out() -> ToolError {
 fn capability_off(capability: Capability) -> ToolError {
     let what = match capability {
         Capability::Read => "reading messages",
-        Capability::Search => "searching messages",
+        // Searching needs reading too, as a search hands back messages.
+        Capability::Search => "searching and reading messages",
         Capability::Draft => "writing drafts",
     };
     error(
@@ -2376,6 +2377,22 @@ mod tests {
         let mut own = quoting(ANA);
         own.quoted.as_mut().unwrap().chat = None;
         assert!(app.mcp_message(&own).quoted.is_some());
+    }
+
+    /// Turning reading off keeps every message from assistants, a search's
+    /// hits included: searching counts only while reading is allowed.
+    #[test]
+    fn searching_without_reading_returns_no_message() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.account_mut().settings.mcp.read = false;
+        assert!(app.account().settings.mcp.search);
+        assert_eq!(
+            code(run(&mut app, search("hello"))),
+            ErrorCode::CapabilityOff
+        );
+        let accounts = ok(run(&mut app, Call::ListAccounts));
+        assert_eq!(accounts["accounts"][0]["capabilities"]["search"], false);
     }
 
     #[test]

@@ -325,13 +325,17 @@ fn account(ui: &mut egui::Ui, app: &mut App) {
             ),
             |settings| &mut settings.mcp.read,
         );
-        account_toggle(
-            ui,
-            app,
-            &gettext(locale, "Search messages"),
-            &gettext(locale, "Search the shared chats in MultiZap's archive."),
-            |settings| &mut settings.mcp.search,
-        );
+        // A search hands back the messages it finds, so it is offered only
+        // while reading is allowed.
+        if app.account().settings.mcp.read {
+            account_toggle(
+                ui,
+                app,
+                &gettext(locale, "Search messages"),
+                &gettext(locale, "Search the shared chats in MultiZap's archive."),
+                |settings| &mut settings.mcp.search,
+            );
+        }
         account_toggle(
             ui,
             app,
