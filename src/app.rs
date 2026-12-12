@@ -2558,7 +2558,10 @@ impl App {
                 self.actions.push(Action::ShowWindow);
                 continue;
             }
-            self.switch_account(&target.account);
+            // Queued, not switched now: another click handled in this pass
+            // would switch again before this one's message opens, and open
+            // both in the last account.
+            self.actions.push(Action::SwitchAccount(target.account));
             match target.message {
                 Some(message) => self.actions.push(Action::OpenMessage {
                     chat: target.chat,
@@ -11789,7 +11792,7 @@ impl App {
         self.sync_chat_export_permission();
         self.sync_prefetch();
         self.hold_media();
-        self.follow_receipts();
+        self.follow_receipts_in_panes();
         self.sync_badge();
     }
 
@@ -12074,6 +12077,13 @@ impl App {
                 || self.player.is_playing()
                 || fetching_next
                 || self.video.is_active() && !self.video.muted())
+    }
+
+    /// Follows receipts for "Message info" in each pane: it may be open in
+    /// the pane beside, as its account, whose backend answers it.
+    fn follow_receipts_in_panes(&mut self) {
+        self.follow_receipts();
+        self.as_beside(|app| app.follow_receipts());
     }
 
     /// Keeps the backend following receipts for exactly the group message
@@ -12859,13 +12869,10 @@ impl App {
         // coming back to the window.
         let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true)) && !locked;
         let regained_focus = focused && !self.window_focused;
-        // Mark messages received while hidden as read on window return.
-        if regained_focus
-            && self.chat_view()
-            && let Some(open) = self.open_chat.clone()
-            && self.chat(&open).is_some_and(|chat| chat.unread > 0)
-        {
-            self.mark_read(&open);
+        // Mark messages received while hidden as read on window return, in
+        // the pane beside too while it is drawn, and so on screen.
+        if regained_focus {
+            self.read_open_chats();
         }
         // Coming back to the window (Alt+Tab, a screen reader dialog) leaves
         // the reader on whatever had focus, in any section: egui keeps it
@@ -13437,6 +13444,25 @@ impl App {
             account.backend.wait_for_shutdown(deadline);
         }
         self.files.flush(fastframe_file::FLUSH_TIMEOUT);
+    }
+
+    /// Marks the chat open in each pane on screen read, the window's own and
+    /// the one beside while it is drawn: the reader is looking at them again.
+    fn read_open_chats(&mut self) {
+        self.read_open_chat();
+        if self.beside_shown {
+            self.as_beside(|app| app.read_open_chat());
+        }
+    }
+
+    /// Marks the open chat read when it shows unread messages.
+    fn read_open_chat(&mut self) {
+        if self.chat_view()
+            && let Some(open) = self.open_chat.clone()
+            && self.chat(&open).is_some_and(|chat| chat.unread > 0)
+        {
+            self.mark_read(&open);
+        }
     }
 
     /// Stores the unsent text of the open chat in each pane, the window's own
@@ -17128,6 +17154,91 @@ mod tests {
         assert_eq!(
             app.composer, "typed beside",
             "leaving an account being added"
+        );
+    }
+
+    /// "Message info" for a group message opened in the pane beside asks
+    /// that account's backend for its receipts.
+    #[test]
+    fn message_info_in_the_pane_beside_follows_its_receipts() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut main, mut beside) = two_panes(directory.path());
+        let group = "120363000000000001@g.us";
+        app.accounts[1].dialog = Some(Dialog::MessageInfo {
+            chat: group.into(),
+            message: "m1".into(),
+        });
+        app.follow_receipts_in_panes();
+        assert!(sent(&mut beside).iter().any(|command| matches!(
+            command,
+            Command::WatchReceipts(Some((chat, message))) if chat == group && message == "m1"
+        )));
+        assert!(
+            !sent(&mut main)
+                .iter()
+                .any(|command| matches!(command, Command::WatchReceipts(Some(_))))
+        );
+        assert_eq!(
+            app.accounts[1].receipts_watch,
+            Some((group.into(), "m1".into()))
+        );
+    }
+
+    /// Coming back to the window reads the chat open in the pane beside too,
+    /// while the pane is drawn, as the first pane's is.
+    #[test]
+    fn returning_to_the_window_reads_the_chat_open_beside() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, mut beside) = two_panes(directory.path());
+        let grace = "15550000003@s.whatsapp.net";
+        app.accounts[1].chats = vec![unread_chat(grace, "Grace", 2, 30)];
+        app.accounts[1].open_chat = Some(grace.into());
+        app.beside_shown = false;
+        app.read_open_chats();
+        assert_eq!(
+            app.accounts[1].chats[0].unread, 2,
+            "a pane not drawn is not read"
+        );
+        app.beside_shown = true;
+        app.read_open_chats();
+        assert_eq!(app.accounts[1].chats[0].unread, 0);
+        assert!(
+            sent(&mut beside)
+                .iter()
+                .any(|command| matches!(command, Command::MarkRead { chat, .. } if chat == grace))
+        );
+    }
+
+    /// Two notifications clicked before the window handles them each open
+    /// their message in their own account.
+    #[test]
+    fn two_clicked_notifications_open_each_in_its_own_account() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        app.accounts[0].link = LinkStatus::Connected;
+        let ctx = egui::Context::default();
+        let ada = "15550000001@s.whatsapp.net";
+        let grace = "15550000003@s.whatsapp.net";
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        for (account, chat) in [(second_id(), grace), (AccountId::first(), ada)] {
+            app.notification_opens.lock().unwrap().push(
+                crate::notify::NotificationTarget {
+                    account,
+                    chat: chat.into(),
+                    message: Some("m1".into()),
+                }
+                .into(),
+            );
+        }
+        app.handle_notification_opens();
+        app.apply_actions(&ctx);
+        assert_eq!(app.account().id, AccountId::first(), "the last click's");
+        assert_eq!(app.accounts[0].open_chat.as_deref(), Some(ada));
+        assert_eq!(
+            app.accounts[1].open_chat.as_deref(),
+            Some(grace),
+            "the first click opened its chat in its own account"
         );
     }
 
