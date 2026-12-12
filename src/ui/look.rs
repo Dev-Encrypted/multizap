@@ -17,10 +17,10 @@
 use egui::{Color32, Stroke, StrokeKind, Vec2};
 use fastframe_ui::metrics::{Corner, MenuMetrics};
 use fastframe_ui::{
-    BaseColors, ButtonConfiguration, ButtonStyle, Colors, ControlSizes, Elevation, FocusRing, Look,
-    MenuItemColors, MenuItemConfiguration, MenuStyle, PerSize, ShadowColors, ShadowShape, Shape,
-    Size, Theme, Tint, ToggleConfiguration, ToggleLayout, ToggleStyle, Tokens, TypeScale,
-    TypeStyle, Weight, button_styles, menu_styles, toggle_styles,
+    BaseColors, ButtonConfiguration, ButtonRole, ButtonStyle, Colors, ControlSizes, Elevation,
+    FocusRing, Look, MenuItemColors, MenuItemConfiguration, MenuStyle, PerSize, ShadowColors,
+    ShadowShape, Shape, Size, Theme, Tint, ToggleConfiguration, ToggleLayout, ToggleStyle, Tokens,
+    TypeScale, TypeStyle, Weight, button_styles, menu_styles, toggle_styles,
 };
 
 use crate::theme::{self, Icon, Palette};
@@ -39,7 +39,7 @@ pub fn look(palette: &Palette) -> Look {
     let colors = colors(palette);
     Look::new("MultiZap", shape(palette))
         .with_theme(Theme::uniform("MultiZap", colors))
-        .replace(button_styles::Standard, button_styles::Pill)
+        .replace(button_styles::Standard, Pill { palette: *palette })
         .replace(button_styles::Ghost, Soft { palette: *palette })
         .replace(menu_styles::Standard, Menu { palette: *palette })
         .replace(toggle_styles::Switch, Switch { palette: *palette })
@@ -130,6 +130,64 @@ fn controls() -> ControlSizes {
         text_sizes: PerSize::all(13.0),
         icon_sizes: PerSize::all(16.0),
         gaps: PerSize::all(6.0),
+    }
+}
+
+/// fastframe's pill, except while disabled. egui already draws a disabled
+/// control at half opacity, and the pill fades its label by half again: a
+/// primary pill's dark label all but vanished into its faded accent (about
+/// 1.3:1). Disabled, a pill is grey instead of the accent, and its label
+/// is the text colour at the opacity egui gives it, so it reads as
+/// unavailable and still reads.
+struct Pill {
+    palette: Palette,
+}
+
+/// A disabled pill's fill (for a primary one), outline and label, before
+/// egui fades a disabled control.
+fn disabled_pill(palette: &Palette, primary: bool) -> (Option<Color32>, Color32, Color32) {
+    if primary {
+        (
+            Some(palette.surface_active),
+            palette.surface_active,
+            palette.text,
+        )
+    } else {
+        (None, palette.dim, palette.text)
+    }
+}
+
+impl ButtonStyle for Pill {
+    fn paint(&self, ui: &egui::Ui, button: &ButtonConfiguration<'_>) {
+        if button.state.enabled || button.colors.is_some() {
+            button_styles::Pill.paint(ui, button);
+            return;
+        }
+        let primary = button.tint == Some(Tint::Primary) || button.role == ButtonRole::Primary;
+        let radius = button.rect.height() / 2.0;
+        let (fill, edge, ink) = disabled_pill(&self.palette, primary);
+        match fill {
+            Some(fill) => button.paint_frame(radius, fill, None),
+            None => {
+                button.painter().rect_stroke(
+                    button.rect,
+                    radius,
+                    Stroke::new(1.0, edge),
+                    StrokeKind::Inside,
+                );
+            }
+        }
+        button.paint_content(ui, ink, false);
+    }
+
+    fn font(
+        &self,
+        ctx: &egui::Context,
+        tokens: &Tokens,
+        size: Size,
+        tint: Option<Tint>,
+    ) -> egui::FontId {
+        button_styles::Pill.font(ctx, tokens, size, tint)
     }
 }
 
@@ -321,6 +379,27 @@ mod tests {
                 egui::Vec2::splat(icon + theme::ICON_BUTTON_PAD),
                 "{icon}"
             );
+        }
+    }
+
+    /// A disabled pill, as egui draws it (at half opacity over the panel),
+    /// keeps a label of at least 3:1 against its own face, and a primary
+    /// one is not the accent, which is for what can be pressed.
+    #[test]
+    fn a_disabled_pill_looks_disabled_and_stays_readable() {
+        for palette in [Palette::dark(), Palette::light()] {
+            for primary in [true, false] {
+                let (fill, _, ink) = disabled_pill(&palette, primary);
+                let face = theme::blend(palette.panel, fill.unwrap_or(palette.panel), 0.5);
+                let label = theme::blend(face, ink, 0.5);
+                let contrast = theme::contrast(label, face);
+                assert!(
+                    contrast >= 3.0,
+                    "dark {} primary {primary}: {contrast}",
+                    palette.dark
+                );
+                assert_ne!(fill, Some(palette.accent));
+            }
         }
     }
 
