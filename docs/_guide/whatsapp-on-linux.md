@@ -91,6 +91,7 @@ Yes. MultiZap is open source under the MIT licence, and the code is
 
 MultiZap is an unofficial client, and using one may be against WhatsApp's
 terms. It links as a normal companion device and never automates or sends
-messages in bulk, but WhatsApp may still restrict accounts that use
+messages in bulk (an [AI assistant]({{ '/ai-assistants/' | relative_url }}) you connect can only
+write drafts you send yourself), but WhatsApp may still restrict accounts that use
 unofficial clients. [Account safety]({{ '/what-is-multizap/#account-safety' | relative_url }}) says
 more.

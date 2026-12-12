@@ -64,6 +64,9 @@ conectados**, com o QR code ou com um código enviado ao seu número.
   cores próprios e, no Omarchy, o tema do seu desktop.
 - **Vários números.** Conecte mais de um número de WhatsApp e alterne entre
   eles na mesma janela.
+- **Assistentes de IA, se você quiser.** Desligado até você ligar: um cliente
+  de IA no computador, como o Claude Desktop ou o Claude Code, lê e busca os
+  chats que você escolher e escreve rascunhos que você revisa e envia.
 
 ## Perguntas
 
@@ -96,7 +99,9 @@ Sim. O MultiZap é código aberto, sob a licença MIT, e o código está
 O MultiZap é um cliente não oficial, e usar um pode ir contra os termos do
 WhatsApp. Ele se conecta como um dispositivo comum e nunca automatiza nem
 envia mensagens em massa, mas o WhatsApp ainda pode restringir contas que
-usam clientes não oficiais.
+usam clientes não oficiais. Os assistentes de IA opcionais só leem os chats
+que você escolhe e escrevem rascunhos: toda mensagem sai pelo seu clique, e o
+que o assistente lê vai para a empresa que o oferece.
 
 O MultiZap é um projeto independente, sem vínculo com o WhatsApp LLC ou a Meta.
 WhatsApp é uma marca registrada do WhatsApp LLC.

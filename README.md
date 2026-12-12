@@ -63,6 +63,7 @@ https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 | **Desktop controls** | Use keyboard shortcuts, select and copy text across messages, and stay linked in the tray with notifications. |
 | **Themes** | Choose light, dark, system appearance, or custom colours. On Omarchy, follow your desktop theme. |
 | **Privacy** | Hide locked chats behind a code, or the whole window behind an app lock. Nothing goes to a server of ours. |
+| **AI assistants** | Off until you turn it on: let an AI client on this computer read the chats you choose and write drafts that you send yourself. What it reads goes to its provider. |
 
 ## Install
 
@@ -108,6 +109,7 @@ The complete guide lives at **[dev-encrypted.github.io/multizap](https://dev-enc
 | Find settings, stored files, encryption, the app lock, and updates | [Settings and files](https://dev-encrypted.github.io/multizap/settings-and-files/) |
 | Make your own theme | [Making a theme](https://dev-encrypted.github.io/multizap/themes/) |
 | Understand what stays on this computer | [How it links](https://dev-encrypted.github.io/multizap/how-it-links/) |
+| Connect Claude or another AI client to your chats | [AI assistants](https://dev-encrypted.github.io/multizap/ai-assistants/) |
 | Understand account risk | [Account safety](https://dev-encrypted.github.io/multizap/what-is-multizap/#account-safety) |
 | Report a bug or propose a feature | Read [Contributing](CONTRIBUTING.md), then use the [issue forms](https://github.com/Dev-Encrypted/multizap/issues/new/choose). |
 

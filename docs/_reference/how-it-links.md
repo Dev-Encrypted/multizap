@@ -47,5 +47,10 @@ telemetry. It also asks
 `api.github.com` once a day whether a newer release exists; you can turn this
 off in Settings. Downloading an update fetches release files from GitHub.
 
+If you turn on [AI assistants]({{ '/ai-assistants/' | relative_url }}), the AI client you connect
+on this computer can read the chats you share with it, and what it reads goes
+to that client's provider, not through MultiZap. MultiZap itself still sends
+nothing anywhere for it.
+
 Unlinking from Settings tells the phone to forget the device and deletes
 the local archive and caches.

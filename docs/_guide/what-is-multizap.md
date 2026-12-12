@@ -59,6 +59,10 @@ processes.
   optional app lock hides the whole window behind a password.
 - **Copies message text.** Select part of a message or copy across messages
   with the time, date, and sender included.
+- **Works with AI assistants, if you want.** Off until you turn it on: an AI
+  client on this computer, such as Claude Desktop or Claude Code, can read and
+  search the chats you choose and write drafts that you review and send
+  yourself. [AI assistants]({{ '/ai-assistants/' | relative_url }}).
 
 ## What it does not do yet
 
@@ -90,7 +94,9 @@ problem to the log in the state directory.
 
 MultiZap is an **unofficial** client. Using it may be against WhatsApp's terms
 of service. It uses WhatsApp's companion-device protocol, sends normal
-receipts, and does not automate or send messages in bulk. WhatsApp may still
+receipts, and does not automate or send messages in bulk. Even the optional
+[AI assistants]({{ '/ai-assistants/' | relative_url }}) only read and write drafts: every message
+is sent by your own click. WhatsApp may still
 restrict accounts that use unofficial clients. Use an official client if you
 cannot accept that risk.
 
