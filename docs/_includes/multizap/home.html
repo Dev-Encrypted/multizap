@@ -7,10 +7,7 @@
   <div class="zf-install">{% include hero_download.html download=page.download id="zf-dl-hero" %}</div>
   <div class="VPHeroSocial">{% include github_star_button.html %}{% include github_sponsor_button.html %}</div>
   <p class="zf-built">Other formats (DEB, RPM, Flatpak, ZIP, Nix) and install notes are on the <a href="{{ '/download/' | relative_url }}">download page</a>.</p>
-  <p class="zf-built">Built with <a href="https://fastframe.dev">fastframe</a></p>  <figure class="zf-hero-media" data-zf-film
-    data-src="{{ '/assets/videos/launch-film.mp4' | relative_url }}"
-    data-poster="{{ '/assets/images/launch-film-poster.jpg' | relative_url }}"
-    data-label="MultiZap in under a minute: a film of the app, made with its built-in demo content">
+  <p class="zf-built">Built with <a href="https://fastframe.dev">fastframe</a></p>  <figure class="zf-hero-media">
     <img class="zf-shot zf-dark-only" src="{{ '/assets/images/home/chat-dark.webp' | relative_url }}" width="1200" height="907" alt="MultiZap in dark mode with demo chats: a PDF, two voice messages, a quoted reply and a link preview" fetchpriority="high">
     <img class="zf-shot zf-light-only" src="{{ '/assets/images/home/chat-light.webp' | relative_url }}" width="1200" height="907" alt="The same demo chat in light mode">
   </figure>
@@ -144,4 +141,3 @@
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"MultiZap","url":"https://dev-encrypted.github.io/multizap/","downloadUrl":"https://dev-encrypted.github.io/multizap/download/","softwareVersion":"{{ site.multizap_version }}","operatingSystem":"Linux, macOS, Windows","applicationCategory":"CommunicationApplication","license":"https://github.com/Dev-Encrypted/multizap/blob/main/LICENSE","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://dev-encrypted.github.io/multizap/assets/images/social-card.png","screenshot":"https://dev-encrypted.github.io/multizap/screenshot.png","featureList":["Chats, replies, reactions, stickers and polls","Voice and video calls","Voice messages","Several WhatsApp numbers in one window","Encrypted local message archive","Custom themes"],"author":{"@type":"Person","name":"Carmine Paolino","url":"https://paolino.me"}}
 </script>
-<script src="{{ '/assets/js/multizap-home.js' | relative_url }}" defer></script>
