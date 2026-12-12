@@ -4915,12 +4915,18 @@ impl Worker {
                                     .collect();
                                 let _ = channels.send(Command::ChannelNames { generation, names });
                                 let _ = channels.send(Command::ChannelRoles { generation, roles });
-                                let _ = channels.send(Command::ChannelMutes(mutes));
-                                let _ = channels.send(Command::ChannelPictures(Some(pictures)));
+                                let _ = channels.send(Command::ChannelMutes { generation, mutes });
+                                let _ = channels.send(Command::ChannelPictures {
+                                    generation,
+                                    list: Some(pictures),
+                                });
                             }
                             Err(error) => {
                                 log::debug!("followed channels not listed: {error}");
-                                let _ = channels.send(Command::ChannelPictures(None));
+                                let _ = channels.send(Command::ChannelPictures {
+                                    generation,
+                                    list: None,
+                                });
                             }
                         }
                     });
@@ -5497,8 +5503,10 @@ impl Worker {
         self.awaiting_ack.clear();
         self.early_acks.clear();
         self.account_session = self.account_session.wrapping_add(1);
-        // The channels we ran were the account's that just left.
+        // The channels we ran were the account's that just left, and so is
+        // any list still being read: its answers carry the old generation.
         self.listed_channel_roles = None;
+        self.channel_list_generation = self.channel_list_generation.wrapping_add(1);
         self.group_pictures_sent.clear();
         self.me_pn = None;
         self.me_lid = None;
@@ -9918,7 +9926,10 @@ impl Worker {
                     }
                 }
             }
-            Command::ChannelMutes(mutes) => {
+            Command::ChannelMutes { generation, mutes } => {
+                if generation != self.channel_list_generation {
+                    return;
+                }
                 for (chat, muted) in mutes {
                     let Ok(Some(known)) = self.archive.chat(&chat) else {
                         continue;
@@ -9956,7 +9967,11 @@ impl Worker {
                 chat,
                 admin,
             } => self.channel_role_read(session, &chat, admin),
-            Command::ChannelPictures(list) => self.channel_pictures_listed(list),
+            Command::ChannelPictures { generation, list } => {
+                if generation == self.channel_list_generation {
+                    self.channel_pictures_listed(list);
+                }
+            }
             Command::SetFavorite(chat, favorite) => self.set_favorite_chat(&chat, favorite),
             Command::FavoritesSent {
                 through,
@@ -19045,11 +19060,14 @@ mod tests {
         worker.archive.ensure_chat(UNMUTED, "Unmuted").unwrap();
         worker.archive.set_muted(UNMUTED, Some(0)).unwrap();
         worker
-            .handle_command(Command::ChannelMutes(vec![
-                (MUTED.into(), true),
-                (UNMUTED.into(), false),
-                ("unknown@newsletter".into(), true),
-            ]))
+            .handle_command(Command::ChannelMutes {
+                generation: worker.channel_list_generation,
+                mutes: vec![
+                    (MUTED.into(), true),
+                    (UNMUTED.into(), false),
+                    ("unknown@newsletter".into(), true),
+                ],
+            })
             .await;
         let now = crate::util::now();
         assert!(worker.archive.chat(MUTED).unwrap().unwrap().muted(now));

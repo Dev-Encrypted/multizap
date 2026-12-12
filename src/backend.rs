@@ -1329,8 +1329,12 @@ pub enum Command {
     AccountPrivacyFailed {
         kind: crate::privacy::PrivacyKind,
     },
-    /// Internal: followed channels and whether each is muted on the server.
-    ChannelMutes(Vec<(String, bool)>),
+    /// Internal: followed channels and whether each is muted on the server,
+    /// from the query numbered `generation`.
+    ChannelMutes {
+        generation: u64,
+        mutes: Vec<(String, bool)>,
+    },
     /// Internal: every followed channel and the name the server gives it
     /// (blank when it has none), from the query numbered `generation`.
     ChannelNames {
@@ -1351,8 +1355,13 @@ pub enum Command {
         admin: bool,
     },
     /// Internal: the pictures of followed channels, or `None` when the list
-    /// could not be read.
-    ChannelPictures(Option<Vec<(ChatId, ChannelPicture)>>),
+    /// could not be read, from the query numbered `generation`. An unlink
+    /// moves the generation on, so a list read for the account that left is
+    /// never filed for the next.
+    ChannelPictures {
+        generation: u64,
+        list: Option<Vec<(ChatId, ChannelPicture)>>,
+    },
     /// Looks up the group behind an invite code without joining.
     PreviewInvite(String),
     /// Joins the group behind an invite code.

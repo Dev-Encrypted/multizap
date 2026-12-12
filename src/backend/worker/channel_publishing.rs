@@ -356,6 +356,49 @@ mod tests {
         assert!(!admin(&worker, CHANNEL), "not the previous account's role");
     }
 
+    /// A list the account read before it was unlinked answers after it: the
+    /// next account on the slot takes none of its roles, names, mutes or
+    /// pictures, and no remembered roles for rows filed later.
+    #[tokio::test]
+    async fn a_list_read_before_an_unlink_files_nothing_for_the_next_account() {
+        let (mut worker, _events, _, _) = super::super::receipt_tests::worker();
+        let before = worker.channel_list_generation;
+        worker.on_logged_out().await;
+        worker.ensure_chat(CHANNEL, None);
+        worker
+            .handle_command(Command::ChannelRoles {
+                generation: before,
+                roles: vec![(CHANNEL.into(), true)],
+            })
+            .await;
+        assert!(!admin(&worker, CHANNEL), "the old account's role");
+        assert!(worker.listed_channel_roles.is_none());
+        worker
+            .handle_command(Command::ChannelNames {
+                generation: before,
+                names: vec![(CHANNEL.into(), "Old account's channel".into())],
+            })
+            .await;
+        assert_ne!(
+            worker.archive.chat(CHANNEL).unwrap().unwrap().name,
+            "Old account's channel"
+        );
+        worker
+            .handle_command(Command::ChannelMutes {
+                generation: before,
+                mutes: vec![(CHANNEL.into(), true)],
+            })
+            .await;
+        assert!(
+            !worker
+                .archive
+                .chat(CHANNEL)
+                .unwrap()
+                .unwrap()
+                .muted(crate::util::now())
+        );
+    }
+
     #[tokio::test]
     async fn a_followed_channel_refuses_text_and_one_we_run_takes_it() {
         let (mut worker, events) = with_channels();
