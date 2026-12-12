@@ -5933,6 +5933,8 @@ impl App {
                 self.unsent_voice = None;
                 self.unlinks += 1;
                 self.backend.send(Command::Unlinked);
+                // And so did what it shared with AI assistants.
+                self.forget_mcp_sharing();
                 // So do the status feed, its viewer and the composer's draft.
                 self.statuses.clear();
                 self.statuses_loaded = false;

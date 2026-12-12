@@ -89,10 +89,14 @@ impl Worker {
         if clear && let Err(error) = self.archive.clear_access_log() {
             log::warn!("could not clear the assistants' access log: {error}");
         }
-        let log = self.archive.access_log(LOG_SHOWN).unwrap_or_else(|error| {
-            log::warn!("could not read the assistants' access log: {error}");
-            Vec::new()
-        });
+        let now = crate::util::now();
+        let log = self
+            .archive
+            .access_log(LOG_SHOWN, now)
+            .unwrap_or_else(|error| {
+                log::warn!("could not read the assistants' access log: {error}");
+                Vec::new()
+            });
         if reply.send(log).is_ok() {
             self.waker.wake();
         }

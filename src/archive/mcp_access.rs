@@ -69,8 +69,14 @@ impl Archive {
         Ok(())
     }
 
-    /// The newest `limit` entries, newest first.
-    pub fn access_log(&self, limit: usize) -> Result<Vec<Access>> {
+    /// The newest `limit` entries still inside [`ACCESS_KEPT`] at Unix
+    /// second `now`, newest first; older ones are let go first, so the
+    /// period holds even for an account that logs nothing new.
+    pub fn access_log(&self, limit: usize, now: i64) -> Result<Vec<Access>> {
+        self.connection.execute(
+            "DELETE FROM mcp_access WHERE at < ?1",
+            params![now - ACCESS_KEPT],
+        )?;
         let mut statement = self.connection.prepare(
             "SELECT at, client, tool, chat, outcome, items FROM mcp_access
              ORDER BY at DESC, rowid DESC LIMIT ?1",
@@ -181,7 +187,7 @@ mod tests {
             .log_access(&entry(now - 10, "read_messages"))
             .unwrap();
         archive.log_access(&entry(now, "write_draft")).unwrap();
-        let log = archive.access_log(10).unwrap();
+        let log = archive.access_log(10, now).unwrap();
         assert_eq!(
             log.iter()
                 .map(|access| access.tool.as_str())
@@ -189,9 +195,19 @@ mod tests {
             ["write_draft", "read_messages"]
         );
         assert_eq!(log[0], entry(now, "write_draft"));
-        assert_eq!(archive.access_log(1).unwrap().len(), 1);
+        assert_eq!(archive.access_log(1, now).unwrap().len(), 1);
+        // The period holds on reading too, with nothing new logged.
+        assert_eq!(
+            archive.access_log(10, now + ACCESS_KEPT).unwrap(),
+            [entry(now, "write_draft")]
+        );
         archive.clear_access_log().unwrap();
-        assert!(archive.access_log(10).unwrap().is_empty());
+        assert!(archive.access_log(10, now).unwrap().is_empty());
+
+        // Unlinking clears the archive, the log with it.
+        archive.log_access(&entry(now, "list_chats")).unwrap();
+        archive.clear().unwrap();
+        assert!(archive.access_log(10, now).unwrap().is_empty());
     }
 
     #[test]
@@ -202,7 +218,9 @@ mod tests {
                 .log_access(&entry(1_000 + at, "list_chats"))
                 .unwrap();
         }
-        let log = archive.access_log(ACCESS_ROWS as usize + 10).unwrap();
+        let log = archive
+            .access_log(ACCESS_ROWS as usize + 10, ACCESS_ROWS + 5)
+            .unwrap();
         assert_eq!(log.len() as i64, ACCESS_ROWS);
         assert_eq!(log[0].at, 1_000 + ACCESS_ROWS + 4, "the newest stays");
     }

@@ -304,6 +304,38 @@ impl App {
         self.mcp.channel = None;
     }
 
+    /// The active account was unlinked: what was shared with assistants was
+    /// the person's choice for that link alone. The next number linked here
+    /// starts with nothing shared until the person allows it again, and the
+    /// access log shown goes with the archive, which unlinking cleared.
+    /// Calls still waiting end on their own, under the new unlink count.
+    pub(super) fn forget_mcp_sharing(&mut self) {
+        let account = self.account().id.clone();
+        if self.account().settings.mcp != crate::mcp::policy::McpAccess::default() {
+            self.account_mut().settings.mcp = crate::mcp::policy::McpAccess::default();
+            self.account_mut().mark_settings_dirty();
+        }
+        if self
+            .mcp
+            .log
+            .as_ref()
+            .is_some_and(|(shown, _)| shown == &account)
+        {
+            self.mcp.log = None;
+            self.mcp.log_stale = false;
+        }
+        if self
+            .mcp
+            .log_wait
+            .as_ref()
+            .is_some_and(|(asked, _)| asked == &account)
+        {
+            self.mcp.log_wait = None;
+        }
+        #[cfg(any(test, feature = "demo"))]
+        self.mcp.demo_log.remove(&account);
+    }
+
     /// Opens the channel while there is a token and closes it when there is
     /// none; it turns clients away while no account shares its chats.
     fn settle_mcp_channel(&mut self) {
@@ -2254,6 +2286,33 @@ mod tests {
             code(app.settle_mcp_work(&mut work, CLIENT, false).unwrap()),
             ErrorCode::Locked,
             "locking ends it before the archive answers"
+        );
+    }
+
+    /// Unlinking turns sharing off for the account and forgets its chosen
+    /// chats and the log shown: a number linked next shares nothing until
+    /// the person allows it, and assistants hear the account is gone.
+    #[test]
+    fn unlinking_forgets_what_the_account_shared() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = ANA.to_owned();
+        app.account_mut().settings.mcp.chats = vec![ana];
+        let id = app.account().id.clone();
+        app.mcp.log = Some((id.clone(), Vec::new()));
+        assert!(matches!(run(&mut app, Call::ListAccounts), Outcome::Ok(_)));
+        app.handle_link(LinkStatus::LoggedOut, true);
+        assert_eq!(app.account().settings.mcp, McpAccess::default());
+        assert!(!app.account().settings.mcp.enabled);
+        assert!(app.mcp.log.is_none());
+        assert!(!app.mcp.demo_log.contains_key(&id));
+        // Linked again, the account still shares nothing.
+        app.link = LinkStatus::Connected;
+        let accounts = ok(run(&mut app, Call::ListAccounts));
+        assert_eq!(accounts["accounts"].as_array().unwrap().len(), 0);
+        assert_eq!(
+            code(run(&mut app, Call::ListChats(ListChatsArgs::default()))),
+            ErrorCode::AccountNotFound
         );
     }
 
