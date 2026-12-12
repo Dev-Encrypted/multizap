@@ -1183,9 +1183,11 @@ account's archive; the refresh button in the list's header reads them again.
   it. If WhatsApp refuses a group, the community is still made and a notice
   names the groups that were not added. If the community could not be made,
   the dialog keeps what you typed so you can try again. If WhatsApp does not
-  answer in time, it may have made the community anyway: MultiZap reads your
-  communities again, and **Create** waits until that list is back, so the
-  community is not made twice.
+  answer in time, or the connection drops while it is answering, it may have
+  made the community anyway: MultiZap reads your communities again from
+  WhatsApp, and **Create** waits until that list is back, even in a dialog
+  you close and open again, so the community is not made twice. If the list
+  cannot be read, **Check again** reads it once more.
 
 ## Notifications and the tray
 

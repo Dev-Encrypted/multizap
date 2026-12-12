@@ -147,7 +147,7 @@ impl Worker {
                 // Unanswered is not refused: WhatsApp may have made it. The
                 // communities read again say whether, before another try
                 // would make a second one.
-                if failure == Failure::Timeout {
+                if failure == Failure::Unanswered {
                     self.refresh_communities();
                 }
                 return;
@@ -266,12 +266,14 @@ fn failure_of(error: &CommunityError) -> Failure {
         return Failure::Failed;
     };
     match iq {
-        IqError::Timeout => Failure::Timeout,
-        IqError::NotConnected
+        // Refused before anything went out.
+        IqError::NotConnected | IqError::ClientState(_) => Failure::Offline,
+        // Sent, or perhaps sent, and its answer lost: WhatsApp may have made
+        // the community all the same.
+        IqError::Timeout
         | IqError::Disconnected(_)
         | IqError::Socket(_)
-        | IqError::ClientState(_)
-        | IqError::InternalChannelClosed => Failure::Offline,
+        | IqError::InternalChannelClosed => Failure::Unanswered,
         _ => Failure::Failed,
     }
 }
@@ -426,10 +428,10 @@ mod tests {
             .handle_command(Command::CommunityCreated {
                 session: worker.account_session,
                 request: 4,
-                result: Err(Failure::Timeout),
+                result: Err(Failure::Unanswered),
             })
             .await;
-        assert_eq!(answers(&events), [(4, Err(Failure::Timeout))]);
+        assert_eq!(answers(&events), [(4, Err(Failure::Unanswered))]);
         worker
             .handle_command(Command::CommunityCreated {
                 session: worker.account_session.wrapping_add(1),
@@ -466,7 +468,7 @@ mod tests {
             (answered, read)
         };
         for (failure, reads) in [
-            (Failure::Timeout, true),
+            (Failure::Unanswered, true),
             (Failure::Failed, false),
             (Failure::Offline, false),
         ] {
@@ -511,10 +513,10 @@ mod tests {
         // `create` reports its own IQ through `GroupError`.
         assert_eq!(
             made(Err(CommunityError::Group(GroupError::Iq(IqError::Timeout)))),
-            Err(Failure::Timeout)
+            Err(Failure::Unanswered)
         );
         assert_eq!(
-            made(Err(CommunityError::Iq(IqError::InternalChannelClosed))),
+            made(Err(CommunityError::Iq(IqError::NotConnected))),
             Err(Failure::Offline)
         );
         assert_eq!(
@@ -570,13 +572,22 @@ mod tests {
         use whatsapp_rust::IqError;
         assert_eq!(
             failure_of(&CommunityError::Iq(IqError::Timeout)),
-            Failure::Timeout
+            Failure::Unanswered
         );
         assert_eq!(
             failure_of(&CommunityError::Group(GroupError::Iq(
                 IqError::NotConnected
             ))),
             Failure::Offline
+        );
+        // A link lost after the request went out leaves its outcome unknown.
+        assert_eq!(
+            failure_of(&CommunityError::Iq(IqError::InternalChannelClosed)),
+            Failure::Unanswered
+        );
+        assert_eq!(
+            failure_of(&CommunityError::Iq(IqError::Disconnected(Box::default()))),
+            Failure::Unanswered
         );
         assert_eq!(
             failure_of(&CommunityError::InvalidRequest("bad".into())),

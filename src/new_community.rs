@@ -32,10 +32,6 @@ pub struct Draft {
     pub groups: Vec<ChatId>,
     /// Whether the community was asked for and WhatsApp has not answered yet.
     pub creating: bool,
-    /// Whether WhatsApp did not answer in time and the communities are being
-    /// read again to learn whether it made the community anyway. Create
-    /// waits for that, so a community is not made twice.
-    pub checking: bool,
 }
 
 impl Draft {
@@ -108,9 +104,11 @@ impl Draft {
         self.groups.iter().any(|group| group == id)
     }
 
-    /// Whether Create is offered: from the groups, which may be none.
+    /// Whether this draft is ready for Create: from the groups, which may be
+    /// none. The account may still hold Create back
+    /// (`Account::community_held`).
     pub fn can_create(&self) -> bool {
-        self.stage == Stage::Linking && !self.creating && !self.checking && self.problem().is_none()
+        self.stage == Stage::Linking && !self.creating && self.problem().is_none()
     }
 }
 
@@ -139,11 +137,13 @@ pub enum Failure {
     NoName,
     NameTooLong,
     DescriptionTooLong,
-    /// There is no link to WhatsApp.
+    /// There is no link to WhatsApp, and nothing was sent.
     Offline,
-    /// WhatsApp did not answer in time; the community may still have been
-    /// made, so the communities are read again before another try.
-    Timeout,
+    /// The request went out and its answer did not come (WhatsApp did not
+    /// answer in time, or the link was lost while waiting): the community
+    /// may still have been made, so the communities are read again from
+    /// WhatsApp before another try.
+    Unanswered,
     /// Anything else.
     Failed,
 }
@@ -156,7 +156,7 @@ impl Failure {
             Self::NameTooLong => "name too long",
             Self::DescriptionTooLong => "description too long",
             Self::Offline => "offline",
-            Self::Timeout => "timeout",
+            Self::Unanswered => "unanswered",
             Self::Failed => "failed",
         }
     }
@@ -179,7 +179,7 @@ impl Failure {
             Self::Offline => {
                 gettext(locale, "Connect to WhatsApp to create a community.").into_owned()
             }
-            Self::Timeout => gettext(
+            Self::Unanswered => gettext(
                 locale,
                 "WhatsApp did not answer in time. Checking whether the community was created…",
             )
@@ -271,12 +271,6 @@ mod tests {
         assert_eq!(draft.groups, ["2@g.us"]);
         assert!(!draft.can_create(), "Create is not offered twice");
         draft.creating = false;
-        draft.checking = true;
-        assert!(
-            !draft.can_create(),
-            "nor while the list says whether WhatsApp made it"
-        );
-        draft.checking = false;
         assert!(draft.can_create());
         draft.creating = true;
         assert_eq!(draft.back(), Step::Stay);
@@ -328,7 +322,7 @@ mod tests {
             "{limit}"
         );
         // WhatsApp may have made it: another try waits for the list.
-        let unanswered = Failure::Timeout.message(Locale::English);
+        let unanswered = Failure::Unanswered.message(Locale::English);
         assert!(!unanswered.contains("try again"), "{unanswered}");
         assert_eq!(
             unlinked_message(Locale::English, &["Family".into(), "Book club".into()]),

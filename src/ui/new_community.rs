@@ -253,9 +253,12 @@ fn linking(app: &mut App, ui: &mut egui::Ui) {
         group_picker(app, ui, &draft, height);
     });
     ui.add_space(8.0);
-    let ready = draft.can_create();
+    let ready = draft.can_create() && !app.community_held();
+    // A community asked for from a dialog since closed is still on its way,
+    // and one WhatsApp did not answer for waits for its list.
+    let creating = draft.creating || app.new_community_request.is_some();
     ui.horizontal(|ui| {
-        if draft.creating {
+        if creating {
             theme::spinner(ui, 16.0, palette.accent);
             theme::text(
                 ui,
@@ -263,6 +266,34 @@ fn linking(app: &mut App, ui: &mut egui::Ui) {
                 theme::regular(12.5),
                 palette.secondary,
             );
+        } else if app.community_unconfirmed && app.communities_loading {
+            theme::spinner(ui, 16.0, palette.accent);
+            theme::text(
+                ui,
+                crate::i18n::gettext(app.locale, "Checking whether the community was created…"),
+                theme::regular(12.5),
+                palette.secondary,
+            );
+        } else if app.community_unconfirmed {
+            theme::text(
+                ui,
+                crate::i18n::gettext(
+                    app.locale,
+                    "WhatsApp did not say whether the community was created.",
+                ),
+                theme::regular(12.5),
+                palette.secondary,
+            );
+            let again = crate::i18n::gettext(app.locale, "Check again");
+            if ui
+                .add_enabled_ui(app.is_connected(), |ui| {
+                    theme::pill_button(ui, &palette, &again, false)
+                })
+                .inner
+                .clicked()
+            {
+                app.actions.push(Action::RefreshCommunities);
+            }
         } else {
             theme::text(
                 ui,

@@ -2437,6 +2437,9 @@ impl Worker {
                     | Event::SearchHits { .. }
                     | Event::Labels(_)
                     | Event::Communities(_)
+                    // Its list is withheld, so the window would allow
+                    // another try at a community it cannot see was made.
+                    | Event::CommunitiesRefreshed
                     | Event::Typing { .. }
                     | Event::Call(_)
                     | Event::PhoneOnlyCall(_)
@@ -10288,6 +10291,7 @@ impl Worker {
                     log::warn!("could not save communities: {error}");
                 }
                 self.emit_chats();
+                self.emit(Event::CommunitiesRefreshed);
             }
             Command::CommunitiesRefreshFailed {
                 session,
@@ -19073,6 +19077,36 @@ mod tests {
             })
             .await;
         assert!(matches!(events.try_recv().unwrap(), Event::Error(_)));
+    }
+
+    /// Communities read from WhatsApp tell the window they were, after the
+    /// list itself; a superseded refresh's answer tells nothing.
+    #[tokio::test]
+    async fn only_a_current_refresh_says_the_communities_were_read() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        worker.privacy_ready = true;
+        let loaded = |generation| Command::CommunitiesLoaded {
+            session: worker.account_session,
+            generation,
+            communities: Vec::new(),
+        };
+        let stale = loaded(worker.communities_refresh_generation.wrapping_sub(1));
+        let current = loaded(worker.communities_refresh_generation);
+        worker.handle_command(stale).await;
+        assert!(
+            !events
+                .try_iter()
+                .any(|event| matches!(event, Event::CommunitiesRefreshed))
+        );
+        worker.handle_command(current).await;
+        let seen: Vec<_> = events.try_iter().collect();
+        let listed = seen
+            .iter()
+            .position(|event| matches!(event, Event::Communities(_)));
+        let read = seen
+            .iter()
+            .position(|event| matches!(event, Event::CommunitiesRefreshed));
+        assert!(listed.is_some() && listed < read, "{seen:?}");
     }
 
     /// A refresh of the communities supersedes the one still running, which

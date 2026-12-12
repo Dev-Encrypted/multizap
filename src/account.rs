@@ -211,6 +211,11 @@ pub struct Account {
     /// The `CreateCommunity` the window waits for; an earlier one's answer
     /// files its community and selects nothing.
     pub(crate) new_community_request: Option<u64>,
+    /// Whether a `CreateCommunity` went unanswered (`Failure::Unanswered`),
+    /// so WhatsApp may have made that community: until the communities are
+    /// read from WhatsApp again (`Event::CommunitiesRefreshed`), Create is
+    /// held back, whichever dialog asks, so it is not made twice.
+    pub(crate) community_unconfirmed: bool,
     // View state of the pane that shows this account: the composer, popups,
     // selection, scrolling and dialogs. Two accounts can be on screen at once,
     // so each keeps its own.
@@ -534,6 +539,13 @@ pub struct StatusDraft {
 }
 
 impl Account {
+    /// Whether Create in the New community dialog waits: a community is on
+    /// its way to WhatsApp (even from a dialog since closed), or one went
+    /// unanswered and the communities have not been read again since.
+    pub fn community_held(&self) -> bool {
+        self.new_community_request.is_some() || self.community_unconfirmed
+    }
+
     /// The composer's status draft as it is now.
     pub fn status_draft(&self) -> StatusDraft {
         StatusDraft {
@@ -683,6 +695,7 @@ impl Account {
             new_community: None,
             new_community_sequence: 0,
             new_community_request: None,
+            community_unconfirmed: false,
             composer: String::new(),
             composer_mentions: Vec::new(),
             composer_preview: None,

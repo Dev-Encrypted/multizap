@@ -1497,6 +1497,11 @@ pub enum Event {
     Communities(Vec<crate::model::CommunityInfo>),
     /// Failed attempt to refresh participating WhatsApp Communities.
     CommunitiesRefreshFailed(String),
+    /// The communities were just read from WhatsApp itself and filed, after
+    /// everything this account asked of it before: unlike `Communities`,
+    /// which also comes from the archive, this answers whether a community
+    /// whose creation went unanswered was made.
+    CommunitiesRefreshed,
     /// `Command::CreateCommunity` finished: the community is filed and can
     /// be selected, and the communities are being read again.
     CommunityCreated {

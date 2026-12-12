@@ -4339,9 +4339,6 @@ impl App {
             Event::Communities(communities) => {
                 self.communities = communities;
                 self.communities_loading = false;
-                if let Some(draft) = self.new_community.as_mut() {
-                    draft.checking = false;
-                }
                 if let Some(selected) = &self.selected_community
                     && !self.communities.iter().any(|c| c.id == *selected)
                 {
@@ -4356,11 +4353,12 @@ impl App {
                     self.close_parent_chat(&open, live);
                 }
             }
+            // Only a list read from WhatsApp says whether an unanswered
+            // community was made; one from the archive, or a read that
+            // failed, leaves Create held back.
+            Event::CommunitiesRefreshed => self.community_unconfirmed = false,
             Event::CommunitiesRefreshFailed(error) => {
                 self.communities_loading = false;
-                if let Some(draft) = self.new_community.as_mut() {
-                    draft.checking = false;
-                }
                 if live {
                     let message =
                         crate::i18n::gettext(self.locale, "Could not refresh communities: {error}")
@@ -5816,6 +5814,7 @@ impl App {
                 // it alone, and the worker drops that answer.
                 self.new_community = None;
                 self.new_community_request = None;
+                self.community_unconfirmed = false;
                 self.open_chat = None;
                 // Every recorded place named a chat of the account that just
                 // went away, but only when that account is the one on screen.
@@ -11413,10 +11412,11 @@ impl App {
 
     /// Sends the community the New community dialog put together to WhatsApp.
     fn create_community(&mut self) {
+        let held = self.community_held();
         let Some(draft) = self.new_community.as_mut() else {
             return;
         };
-        if draft.stage != crate::new_community::Stage::Linking || draft.creating || draft.checking {
+        if draft.stage != crate::new_community::Stage::Linking || draft.creating || held {
             return;
         }
         if let Some(problem) = draft.problem() {
@@ -11444,7 +11444,8 @@ impl App {
     /// says why not and stays for another try. An answer the window no
     /// longer waits for selects nothing; its community is filed all the same.
     /// Unanswered is not refused: the worker reads the communities again, and
-    /// Create waits for them. An account that is not on screen still names
+    /// Create waits until they come from WhatsApp itself
+    /// (`Account::community_unconfirmed`), whichever dialog asks. An account that is not on screen still names
     /// the groups left out and a refused description, as its other toasts
     /// do (the screen reader hears its name first, `toast_said`), since
     /// nothing else would tell once its community is made.
@@ -11493,13 +11494,14 @@ impl App {
                 }
             }
             Err(failure) => {
-                let unanswered = failure == crate::new_community::Failure::Timeout;
+                let unanswered = failure == crate::new_community::Failure::Unanswered;
                 if let Some(draft) = self.new_community.as_mut() {
                     draft.creating = false;
-                    draft.checking = unanswered;
                 }
                 if unanswered {
-                    // The worker is reading the communities again.
+                    // The worker is reading the communities again, and
+                    // Create waits for WhatsApp's own list.
+                    self.community_unconfirmed = true;
                     self.communities_loading = true;
                 }
                 // A hidden account's dialog is not on screen to try again from.
@@ -23802,8 +23804,10 @@ mod tests {
     }
 
     /// Unanswered is not refused: the list is read again, and Create waits
-    /// for it, so a community WhatsApp made anyway is not made twice. The
-    /// toast no longer invites another try before the list says.
+    /// for WhatsApp's own answer, so a community WhatsApp made anyway is not
+    /// made twice. The list filed in the archive, a read that failed, or a
+    /// dialog closed and opened again release nothing; the toast no longer
+    /// invites another try before the list says, and an unlink forgets it.
     #[test]
     fn an_unanswered_community_waits_for_the_list_before_another_try() {
         use crate::new_community::Failure;
@@ -23811,8 +23815,9 @@ mod tests {
         let (backend, mut commands) = Backend::recording();
         app.backend = backend;
         let ctx = egui::Context::default();
+        let group = "120363000000000001@g.us";
         app.dialog = Some(Dialog::NewCommunity);
-        community_draft(&mut app, &ctx, "120363000000000001@g.us");
+        community_draft(&mut app, &ctx, group);
         app.apply(Action::CreateCommunity, &ctx);
         let Ok(Command::CreateCommunity { request, .. }) = commands.try_recv() else {
             panic!("sent");
@@ -23820,37 +23825,83 @@ mod tests {
         app.apply_backend_event(
             Event::CommunityCreated {
                 request,
-                result: Err(Failure::Timeout),
+                result: Err(Failure::Unanswered),
             },
             true,
         );
         assert!(app.communities_loading, "the worker reads them again");
         let draft = app.new_community.as_ref().unwrap();
-        assert!(!draft.creating && draft.checking);
-        assert!(!draft.can_create());
-        let said = Failure::Timeout.message(app.locale);
+        assert!(!draft.creating && draft.can_create());
+        assert!(app.community_held());
+        let said = Failure::Unanswered.message(app.locale);
         assert!(!said.to_lowercase().contains("try again"), "{said}");
         assert!(app.toasts.iter().any(|toast| toast.message == said));
-        app.apply(Action::CreateCommunity, &ctx);
-        assert!(commands.try_recv().is_err(), "not before the list says");
+        let unsent =
+            |app: &mut App, commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
+                app.apply(Action::CreateCommunity, &ctx);
+                !std::iter::from_fn(|| commands.try_recv().ok())
+                    .any(|command| matches!(command, Command::CreateCommunity { .. }))
+            };
+        assert!(unsent(&mut app, &mut commands), "not before the list says");
 
-        // The list read again, without the community: Create is back.
+        // The communities as the archive has them, or a read that failed,
+        // say nothing of what WhatsApp made.
         app.apply_backend_event(Event::Communities(Vec::new()), true);
-        assert!(!app.communities_loading);
-        assert!(app.new_community.as_ref().unwrap().can_create());
+        assert!(unsent(&mut app, &mut commands), "the archive's list");
+        app.apply_backend_event(Event::CommunitiesRefreshFailed("fixture".into()), true);
+        assert!(unsent(&mut app, &mut commands), "a failed read");
+        // A dialog opened again holds Create back too.
+        app.apply(Action::CloseDialog, &ctx);
+        community_draft(&mut app, &ctx, group);
+        assert!(unsent(&mut app, &mut commands), "a new dialog");
+
+        // WhatsApp's list, without the community: Create is back.
+        app.apply_backend_event(Event::Communities(Vec::new()), true);
+        app.apply_backend_event(Event::CommunitiesRefreshed, true);
+        assert!(!app.community_held());
         app.apply(Action::CreateCommunity, &ctx);
         assert!(matches!(
             commands.try_recv(),
             Ok(Command::CreateCommunity { .. })
         ));
-        let Some(draft) = app.new_community.as_mut() else {
-            panic!("kept");
-        };
-        // A list that could not be read lets it try again too.
-        draft.creating = false;
-        draft.checking = true;
-        app.apply_backend_event(Event::CommunitiesRefreshFailed("fixture".into()), true);
-        assert!(!app.new_community.as_ref().unwrap().checking);
+
+        // Unanswered again, then unlinked: the next account starts clear.
+        let request = app.new_community_request.unwrap();
+        app.apply_backend_event(
+            Event::CommunityCreated {
+                request,
+                result: Err(Failure::Unanswered),
+            },
+            true,
+        );
+        assert!(app.community_held());
+        app.handle_link(LinkStatus::LoggedOut, true);
+        assert!(!app.community_held());
+    }
+
+    /// A community on its way holds Create back even from a dialog closed
+    /// and opened again, so the first is not sent twice.
+    #[test]
+    fn a_community_on_its_way_holds_create_in_a_dialog_opened_again() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let group = "120363000000000001@g.us";
+        community_draft(&mut app, &ctx, group);
+        app.apply(Action::CreateCommunity, &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::CreateCommunity { .. })
+        ));
+        app.apply(Action::CloseDialog, &ctx);
+        community_draft(&mut app, &ctx, group);
+        assert!(app.new_community.as_ref().unwrap().can_create());
+        app.apply(Action::CreateCommunity, &ctx);
+        assert!(
+            commands.try_recv().is_err(),
+            "the first is still on its way"
+        );
     }
 
     /// An account not on screen when its community is made still names the
