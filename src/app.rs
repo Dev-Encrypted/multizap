@@ -2814,6 +2814,12 @@ impl App {
         for account in &self.accounts {
             account.backend.attach_demo_window(ctx);
         }
+        // A demo's app is made headless, with a waker of its own that no
+        // shell holds; this window is what it wakes, so an assistant's
+        // request is answered while nothing else repaints. Elsewhere the
+        // waker is the shell's, which holds this window already.
+        #[cfg(feature = "demo")]
+        self.waker.attach(ctx);
         // A window is here, so a hidden start's wait for a panel is over.
         self.tray_wait = None;
         self.wants_focus = true;
