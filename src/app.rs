@@ -1343,6 +1343,21 @@ impl App {
 
     /// Creates a disconnected app and event sender for demos and tests.
     pub fn headless(dirs: AppDirs, settings: Settings) -> (Self, std::sync::mpsc::Sender<Event>) {
+        Self::disconnected(Waker::default(), dirs, settings)
+    }
+
+    /// The demo's disconnected app, woken through the shell's `waker` as a
+    /// linked app is, so what finishes off the interface thread (an
+    /// assistant's request among it) is answered while nothing repaints.
+    pub fn demo(waker: &Waker, dirs: AppDirs, settings: Settings) -> Self {
+        Self::disconnected(waker.clone(), dirs, settings).0
+    }
+
+    fn disconnected(
+        waker: Waker,
+        dirs: AppDirs,
+        settings: Settings,
+    ) -> (Self, std::sync::mpsc::Sender<Event>) {
         let (account, events) = Account::detached(
             &dirs,
             AccountId::first(),
@@ -1353,7 +1368,7 @@ impl App {
             active: account.id.0.clone(),
             ..AccountRoster::default()
         };
-        let app = Self::with_accounts(dirs, settings, roster, vec![account], 0, Waker::default());
+        let app = Self::with_accounts(dirs, settings, roster, vec![account], 0, waker);
         (app, events)
     }
 
@@ -2830,12 +2845,6 @@ impl App {
         for account in &self.accounts {
             account.backend.attach_demo_window(ctx);
         }
-        // A demo's app is made headless, with a waker of its own that no
-        // shell holds; this window is what it wakes, so an assistant's
-        // request is answered while nothing else repaints. Elsewhere the
-        // waker is the shell's, which holds this window already.
-        #[cfg(feature = "demo")]
-        self.waker.attach(ctx);
         // A window is here, so a hidden start's wait for a panel is over.
         self.tray_wait = None;
         self.wants_focus = true;

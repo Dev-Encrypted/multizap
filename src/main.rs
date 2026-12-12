@@ -391,7 +391,7 @@ fn run() -> eframe::Result<()> {
 
     #[allow(unused_mut)]
     let mut app = if demo {
-        app::App::headless(dirs, settings).0
+        app::App::demo(&waker, dirs, settings)
     } else {
         app::App::new(&waker, dirs, settings, app::AppOptions { tray: true })
             .map_err(|error| eframe::Error::AppCreation(error.into()))?
