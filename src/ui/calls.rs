@@ -803,7 +803,9 @@ fn start(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(10.0);
         theme::text(ui, label.as_ref(), theme::semibold(15.0), palette.text);
         ui.add_space(18.0);
-        ui.set_max_width(360.0);
+        // At most 360 points, and never wider than the pane: a centred
+        // layout widens on both sides past what it was given.
+        ui.set_max_width(ui.available_width().min(360.0));
         ui.add(
             egui::Label::new(
                 egui::RichText::new(gettext(

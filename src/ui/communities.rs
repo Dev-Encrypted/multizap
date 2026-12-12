@@ -717,9 +717,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         .data_mut(|data| data.insert_temp(body_rect_id(), body));
                     ui.spacing_mut().item_spacing.y = 0.0;
 
-                    // Action bar
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
+                    // Action bar. Its buttons wrap in a narrow pane: a row
+                    // wider than the pane would widen the whole overview past
+                    // its edge, the description and the Join buttons with it.
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                         if let Some(announce) = visible_announcements(app, &community) {
                             let joined_announce = is_joined(app, &announce.id);
                             let btn = theme::pill_button(
