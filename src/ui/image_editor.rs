@@ -121,6 +121,16 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
             }
             shade_outside(ui, palette, picture, to_screen(edit.crop, picture, scale));
+            // It covers the title bar, so its top drags the window, and Keep
+            // and Cancel stand level with the caption buttons, clear of them,
+            // rather than under Minimize and Close.
+            super::caption_drag(
+                ui,
+                rect.with_max_y(rect.top() + theme::caption_footprint(ui.ctx()).height),
+            );
+            let caption = super::caption_room(ui.ctx(), top, 2.0 * KEEP);
+            let top = super::caption_row(ui.ctx(), top, caption)
+                .unwrap_or_else(|| top.translate(vec2(0.0, caption.top)));
             ui.scope_builder(
                 egui::UiBuilder::new()
                     .max_rect(top)

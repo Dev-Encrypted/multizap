@@ -1068,7 +1068,7 @@ mod tests {
         let mut tour = Tour::new(None, None);
         let narrow = |app: &mut App, tour: &mut Tour, events: Vec<Event>| {
             let input = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(760.0, 600.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(640.0, 600.0))),
                 events,
                 ..Default::default()
             };
@@ -1094,8 +1094,9 @@ mod tests {
             .cloned()
             .collect();
         narrow(&mut app, &mut tour, Vec::new());
-        // The chat list leaves too little room to share, so the pane lies
-        // over the conversation rather than squeezing it.
+        // Even with the chat list stepped aside the window is too narrow to
+        // share, so the pane lies over the conversation rather than
+        // squeezing it.
         let overlay = ctx.memory(|memory| {
             memory
                 .layer_ids()

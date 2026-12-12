@@ -387,7 +387,7 @@ fn header_fits(width: f32, buttons: f32, extra: f32, vibrant: bool) -> bool {
 }
 
 /// Space between the header's last button and caption buttons `room` wide.
-fn caption_gap(room: f32) -> f32 {
+pub(super) fn caption_gap(room: f32) -> f32 {
     if room > 0.0 { 8.0 } else { 0.0 }
 }
 
@@ -463,12 +463,43 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                     ui.add_space(super::rail::lights_overhang(ui.ctx()));
                 }
                 ui.add_space(room.left);
+                // A narrow window shows the list or the chat, not both; Back
+                // returns to the list. It leads the header, where Settings and
+                // the other pages with one have it.
+                if narrow {
+                    let back_glass = ui.painter().add(egui::Shape::Noop);
+                    // On the Calls tab the list underneath is the call history.
+                    let back_label = if app.page == crate::model::Page::Calls {
+                        crate::i18n::gettext(app.locale, "Back to the calls").into_owned()
+                    } else {
+                        crate::i18n::gettext(app.locale, "Back to chats").into_owned()
+                    };
+                    let back = theme::icon_button(
+                        ui,
+                        Icon::ArrowLeft,
+                        18.0,
+                        palette.secondary,
+                        palette.text,
+                        &back_label,
+                    )
+                    .tab_stop(Stop::Back);
+                    if palette.vibrant() {
+                        ui.painter()
+                            .set(back_glass, glass_button(&palette, back.rect));
+                        ui.add_space(BUTTON_GAP);
+                    }
+                    ui.ctx()
+                        .data_mut(|data| data.insert_temp(back_button_id(), back.rect));
+                    if back.clicked() {
+                        app.actions.push(Action::CloseChat);
+                    }
+                }
                 let picture = app.avatar(&chat.id);
                 let (subtitle, color) = subtitle(app, chat);
                 let call_here = app.call_live_here(&chat.id);
-                // More and Search, and Back in a narrow window, and the call
-                // buttons in a person's or a group's chat, each on its own
-                // glass with room around it on a vibrant window.
+                // More and Search, and the call buttons in a person's or a
+                // group's chat, each on its own glass with room around it on
+                // a vibrant window.
                 let call_buttons = if callable(chat, app.me.as_deref())
                     && (call_here || !app.blocklist.contains(&chat.id))
                 {
@@ -479,7 +510,7 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                 let community = app.community_of_chat(chat).cloned();
                 let community_button = if community.is_some() { 1.0 } else { 0.0 };
                 let extra = room.right + caption_gap(room.right);
-                let buttons = if narrow { 3.0 } else { 2.0 } + call_buttons + community_button;
+                let buttons = 2.0 + call_buttons + community_button;
                 // In a narrow pane, or on vibrant glass, which takes more room,
                 // Search and the call buttons go into More rather than push
                 // the name under them.
@@ -925,39 +956,6 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                 .show(|ui| {
                                     super::communities::switcher_popup(app, ui, comm, &chat.id);
                                 });
-                        }
-                    }
-                    // A narrow window shows the list or the chat, not both;
-                    // this is the way back to the list.
-                    if narrow {
-                        if palette.vibrant() {
-                            ui.add_space(BUTTON_GAP);
-                        }
-                        let back_glass = ui.painter().add(egui::Shape::Noop);
-                        // On the Calls tab the list underneath is the call
-                        // history.
-                        let back_label = if app.page == crate::model::Page::Calls {
-                            crate::i18n::gettext(app.locale, "Back to the calls").into_owned()
-                        } else {
-                            crate::i18n::gettext(app.locale, "Back to chats").into_owned()
-                        };
-                        let back = theme::icon_button(
-                            ui,
-                            Icon::ArrowLeft,
-                            18.0,
-                            palette.secondary,
-                            palette.text,
-                            &back_label,
-                        )
-                        .tab_stop(Stop::Back);
-                        if palette.vibrant() {
-                            ui.painter()
-                                .set(back_glass, glass_button(&palette, back.rect));
-                        }
-                        ui.ctx()
-                            .data_mut(|data| data.insert_temp(back_button_id(), back.rect));
-                        if back.clicked() {
-                            app.actions.push(Action::CloseChat);
                         }
                     }
                 });
@@ -2294,7 +2292,17 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                     {
                         app.actions.push(Action::SetShortcutHints(false));
                     }
-                    theme::text(ui, &hint, theme::regular(11.0), palette.dim);
+                    // The hint stops short of the keyboard button at the
+                    // row's end, cut short in a narrow column rather than
+                    // running under it.
+                    let keyboard = 13.0 + theme::ICON_BUTTON_PAD;
+                    let room = (ui.available_width() - keyboard - ui.spacing().item_spacing.x)
+                        .max(0.0);
+                    ui.allocate_ui_with_layout(
+                        vec2(room, ui.available_height()),
+                        Layout::left_to_right(Align::Center),
+                        |ui| theme::text(ui, &hint, theme::regular(11.0), palette.dim),
+                    );
                     // Open the shortcut list without consuming typed `?`.
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if theme::icon_button(
@@ -2845,12 +2853,46 @@ struct View<'a> {
     /// The motion photo of this chat whose clip plays.
     motion_playing: Option<&'a str>,
     player: &'a crate::audio::Player,
+    /// Whether the voice player's clip is this chat's, in this pane's
+    /// account ([`App::voice_clip_in`]).
+    voice_here: bool,
     /// The speed this chat's voice messages play at.
     voice_speed: f32,
     video: &'a crate::video::Player,
+    /// Whether the video player's clip is this chat's, in this pane's
+    /// account ([`App::video_in`]).
+    video_here: bool,
     copy_rows: Option<&'a std::sync::Mutex<Vec<crate::transcript::Row>>>,
     /// How far this chat's downloading attachments have got, by message.
     download_progress: Option<&'a HashMap<String, u8>>,
+}
+
+impl View<'_> {
+    /// The voice player's state for this chat's `message`: idle for the
+    /// same message of another account's copy of the chat, which the other
+    /// pane may show.
+    fn voice_status(&self, message: &str) -> crate::audio::Status {
+        if self.voice_here {
+            self.player.status(message)
+        } else {
+            crate::audio::Status::IDLE
+        }
+    }
+
+    /// Whether this chat's `message` is being stretched to a new speed.
+    fn preparing_speed(&self, message: &str) -> bool {
+        self.voice_here && self.player.preparing_speed(message)
+    }
+
+    /// The video player's state for this chat's `message`, as
+    /// [`View::voice_status`] reads the voice player's.
+    fn video_status(&self, message: &str) -> Option<crate::video::Status> {
+        if self.video_here {
+            self.video.status(message)
+        } else {
+            None
+        }
+    }
 }
 
 /// How far `message`'s attachment download has got, once the worker has said.
@@ -3335,8 +3377,10 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
             .filter(|(account, playing, _)| *account == app.account().id && *playing == chat.id)
             .map(|(_, _, message)| message.as_str()),
         player: &app.player,
+        voice_here: app.voice_clip_in(&chat.id),
         voice_speed: app.voice_speed_in(Some(&chat.id)),
         video: &app.video,
+        video_here: app.video_in(&chat.id),
         // Whole-message exports are already formatted. Do not let the
         // text-selection annotator reinterpret them as drawn body text.
         copy_rows: (!app.selection.as_ref().is_some_and(|(id, _)| *id == chat.id))
@@ -5895,7 +5939,7 @@ fn speed_menu_row(
     actions: &mut Vec<Action>,
 ) {
     let speed = view.voice_speed;
-    let preparing = view.player.preparing_speed(&message.id);
+    let preparing = view.preparing_speed(&message.id);
     widgets::menu_separator(ui, &view.palette);
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), 28.0),
@@ -7837,8 +7881,10 @@ pub(crate) fn list_menu(
         // A row drawn outside the conversation holds still.
         animate: false,
         player: &app.player,
+        voice_here: app.voice_clip_in(&chat.id),
         voice_speed: app.voice_speed_in(Some(&chat.id)),
         video: &app.video,
+        video_here: app.video_in(&chat.id),
         account_receipts_off: app.account_receipts_off,
         copy_rows: Some(app.copy_rows.as_ref()),
         download_progress: app.download_progress.get(&chat.id),
@@ -11067,7 +11113,7 @@ fn picture(
                         ui.ctx(),
                         bubble_id(&view.chat.id, &message.id).with("sound-step"),
                         path,
-                        view.player.status(&message.id).state,
+                        view.voice_status(&message.id).state,
                     );
                 let moving = view.animate && (sounding || response.hovered());
                 match animation::frame(ui, path, rect, moving) {
@@ -11387,7 +11433,7 @@ fn sticker_sound(
     if !ui.is_rect_visible(picture) {
         return;
     }
-    let state = view.player.status(&message.id).state;
+    let state = view.voice_status(&message.id).state;
     let id = bubble_id(&view.chat.id, &message.id).with("sticker-sound");
     if sound_badge(ui, id, picture, state, audio, view.locale).clicked() {
         actions.push(sound_action(&view.chat.id, &message.id, audio, state));
@@ -11589,7 +11635,7 @@ fn video(
         .path
         .as_ref()
         .filter(|_| !gif)
-        .and_then(|_| view.video.status(&message.id));
+        .and_then(|_| view.video_status(&message.id));
     if ui.is_rect_visible(rect) {
         if status.is_some() {
             view.video.saw(&message.id);
@@ -12009,7 +12055,7 @@ fn video_note(
     let status = media
         .path
         .as_ref()
-        .and_then(|_| view.video.status(&message.id));
+        .and_then(|_| view.video_status(&message.id));
     if ui.is_rect_visible(rect) {
         if status.is_some() {
             view.video.saw(&message.id);
@@ -12324,7 +12370,7 @@ fn voice_player(
 ) -> Option<Rect> {
     use crate::audio::State;
     let palette = view.palette;
-    let status = view.player.status(&message.id);
+    let status = view.voice_status(&message.id);
     let button = 36.0;
     let bar_height = 30.0;
     let chip = 44.0;
@@ -12579,7 +12625,7 @@ fn voice_player(
                 let speed = view.voice_speed;
                 // The label follows the click at once, faded until this
                 // clip actually plays at that speed.
-                let preparing = view.player.preparing_speed(&message.id);
+                let preparing = view.preparing_speed(&message.id);
                 // Reserve the chip's place in the row, then draw it level
                 // with the middle of the waveform rather than the whole row.
                 let size = vec2(chip, 20.0);
@@ -14544,8 +14590,10 @@ END:VCARD"
             now: 0,
             animate: false,
             player: &app.player,
+            voice_here: false,
             voice_speed: app.settings.voice_speed,
             video: &app.video,
+            video_here: false,
             account_receipts_off: false,
             copy_rows: Some(app.copy_rows.as_ref()),
             download_progress: None,

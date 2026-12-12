@@ -301,12 +301,12 @@ fn corner_buttons(
     let corner = Rect::from_min_size(area.min, vec2(area.width(), 40.0));
     // Clear of the caption buttons MultiZap draws over the window's corners.
     let room = super::caption_room(ui.ctx(), corner, 120.0);
-    let corner = Rect::from_min_max(
-        egui::pos2(corner.left() + room.left, corner.top() + room.top),
-        egui::pos2(corner.right() - room.right, corner.bottom() + room.top),
-    );
-    ui.scope_builder(egui::UiBuilder::new().max_rect(corner), |ui| {
-        ui.horizontal(|ui| {
+    // Sharing their row, the buttons stand level with them and the chat
+    // header's gap away, rather than higher and against them.
+    let row = super::caption_row(ui.ctx(), corner, room);
+    let rect = row.unwrap_or_else(|| corner.translate(vec2(0.0, room.top)));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        super::caption_row_layout(ui, row.is_some(), |ui| {
             if call.phase.is_live() {
                 let back = gettext(locale, "Hide the call screen").into_owned();
                 if theme::icon_button(ui, Icon::ArrowLeft, 20.0, corner_tint, corner_hover, &back)

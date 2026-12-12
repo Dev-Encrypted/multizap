@@ -71,7 +71,7 @@ fn width_id() -> egui::Id {
 /// Whether the column stands at the window's left: two or more accounts,
 /// not collapsed, and a window wide enough that what is beside it would not
 /// be narrow without it. It steps aside before the rail and the list do,
-/// when the info panel needs the room.
+/// when the info panel or the search pane needs the room.
 pub fn shown(app: &App, ctx: &egui::Context) -> bool {
     if !app.has_several_accounts()
         || !app.settings.show_account_column
@@ -88,8 +88,7 @@ pub fn shown(app: &App, ctx: &egui::Context) -> bool {
     if super::full_list(app) {
         list += app.settings.sidebar_width;
     }
-    !(app.info_visible()
-        && width - WIDTH - list < super::pane::INFO_MIN + super::pane::INFO_CONVERSATION_MIN)
+    !super::pane::crowds(app, width - WIDTH - list)
 }
 
 /// Notes, before anything is laid out, how wide the column stands at the

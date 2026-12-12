@@ -101,8 +101,8 @@ Forwarding opens a recipient picker. Its search finds chats by name or number,
 ignoring case and accents. Select up to five writable chats, as on
 WhatsApp; a message labelled as forwarded many times goes to one chat at a
 time. With one chat selected, **Forward** sends it straight away. With
-several, **Review recipients** lists them for you to confirm, and **Back**
-returns to the picker without losing the selection. If a destination becomes
+several, **Review recipients** lists them for you to confirm, in a dialog only as
+tall as the list, and **Back** returns to the picker without losing the selection. If a destination becomes
 locked or read-only, MultiZap returns to selection instead of sending a partial
 batch. Switching accounts discards the open forwarding selection.
 In a large window the dialog takes more of the window, so more recipients fit
@@ -1011,7 +1011,8 @@ centered crop without stretching the picture; opening it shows the full image.
 Press Escape to go back to the overview, and again to close the panel. Drag its
 edge to change its width. The conversation narrows beside the panel, and when the
 window is too tight for the chat list as well, the list steps aside until the
-panel closes. In a narrow window the panel is a page of its own: **Back**
+panel closes. Searching in a chat does the same: the results pane takes the
+list's place rather than squeezing the conversation. In a narrow window the panel is a page of its own: **Back**
 returns to the chat. A locked
 chat's media is listed only while the locked folder is open.
 
@@ -1136,7 +1137,8 @@ column (or right-click the number and choose **Open side by side**). The
 number appears in a pane at the window's right edge, with its picture, name and
 connection on a strip above it; the number on screen keeps the rail, the list and
 its chat. The pane shows that number's chat list until you open a chat, then the
-chat, with a back arrow to the list. Both are live: messages arrive, send and
+chat, with a back arrow to the list at the left of its header, as in a narrow
+window. Both are live: messages arrive, send and
 read in each, each keeps its own draft, and each shows you online while it is
 drawn.
 
@@ -1151,7 +1153,10 @@ drawn.
 - Voice messages and videos play one at a time across both panes, and the Calls,
   Updates and Settings pages are those of the number on screen. A voice message
   keeps its bar of controls in the pane it plays from, and stops when that pane
-  closes or is hidden, as it does when you switch numbers.
+  closes or is hidden, as it does when you switch numbers. With the same group
+  open on both sides, each side plays its own copy: playing it on one side does
+  not pause or mark it heard on the other, and a played receipt goes only once
+  the message actually starts playing.
 
 ## Communities
 

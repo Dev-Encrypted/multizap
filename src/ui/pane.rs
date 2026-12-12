@@ -30,6 +30,23 @@ const CONVERSATION_MIN: f32 = 360.0;
 pub(super) const INFO_MIN: f32 = 260.0;
 pub(super) const INFO_CONVERSATION_MIN: f32 = 280.0;
 const ROW_HEIGHT: f32 = 60.0;
+
+/// Whether the pane open beside the conversation needs the room the chat
+/// list and the rail take, when `width` is left beside them: the info
+/// panel's column, or the search pane's room to dock rather than lie over a
+/// conversation too narrow to read (at 900 points the list left the
+/// conversation about 170 points beside it). The list, the rail and the
+/// column of accounts then step aside while the pane is open.
+pub(super) fn crowds(app: &App, width: f32) -> bool {
+    let room = if app.info_visible() {
+        INFO_MIN + INFO_CONVERSATION_MIN
+    } else if app.chat_search_visible() {
+        MIN_WIDTH + CONVERSATION_MIN
+    } else {
+        return false;
+    };
+    width < room
+}
 /// Characters of context kept before a match deep in a long line.
 const LEAD: usize = 18;
 

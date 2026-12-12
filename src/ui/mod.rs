@@ -276,7 +276,8 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
     // conversation header's Back returns to the list, and the rail beside
     // it. The info panel takes a column of its own, and when the list leaves
     // too little room for it and the conversation, the list and the rail
-    // step aside while the panel is open. The Calls tab's history needs the
+    // step aside while the panel is open; so they do for the search pane,
+    // which would otherwise lie over most of the conversation. The Calls tab's history needs the
     // full list pane: only the chats collapse into the rail's avatars.
     // The pane beside stands at the right edge before anything else is laid
     // out, so each of the rest is measured in what remains.
@@ -286,8 +287,7 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
     if full_list {
         list_width += app.settings.sidebar_width;
     }
-    let crowded = app.info_visible()
-        && ui.available_width() - list_width < pane::INFO_MIN + pane::INFO_CONVERSATION_MIN;
+    let crowded = pane::crowds(app, ui.available_width() - list_width);
     if macos_title_strip(app, ui.ctx()) {
         title_strip(app, ui);
     }
@@ -1130,10 +1130,9 @@ pub fn macos_title_strip(app: &App, ctx: &egui::Context) -> bool {
         return false;
     }
     let full_list = full_list(app);
-    // The info panel can push the rail aside, as `main_view` decides.
-    let crowded = app.info_visible()
-        && layout_width(ctx) - chats::compact_width(ctx)
-            < pane::INFO_MIN + pane::INFO_CONVERSATION_MIN;
+    // The info panel or the search pane can push the rail aside, as
+    // `main_view` decides.
+    let crowded = pane::crowds(app, layout_width(ctx) - chats::compact_width(ctx));
     !full_list && !crowded
 }
 
@@ -1242,6 +1241,48 @@ pub(crate) fn caption_room(ctx: &egui::Context, rect: egui::Rect, min_content: f
             right,
             top: 0.0,
         }
+    }
+}
+
+/// The band a header that covers the title bar lays its row of buttons in
+/// while it shares the caption buttons' row (`room` from [`caption_room`]):
+/// centred on the buttons' middle ([`theme::caption_middle`]) and the chat
+/// header's gap clear of them at either end, so the two rows stand level
+/// rather than one lower and against the other. `None` when the header does
+/// not share their row. Lay the row out centred in the band
+/// ([`caption_row_layout`]).
+pub(crate) fn caption_row(
+    ctx: &egui::Context,
+    rect: egui::Rect,
+    room: CaptionRoom,
+) -> Option<egui::Rect> {
+    if room.left <= 0.0 && room.right <= 0.0 {
+        return None;
+    }
+    let clear = |room: f32| room + conversation::caption_gap(room);
+    let top = ctx.content_rect().top();
+    Some(egui::Rect::from_min_max(
+        egui::pos2(rect.left() + clear(room.left), top),
+        egui::pos2(
+            rect.right() - clear(room.right),
+            top + 2.0 * theme::caption_middle(ctx),
+        ),
+    ))
+}
+
+/// Lays a header's row out: centred in the whole [`caption_row`] band while
+/// it shares the caption buttons' row (`ui.horizontal` would keep its
+/// buttons, taller than the row it assumes, off the band's middle), and as
+/// before, from the top, otherwise.
+pub(crate) fn caption_row_layout<R>(
+    ui: &mut egui::Ui,
+    in_band: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    if in_band {
+        ui.horizontal_centered(add).inner
+    } else {
+        ui.horizontal(add).inner
     }
 }
 

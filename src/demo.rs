@@ -10982,6 +10982,357 @@ mod tests {
         );
     }
 
+    /// One frame of a window `size` points big with `events`, returning what
+    /// it drew.
+    fn frame_sized_with(
+        app: &mut App,
+        ctx: &egui::Context,
+        size: egui::Vec2,
+        events: Vec<egui::Event>,
+    ) -> Vec<egui::epaint::ClippedShape> {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let ctx = ui.ctx().clone();
+                app.background_frame(&ctx);
+                app.frame_ui(ui);
+            },
+        );
+        output.textures_delta.clear();
+        output.shapes
+    }
+
+    /// Where the first text containing `needle` was drawn, and the rectangle
+    /// it was clipped to.
+    fn drawn_text(
+        shapes: &[egui::epaint::ClippedShape],
+        needle: &str,
+    ) -> Option<(egui::Rect, egui::Rect)> {
+        fn find(shape: &egui::Shape, needle: &str) -> Option<egui::Rect> {
+            match shape {
+                egui::Shape::Text(text) if text.galley.text().contains(needle) => {
+                    Some(text.galley.rect.translate(text.pos.to_vec2()))
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, needle)),
+                _ => None,
+            }
+        }
+        shapes
+            .iter()
+            .find_map(|clipped| find(&clipped.shape, needle).map(|rect| (rect, clipped.clip_rect)))
+    }
+
+    /// A wheel turn of `delta` points over `at`.
+    fn wheel(at: egui::Pos2, delta: egui::Vec2) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(at),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta,
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+            },
+        ]
+    }
+
+    /// The linking card scrolls in a window shorter than it, so its foot,
+    /// the way to link with a phone number instead, can always be reached:
+    /// it was cut off below the window, out of reach, at 900 by 680.
+    #[test]
+    fn the_linking_card_scrolls_to_its_foot_in_a_short_window() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("login"));
+        let size = egui::vec2(900.0, 520.0);
+        render_sized(&mut app, &ctx, size);
+        let link = "Link with phone number instead";
+        let reachable = |shapes: &[egui::epaint::ClippedShape]| {
+            drawn_text(shapes, link).is_some_and(|(rect, clip)| {
+                clip.contains_rect(rect) && rect.bottom() <= size.y && rect.top() >= 0.0
+            })
+        };
+        let shapes = frame_sized_with(&mut app, &ctx, size, Vec::new());
+        assert!(!reachable(&shapes), "the card is taller than this window");
+        let mut reached = false;
+        for _ in 0..20 {
+            frame_sized_with(
+                &mut app,
+                &ctx,
+                size,
+                wheel(egui::pos2(450.0, 300.0), egui::vec2(0.0, -120.0)),
+            );
+            let shapes = frame_sized_with(&mut app, &ctx, size, Vec::new());
+            if reachable(&shapes) {
+                reached = true;
+                break;
+            }
+        }
+        assert!(reached, "the wheel brings the link into the window");
+        // A window tall enough for the card keeps it whole and centred.
+        let tall = egui::vec2(900.0, 1000.0);
+        render_sized(&mut app, &ctx, tall);
+        let shapes = frame_sized_with(&mut app, &ctx, tall, Vec::new());
+        let (rect, clip) = drawn_text(&shapes, link).expect("the link");
+        assert!(clip.contains_rect(rect) && rect.bottom() < tall.y - 100.0);
+    }
+
+    /// In a pane too narrow for a settings label and its control side by
+    /// side, the control goes under the label and its description instead
+    /// of over them; a wide window keeps them side by side.
+    #[test]
+    fn settings_controls_go_under_their_label_in_a_narrow_pane() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("settings"));
+        let description = "System is your desktop's interface font";
+        for width in [621.0, 400.0] {
+            let size = egui::vec2(width, 780.0);
+            render_sized(&mut app, &ctx, size);
+            let shapes = frame_sized_with(&mut app, &ctx, size, Vec::new());
+            let (rect, _) = drawn_text(&shapes, description).expect("the font row");
+            assert!(
+                widgets_under(&ctx, &[rect]).is_empty(),
+                "{width}: nothing lies over the font's description"
+            );
+            assert!(rect.width() > 150.0, "{width}: it has the pane's width");
+        }
+        let size = egui::vec2(1180.0, 780.0);
+        render_sized(&mut app, &ctx, size);
+        let shapes = frame_sized_with(&mut app, &ctx, size, Vec::new());
+        let (rect, _) = drawn_text(&shapes, description).expect("the font row");
+        let beside = widgets_under(
+            &ctx,
+            &[egui::Rect::from_x_y_ranges(
+                rect.right()..=size.x,
+                rect.top()..=rect.bottom(),
+            )],
+        );
+        assert!(
+            beside
+                .iter()
+                .any(|(_, widget)| widget.left() > rect.right()),
+            "the menu stands beside its description"
+        );
+    }
+
+    /// Just wide enough for the list beside the page, the Calls page's
+    /// words and a community's overview stay inside their pane: the words
+    /// ran past both its edges, and the overview's action bar widened it,
+    /// cutting off Refresh, the description and the Join buttons.
+    #[test]
+    fn pages_beside_the_list_keep_inside_their_pane_when_just_wide_enough() {
+        let ctx = egui::Context::default();
+        let size = egui::vec2(621.0, 780.0);
+        for (page, texts) in [
+            ("calls", &["Call one person by voice"][..]),
+            ("communities", &["Refresh", "Join"][..]),
+        ] {
+            let mut app = app();
+            app.attach(&ctx);
+            apply_flags(&mut app, Some(page));
+            render_sized(&mut app, &ctx, size);
+            let shapes = frame_sized_with(&mut app, &ctx, size, Vec::new());
+            for text in texts {
+                let (rect, clip) = drawn_text(&shapes, text).expect(text);
+                assert!(
+                    clip.contains_rect(rect) && rect.right() <= size.x,
+                    "{page}: {text} at {rect:?} beyond {clip:?}"
+                );
+            }
+        }
+    }
+
+    /// The shortcut hint under the composer stops before the keyboard
+    /// button at its end, in a narrow chat and in the pane beside, where it
+    /// ran under the button.
+    #[test]
+    fn the_shortcut_hint_stops_before_the_keyboard_button() {
+        let ctx = egui::Context::default();
+        for (page, width) in [(None, 621.0), (Some("beside"), 980.0)] {
+            let mut app = app();
+            app.attach(&ctx);
+            apply_flags(&mut app, page);
+            assert!(app.settings.show_shortcut_hints);
+            let size = egui::vec2(width, 780.0);
+            render_sized(&mut app, &ctx, size);
+            let shapes = frame_sized_with(&mut app, &ctx, size, Vec::new());
+            let mut hints = Vec::new();
+            for clipped in &shapes {
+                collect_texts(&clipped.shape, "sends", &mut hints);
+            }
+            assert!(!hints.is_empty(), "{page:?}: a hint");
+            for rect in hints {
+                assert!(
+                    widgets_under(&ctx, &[rect]).is_empty(),
+                    "{page:?}: nothing lies over the hint at {rect:?}"
+                );
+            }
+        }
+    }
+
+    /// In a narrow window Back leads the chat header, before the avatar, as
+    /// it does in Settings, rather than between the name and Search.
+    #[test]
+    fn back_leads_the_chat_header_in_a_narrow_window() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.attach(&ctx);
+        apply_flags(&mut app, None);
+        render_sized(&mut app, &ctx, egui::vec2(480.0, 780.0));
+        let back = ctx
+            .data(|data| data.get_temp::<egui::Rect>(crate::ui::conversation::back_button_id()))
+            .expect("Back is drawn");
+        let row = ctx
+            .data(|data| data.get_temp::<egui::Rect>(crate::ui::conversation::header_row_id()))
+            .expect("the header row");
+        assert!(
+            back.left() - row.left() < 8.0,
+            "Back {back:?} starts the row {row:?}"
+        );
+    }
+
+    /// New chat's list is as tall as its rows allow, up to the room the
+    /// window has: it kept the dialog's first, short height and showed
+    /// little more than one row.
+    #[test]
+    fn the_new_chat_list_shows_its_rows() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("new-chat"));
+        let size = egui::vec2(900.0, 680.0);
+        for _ in 0..4 {
+            render_sized(&mut app, &ctx, size);
+        }
+        // The dialog's rows, not the chat list's behind it.
+        let whole = ctx.viewport(|viewport| {
+            viewport
+                .prev_pass
+                .widgets
+                .layers()
+                .filter(|(layer, _)| layer.order == egui::Order::Foreground)
+                .flat_map(|(_, widgets)| widgets.iter())
+                .filter(|widget| {
+                    widget.sense.senses_click()
+                        && (widget.interact_rect.height() - crate::theme::ROW_HEIGHT).abs() < 0.5
+                })
+                .count()
+        });
+        assert!(whole >= 4, "{whole} whole rows");
+    }
+
+    /// The search pane makes the chat list and the rail step aside, as the
+    /// info panel does, where they would leave the conversation too narrow
+    /// to share: at 900 points it lay over all but about 170 points of it. A
+    /// wide window keeps the list.
+    #[test]
+    fn the_search_pane_moves_the_list_aside_rather_than_cover_the_chat() {
+        for (width, list) in [(900.0, false), (1180.0, true)] {
+            let ctx = egui::Context::default();
+            let mut app = app();
+            app.attach(&ctx);
+            apply_flags(&mut app, Some("chat-search"));
+            assert!(app.chat_search_visible());
+            render_sized(&mut app, &ctx, egui::vec2(width, 680.0));
+            let overlay = ctx.memory(|memory| {
+                memory
+                    .layer_ids()
+                    .any(|layer| layer.id == egui::Id::unique("chat-search-overlay"))
+            });
+            assert!(!overlay, "{width}: the pane docks");
+            let header = ctx
+                .data(|data| data.get_temp::<egui::Rect>(crate::ui::conversation::header_rect_id()))
+                .expect("the chat header");
+            assert!(
+                header.width() >= 359.0,
+                "{width}: a readable conversation {header:?}"
+            );
+            let list_shown = ctx
+                .data(|data| data.get_temp::<egui::Rect>(crate::ui::chats::header_row_id()))
+                .is_some();
+            assert_eq!(list_shown, list, "{width}");
+        }
+    }
+
+    /// The filter chips cut off at the list's edge are reached with the
+    /// wheel, which scrolls the row, and with the keyboard, whose focus
+    /// brings the chip into view: the row has no scroll bar, by design, and
+    /// the fade at its edge says it goes on.
+    #[test]
+    fn filter_chips_past_the_lists_edge_scroll_into_view() {
+        use crate::model::ChatFilter;
+        let size = egui::vec2(900.0, 680.0);
+        let chip = |ctx: &egui::Context, filter| {
+            ctx.data(|data| data.get_temp::<egui::Rect>(crate::ui::chats::filter_chip_id(filter)))
+                .expect("the chip")
+        };
+        // Whole on screen: its clickable rect is not clipped by the row.
+        let whole = |ctx: &egui::Context| {
+            let rect = chip(ctx, ChatFilter::Channels);
+            widgets_under(ctx, &[rect]).iter().any(|(_, shown)| {
+                (shown.width() - rect.width()).abs() < 0.5
+                    && (shown.center() - rect.center()).length() < 0.5
+            })
+        };
+        let start = |ctx: &egui::Context| {
+            let mut app = app();
+            app.attach(ctx);
+            apply_flags(&mut app, None);
+            render_sized(&mut app, ctx, size);
+            assert!(!whole(ctx), "Channels is cut off at first");
+            app
+        };
+
+        let ctx = egui::Context::default();
+        let mut app = start(&ctx);
+        let row = chip(&ctx, ChatFilter::All).center();
+        for _ in 0..10 {
+            frame_sized_with(&mut app, &ctx, size, wheel(row, egui::vec2(0.0, -120.0)));
+            frame_sized_with(&mut app, &ctx, size, Vec::new());
+            if whole(&ctx) {
+                break;
+            }
+        }
+        assert!(whole(&ctx), "the wheel scrolls the row to Channels");
+
+        let ctx = egui::Context::default();
+        let mut app = start(&ctx);
+        ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("composer-text")));
+        frame_sized_with(
+            &mut app,
+            &ctx,
+            size,
+            vec![key(egui::Key::Tab, egui::Modifiers::SHIFT)],
+        );
+        for _ in 0..2 {
+            frame_sized_with(&mut app, &ctx, size, Vec::new());
+        }
+        assert_eq!(focused_stop(&ctx), Some(crate::ui::focus::Stop::Channels));
+        assert!(whole(&ctx), "the focused chip is brought into view");
+    }
+
+    /// Every text containing `needle` that `shape` draws.
+    fn collect_texts(shape: &egui::Shape, needle: &str, rects: &mut Vec<egui::Rect>) {
+        match shape {
+            egui::Shape::Text(text) if text.galley.text().contains(needle) => {
+                rects.push(text.galley.rect.translate(text.pos.to_vec2()));
+            }
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect_texts(shape, needle, rects);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Lays out a few frames of a window `size` points big.
     fn render_sized(app: &mut App, ctx: &egui::Context, size: egui::Vec2) {
         for _ in 0..4 {
@@ -11081,6 +11432,8 @@ mod tests {
             ("offline,settings", wide),
             ("preview", wide),
             ("preview-group", wide),
+            ("crop", wide),
+            ("crop", narrow),
         ];
         for footprint in footprints {
             for (page, size) in pages {
@@ -11104,6 +11457,54 @@ mod tests {
         app.attach(&ctx);
         render_sized(&mut app, &ctx, wide);
         assert!(!widgets_under(&ctx, &caption_rects(footprints[0], wide.x)).is_empty());
+    }
+
+    /// What covers the title bar shares the caption buttons' row level with
+    /// them and the chat header's gap away, rather than higher or lower and
+    /// against them: the call screen's full screen button, the viewer's
+    /// Close and the cropper's Cancel.
+    #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "macOS has the traffic lights, never the drawn caption buttons"
+    )]
+    fn screens_over_the_title_bar_stand_level_with_the_caption_buttons() {
+        let footprint = fastframe_titlebar::Footprint {
+            left: 0.0,
+            right: 3.0 * 36.0 + 5.0,
+            height: crate::theme::TITLEBAR_HEIGHT,
+        };
+        let size = egui::vec2(1180.0, 780.0);
+        for page in ["call-video", "preview", "crop"] {
+            let mut app = self::app();
+            apply_flags(&mut app, Some(page));
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            crate::theme::preview_titlebar(&ctx, footprint);
+            render_sized(&mut app, &ctx, size);
+            let edge = size.x - footprint.right;
+            let mut near = widgets_under(
+                &ctx,
+                // The caption buttons' row only: the chat header lies under it.
+                &[egui::Rect::from_x_y_ranges(
+                    edge - 60.0..=edge,
+                    0.0..=footprint.height,
+                )],
+            );
+            near.sort_by(|a, b| b.1.right().total_cmp(&a.1.right()));
+            let (_, button) = near
+                .first()
+                .expect("the button nearest the caption buttons");
+            let middle = crate::theme::caption_middle(&ctx);
+            assert!(
+                (button.center().y - middle).abs() < 1.0,
+                "{page}: {button:?} level with the caption buttons' middle {middle}, among {near:?}"
+            );
+            assert!(
+                button.right() <= edge - 8.0 + 0.5,
+                "{page}: {button:?} keeps the gap before {edge}"
+            );
+        }
     }
 
     /// Closing the chat while a clip plays must leave its controls clear of
@@ -11702,14 +12103,28 @@ mod tests {
                         modal.width() >= (size.x * 0.55).min(700.0),
                         "modal remains narrow on a large window: {size:?} {page} {search:?}: {modal:?}"
                     );
-                    assert!(
-                        modal.height() >= (size.y * 0.75).min(760.0),
-                        "modal remains short on a large window: {size:?} {page}: {modal:?}"
-                    );
-                    assert!(
-                        (0.0..=12.0).contains(&(footer.top() - list.bottom())),
-                        "recipient list shrinks instead of filling the modal: {size:?} {page} {search:?}: {list:?} {footer:?}"
-                    );
+                    if page == "forward-review" {
+                        // The review is as tall as its few names, not a tall
+                        // dialog left mostly empty.
+                        assert!(
+                            modal.height() < size.y * 0.5,
+                            "the review stands tall and empty: {size:?}: {modal:?}"
+                        );
+                        assert!(
+                            (0.0..=16.0).contains(&(footer.top() - list.bottom())),
+                            "the buttons follow the names: {size:?}: {list:?} {footer:?}"
+                        );
+                        assert!(list.height() < 120.0, "{list:?}");
+                    } else {
+                        assert!(
+                            modal.height() >= (size.y * 0.75).min(760.0),
+                            "modal remains short on a large window: {size:?} {page}: {modal:?}"
+                        );
+                        assert!(
+                            (0.0..=12.0).contains(&(footer.top() - list.bottom())),
+                            "recipient list shrinks instead of filling the modal: {size:?} {page} {search:?}: {list:?} {footer:?}"
+                        );
+                    }
                     assert_eq!(app.forward_recipients, selected);
                     assert!(!app.backend.take_demo_commands().iter().any(|command| {
                         matches!(command, crate::backend::Command::Forward { .. })
@@ -16827,7 +17242,7 @@ mod tests {
             fn find(shape: &egui::Shape, needle: &str) -> Option<egui::Rect> {
                 match shape {
                     egui::Shape::Text(text) if text.galley.text().contains(needle) => {
-                        Some(egui::Rect::from_min_size(text.pos, text.galley.size()))
+                        Some(text.galley.rect.translate(text.pos.to_vec2()))
                     }
                     egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, needle)),
                     _ => None,
@@ -26558,9 +26973,12 @@ mod tests {
                     .iter()
                     .map(|shape| borders(shape, rect, accent))
                     .sum(),
+                // A second border sits inside or around the ring; a pill
+                // the ring merely crosses (an accent-ringed reaction in the
+                // chat behind a dialog) is not one.
                 egui::Shape::Rect(shape)
                     if shape.stroke.color == accent
-                        && shape.rect.intersects(rect)
+                        && (shape.rect.contains_rect(rect) || rect.contains_rect(shape.rect))
                         && shape.stroke.width > 0.0 =>
                 {
                     assert_eq!(shape.rect, rect, "no second inner or outer border");

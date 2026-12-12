@@ -95,15 +95,16 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             super::caption_drag(ui, header_rect);
             let room = super::caption_room(ui.ctx(), header_rect, 0.0);
             let inset = header_rect.shrink2(vec2(14.0, 0.0));
-            let inset = Rect::from_min_max(
-                inset.min + vec2(room.left, 0.0),
-                inset.max - vec2(room.right, 0.0),
-            );
-            let mut head = ui.new_child(UiBuilder::new().max_rect(inset));
+            // Sharing the caption buttons' row, the actions stand level with
+            // them and the chat header's gap away, rather than higher and
+            // against Minimize.
+            let row = super::caption_row(ui.ctx(), inset, room);
+            let mut head = ui.new_child(UiBuilder::new().max_rect(row.unwrap_or(inset)));
             head.set_clip_rect(header_rect);
             header(
                 app,
                 &mut head,
+                row.is_some(),
                 &preview,
                 item,
                 chat.as_str(),
@@ -253,9 +254,11 @@ fn viewer_title(chat_title: String, sender: Option<&str>, group: bool) -> String
 }
 
 /// Title, the actions that reach the message, and the zoom controls.
+#[allow(clippy::too_many_arguments)]
 fn header(
     app: &mut App,
     ui: &mut egui::Ui,
+    in_band: bool,
     preview: &PreviewState,
     item: Option<&MediaItem>,
     chat: &str,
@@ -325,7 +328,7 @@ fn header(
             } => Some(motion.clone()),
             _ => None,
         });
-    ui.horizontal(|ui| {
+    super::caption_row_layout(ui, in_band, |ui| {
         // The actions are laid out from the right edge first, and the title
         // takes what is left of the row, truncated: a long chat name used to
         // run under the icons.
@@ -896,7 +899,11 @@ fn video(
     let palette = app.palette;
     // A clip keeps its own shape: the decoded frame knows it, and 16:9 is only
     // what an undecoded poster falls back to.
-    let status = app.video.status(message);
+    // The other pane's account may play the same group message.
+    let status = app
+        .video_in(chat)
+        .then(|| app.video.status(message))
+        .flatten();
     let aspect = status
         .as_ref()
         .and_then(|status| status.frame.as_ref())
@@ -1581,7 +1588,11 @@ pub fn show_sticker(app: &mut App, ctx: &egui::Context) {
                         ui.ctx(),
                         sticker_modal_id().with("sound-step"),
                         preview.path(),
-                        app.player.status(message).state,
+                        app.open_chat
+                            .as_deref()
+                            .map_or(crate::audio::State::Idle, |chat| {
+                                app.voice_status(chat, message).state
+                            }),
                     );
                 }
                 paint_sticker(ui, &preview, rect, &palette);
@@ -1651,7 +1662,7 @@ fn sticker_sound_badge(ui: &mut egui::Ui, app: &mut App, message: &str, rect: eg
     else {
         return;
     };
-    let state = app.player.status(message).state;
+    let state = app.voice_status(&chat, message).state;
     let id = sticker_modal_id().with("sound");
     let badge = super::conversation::sound_badge(ui, id, rect, state, audio, app.locale);
     if badge.clicked() {

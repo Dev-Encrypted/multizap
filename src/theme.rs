@@ -1524,6 +1524,21 @@ pub fn caption_footprint(ctx: &egui::Context) -> fastframe_titlebar::Footprint {
     fastframe_titlebar::footprint(ctx, TITLEBAR_HEIGHT)
 }
 
+/// How far below the window's top the middle of the caption buttons
+/// MultiZap draws stands, for what shares their row and should stand level
+/// with them. fastframe-titlebar's geometry: GNOME's round buttons are 28
+/// points tall and 14 down from the top; Windows' fill the caption row below
+/// its 5-point resize border, which a maximized window has not.
+pub fn caption_middle(ctx: &egui::Context) -> f32 {
+    if cfg!(any(target_os = "linux", target_os = "freebsd")) {
+        14.0 + 28.0 / 2.0
+    } else {
+        let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
+        let border = if maximized { 0.0 } else { 5.0 };
+        (border + caption_footprint(ctx).height) / 2.0
+    }
+}
+
 #[cfg(any(test, feature = "demo"))]
 fn titlebar_preview_id() -> egui::Id {
     egui::Id::unique("titlebar-preview")
