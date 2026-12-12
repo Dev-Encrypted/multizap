@@ -139,7 +139,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             && !app.show_update
             && app.picker.is_none()
             && app.reaction_target.is_none()
-            && app.recording.is_none()
+            && !app.recording_here()
         {
             key(Modifiers::COMMAND, Key::L, Action::FocusComposer);
         }
@@ -168,7 +168,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             && !app.show_update
             && app.picker.is_none()
             && app.reaction_target.is_none()
-            && app.recording.is_none()
+            && !app.recording_here()
             // The call screen covers the chats.
             && (app.call.is_none() || app.call_surface_hidden)
             && messages_key_free
@@ -208,7 +208,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         && !app.show_update
         && app.picker.is_none()
         && app.reaction_target.is_none()
-        && app.recording.is_none()
+        && !app.recording_here()
         && !app.chat_search_calendar
         && !menu_open
         // The selection bar replaces the composer. Its previous frame's
@@ -246,7 +246,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         && !app.show_update
         && app.picker.is_none()
         && app.reaction_target.is_none()
-        && app.recording.is_none()
+        && !app.recording_here()
         && !menu_open
         // The call screen covers the chats.
         && (app.call.is_none() || app.call_surface_hidden)
@@ -297,7 +297,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             actions.push(Action::CloseUpdate);
         } else if app.dialog.is_some() {
             actions.push(Action::CloseDialog);
-        } else if app.recording.is_some() {
+        } else if app.recording_here() {
             actions.push(Action::CancelRecording);
         } else if app.picker.is_some() || app.reaction_target.is_some() {
             actions.push(Action::ClosePicker);
@@ -398,8 +398,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         keep_focus_on_escape(app, ctx);
     }
     // Enter sends a recording because the text field is hidden.
-    if app.recording.is_some()
-        && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter))
+    if app.recording_here() && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter))
     {
         actions.push(Action::SendRecording);
     }
@@ -430,7 +429,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         && !app.show_update
         && app.picker.is_none()
         && app.reaction_target.is_none()
-        && app.recording.is_none()
+        && !app.recording_here()
         && !menu_open
     {
         ctx.input_mut(take_chat_number)
@@ -493,7 +492,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         && app.reaction_target.is_none()
         && app.dialog.is_none()
         && !app.show_update
-        && app.recording.is_none()
+        && !app.recording_here()
         && !menu_open
         && ctx.input_mut(|input| take_plain(input, Key::ArrowUp));
     if let Some(id) = edit_previous.then(|| app.previous_own_editable()).flatten() {
@@ -1114,7 +1113,7 @@ fn archive_action(app: &App) -> Option<Action> {
         || app.show_update
         || app.picker.is_some()
         || app.reaction_target.is_some()
-        || app.recording.is_some()
+        || app.recording_here()
     {
         return None;
     }
@@ -1132,6 +1131,8 @@ fn next_account_action(app: &App) -> Option<Action> {
         || app.show_update
         || app.picker.is_some()
         || app.reaction_target.is_some()
+        // Another account takes the window, and its media with it: a
+        // recording in either pane would be lost.
         || app.recording.is_some()
     {
         return None;

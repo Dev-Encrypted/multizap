@@ -560,28 +560,32 @@ pub struct App {
     pub player: Player,
     /// In-chat video player.
     pub video: crate::video::Player,
-    /// Chat of the loaded video; leaving it stops the video.
-    video_chat: Option<ChatId>,
+    /// Account and chat of the loaded video; leaving the chat, in whichever
+    /// pane shows it, stops the video.
+    video_chat: Option<(AccountId, ChatId)>,
     /// The status post whose video the Updates viewer last started, while
     /// the viewer stays on it: leaving the post stops its video, and a post
     /// starts on its own only once per visit, not again when it ends.
     pub(crate) video_status: Option<String>,
     /// Video to play once its download finishes.
     video_wanted: Option<(ChatId, String)>,
-    /// Chat whose voice messages carry on into the next unheard one when a
-    /// clip ends. Leaving the chat, or playing a video, ends the run.
-    voice_chat: Option<ChatId>,
+    /// Account and chat whose voice messages carry on into the next unheard
+    /// one when a clip ends. Leaving the chat, or playing a video, ends the
+    /// run. The run continues as that account, in whichever pane shows it.
+    voice_chat: Option<(AccountId, ChatId)>,
     /// Chat of the clip in the player, whose speed it plays at. Unlike
     /// `voice_chat` it outlives a chat switch, as the clip keeps playing.
     voice_clip_chat: Option<ChatId>,
     /// Next voice message of a run, playing once its download finishes, and
     /// when the download began. Media stays paused for a short while meanwhile.
     voice_wanted: Option<(ChatId, String, Instant)>,
-    /// Active voice recorder.
+    /// Active voice recorder. There is one microphone for the window, so
+    /// one recording, for the chat in `recording_chat`.
     pub recording: Option<Recorder>,
-    /// A voice message the worker refused, kept with its chat so it can be
-    /// sent again from that chat or discarded.
-    pub(crate) unsent_voice: Option<(ChatId, Vec<f32>)>,
+    /// The account and chat the recording was started in, the only ones it
+    /// is shown in and sent to: a chat id means something only in its own
+    /// account, and the pane beside may show another account's chat.
+    pub(crate) recording_chat: Option<(AccountId, ChatId)>,
     /// Keeps other apps' music paused while recording or playing audio.
     media_hold: Option<crate::media_pause::Hold>,
     /// Only the real app pauses other apps' media, never tests or demos.
@@ -1071,6 +1075,16 @@ impl fastframe_shell::Resident for App {
 /// The least time between two switches of account by the wheel.
 const ACCOUNT_WHEEL_REST: Duration = Duration::from_millis(250);
 
+/// Whether `action` is about the panes themselves (which account the window
+/// shows, and which stands beside it): the window's to apply, never one
+/// account's.
+fn is_pane_action(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::SwitchAccount(_) | Action::OpenBeside(_) | Action::CloseBeside
+    )
+}
+
 /// The index `step` along from `active` among `len` accounts, wrapping round,
 /// when there is another account to go to.
 fn cycled(active: usize, len: usize, step: i8) -> Option<usize> {
@@ -1408,7 +1422,6 @@ impl App {
             scroll_chats_to_top: false,
             stale_images: Vec::new(),
             pictures_checked: Instant::now(),
-            unsent_voice: None,
             dropping: false,
             drop_beside: false,
             paste_keys: PasteKeys::default(),
@@ -1422,6 +1435,7 @@ impl App {
             voice_clip_chat: None,
             voice_wanted: None,
             recording: None,
+            recording_chat: None,
             media_hold: None,
             pauses_media: false,
             motion_playing: None,
@@ -1591,15 +1605,85 @@ impl App {
             .is_some_and(|(prefilled_chat, prefilled)| prefilled_chat == chat && prefilled == text)
     }
 
-    /// Parks the current account's text, mentions and attachments before switching accounts.
-    /// Where a photo taken now would go: the open chat, in the account on
-    /// screen.
-    pub fn camera_target(&self) -> Option<(AccountId, ChatId)> {
+    /// The open chat with the account it belongs to: where a photo taken or a
+    /// voice message recorded now would go, in the account drawn now (the pane
+    /// beside's while it draws).
+    pub fn open_target(&self) -> Option<(AccountId, ChatId)> {
         self.open_chat
             .clone()
             .map(|chat| (self.account().id.clone(), chat))
     }
 
+    /// Whether `chat` of `account` is open in a pane on screen: the window's
+    /// own, or the one beside while it is drawn. What the window holds for
+    /// one chat (the microphone, the camera, the video) is that chat's, and
+    /// goes once the chat is no longer shown.
+    pub(crate) fn chat_on_screen(&self, account: &AccountId, chat: &str) -> bool {
+        self.accounts
+            .iter()
+            .position(|known| &known.id == account)
+            .is_some_and(|index| {
+                self.on_screen(index) && self.accounts[index].open_chat.as_deref() == Some(chat)
+            })
+    }
+
+    /// Ends the camera and the recording once the chat they were started for
+    /// leaves the screen, in whichever pane it stood. Nobody sees a
+    /// viewfinder without a window, and a photo or a voice message goes only
+    /// to the chat it was taken in, never to whatever chat is open later.
+    fn settle_capture(&mut self) {
+        if self.window_hidden
+            || !self
+                .camera_chat
+                .as_ref()
+                .is_some_and(|(account, chat)| self.chat_on_screen(account, chat))
+        {
+            self.camera = None;
+        }
+        if !self
+            .recording_chat
+            .as_ref()
+            .is_some_and(|(account, chat)| self.chat_on_screen(account, chat))
+        {
+            self.recording = None;
+        }
+        if self.recording.is_none() {
+            self.recording_chat = None;
+        }
+    }
+
+    /// Whether the recording is for the open chat of the account drawn now:
+    /// only that composer shows it, and only from there is it sent.
+    pub fn recording_here(&self) -> bool {
+        self.recording.is_some()
+            && self.recording_chat.as_ref().is_some_and(|(account, chat)| {
+                *account == self.account().id && self.open_chat.as_ref() == Some(chat)
+            })
+    }
+
+    /// Records a voice message for the open chat of the account drawn now.
+    pub(crate) fn record_here(&mut self, recorder: Recorder) {
+        self.recording_chat = self.open_target();
+        self.recording = Some(recorder);
+    }
+
+    /// Discards the recording if the account drawn now started it, in
+    /// `chat` when one is named: the microphone is the window's, and what
+    /// one pane does with its own chats leaves the other's recording alone.
+    fn drop_recording_of_this_account(&mut self, chat: Option<&str>) {
+        let mine = self
+            .recording_chat
+            .as_ref()
+            .is_some_and(|(account, recorded)| {
+                *account == self.account().id && chat.is_none_or(|chat| recorded == chat)
+            });
+        if mine {
+            self.recording = None;
+            self.recording_chat = None;
+        }
+    }
+
+    /// Parks the current account's text, mentions and attachments before switching accounts.
     fn park_composer(&mut self) {
         if let Some(previous) = self.open_chat.clone() {
             self.save_attachment_draft(&previous);
@@ -1627,7 +1711,7 @@ impl App {
         self.forget_unstaged_pictures();
         self.reply_to = None;
         self.editing = None;
-        self.recording = None;
+        self.drop_recording_of_this_account(None);
         self.camera = None;
         self.emoji_start = None;
         self.mention_start = None;
@@ -1691,26 +1775,43 @@ impl App {
     /// applied to that account afterwards. `None` with no pane beside.
     pub(crate) fn as_beside<R>(&mut self, body: impl FnOnce(&mut Self) -> R) -> Option<R> {
         let index = self.beside_index()?;
+        Some(self.run_as(index, body))
+    }
+
+    /// Runs `body` as the account `id`, as [`App::as_beside`] runs the pane
+    /// beside: for what the window does on behalf of one account, such as
+    /// carrying on its run of voice messages. `None` with no such account.
+    fn as_account<R>(&mut self, id: &AccountId, body: impl FnOnce(&mut Self) -> R) -> Option<R> {
+        let index = self.accounts.iter().position(|account| &account.id == id)?;
+        Some(self.run_as(index, body))
+    }
+
+    /// Makes the account at `index` the active one while `body` runs, with
+    /// the pane beside's widget ids when it stands there, and queues what
+    /// `body` queued to be applied to that account.
+    fn run_as<R>(&mut self, index: usize, body: impl FnOnce(&mut Self) -> R) -> R {
         let id = self.accounts[index].id.clone();
         let main = self.active;
+        let beside = index != main && self.beside.as_ref() == Some(&id);
         let queued = self.actions.len();
         self.active = index;
-        let result = crate::ui::in_pane(crate::ui::BESIDE, || body(self));
+        let result = if beside {
+            crate::ui::in_pane(crate::ui::BESIDE, || body(self))
+        } else {
+            body(self)
+        };
         self.active = main;
         let mine: Vec<Action> = self.actions.drain(queued..).collect();
         for action in mine {
             // What concerns the panes themselves is the window's own to
             // apply: the account beside cannot swap with itself.
-            if matches!(
-                action,
-                Action::SwitchAccount(_) | Action::OpenBeside(_) | Action::CloseBeside
-            ) {
+            if is_pane_action(&action) {
                 self.actions.push(action);
             } else {
                 self.deferred_account_actions.push((id.clone(), action));
             }
         }
-        Some(result)
+        result
     }
 
     /// Takes an account's composer, popups and selection out of its pane, as
@@ -1923,6 +2024,7 @@ impl App {
         self.voice_clip_chat = None;
         self.voice_wanted = None;
         self.recording = None;
+        self.recording_chat = None;
         self.camera = None;
     }
 
@@ -2851,7 +2953,7 @@ impl App {
             self.mention_start = None;
             self.emoji_jump = None;
             self.dialog = None;
-            self.recording = None;
+            self.drop_recording_of_this_account(Some(id));
             self.camera = None;
             self.player.stop();
         }
@@ -6972,7 +7074,7 @@ impl App {
             && self.dialog.is_none()
             && self.picker.is_none()
             && self.reaction_target.is_none()
-            && self.recording.is_none()
+            && !self.recording_here()
             && self.open_chat.is_some()
             && self.search.trim().is_empty()
             && !self.focus_search
@@ -8321,7 +8423,7 @@ impl App {
                 }
                 if self.editing.is_none()
                     && self.composer.trim().is_empty()
-                    && self.recording.is_none()
+                    && !self.recording_here()
                     && self.reply_to.is_none()
                     && !self.drafts.contains_key(&chat)
                 {
@@ -9292,7 +9394,7 @@ impl App {
                     #[cfg(not(any(test, feature = "demo")))]
                     let camera = crate::camera::Viewfinder::open(ctx.clone());
                     self.camera = Some(camera);
-                    self.camera_chat = self.camera_target();
+                    self.camera_chat = self.open_target();
                 }
             }
             Action::CloseCamera => {
@@ -9307,7 +9409,7 @@ impl App {
                     .and_then(crate::camera::Viewfinder::photo);
                 if let Some(frame) = frame
                     && self.open_chat.is_some()
-                    && self.camera_target() == self.camera_chat
+                    && self.open_target() == self.camera_chat
                 {
                     self.camera = None;
                     let [width, height] = frame.resolution();
@@ -9468,7 +9570,7 @@ impl App {
                 self.video.stop();
                 self.voice_wanted = None;
                 self.cancel_sticker_sound();
-                self.voice_chat = self.open_chat.clone();
+                self.voice_chat = self.open_target();
                 self.voice_clip_chat = self.open_chat.clone();
                 self.player
                     .set_speed(self.voice_speed_for(Some(message.as_str())));
@@ -9492,7 +9594,14 @@ impl App {
                 self.mark_settings_dirty();
             }
             Action::StartRecording => {
-                if self.open_chat.is_some() && self.recording.is_none() {
+                if self.open_chat.is_some() && self.recording.is_some() && !self.recording_here() {
+                    // One microphone: the voice message being recorded in
+                    // the other pane's chat is finished or cancelled there.
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "A voice message is being recorded in another chat",
+                    ));
+                } else if self.open_chat.is_some() && self.recording.is_none() {
                     self.picker = None;
                     self.composer_tools_open = false;
                     // An offline demo never opens the microphone.
@@ -9504,11 +9613,14 @@ impl App {
                     };
                     #[cfg(not(any(test, feature = "demo")))]
                     let recorder = Recorder::start(self.waker.clone());
-                    self.recording = Some(recorder);
+                    self.record_here(recorder);
                 }
             }
             Action::CancelRecording => {
-                self.recording = None;
+                if self.recording_here() {
+                    self.recording = None;
+                    self.recording_chat = None;
+                }
                 self.refocus_composer(ctx);
             }
             Action::SendRecording => {
@@ -11600,11 +11712,7 @@ impl App {
             self.window_focused = false;
         }
         self.tick_app_lock(ctx);
-        // Nobody sees a viewfinder without a window, and its photo is for
-        // the chat it was opened in: leaving either, however, ends the camera.
-        if self.window_hidden || self.camera_target() != self.camera_chat {
-            self.camera = None;
-        }
+        self.settle_capture();
         self.tick_login_item();
         // Nobody reads behind the lock screen: messages stay unread, the
         // phone keeps notifying, and notifications here say nothing.
@@ -11948,7 +12056,7 @@ impl App {
             self.toast_error(error);
         }
         if let Some(finished) = self.player.take_finished() {
-            self.continue_voice(&finished);
+            self.voice_finished(&finished);
         }
         if let Some(error) = self.recording.as_ref().and_then(Recorder::failure) {
             self.recording = None;
@@ -11991,7 +12099,14 @@ impl App {
         }
         let status_video =
             self.video_status.is_some() && self.video.message() == self.video_status.as_deref();
-        if self.video.message().is_some() && !status_video && self.video_chat != self.open_chat {
+        // The video may be playing in the pane beside, as its account.
+        if self.video.message().is_some()
+            && !status_video
+            && !self
+                .video_chat
+                .as_ref()
+                .is_some_and(|(account, chat)| self.chat_on_screen(account, chat))
+        {
             self.video.stop();
         }
         // The viewer shows the open chat's media, and leaves with it. A
@@ -12047,7 +12162,7 @@ impl App {
         self.cancel_sticker_sound();
         let starting = self.video.message() != Some(message.as_str());
         self.video.toggle(&message, &path);
-        self.video_chat = Some(chat.clone());
+        self.video_chat = Some((self.account().id.clone(), chat.clone()));
         self.video_status = None;
         let note = self
             .conversations
@@ -12161,7 +12276,7 @@ impl App {
         self.video.stop();
         self.voice_wanted = None;
         self.cancel_sticker_sound();
-        self.voice_chat = self.open_chat.clone();
+        self.voice_chat = self.open_target();
         self.voice_clip_chat = self.open_chat.clone();
         let speed = self.voice_speed_for(Some(&message));
         self.player.set_speed(speed);
@@ -12293,6 +12408,15 @@ impl App {
         });
     }
 
+    /// Carries a run of voice messages on as the account whose chat the
+    /// finished clip played in, which may stand in the pane beside: its chat,
+    /// its next message and its played receipt are that account's.
+    fn voice_finished(&mut self, finished: &str) {
+        if let Some((account, _)) = self.voice_chat.clone() {
+            self.as_account(&account, |app| app.continue_voice(finished));
+        }
+    }
+
     /// Starts the next unheard voice message after one plays to its end, as
     /// the phone does. Only a clip that finished in the chat the reader is
     /// still in carries on. A clip that is not downloaded yet is fetched first
@@ -12305,7 +12429,10 @@ impl App {
         if self.voice_is_sticker(finished) {
             return;
         }
-        if self.voice_chat.as_ref() != Some(&chat) {
+        let account = self.account().id.clone();
+        if self.voice_chat.as_ref() != Some(&(account.clone(), chat.clone()))
+            || !self.chat_on_screen(&account, &chat)
+        {
             return;
         }
         let Some(next) = self.next_voice_after(&chat, finished) else {
@@ -12569,6 +12696,12 @@ impl App {
     /// refused for its missing original is only sent unquoted after the
     /// user cancels the reply.
     fn send_recording(&mut self) {
+        // A recording goes only to the chat it was started in, from the pane
+        // that shows it; it is never sent from another pane's composer.
+        if self.recording.is_some() && !self.recording_here() {
+            return;
+        }
+        self.recording_chat = None;
         let Some(recorder) = self.recording.take() else {
             if let Some(chat) = self.open_chat.clone()
                 && self
@@ -13186,7 +13319,7 @@ impl App {
             && self.image_preview.is_none()
             && self.picker.is_none()
             && self.reaction_target.is_none()
-            && self.recording.is_none()
+            && !self.recording_here()
             && !egui::Popup::is_any_open(ctx)
             && !self.show_update
             && self
@@ -14645,7 +14778,7 @@ mod tests {
             let mut app = App::headless(AppDirs::under(directory.path()), Settings::default()).0;
             let ctx = crate::motion::tests::reading(reader);
             app.waker.attach(&ctx);
-            app.recording = Some(Recorder::rehearsal());
+            app.record_here(Recorder::rehearsal());
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.tick_audio(ui.ctx()));
             output.textures_delta.clear();
             let stepped = app.recording.as_ref().is_some_and(Recorder::is_stepped);
@@ -16179,7 +16312,7 @@ mod tests {
         app.open_chat = Some(chat.into());
         app.composer = "Unsent fixture".into();
         app.stage(Pending::File("fixture.png".into()));
-        app.recording = Some(Recorder::simulated(app.waker.clone()));
+        app.record_here(Recorder::simulated(app.waker.clone()));
         app.blocklist.ids = Some([chat.into()].into());
         app.apply(
             Action::SendText {
@@ -16491,6 +16624,281 @@ mod tests {
         roster.beside = Some("7".into());
         roster.sanitize();
         assert_eq!(roster.beside, None, "it is not listed");
+    }
+
+    /// Two linked accounts side by side, both drawn, each with a recording
+    /// backend: the first on screen, the second in the pane beside.
+    fn two_panes(
+        directory: &std::path::Path,
+    ) -> (
+        App,
+        tokio::sync::mpsc::UnboundedReceiver<Command>,
+        tokio::sync::mpsc::UnboundedReceiver<Command>,
+    ) {
+        let (mut app, beside) = two_accounts(directory);
+        let (backend, main) = Backend::recording();
+        app.accounts[0].backend = backend;
+        app.accounts[0].link = LinkStatus::Connected;
+        let ctx = egui::Context::default();
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        app.beside_shown = true;
+        (app, main, beside)
+    }
+
+    /// Every command a recording backend was sent so far.
+    fn sent(commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>) -> Vec<Command> {
+        let mut sent = Vec::new();
+        while let Ok(command) = commands.try_recv() {
+            sent.push(command);
+        }
+        sent
+    }
+
+    /// A voice message recorded in the pane beside is that account's: only
+    /// its composer shows it, and it goes to its chat through its backend,
+    /// never through the account on screen to the chat open there.
+    #[test]
+    fn a_recording_in_the_pane_beside_goes_only_to_its_own_chat() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut main, mut beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        let ada = "15550000001@s.whatsapp.net";
+        let grace = "15550000003@s.whatsapp.net";
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.accounts[0].open_chat = Some(ada.into());
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        app.accounts[1].open_chat = Some(grace.into());
+        let samples = vec![0.1; crate::voice::RATE as usize];
+        app.as_beside(|app| app.record_here(Recorder::recorded_fixture(samples.clone())));
+        assert_eq!(app.recording_chat, Some((second_id(), grace.into())));
+        assert!(!app.recording_here(), "the first pane's composer has none");
+        assert_eq!(app.as_beside(|app| app.recording_here()), Some(true));
+
+        // Enter in the first pane, or its send button, sends nothing.
+        app.apply(Action::SendRecording, &ctx);
+        app.apply(Action::CancelRecording, &ctx);
+        assert!(app.recording.is_some(), "the recording beside is untouched");
+        assert!(
+            !sent(&mut main)
+                .iter()
+                .any(|command| matches!(command, Command::SendVoice { .. })),
+            "the account on screen sends nothing"
+        );
+
+        // Starting one in the first pane leaves the microphone where it is.
+        app.apply(Action::StartRecording, &ctx);
+        assert_eq!(app.recording_chat, Some((second_id(), grace.into())));
+
+        app.as_beside(|app| app.actions.push(Action::SendRecording));
+        app.apply_actions(&ctx);
+        assert!(app.recording.is_none());
+        assert!(
+            !sent(&mut main)
+                .iter()
+                .any(|command| matches!(command, Command::SendVoice { .. }))
+        );
+        assert!(
+            sent(&mut beside)
+                .iter()
+                .any(|command| matches!(command, Command::SendVoice { chat, .. } if chat == grace)),
+            "the pane's account sends it to the pane's chat"
+        );
+    }
+
+    /// A recording ends with its chat: when the pane that shows it closes or
+    /// its account is removed, but not when the other pane closes.
+    #[test]
+    fn a_recording_ends_only_when_its_own_chat_leaves_the_screen() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        let ada = "15550000001@s.whatsapp.net";
+        let grace = "15550000003@s.whatsapp.net";
+        app.accounts[0].open_chat = Some(ada.into());
+        app.accounts[1].open_chat = Some(grace.into());
+
+        app.record_here(Recorder::rehearsal());
+        app.apply(Action::CloseBeside, &ctx);
+        app.settle_capture();
+        assert!(app.recording_here(), "closing the other pane keeps it");
+
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        app.beside_shown = true;
+        app.accounts[1].open_chat = Some(grace.into());
+        app.apply(Action::CancelRecording, &ctx);
+        app.as_beside(|app| app.record_here(Recorder::rehearsal()));
+        app.settle_capture();
+        assert!(app.recording.is_some(), "its chat is on screen");
+        app.beside_shown = false;
+        app.settle_capture();
+        assert!(app.recording.is_none(), "a pane with no room shows no chat");
+
+        app.beside_shown = true;
+        app.as_beside(|app| app.record_here(Recorder::rehearsal()));
+        app.apply(Action::CloseBeside, &ctx);
+        app.settle_capture();
+        assert!(app.recording.is_none(), "the pane that showed it closed");
+        assert!(app.recording_chat.is_none());
+
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        app.beside_shown = true;
+        app.accounts[1].open_chat = Some(grace.into());
+        app.as_beside(|app| app.record_here(Recorder::rehearsal()));
+        app.finish_removed(1);
+        app.settle_capture();
+        assert!(app.recording.is_none(), "its account is gone");
+    }
+
+    /// A voice message the worker refused waits in its own account: the pane
+    /// beside, with a chat of the same id open, neither shows nor sends it.
+    #[test]
+    fn a_refused_voice_message_stays_with_its_own_account() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut main, mut beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        let group = "120363000000000001@g.us";
+        for account in &mut app.accounts {
+            account.chats = vec![Chat::new(group.into(), "Both".into())];
+            account.open_chat = Some(group.into());
+        }
+        app.unsent_voice = Some((group.into(), vec![0.1; 10]));
+        assert_eq!(app.as_beside(|app| app.unsent_voice.is_some()), Some(false));
+        app.as_beside(|app| app.actions.push(Action::SendRecording));
+        app.apply_actions(&ctx);
+        assert!(
+            !sent(&mut beside)
+                .iter()
+                .any(|command| matches!(command, Command::SendVoice { .. })),
+            "the pane has nothing to send"
+        );
+        assert!(app.unsent_voice.is_some());
+        app.apply(Action::SendRecording, &ctx);
+        assert!(
+            sent(&mut main)
+                .iter()
+                .any(|command| matches!(command, Command::SendVoice { chat, .. } if chat == group))
+        );
+    }
+
+    /// A video playing in the pane beside keeps playing while its chat stays
+    /// open there, whatever the first pane shows, and stops when it leaves.
+    #[test]
+    fn a_video_in_the_pane_beside_plays_until_its_chat_leaves_the_screen() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        let grace = "15550000003@s.whatsapp.net";
+        let mut clip = message(grace, "clip", 1);
+        clip.content = Content::Video {
+            caption: None,
+            media: Media {
+                mime: "video/mp4".into(),
+                size: 1,
+                width: None,
+                height: None,
+                album: None,
+                path: None,
+                state: MediaState::Idle,
+            },
+            seconds: Some(3),
+            gif: false,
+            note: false,
+        };
+        app.accounts[1]
+            .conversations
+            .entry(grace.into())
+            .or_default()
+            .merge(vec![clip], false);
+        app.accounts[1].open_chat = Some(grace.into());
+        let path = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/video/sample.mp4"
+        ));
+        app.as_beside(|app| app.play_video("clip".into(), path));
+        assert_eq!(app.video.message(), Some("clip"));
+        app.tick_video(&ctx);
+        assert_eq!(
+            app.video.message(),
+            Some("clip"),
+            "the first pane has no chat"
+        );
+        app.apply(Action::CloseBeside, &ctx);
+        app.tick_video(&ctx);
+        assert!(app.video.message().is_none());
+    }
+
+    /// The camera opened in the pane beside stays open while its chat does,
+    /// and closes with it.
+    #[test]
+    fn the_camera_opened_in_the_pane_beside_stays_with_its_chat() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ada = "15550000001@s.whatsapp.net";
+        let grace = "15550000003@s.whatsapp.net";
+        app.accounts[0].open_chat = Some(ada.into());
+        app.accounts[1].open_chat = Some(grace.into());
+        app.as_beside(|app| {
+            app.camera = Some(crate::camera::Viewfinder::showing(
+                crate::demo::camera_frame(),
+            ));
+            app.camera_chat = app.open_target();
+        });
+        app.settle_capture();
+        assert!(app.camera.is_some(), "its chat is open beside");
+        app.accounts[1].open_chat = None;
+        app.settle_capture();
+        assert!(app.camera.is_none());
+    }
+
+    /// A run of voice messages in the pane beside carries on as that account:
+    /// the next clip is fetched, and played, through its backend, even with
+    /// the same group open in the first pane.
+    #[test]
+    fn a_voice_run_in_the_pane_beside_carries_on_as_its_account() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut main, mut beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        let group = "120363000000000001@g.us";
+        for account in &mut app.accounts {
+            account.chats = vec![Chat::new(group.into(), "Both".into())];
+            account.open_chat = Some(group.into());
+            account
+                .conversations
+                .entry(group.into())
+                .or_default()
+                .merge(
+                    vec![
+                        voice(group, "first", 1, Some("first.ogg")),
+                        voice(group, "second", 2, None),
+                        voice(group, "third", 3, Some("third.ogg")),
+                    ],
+                    false,
+                );
+        }
+        app.voice_chat = Some((second_id(), group.into()));
+        app.voice_finished("first");
+        app.apply_actions(&ctx);
+        assert!(
+            !sent(&mut main)
+                .iter()
+                .any(|command| matches!(command, Command::Download { .. })),
+            "the first pane's account is not asked"
+        );
+        assert!(sent(&mut beside).iter().any(
+            |command| matches!(command, Command::Download { message, .. } if message == "second")
+        ));
+
+        app.voice_finished("second");
+        assert!(
+            app.deferred_account_actions
+                .iter()
+                .any(|(account, action)| {
+                    *account == second_id()
+                        && matches!(action, Action::PlayVoice { message, .. } if message == "third")
+                }),
+            "the next clip plays as the pane's account, which tells it played"
+        );
+        assert!(app.actions.is_empty());
     }
 
     /// A chat for the unread lists, `unread` messages waiting, last active
@@ -19193,7 +19601,7 @@ mod tests {
                     app.reaction_target = Some(("fixture".into(), "fixture-message".into()))
                 }
                 "popup" => egui::Popup::open_id(&ctx, egui::Id::unique("fixture-menu")),
-                "recording" => app.recording = Some(crate::audio::Recorder::rehearsal()),
+                "recording" => app.record_here(crate::audio::Recorder::rehearsal()),
                 _ => unreachable!(),
             }
             let mut reads = 0;
@@ -23307,7 +23715,7 @@ mod tests {
             false,
         );
         app.played_told.insert("first".into());
-        app.voice_chat = Some(chat.into());
+        app.voice_chat = Some((app.account().id.clone(), chat.into()));
 
         app.continue_voice("first");
         assert_eq!(
@@ -23408,7 +23816,7 @@ mod tests {
             false,
         );
         app.open_chat = Some(chat.into());
-        app.voice_chat = Some(chat.into());
+        app.voice_chat = Some((app.account().id.clone(), chat.into()));
         app.voice_wanted = Some((chat.into(), "third".into(), Instant::now()));
 
         app.open_chat(other.into());
@@ -23422,7 +23830,7 @@ mod tests {
         app.handle_media(chat, "third", None, Ok(PathBuf::from("third.ogg")));
         assert!(app.actions.is_empty(), "nor does one that lands later");
 
-        app.voice_chat = Some(chat.into());
+        app.voice_chat = Some((app.account().id.clone(), chat.into()));
         app.voice_wanted = Some((chat.into(), "third".into(), Instant::now()));
         app.actions
             .push(Action::PlayVideoWhenDownloaded("video".into()));
@@ -25524,7 +25932,7 @@ mod tests {
             ))
             .unwrap();
         app.handle_events();
-        app.recording = Some(crate::audio::Recorder::rehearsal());
+        app.record_here(crate::audio::Recorder::rehearsal());
         app.apply(Action::SendRecording, &ctx);
         assert!(app.recording.is_none());
         assert!(app.unsent_voice.is_some(), "the retained clip still waits");
@@ -25885,7 +26293,7 @@ mod tests {
             .push(Chat::new(chat.into(), "Camera fixture".into()));
         app.open_chat = Some(chat.into());
         // Red on the left of the camera's frame, blue on the right.
-        app.camera_chat = app.camera_target();
+        app.camera_chat = app.open_target();
         app.camera = Some(crate::camera::Viewfinder::showing(egui::ColorImage::new(
             [2, 1],
             vec![egui::Color32::RED, egui::Color32::BLUE],
@@ -25912,7 +26320,7 @@ mod tests {
         app.chats
             .push(Chat::new(second.into(), "Other fixture".into()));
         app.open_chat = Some(first.into());
-        app.camera_chat = app.camera_target();
+        app.camera_chat = app.open_target();
         app.camera = Some(crate::camera::Viewfinder::showing(
             egui::ColorImage::filled([4, 2], egui::Color32::RED),
         ));
@@ -25932,7 +26340,7 @@ mod tests {
         app.chats
             .push(Chat::new(chat.into(), "Camera fixture".into()));
         app.open_chat = Some(chat.into());
-        app.camera_chat = app.camera_target();
+        app.camera_chat = app.open_target();
         app.camera = Some(crate::camera::Viewfinder::showing(
             egui::ColorImage::filled([4, 2], egui::Color32::RED),
         ));
@@ -25952,7 +26360,7 @@ mod tests {
         app.chats
             .push(Chat::new(chat.into(), "Camera fixture".into()));
         app.open_chat = Some(chat.into());
-        app.camera_chat = app.camera_target();
+        app.camera_chat = app.open_target();
         app.camera = Some(crate::camera::Viewfinder::showing(
             egui::ColorImage::filled([4, 2], egui::Color32::RED),
         ));
@@ -26071,11 +26479,11 @@ mod tests {
                         Action::SendRecording
                     }
                     5 => {
-                        app.recording = Some(crate::audio::Recorder::recorded_fixture(vec![
-                                0.0;
-                                crate::voice::RATE
-                                    as usize
-                            ]));
+                        app.record_here(crate::audio::Recorder::recorded_fixture(vec![
+                            0.0;
+                            crate::voice::RATE
+                                as usize
+                        ]));
                         Action::SendRecording
                     }
                     _ => {

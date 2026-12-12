@@ -157,6 +157,14 @@ protocol. These notes are for coding agents and new contributors.
   What is single in the window (audio and video players, camera, calls, toasts,
   tray) stays in `App`; per-account clocks (typing, search debounce, link
   preview) run through `tick_pane` and `watch_link_preview` for both panes.
+  What the window holds for one chat keeps that chat's account with it
+  (`recording_chat`, `camera_chat`, `video_chat`, `voice_chat`): never compare
+  it with the active account's `open_chat` alone, since both panes may show
+  chats with the same id. It is shown only in that pane (`recording_here`),
+  ends once its chat leaves the screen (`settle_capture`, `chat_on_screen`),
+  and what the window does for it later runs as its account
+  (`App::as_account`). A voice message the worker refused stays in its
+  `Account`.
 - `src/archive.rs` is the SQLite store of chats, messages, contacts, and
   privacy-id mappings. The phone sends recent history at link time and can
   supply older history on request, but recovery is not guaranteed. Preserve

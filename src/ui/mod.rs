@@ -89,7 +89,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         && !app.show_update
         && app.picker.is_none()
         && app.reaction_target.is_none()
-        && app.recording.is_none()
+        && !app.recording_here()
         && app.image_preview.is_none()
         && app.picture_edit.is_none()
         && app.camera.is_none()
@@ -147,7 +147,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     image_preview::show_sticker(app, ctx);
     call::show(app, ctx);
     image_editor::show(app, ctx);
-    viewfinder::show(app, ctx);
+    // The camera is the window's, but its photo is for the chat it was
+    // opened in, which may stand in the pane beside.
+    let camera_beside = app.camera.is_some()
+        && app.beside_index().is_some_and(|index| {
+            app.camera_chat
+                .as_ref()
+                .is_some_and(|(account, _)| *account == app.accounts[index].id)
+        });
+    if !camera_beside {
+        viewfinder::show(app, ctx);
+    }
     // What the pane beside opened (its pickers, dialogs and viewers) is drawn
     // by its own account, over the whole window.
     app.as_beside(|app| {
@@ -156,6 +166,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         image_preview::show(app, ctx);
         image_preview::show_sticker(app, ctx);
         image_editor::show(app, ctx);
+        if camera_beside {
+            viewfinder::show(app, ctx);
+        }
     });
     overlay::finish(ctx);
     drop_target(app, ctx);
@@ -517,7 +530,7 @@ fn history_buttons(app: &mut App, ctx: &egui::Context) {
         || app.show_update
         || app.picker.is_some()
         || app.reaction_target.is_some()
-        || app.recording.is_some()
+        || app.recording_here()
         || app.selection.is_some()
         || egui::Popup::is_any_open(ctx)
     {

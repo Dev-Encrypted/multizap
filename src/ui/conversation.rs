@@ -1544,7 +1544,7 @@ fn reviewing_attachments(app: &App, chat: &Chat) -> bool {
         && chat.can_send()
         && app.selection.is_none()
         && app.editing.is_none()
-        && app.recording.is_none()
+        && !app.recording_here()
 }
 
 fn attachment_review(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Option<bool> {
@@ -1577,7 +1577,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 return;
             }
             if app.blocklist.contains(&chat.id) {
-                if app.recording.is_some() {
+                if app.recording_here() {
                     widgets::raised(ui, &palette, composer_pill(&palette), |ui| recording_strip(app, ui));
                 }
                 ui.vertical_centered(|ui| {
@@ -1708,7 +1708,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 }
             }
             // Nearest the pill, under a reply. A caption goes without one.
-            if app.pending.is_empty() && app.recording.is_none() {
+            if app.pending.is_empty() && !app.recording_here() {
                 link_preview_strip(app, ui);
             }
             app.prepare_composer_undo(ui.ctx());
@@ -1724,7 +1724,9 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 };
                 (has_focus && typed(":"), has_focus && typed("@"))
             });
-            if app.recording.is_some() {
+            // The recording shows in the composer of its own chat only: the
+            // pane beside may show another account's chat with the same id.
+            if app.recording_here() {
                 widgets::raised(ui, &palette, composer_pill(&palette), |ui| {
                     recording_strip(app, ui)
                 });

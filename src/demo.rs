@@ -4013,7 +4013,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             "camera" | "camera-failed" => {
                 app.open_chat = Some(SAMPLES[0].id.to_owned());
                 // A stock picture stands in for the camera, as in calls.
-                app.camera_chat = app.camera_target();
+                app.camera_chat = app.open_target();
                 app.camera = Some(if part == "camera" {
                     crate::camera::Viewfinder::showing(camera_frame())
                 } else {
@@ -4302,7 +4302,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     }
                 }
             }
-            "recording" => app.recording = Some(crate::audio::Recorder::rehearsal()),
+            "recording" => app.record_here(crate::audio::Recorder::rehearsal()),
             // Shows the native image preview over the demo chat.
             "preview" => {
                 // Three photos with a text between the second and the third,
@@ -6955,7 +6955,7 @@ mod tests {
                 .any(|text| text == "You blocked this contact")
         );
         assert!(crate::ui::focus::control(&ctx, crate::ui::focus::Stop::Composer).is_some());
-        app.recording = Some(crate::audio::Recorder::simulated(
+        app.record_here(crate::audio::Recorder::simulated(
             crate::backend::Waker::default(),
         ));
         assert!(
@@ -22849,7 +22849,7 @@ mod tests {
         let mut app = app();
         let ctx = egui::Context::default();
         app.attach(&ctx);
-        app.camera_chat = app.camera_target();
+        app.camera_chat = app.open_target();
         app.camera = Some(crate::camera::Viewfinder::showing(
             egui::ColorImage::filled([4, 2], egui::Color32::RED),
         ));
@@ -26351,7 +26351,7 @@ mod tests {
     #[test]
     fn the_recorder_waveform_fills_the_field() {
         let mut app = app();
-        app.recording = Some(crate::audio::Recorder::rehearsal());
+        app.record_here(crate::audio::Recorder::rehearsal());
         let ctx = egui::Context::default();
         app.attach(&ctx);
         render(&mut app, &ctx);

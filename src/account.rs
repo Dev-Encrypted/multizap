@@ -239,6 +239,9 @@ pub struct Account {
     /// Account baseline, advanced on unlink without reusing an old destination lifetime.
     /// Reply target in the open chat.
     pub(crate) reply_to: Option<crate::model::ReplyTarget>,
+    /// A voice message the worker refused, kept with its chat so it can be
+    /// sent again from that chat or discarded. Its chat is this account's.
+    pub(crate) unsent_voice: Option<(ChatId, Vec<f32>)>,
     /// Outgoing message being edited.
     pub(crate) editing: Option<String>,
     pub(crate) composing: bool,
@@ -691,6 +694,7 @@ impl Account {
             mention_start: None,
             mention_selected: 0,
             reply_to: None,
+            unsent_voice: None,
             editing: None,
             composing: false,
             last_keystroke: None,
