@@ -304,9 +304,8 @@ impl App {
     /// none; it turns clients away while no account shares its chats.
     fn settle_mcp_channel(&mut self) {
         let Some(verifier) = self.settings.mcp_token_hash.clone() else {
-            if self.mcp.channel.take().is_some() {
-                log::info!("assistants: channel closed");
-            }
+            // Dropping the channel closes it, and it says so in the log.
+            self.mcp.channel = None;
             self.mcp.pending.clear();
             return;
         };
@@ -326,7 +325,6 @@ impl App {
             waker.wake();
         }) {
             Ok(channel) => {
-                log::info!("assistants: channel open");
                 self.mcp.channel = Some(channel);
                 self.mcp.failed = None;
             }
