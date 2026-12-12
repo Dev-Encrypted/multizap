@@ -34,7 +34,7 @@ pub(super) fn card(
             let rect = ui.max_rect();
             let top = theme::blend(palette.window, palette.accent, 0.10);
             super::widgets::paint_vertical_gradient(ui, rect, top, palette.window);
-            let card_width = (460.0_f32.min(rect.width() - 24.0)).max(0.0);
+            let card_width = (460.0_f32.min(rect.width() - 2.0 * CARD_MARGIN)).max(0.0);
             // Center the card using its previous height. Its content determines
             // the next frame's height.
             let height_id = ui.scope_id().with(format!("{salt}-card-height"));
@@ -42,43 +42,74 @@ pub(super) fn card(
                 .ctx()
                 .data(|data| data.get_temp::<f32>(height_id))
                 .unwrap_or(560.0);
-            let card_height = (known_height.min(rect.height() - 24.0)).max(0.0);
-            let card =
-                egui::Rect::from_center_size(rect.center(), Vec2::new(card_width, card_height));
-            let mut card_ui = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(card)
-                    .layout(Layout::top_down(Align::Center)),
-            );
-            let shown = Frame::new()
-                .fill(palette.panel)
-                .stroke(Stroke::new(1.0, palette.outline))
-                .corner_radius(CornerRadius::same(theme::RADIUS + 8))
-                .inner_margin(Margin::same(32))
-                .shadow(egui::epaint::Shadow {
-                    offset: [0, 16],
-                    blur: 48,
-                    spread: 0,
-                    color: palette.shadow,
-                })
-                .show(&mut card_ui, |ui| {
-                    ui.set_width((card_width - 64.0).max(0.0));
-                    ui.spacing_mut().item_spacing.y = 8.0;
-                    let (logo, _) = ui.allocate_exact_size(Vec2::splat(64.0), egui::Sense::hover());
-                    theme::mark(ui, logo.center(), 64.0);
-                    ui.add_space(4.0);
-                    theme::text(ui, "MultiZap", theme::bold(28.0), palette.text);
-                    theme::text(ui, tagline, theme::regular(14.5), palette.secondary);
-                    ui.add_space(16.0);
-                    body(app, ui);
+            // A card taller than the window scrolls, from a margin above it,
+            // so its foot (the phone number link, the notice) can be reached
+            // in any window: the QR code alone is most of a short one.
+            egui::ScrollArea::vertical()
+                .id_salt(format!("{salt}-card-scroll"))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let area = ui.max_rect();
+                    let top = ((rect.height() - known_height) / 2.0).max(CARD_MARGIN);
+                    let card = egui::Rect::from_min_size(
+                        egui::pos2(area.center().x - card_width / 2.0, area.top() + top),
+                        Vec2::new(card_width, known_height.max(1.0)),
+                    );
+                    let height = ui
+                        .scope_builder(
+                            egui::UiBuilder::new()
+                                .max_rect(card)
+                                .layout(Layout::top_down(Align::Center)),
+                            |card_ui| card_frame(app, card_ui, palette, card_width, tagline, body),
+                        )
+                        .inner;
+                    ui.add_space(CARD_MARGIN);
+                    if (height - known_height).abs() > 2.0 {
+                        ui.ctx()
+                            .data_mut(|data| data.insert_temp(height_id, height.round()));
+                        ui.ctx().request_repaint();
+                    }
                 });
-            let height = shown.response.rect.height();
-            if (height - known_height).abs() > 2.0 {
-                ui.ctx()
-                    .data_mut(|data| data.insert_temp(height_id, height.round()));
-                ui.ctx().request_repaint();
-            }
         });
+}
+
+/// The room kept between the linking card and the window's edges.
+const CARD_MARGIN: f32 = 12.0;
+
+/// The card itself, returning its height.
+fn card_frame(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    palette: theme::Palette,
+    card_width: f32,
+    tagline: &str,
+    body: impl FnOnce(&mut App, &mut egui::Ui),
+) -> f32 {
+    Frame::new()
+        .fill(palette.panel)
+        .stroke(Stroke::new(1.0, palette.outline))
+        .corner_radius(CornerRadius::same(theme::RADIUS + 8))
+        .inner_margin(Margin::same(32))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 16],
+            blur: 48,
+            spread: 0,
+            color: palette.shadow,
+        })
+        .show(ui, |ui| {
+            ui.set_width((card_width - 64.0).max(0.0));
+            ui.spacing_mut().item_spacing.y = 8.0;
+            let (logo, _) = ui.allocate_exact_size(Vec2::splat(64.0), egui::Sense::hover());
+            theme::mark(ui, logo.center(), 64.0);
+            ui.add_space(4.0);
+            theme::text(ui, "MultiZap", theme::bold(28.0), palette.text);
+            theme::text(ui, tagline, theme::regular(14.5), palette.secondary);
+            ui.add_space(16.0);
+            body(app, ui);
+        })
+        .response
+        .rect
+        .height()
 }
 
 fn body(app: &mut App, ui: &mut egui::Ui) {
@@ -203,6 +234,23 @@ pub(super) fn busy(ui: &mut egui::Ui, color: egui::Color32, label: &str) {
     });
 }
 
+/// Numbered instructions, each wrapping under itself in a narrow window
+/// rather than cut off.
+fn steps(ui: &mut egui::Ui, palette: theme::Palette, steps: &[&str]) {
+    for (index, step) in steps.iter().enumerate() {
+        ui.horizontal_top(|ui| {
+            ui.add_space(12.0);
+            theme::text(
+                ui,
+                format!("{}.", index + 1),
+                theme::semibold(13.0),
+                palette.accent,
+            );
+            theme::paragraph(ui, *step, theme::regular(13.0), palette.secondary);
+        });
+    }
+}
+
 fn qr_view(app: &mut App, ui: &mut egui::Ui, code: &str) {
     let palette = app.palette;
     let locale = app.locale;
@@ -225,19 +273,7 @@ fn qr_view(app: &mut App, ui: &mut egui::Ui, code: &str) {
     let step1 = crate::i18n::gettext(locale, "Open WhatsApp on your phone");
     let step2 = crate::i18n::gettext(locale, "Tap Menu or Settings, then Linked devices");
     let step3 = crate::i18n::gettext(locale, "Tap Link a device and point the phone at this code");
-    let steps = [&step1, &step2, &step3];
-    for (index, step) in steps.iter().enumerate() {
-        ui.horizontal(|ui| {
-            ui.add_space(12.0);
-            theme::text(
-                ui,
-                format!("{}.", index + 1),
-                theme::semibold(13.0),
-                palette.accent,
-            );
-            theme::text(ui, step.as_ref(), theme::regular(13.0), palette.secondary);
-        });
-    }
+    steps(ui, palette, &[&*step1, &*step2, &*step3]);
     ui.add_space(10.0);
     if theme::link(
         ui,
@@ -284,19 +320,7 @@ fn pair_code_view(app: &mut App, ui: &mut egui::Ui, code: &str, phone: Option<&s
         locale,
         "Tap Link a device, then Link with phone number instead",
     );
-    let steps = [&step1, &step2, &step3];
-    for (index, step) in steps.iter().enumerate() {
-        ui.horizontal(|ui| {
-            ui.add_space(12.0);
-            theme::text(
-                ui,
-                format!("{}.", index + 1),
-                theme::semibold(13.0),
-                palette.accent,
-            );
-            theme::text(ui, step.as_ref(), theme::regular(13.0), palette.secondary);
-        });
-    }
+    steps(ui, palette, &[&*step1, &*step2, &*step3]);
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         ui.add_space((ui.available_width() - 200.0).max(0.0) / 2.0);

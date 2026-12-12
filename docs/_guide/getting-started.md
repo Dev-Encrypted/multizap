@@ -68,6 +68,8 @@ MultiZap links as a companion device, like WhatsApp Web. Start it and either:
 - click **Link with phone number** and enter the eight-character code on your
   phone.
 
+In a short window the linking card scrolls, so both ways stay in reach.
+
 The link survives restarts. Your phone does not need to stay on the same
 network or be online to read messages already stored in MultiZap.
 
