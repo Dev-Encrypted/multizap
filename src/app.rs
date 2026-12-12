@@ -567,18 +567,23 @@ pub struct App {
     /// the viewer stays on it: leaving the post stops its video, and a post
     /// starts on its own only once per visit, not again when it ends.
     pub(crate) video_status: Option<String>,
-    /// Video to play once its download finishes.
-    video_wanted: Option<(ChatId, String)>,
+    /// Video to play once its download finishes: its account, chat and
+    /// message. A group's message has the same chat and id in every account
+    /// in the group, and only the asking account's download starts it.
+    video_wanted: Option<(AccountId, ChatId, String)>,
     /// Account and chat whose voice messages carry on into the next unheard
     /// one when a clip ends. Leaving the chat, or playing a video, ends the
     /// run. The run continues as that account, in whichever pane shows it.
     voice_chat: Option<(AccountId, ChatId)>,
-    /// Chat of the clip in the player, whose speed it plays at. Unlike
-    /// `voice_chat` it outlives a chat switch, as the clip keeps playing.
-    voice_clip_chat: Option<ChatId>,
-    /// Next voice message of a run, playing once its download finishes, and
-    /// when the download began. Media stays paused for a short while meanwhile.
-    voice_wanted: Option<(ChatId, String, Instant)>,
+    /// Account and chat of the clip in the player, whose speed it plays at
+    /// and whose pane shows its bar. Unlike `voice_chat` it outlives a chat
+    /// switch, as the clip keeps playing, but not its account leaving the
+    /// screen.
+    voice_clip_chat: Option<(AccountId, ChatId)>,
+    /// Next voice message of a run, playing once its download finishes, with
+    /// its account and when the download began. Media stays paused for a
+    /// short while meanwhile.
+    voice_wanted: Option<(AccountId, ChatId, String, Instant)>,
     /// Active voice recorder. There is one microphone for the window, so
     /// one recording, for the chat in `recording_chat`.
     pub recording: Option<Recorder>,
@@ -590,8 +595,10 @@ pub struct App {
     media_hold: Option<crate::media_pause::Hold>,
     /// Only the real app pauses other apps' media, never tests or demos.
     pauses_media: bool,
-    /// The motion photo whose clip plays over it: its chat and message.
-    pub motion_playing: Option<(ChatId, String)>,
+    /// The motion photo whose clip plays over it, or the audio sticker whose
+    /// sound is on its way: its account, chat and message. Only that
+    /// account's pane plays it, though the other may show the same group.
+    pub motion_playing: Option<(AccountId, ChatId, String)>,
     /// Message bodies registered for transcript copy formatting.
     pub copy_rows: std::sync::Arc<std::sync::Mutex<Vec<crate::transcript::Row>>>,
     /// Previous message-list rect used by the selection hook.
@@ -1090,6 +1097,15 @@ fn is_pane_action(action: &Action) -> bool {
             | Action::CancelAddAccount
             | Action::OpenUnreadIn { .. }
     )
+}
+
+/// Whether `message` in `account`'s `chat` is an audio sticker with a sound.
+fn sticker_sound_in(account: &Account, chat: &str, message: &str) -> bool {
+    account
+        .conversations
+        .get(chat)
+        .and_then(|conversation| conversation.message(message))
+        .is_some_and(|row| row.content.sticker_audio().is_some())
 }
 
 /// The index `step` along from `active` among `len` accounts, wrapping round,
@@ -5089,13 +5105,13 @@ impl App {
                         preview.chat() == chat && preview.message() == message
                     });
                 // A click on an audio sticker's speaker asked for its sound.
-                // A hidden account's copy of the same message is not that
-                // request, and the sound only plays in the chat it came from.
+                // Another account's copy of the same message, hidden or in
+                // the pane beside, is not that request, and the sound only
+                // plays in the chat it came from.
                 let requested = !self.events_hidden
-                    && self
-                        .motion_playing
-                        .as_ref()
-                        .is_some_and(|(c, m)| *c == chat && *m == message);
+                    && self.motion_playing.as_ref().is_some_and(|(a, c, m)| {
+                        *a == self.account().id && *c == chat && *m == message
+                    });
                 let sticker = self.is_sticker_sound(&chat, &message);
                 let sound =
                     requested && sticker && self.open_chat.as_deref() == Some(chat.as_str());
@@ -6689,14 +6705,21 @@ impl App {
         {
             self.refresh_viewer_album(chat);
         }
+        // A group's message has the same chat and id in each account in the
+        // group: only the download of the account that asked starts it.
+        let account = &self.account().id;
         let want_video = self
             .video_wanted
             .as_ref()
-            .is_some_and(|(wanted_chat, wanted)| wanted_chat == chat && wanted == id);
-        let want_voice = self
-            .voice_wanted
-            .as_ref()
-            .is_some_and(|(wanted_chat, wanted, _)| wanted_chat == chat && wanted == id);
+            .is_some_and(|(asking, wanted_chat, wanted)| {
+                asking == account && wanted_chat == chat && wanted == id
+            });
+        let want_voice =
+            self.voice_wanted
+                .as_ref()
+                .is_some_and(|(asking, wanted_chat, wanted, _)| {
+                    asking == account && wanted_chat == chat && wanted == id
+                });
         let open = self.open_chat.as_deref() == Some(chat);
         // Playback waits belong to the account on screen.
         let want_video = want_video && !self.events_hidden;
@@ -8668,12 +8691,12 @@ impl App {
                 ));
             }
             Action::ToggleMotion { chat, message } => {
-                let playing = (chat, message);
+                let playing = (self.account().id.clone(), chat, message);
                 if self.motion_playing.as_ref() == Some(&playing) {
                     self.motion_playing = None;
                     return;
                 }
-                let (chat, message) = playing.clone();
+                let (_, chat, message) = playing.clone();
                 self.motion_playing = Some(playing);
                 if self
                     .motion_mut(&chat, &message)
@@ -8842,7 +8865,8 @@ impl App {
                     // Opening an audio sticker large plays its sound, as on
                     // the phone, unless it already plays or is on its way.
                     if let Some((chat, message, audio)) = &sound
-                        && self.motion_playing != Some((chat.clone(), message.clone()))
+                        && self.motion_playing
+                            != Some((self.account().id.clone(), chat.clone(), message.clone()))
                         && !matches!(
                             self.player.status(message).state,
                             crate::audio::State::Playing
@@ -9608,7 +9632,9 @@ impl App {
             Action::PlayVideoWhenDownloaded(message) => {
                 self.voice_chat = None;
                 self.voice_wanted = None;
-                self.video_wanted = self.open_chat.clone().map(|chat| (chat, message));
+                self.video_wanted = self
+                    .open_target()
+                    .map(|(account, chat)| (account, chat, message));
             }
             Action::SeekVideo { message, fraction } => self.video.seek(&message, fraction),
             Action::ToggleVideoSound => self.video.toggle_mute(),
@@ -9625,7 +9651,7 @@ impl App {
                 self.voice_wanted = None;
                 self.cancel_sticker_sound();
                 self.voice_chat = self.open_target();
-                self.voice_clip_chat = self.open_chat.clone();
+                self.voice_clip_chat = self.open_target();
                 self.player
                     .set_speed(self.voice_speed_for(Some(message.as_str())));
                 if let Err(error) = self.player.seek(&message, &path, fraction) {
@@ -12088,7 +12114,7 @@ impl App {
         let fetching_next = self
             .voice_wanted
             .as_ref()
-            .is_some_and(|(_, _, since)| since.elapsed() < VOICE_FETCH_HOLD);
+            .is_some_and(|(_, _, _, since)| since.elapsed() < VOICE_FETCH_HOLD);
         self.settings.pause_other_media
             && (self.recording.is_some()
                 || self.call_live()
@@ -12131,6 +12157,7 @@ impl App {
         if let Some(finished) = self.player.take_finished() {
             self.voice_finished(&finished);
         }
+        self.settle_voice_clip();
         if let Some(error) = self.recording.as_ref().and_then(Recorder::failure) {
             self.recording = None;
             self.recording_failed(&error);
@@ -12149,7 +12176,7 @@ impl App {
             });
         }
         // Let the media hold lapse on time if the next clip never lands.
-        if let Some((_, _, since)) = &self.voice_wanted {
+        if let Some((_, _, _, since)) = &self.voice_wanted {
             let left = VOICE_FETCH_HOLD.saturating_sub(since.elapsed());
             if !left.is_zero() {
                 self.waker.wake_after(left);
@@ -12350,7 +12377,7 @@ impl App {
         self.voice_wanted = None;
         self.cancel_sticker_sound();
         self.voice_chat = self.open_target();
-        self.voice_clip_chat = self.open_chat.clone();
+        self.voice_clip_chat = self.open_target();
         let speed = self.voice_speed_for(Some(&message));
         self.player.set_speed(speed);
         if let Err(error) = self.player.toggle(&message, &path) {
@@ -12364,45 +12391,60 @@ impl App {
 
     /// Whether `message` in `chat` is an audio sticker with a sound.
     fn is_sticker_sound(&self, chat: &str, message: &str) -> bool {
-        self.conversations
-            .get(chat)
-            .and_then(|conversation| conversation.message(message))
-            .is_some_and(|row| row.content.sticker_audio().is_some())
+        sticker_sound_in(self.account(), chat, message)
     }
 
     /// Drops a sticker sound still downloading, so it does not interrupt
-    /// a clip the reader chose after it.
+    /// a clip the reader chose after it. The sound may be on its way to the
+    /// other pane's account: its chat and message are looked up there.
     fn cancel_sticker_sound(&mut self) {
         if self
             .motion_playing
             .as_ref()
-            .is_some_and(|(chat, message)| self.is_sticker_sound(chat, message))
+            .is_some_and(|(account, chat, message)| {
+                self.accounts
+                    .iter()
+                    .find(|known| known.id == *account)
+                    .is_some_and(|known| sticker_sound_in(known, chat, message))
+            })
         {
             self.motion_playing = None;
         }
     }
 
+    /// The account and chat of the clip in the player, or, before one plays,
+    /// the open chat of the account drawn now, where it would play. The clip
+    /// may be the other pane's, and a chat id means something only in its
+    /// own account.
+    fn clip_place(&self) -> Option<(&Account, &str)> {
+        match &self.voice_clip_chat {
+            Some((account, chat)) => self
+                .accounts
+                .iter()
+                .find(|known| known.id == *account)
+                .map(|known| (known, chat.as_str())),
+            None => self.open_chat.as_deref().map(|chat| (self.account(), chat)),
+        }
+    }
+
     /// Whether `message`, in the player's chat, is an audio sticker.
     fn voice_is_sticker(&self, message: &str) -> bool {
-        self.voice_clip_chat
-            .as_ref()
-            .or(self.open_chat.as_ref())
-            .and_then(|chat| self.conversations.get(chat))
+        self.clip_place()
+            .and_then(|(account, chat)| account.conversations.get(chat))
             .and_then(|conversation| conversation.message(message))
             .is_some_and(|row| matches!(row.content, Content::Sticker { .. }))
     }
 
     /// The speed for `message`: an audio sticker's sound plays as recorded,
-    /// voice messages follow their chat's speed.
+    /// voice messages follow their chat's speed, in that chat's account.
     fn voice_speed_for(&self, message: Option<&str>) -> f32 {
         if message.is_some_and(|message| self.voice_is_sticker(message)) {
             return 1.0;
         }
-        let chat = self
-            .voice_clip_chat
-            .as_deref()
-            .or(self.open_chat.as_deref());
-        self.voice_speed_in(chat)
+        self.clip_place()
+            .and_then(|(account, chat)| account.chats.iter().find(|known| known.id == chat))
+            .and_then(|chat| chat.voice_speed)
+            .unwrap_or(self.settings.voice_speed)
     }
 
     /// Gives `chat` its own voice message speed, or `None` to follow
@@ -12426,13 +12468,47 @@ impl App {
     }
 
     /// The clip in the player and its chat, while that chat is not the one
-    /// on screen, whose bubble has the controls.
+    /// on screen, whose bubble has the controls. Only the pane of the clip's
+    /// account shows it: its title and the message it opens are that
+    /// account's, and the other pane may show a chat with the same id.
     pub fn voice_elsewhere(&self) -> Option<(ChatId, String)> {
         let message = self.player.current()?;
-        let chat = self.voice_clip_chat.as_ref()?;
+        let (account, chat) = self.voice_clip_chat.as_ref()?;
+        if *account != self.account().id {
+            return None;
+        }
         let on_screen =
             self.chat_view() && self.current_chat().is_some_and(|open| open.id == *chat);
         (!on_screen).then(|| (chat.clone(), message.to_owned()))
+    }
+
+    /// Stops the clip in the player, and a run of voice messages still
+    /// fetching its next clip, once no pane shows their account, as showing
+    /// another account does: the clip's bar and bubble are in that account's
+    /// pane, and nowhere else could pause or stop it.
+    fn settle_voice_clip(&mut self) {
+        let shown = |app: &Self, account: &AccountId| {
+            app.accounts
+                .iter()
+                .position(|known| known.id == *account)
+                .is_some_and(|index| app.on_screen(index))
+        };
+        if self
+            .voice_clip_chat
+            .as_ref()
+            .is_some_and(|(account, _)| !shown(self, account))
+        {
+            self.player.stop();
+            self.voice_chat = None;
+            self.voice_clip_chat = None;
+        }
+        if self
+            .voice_wanted
+            .as_ref()
+            .is_some_and(|(account, ..)| !shown(self, account))
+        {
+            self.voice_wanted = None;
+        }
     }
 
     /// What the bar for a clip in `chat` calls it. A locked chat stays
@@ -12447,10 +12523,11 @@ impl App {
         }
     }
 
-    /// Files the clip in the player under `chat`, as playing it there would.
+    /// Files the clip in the player under `chat` of the account drawn now,
+    /// as playing it there would.
     #[cfg(any(test, feature = "demo"))]
     pub fn play_clip_from(&mut self, chat: &str) {
-        self.voice_clip_chat = Some(chat.to_owned());
+        self.voice_clip_chat = Some((self.account().id.clone(), chat.to_owned()));
     }
 
     fn tell_played(&mut self, message: String) {
@@ -12524,7 +12601,7 @@ impl App {
                 path,
             }),
             None => {
-                self.voice_wanted = Some((chat.clone(), next.clone(), Instant::now()));
+                self.voice_wanted = Some((account, chat.clone(), next.clone(), Instant::now()));
                 self.actions.push(Action::Download {
                     manual: false,
                     card: None,
@@ -16997,6 +17074,177 @@ mod tests {
         assert!(app.actions.is_empty());
     }
 
+    /// The same group in both panes has the same message ids: the first
+    /// pane's download of the clip a run beside is waiting for neither plays
+    /// it there nor sends that account's played receipt. The run's own
+    /// download does.
+    #[test]
+    fn a_voice_run_beside_waits_for_its_own_accounts_download() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        let group = "120363000000000001@g.us";
+        for account in &mut app.accounts {
+            account.chats = vec![Chat::new(group.into(), "Both".into())];
+            account.open_chat = Some(group.into());
+            account
+                .conversations
+                .entry(group.into())
+                .or_default()
+                .merge(
+                    vec![
+                        voice(group, "first", 1, Some("first.ogg")),
+                        voice(group, "second", 2, None),
+                    ],
+                    false,
+                );
+        }
+        app.voice_chat = Some((second_id(), group.into()));
+        app.voice_finished("first");
+        app.apply_actions(&ctx);
+        app.deferred_account_actions.clear();
+
+        app.handle_media(group, "second", None, Ok(PathBuf::from("second.ogg")));
+        assert!(
+            !app.actions
+                .iter()
+                .any(|action| matches!(action, Action::PlayVoice { .. })),
+            "the first pane's copy does not start the run beside"
+        );
+        assert!(app.voice_wanted.is_some(), "the run still waits");
+
+        app.as_beside(|app| {
+            app.handle_media(group, "second", None, Ok(PathBuf::from("second.ogg")));
+        });
+        assert!(app.deferred_account_actions.iter().any(|(account, action)| {
+            *account == second_id()
+                && matches!(action, Action::PlayVoice { message, .. } if message == "second")
+        }));
+        assert!(app.voice_wanted.is_none());
+    }
+
+    /// A video asked for in one pane plays once that pane's account has it,
+    /// not when the other account's copy of the same group message lands.
+    #[test]
+    fn a_video_waiting_for_its_download_plays_in_the_pane_that_asked() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        let group = "120363000000000001@g.us";
+        for account in &mut app.accounts {
+            let mut clip = message(group, "clip", 1);
+            clip.content = Content::Video {
+                caption: None,
+                media: Media {
+                    mime: "video/mp4".into(),
+                    size: 1,
+                    width: None,
+                    height: None,
+                    album: None,
+                    path: None,
+                    state: MediaState::Downloading,
+                },
+                seconds: Some(3),
+                gif: false,
+                note: true,
+            };
+            account.chats = vec![Chat::new(group.into(), "Both".into())];
+            account.open_chat = Some(group.into());
+            account
+                .conversations
+                .entry(group.into())
+                .or_default()
+                .merge(vec![clip], false);
+        }
+        app.apply(Action::PlayVideoWhenDownloaded("clip".into()), &ctx);
+
+        app.as_beside(|app| {
+            app.handle_media(group, "clip", None, Ok(PathBuf::from("clip.mp4")));
+        });
+        assert!(
+            !app.deferred_account_actions
+                .iter()
+                .any(|(_, action)| matches!(action, Action::PlayVideo { .. })),
+            "the pane beside did not ask for it"
+        );
+        assert!(app.video_wanted.is_some());
+
+        app.handle_media(group, "clip", None, Ok(PathBuf::from("clip.mp4")));
+        assert!(app.actions.iter().any(
+            |action| matches!(action, Action::PlayVideo { message, .. } if message == "clip")
+        ));
+        assert!(app.video_wanted.is_none());
+    }
+
+    /// A motion photo's clip plays in the pane whose badge was clicked: the
+    /// same group message in the other pane is another account's, and a
+    /// click there starts its clip instead of stopping this one.
+    #[test]
+    fn a_motion_clip_belongs_to_the_pane_that_started_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        let group = "120363000000000001@g.us";
+        let toggle = || Action::ToggleMotion {
+            chat: group.into(),
+            message: "photo".into(),
+        };
+        app.apply(toggle(), &ctx);
+        let first = app.account().id.clone();
+        assert_eq!(
+            app.motion_playing,
+            Some((first.clone(), group.into(), "photo".into()))
+        );
+        app.as_beside(|app| app.apply(toggle(), &ctx));
+        assert_eq!(
+            app.motion_playing,
+            Some((second_id(), group.into(), "photo".into())),
+            "the click beside starts the clip there"
+        );
+        app.as_beside(|app| app.apply(toggle(), &ctx));
+        assert_eq!(app.motion_playing, None);
+    }
+
+    /// A voice message playing from the pane beside keeps its chat's speed
+    /// when the first pane changes Settings, shows its bar only in its own
+    /// pane, and stops once that pane leaves the screen, where nothing else
+    /// could pause or stop it.
+    #[test]
+    fn a_voice_clip_beside_keeps_its_speed_and_bar_and_goes_with_its_pane() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        let ada = "15550000001@s.whatsapp.net";
+        let grace = "15550000003@s.whatsapp.net";
+        let mut slow = Chat::new(grace.into(), "Grace".into());
+        slow.voice_speed = Some(2.0);
+        app.accounts[1].chats = vec![slow, Chat::new(ada.into(), "Ada".into())];
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.accounts[0].open_chat = Some(ada.into());
+        app.accounts[1].open_chat = Some(ada.into());
+        app.player.hold_paused("clip");
+        app.as_beside(|app| {
+            app.play_clip_from(grace);
+            app.sync_voice_speed();
+        });
+        assert_eq!(app.player.speed(), 2.0);
+        app.apply(Action::SetVoiceSpeed(1.25), &ctx);
+        assert_eq!(app.player.speed(), 2.0, "the clip keeps its chat's speed");
+
+        assert_eq!(app.voice_elsewhere(), None, "not the first pane's clip");
+        assert_eq!(
+            app.as_beside(|app| app.voice_elsewhere()),
+            Some(Some((grace.into(), "clip".into())))
+        );
+
+        app.tick_audio(&ctx);
+        assert_eq!(app.player.current(), Some("clip"), "its pane is drawn");
+        app.beside_shown = false;
+        app.tick_audio(&ctx);
+        assert_eq!(app.player.current(), None, "no pane shows its account");
+        assert!(app.voice_clip_chat.is_none());
+    }
+
     /// What an action of the pane beside queues while it is applied is that
     /// account's too: Ctrl+Shift+F in the pane focuses the pane's list, not
     /// the first pane's.
@@ -18742,7 +18990,7 @@ mod tests {
             .push(Chat::new("2@s.whatsapp.net".into(), "Bob".into()));
         assert_eq!(app.voice_elsewhere(), None);
         app.player.hold_paused("clip");
-        app.voice_clip_chat = Some("1@s.whatsapp.net".into());
+        app.play_clip_from("1@s.whatsapp.net");
         // Its own chat is on screen, and the bubble has the controls.
         app.open_chat = Some("1@s.whatsapp.net".into());
         assert_eq!(app.voice_elsewhere(), None);
@@ -24196,7 +24444,7 @@ mod tests {
         assert_eq!(
             app.voice_wanted
                 .as_ref()
-                .map(|(chat, id, _)| (chat.as_str(), id.as_str())),
+                .map(|(_, chat, id, _)| (chat.as_str(), id.as_str())),
             Some((chat, "second")),
             "a clip that is not downloaded yet is fetched first"
         );
@@ -24292,7 +24540,12 @@ mod tests {
         );
         app.open_chat = Some(chat.into());
         app.voice_chat = Some((app.account().id.clone(), chat.into()));
-        app.voice_wanted = Some((chat.into(), "third".into(), Instant::now()));
+        app.voice_wanted = Some((
+            app.account().id.clone(),
+            chat.into(),
+            "third".into(),
+            Instant::now(),
+        ));
 
         app.open_chat(other.into());
         app.open_chat(chat.into());
@@ -24306,7 +24559,12 @@ mod tests {
         assert!(app.actions.is_empty(), "nor does one that lands later");
 
         app.voice_chat = Some((app.account().id.clone(), chat.into()));
-        app.voice_wanted = Some((chat.into(), "third".into(), Instant::now()));
+        app.voice_wanted = Some((
+            app.account().id.clone(),
+            chat.into(),
+            "third".into(),
+            Instant::now(),
+        ));
         app.actions
             .push(Action::PlayVideoWhenDownloaded("video".into()));
         app.apply_actions(&ctx);
@@ -24323,12 +24581,18 @@ mod tests {
             .entry(chat.into())
             .or_default()
             .merge(vec![voice(chat, "next", 1, None)], false);
-        app.voice_wanted = Some((chat.into(), "next".into(), Instant::now()));
+        app.voice_wanted = Some((
+            app.account().id.clone(),
+            chat.into(),
+            "next".into(),
+            Instant::now(),
+        ));
         app.handle_media(chat, "next", None, Err("404".into()));
         assert!(app.voice_wanted.is_none());
         assert!(!app.wants_quiet(), "music resumes");
 
         app.voice_wanted = Some((
+            app.account().id.clone(),
             chat.into(),
             "next".into(),
             Instant::now() - VOICE_FETCH_HOLD,
@@ -29754,7 +30018,7 @@ mod tests {
 
         // A clip from that chat still playing in another chat keeps the
         // chat's speed when Settings change, and follows the chat's own.
-        app.voice_clip_chat = Some(own.into());
+        app.play_clip_from(own);
         app.apply(Action::SetVoiceSpeed(2.0), &ctx);
         assert_eq!(app.settings.voice_speed, 2.0);
         assert_eq!(app.player.speed(), 1.5);
@@ -30680,7 +30944,11 @@ mod name_tests {
         app.statuses = vec![later, video_status("status-1", Some(sample))];
         app.apply(Action::OpenStatusSender("1@s.whatsapp.net".into()), &ctx);
         // A clip in that chat is still downloading to play.
-        app.video_wanted = Some(("2@s.whatsapp.net".into(), "chat-clip".into()));
+        app.video_wanted = Some((
+            app.account().id.clone(),
+            "2@s.whatsapp.net".into(),
+            "chat-clip".into(),
+        ));
         let bubble = app.video.side();
         app.apply(
             Action::PlayVideo {

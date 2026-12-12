@@ -2015,7 +2015,8 @@ fn motion_sample(app: &mut App, playing: bool) {
         photo,
     )];
     app.open_chat = Some(id.into());
-    app.motion_playing = playing.then(|| (id.into(), "demo-motion".into()));
+    let account = app.account().id.clone();
+    app.motion_playing = playing.then(|| (account, id.into(), "demo-motion".into()));
 }
 
 /// Replaces the first chat with videos: a downloaded one, a round video

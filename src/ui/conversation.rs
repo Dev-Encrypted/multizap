@@ -3328,11 +3328,12 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         contacts: &app.contacts,
         now: crate::util::now(),
         animate: app.window_focused,
+        // The other pane may show the same group, with the same message.
         motion_playing: app
             .motion_playing
             .as_ref()
-            .filter(|(playing, _)| *playing == chat.id)
-            .map(|(_, message)| message.as_str()),
+            .filter(|(account, playing, _)| *account == app.account().id && *playing == chat.id)
+            .map(|(_, _, message)| message.as_str()),
         player: &app.player,
         voice_speed: app.voice_speed_in(Some(&chat.id)),
         video: &app.video,

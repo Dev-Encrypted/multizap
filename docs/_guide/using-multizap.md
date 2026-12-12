@@ -1149,7 +1149,9 @@ drawn.
   number that is not linked cannot be opened beside, and MultiZap remembers the
   pane for the next run.
 - Voice messages and videos play one at a time across both panes, and the Calls,
-  Updates and Settings pages are those of the number on screen.
+  Updates and Settings pages are those of the number on screen. A voice message
+  keeps its bar of controls in the pane it plays from, and stops when that pane
+  closes or is hidden, as it does when you switch numbers.
 
 ## Communities
 
