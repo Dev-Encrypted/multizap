@@ -33,16 +33,18 @@ itself has not been measured yet. [See the measurements]({{ '/benchmarks/' | rel
 
 ## Install it
 
-Every Linux package is on the [download page]({{ '/download/#linux' | relative_url }}). In short:
+Run this in a terminal:
 
-| Distribution | How |
-| --- | --- |
-| Arch, Manjaro, CachyOS, Omarchy | `yay -S multizap-bin` from the AUR |
-| Fedora | `sudo dnf copr enable dev-encrypted/multizap`, then `sudo dnf install multizap` |
-| Debian, Ubuntu, Linux Mint, Pop!_OS | the `.deb` from the download page: `sudo apt install ./multizap_*_amd64.deb` |
-| Other RPM distributions | the `.rpm` from the download page |
-| NixOS and Nix | `nix profile install github:Dev-Encrypted/multizap`, or the Home Manager module |
-| Any distribution | the Flatpak bundle, or the AppImage |
+```sh
+curl -fsSL https://dev-encrypted.github.io/multizap/install | sh
+```
+
+It adds Plenty's signed package repository to apt, dnf, zypper or pacman and
+installs MultiZap, so it updates with the rest of your system. It works on
+Debian, Ubuntu, Linux Mint, Pop!_OS, Fedora, openSUSE, Arch, Manjaro,
+CachyOS and Omarchy. If it doesn't work for you, the download page has
+[every other way to install]({{ '/download/#if-the-installer-doesnt-work' | relative_url }}): the
+AUR, Nix and Home Manager, Flatpak, the AppImage and more.
 
 Then open MultiZap and link it from your phone, under **Linked devices**,
 with the QR code or a code sent to your number. [Getting started]({{ '/getting-started/' | relative_url }})
@@ -74,9 +76,8 @@ the way WhatsApp Web does.
 
 ### How do I use WhatsApp on Ubuntu?
 
-Download the `.deb` from the [download page]({{ '/download/#linux' | relative_url }}), install it
-with `sudo apt install ./multizap_*_amd64.deb`, open MultiZap from your apps,
-and scan the QR code with your phone under **Linked devices**.
+Run `curl -fsSL https://dev-encrypted.github.io/multizap/install | sh` in a terminal, open
+MultiZap from your apps, and scan the QR code with your phone under **Linked devices**.
 
 ### Does my phone need to stay on?
 
