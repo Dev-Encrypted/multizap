@@ -192,15 +192,46 @@ jobs:
       id-token: write
       attestations: write
     runs-on: macos-latest
-    env:
-      # Complete Apple credentials enable native-packages signing/notarization.
-      APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
     steps:
+      # Notarization is optional. Six Apple secrets set: the app is signed with
+      # Developer ID and notarized. None set: the DMG ships with the ad-hoc
+      # signature and macOS asks for one extra step on first run (download
+      # page). Any other count is a mistake, and native-packages would stop
+      # on it too, so stop here, before the long builds. The secrets live only
+      # in the env of this step and of the packaging step below, never in the
+      # job's env, which every build script of `cargo build` would inherit.
+      # Names only are printed, never a value.
+      - name: Check Apple credentials
+        id: apple
+        shell: bash
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          count=0
+          missing=""
+          for name in APPLE_CERTIFICATE_P12 APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+            APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
+            if [ -n "${!name:-}" ]; then
+              count=$((count + 1))
+            else
+              missing="$missing $name"
+            fi
+          done
+          if [ "$count" -eq 6 ]; then
+            echo "notarize=true" >> "$GITHUB_OUTPUT"
+          elif [ "$count" -eq 0 ]; then
+            echo "notarize=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=macOS app not notarized::No APPLE_* secrets are set, so the DMG has only an ad-hoc signature and Gatekeeper will ask users to allow it on first run."
+            echo "The macOS DMG was built without notarization (no APPLE_* secrets). Users must allow it on first run: System Settings, Privacy & Security, Open Anyway." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error title=Incomplete Apple credentials::$count of 6 APPLE_* secrets are set. Missing:$missing. Set all six or none."
+            exit 1
+          fi
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -237,15 +268,27 @@ jobs:
           bash packaging/macos/bundle.sh universal/multizap dist/macos-input/MultiZap.app "$version"
           cp README.md LICENSE THIRD-PARTY-NOTICES.md dist/macos-input/
 
-      - name: Package, sign and notarize macOS app
+      # With the six Apple secrets, native-packages signs with Developer ID and
+      # notarizes; with none, it skips both and the app keeps its ad-hoc
+      # signature from bundle.sh. The check above allows nothing in between.
+      - name: Package the macOS app (signed and notarized when Apple credentials exist)
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           native-packages build \
             --version "${GITHUB_REF_NAME#v}" --target macos-universal --defer-recipes \
             --output "$RUNNER_TEMP/macos-packages"
           cp "$RUNNER_TEMP/macos-packages/packages/macos-universal/dmg/"*.dmg dist/
 
-      - name: Verify the notarized release app
-        run: bash packaging/macos/verify.sh "dist/multizap-${GITHUB_REF_NAME}-macos-universal.dmg"
+      - name: Verify the release app
+        env:
+          MODE: ${{ steps.apple.outputs.notarize == 'true' && 'notarized' || 'unsigned' }}
+        run: bash packaging/macos/verify.sh "dist/multizap-${GITHUB_REF_NAME}-macos-universal.dmg" "$MODE"
 
       - name: Attest macOS package
         uses: crmne/native-packages/.github/actions/attest@76cc4b13f7d7cb02bfe69d520b90623bfe9c1f51 # v0.16.1
@@ -355,4 +398,15 @@ jobs:
     uses: ./.github/workflows/packaging.yml
     with:
       version: ${{ github.ref_name }}
-    secrets: inherit
+    # Only what packaging.yml declares, never `secrets: inherit`: the update
+    # signing key and the Apple credentials stay out of the packaging workflow
+    # and of the third-party one it calls.
+    secrets:
+      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+      AUR_KNOWN_HOSTS: ${{ secrets.AUR_KNOWN_HOSTS }}
+      HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+      HOMEBREW_TAP_SSH_KEY: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
+      NATIVE_PACKAGES_GPG_KEY: ${{ secrets.NATIVE_PACKAGES_GPG_KEY }}
+      NATIVE_PACKAGES_GPG_PASSPHRASE: ${{ secrets.NATIVE_PACKAGES_GPG_PASSPHRASE }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}

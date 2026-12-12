@@ -3,18 +3,38 @@
 MultiZap verifies `checksums.txt.sig`, a raw 64-byte Ed25519 signature over the
 exact bytes of `checksums.txt`, before parsing checksums or downloading a package.
 The trusted 32-byte public key is embedded from `assets/update-public-key.hex`
-as the `publisher_key` of MultiZap's configuration for
+as the `publisher_key` of MultiZap's configuration (with the
+`additional_publisher_keys` described under key rotation) for
 [fastframe-update](https://github.com/crmne/fastframe/tree/main/crates/fastframe-update),
 which performs the verification.
 Missing, truncated, or invalid signatures fail closed. There is no unsigned
 fallback, runtime key override, or key fetched from the release being verified.
 Exact filenames bind each signed checksum to its version and platform.
 
-The `release-signing` GitHub environment holds `MULTIZAP_UPDATE_SIGNING_KEY`
-(an Ed25519 PKCS#8 PEM private key). It is restricted to `v*` tags and requires
-maintainer approval. Only the final signing/publishing job uses it, never PR
-builds or compilation. Approve the candidate's exact commit and build results
-before allowing that job to run. Do not bypass the approval gate.
+The `publish` job of `release.yml` runs in a GitHub environment named
+`release-signing`, and that environment does not exist yet: the repository
+owner has to create it, before the first release, under Settings, Environments.
+GitHub creates a missing environment the first time a job names it, with no
+protection at all, so create it with its rules instead of letting a release do
+it. It needs:
+
+- A deployment tag policy: selected tags only, `v*`, so a branch or any other
+  tag can never read the secret.
+- A required reviewer, the owner, so each release waits for approval. Approve
+  the candidate's exact commit and build results before allowing that job to
+  run. Do not bypass the approval gate.
+- The secret `MULTIZAP_UPDATE_SIGNING_KEY` (an Ed25519 PKCS#8 PEM private key)
+  stored as a secret of this environment, not as a repository secret, so that
+  only the final signing and publishing job can read it, never PR builds or
+  compilation.
+
+The Apple credentials (the six `APPLE_*` secrets, see
+[PACKAGING.md](../PACKAGING.md)) belong in an environment of their own, such as
+`apple-signing`, with the same `v*` tag policy and a reviewer, and never in the
+same one as the update key: whoever can notarize an app is not thereby able to
+sign updates. Today they are read as repository secrets, and only by two steps
+of the `macos` job; to use an environment, add `environment: apple-signing` to
+that job and move the secrets there.
 
 The pinned `native-packages` `sign-release` action generates the manifest,
 checks that the secret matches the embedded public key, checks the artifact
@@ -22,7 +42,8 @@ hashes, signs the checksums, and verifies its output. The key is read in-process
 no temporary private-key file is created. Never enable shell tracing in this
 step or print the signing secret. Signing and attestation machinery are shared;
 MultiZap still owns its key, approval environment and updater verification.
-See the [shared signing guide](https://github.com/crmne/native-packages/blob/dc0cb1586894ca0239c53fd02d4da8064712671c/docs/_guides/release-signing.md).
+See the [shared signing guide](https://github.com/crmne/native-packages/blob/76cc4b13f7d7cb02bfe69d520b90623bfe9c1f51/docs/_guides/release-signing.md),
+at the same commit (v0.16.1) that `release.yml` pins for the action.
 
 Build jobs also publish GitHub artifact attestations. These identify the
 repository, workflow and commit that built each file; they do not replace the
@@ -36,11 +57,18 @@ Keep a protected backup of the private key outside the checkout, and back it up
 in a password manager or encrypted storage. GitHub does not permit retrieving
 an uploaded secret. Never commit a private key, including a retired one.
 
-The current format trusts one key. Before planned rotation, implement and test
-a backward-compatible multi-key/signature transition. Ship an old-key-authorized
-bridge version that also trusts the new key, and retain old-key signatures while
-older clients migrate. Do not simply replace the secret: already-installed
-clients only trust the key embedded in their binary.
+The app trusts more than one key: the main key, `assets/update-public-key.hex`
+(`publisher_key` in `src/updates.rs`), and each key listed in
+`additional_publisher_keys`, today the next release key in
+`assets/update-public-key-next.hex`, whose private half is backed up outside
+GitHub. A release signed by either is accepted. To rotate without stranding
+anyone, first ship a release that already lists the new key in
+`additional_publisher_keys` while still signing with the old one; only once
+installs carry that release, sign with the new key (the `public-key:` input of
+the signing step in `release.yml` must name it), then make it the main key in a
+later release and list a fresh next key. Retain old-key signatures while older
+clients migrate. Do not simply replace the secret: already-installed clients
+only trust the keys embedded in their binary.
 
 If the key is lost or compromised, stop publishing automatic updates, revoke
 the environment secret, investigate the affected builds, and publish an

@@ -13,7 +13,7 @@ on:
         type: string
         default: ''
       publish:
-        description: Attach packages, push AUR/Homebrew recipes, publish to pkgs.plenty.is (each as its variable allows)
+        description: Attach packages to the release (AUR, Homebrew and hosted repositories only where their variables and secrets exist, which MultiZap has not set up)
         type: boolean
         default: false
   workflow_call:
@@ -59,7 +59,17 @@ jobs:
       targets: linux-amd64,linux-arm64
       version: ${{ inputs.version || 'v0.13.1' }}
       publish: ${{ inputs.publish == true && inputs.version != '' }}
-    secrets: inherit
+    # The eight secrets the shared workflow declares, as above, and nothing
+    # else (not `secrets: inherit`).
+    secrets:
+      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+      AUR_KNOWN_HOSTS: ${{ secrets.AUR_KNOWN_HOSTS }}
+      HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+      HOMEBREW_TAP_SSH_KEY: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
+      NATIVE_PACKAGES_GPG_KEY: ${{ secrets.NATIVE_PACKAGES_GPG_KEY }}
+      NATIVE_PACKAGES_GPG_PASSPHRASE: ${{ secrets.NATIVE_PACKAGES_GPG_PASSPHRASE }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
 
   # The Windows package, installed for real with stand-in program files: an
   # Inno Setup install as 0.20.1 and earlier made, the MSI taking it over, an
