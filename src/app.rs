@@ -1820,6 +1820,26 @@ impl App {
         Some(self.run_as(index, body))
     }
 
+    /// Runs the views of the window, whose main pane draws the active
+    /// account, and keeps what they queued with that account, as `run_as`
+    /// keeps the pane beside's: a shortcut that switches accounts runs
+    /// before the composer in the same frame, and applied in order the
+    /// composer's send would go out through the account switched to.
+    /// What concerns the panes themselves stays the window's.
+    fn draw_views(&mut self, view: impl FnOnce(&mut Self)) {
+        let id = self.account().id.clone();
+        let queued = self.actions.len();
+        view(self);
+        let drawn: Vec<Action> = self.actions.drain(queued..).collect();
+        for action in drawn {
+            if is_pane_action(&action) {
+                self.actions.push(action);
+            } else {
+                self.deferred_account_actions.push((id.clone(), action));
+            }
+        }
+    }
+
     /// Makes the account at `index` the active one while `body` runs, with
     /// the pane beside's widget ids when it stands there, and queues what
     /// `body` queued to be applied to that account.
@@ -8086,6 +8106,7 @@ impl App {
         while !deferred.is_empty() {
             for (id, action) in deferred.drain(..) {
                 self.apply_as(&id, action, ctx);
+                self.record_location();
             }
             deferred = std::mem::take(&mut self.deferred_account_actions);
         }
@@ -13118,7 +13139,7 @@ impl App {
             }
         }
         self.refresh_all_unread();
-        crate::ui::show(self, ui);
+        self.draw_views(|app| crate::ui::show(app, ui));
         self.apply_actions(ctx);
         // After the view and its actions, so a change this frame starts the
         // pause from now. Nobody types behind the lock screen.
@@ -16715,6 +16736,40 @@ mod tests {
 
     fn second_id() -> AccountId {
         AccountId::parse("2").unwrap()
+    }
+
+    /// A shortcut that switches accounts is handled before the composer in
+    /// the same frame. The text typed in the first account still goes out
+    /// through the first account, to its chat, and the switch follows.
+    #[test]
+    fn text_typed_in_one_account_never_goes_out_through_the_one_switched_to() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut second) = two_accounts(directory.path());
+        let (backend, mut first) = Backend::recording();
+        app.backend = backend;
+        app.link = LinkStatus::Connected;
+        let chat = "15550002222@s.whatsapp.net";
+        for account in &mut app.accounts {
+            account.chats.push(Chat::new(chat.into(), "Fixture".into()));
+            account.open_chat = Some(chat.into());
+        }
+        let ctx = egui::Context::default();
+        app.draw_views(|app| {
+            app.actions.push(Action::SwitchAccount(second_id()));
+            app.actions.push(Action::SendText {
+                chat: chat.into(),
+                text: "Fixture text".into(),
+                quoting: None,
+            });
+        });
+        app.apply_actions(&ctx);
+        assert_eq!(app.account().id, second_id(), "the switch is applied");
+        let sent = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .any(|command| matches!(command, Command::SendText { text, .. } if text == "Fixture text"))
+        };
+        assert!(!sent(&mut second), "not through the account switched to");
+        assert!(sent(&mut first), "through the account it was typed in");
     }
 
     /// A second linked account opens in a pane beside the first, and the

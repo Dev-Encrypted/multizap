@@ -162,6 +162,10 @@ protocol. These notes are for coding agents and new contributors.
   (`App::apply_as`), together with whatever applying them queues in turn.
   Pane-level actions (`is_pane_action`: `SwitchAccount`, `OpenBeside`,
   `CloseBeside` and the other account switches) stay the window's own. The
+  main pane's views run through `App::draw_views`, which tags what they
+  queued with the active account the same way: shortcuts run before the
+  composer, so a switch they queue must never carry the composer's send
+  into the account switched to. Account actions apply before the window's. The
   pane is laid out as a narrow window (`ui::narrow` is true inside it) in the
   width left after `ui::set_layout_width` takes its room, so
   read `ui::layout_width`, never the screen's, for the first pane. It needs
