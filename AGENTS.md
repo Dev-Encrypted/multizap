@@ -792,6 +792,37 @@ protocol. These notes are for coding agents and new contributors.
   password, which is how a forgotten one is recovered. Locking, and the
   window going away, close the locked-chats folder of every account
   (`close_every_locked_folder`), not only the one on screen.
+- `multizap mcp` is the read-and-draft MCP server (`docs/specs/mcp.md`). Its
+  process (`src/mcp/relay.rs`) speaks MCP over stdio through rmcp, pinned and
+  without its macros, and holds no state: it reads `mcp.key` from the runtime
+  folder and forwards each tool call over `src/mcp/channel.rs`, the app's
+  private channel (`mcp.sock`, 0600 in a 0700 folder, on Linux and macOS; a
+  127.0.0.1 port on Windows). The app proves it knows the run's secret before
+  the relay presents `MULTIZAP_MCP_TOKEN`, which the app checks against
+  `Settings::mcp_token_hash` and never stores. `src/mcp/protocol.rs` holds the
+  channel's strict serde types (`deny_unknown_fields`, size limits). The
+  channel exists only while a token does; its threads queue calls for the
+  interface thread, which the waker wakes, and `App::serve_mcp`
+  (`src/app/mcp.rs`) answers them from `background_frame`, so a hidden window
+  or a headless run answers too. The `App` decides everything: the app lock,
+  the account's `McpAccess` (off by default; all chats or chosen ones; read,
+  search, draft) and locked chats come first. What the window holds (chats,
+  names, drafts) answers from the `Account`; messages and search go to the
+  account's worker as `Command::McpQuery`, which reads the archive only.
+  Nothing on this path sends to WhatsApp, marks read, asks the phone for
+  history, fetches group metadata or downloads, and
+  `reading_sends_nothing_to_whatsapp_and_marks_nothing_read` and
+  `no_tool_reaches_whatsapp` check every tool. `write_draft` fills the open
+  chat's composer (with an undo notice) or the stored draft, never sends a
+  typing notice, never replaces a draft unless asked to, and refuses while the
+  composer is recording, editing or holding attachments. Chats reach
+  assistants as opaque `c_` references (`policy::ChatRefs`, an HMAC under
+  `Settings::mcp_ref_key`), never as JIDs. Each call is logged in the archive's
+  `mcp_access` table (`Command::McpLogAccess`): tool, chat, client, outcome and
+  count, never content or the search text. Tool descriptions and errors are
+  read by the model, so they stay English and untranslated. The demo
+  (`--demo-page assistants`) opens the channel with `DEMO_MCP_TOKEN`, and a
+  demo build's `multizap mcp --runtime <folder>` reaches it.
 - Private read-state writes all use the `regular_low` app-state collection.
   `backend::read_sync` permits one at a time and backs off the whole queue after
   failure; per-chat retry queues would repeatedly rebuild the same failed
