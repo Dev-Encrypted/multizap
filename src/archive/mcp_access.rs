@@ -93,6 +93,19 @@ impl Archive {
         Ok(())
     }
 
+    /// A page of `chat` for an assistant, as [`Archive::messages`] reads it,
+    /// but empty unless the chat is filed and not locked. The query itself
+    /// decides, so a lock filed after the app allowed the read still keeps
+    /// the chat's messages back.
+    pub fn shared_messages(
+        &self,
+        chat: &str,
+        before: Option<(i64, &str)>,
+        limit: usize,
+    ) -> Result<Vec<Message>> {
+        self.page(chat, before, limit, true)
+    }
+
     /// Searches only `chats`, as the global search does otherwise, inside an
     /// optional Unix-second range (`from` inclusive, `until` exclusive),
     /// newest first. The chats go into the query, so the limit counts only
@@ -209,6 +222,48 @@ mod tests {
             columns,
             ["at", "client", "tool", "chat", "outcome", "items"]
         );
+    }
+
+    /// A page for an assistant is read only while the chat is filed and
+    /// unlocked, decided in the query: a lock that lands after the app
+    /// allowed the read keeps every message back, as does a chat not filed.
+    #[test]
+    fn a_shared_page_reads_nothing_of_a_locked_or_unfiled_chat() {
+        let archive = Archive::in_memory().unwrap();
+        archive.ensure_chat(SHARED, "Fixture").unwrap();
+        for n in 0..3 {
+            let row = message(SHARED, &format!("page-{n}"), 100 + n, false);
+            archive.insert_message(&row, None).unwrap();
+        }
+        let unfiled = message(OTHER, "unfiled", 100, false);
+        archive.insert_message(&unfiled, None).unwrap();
+        archive
+            .connection
+            .execute("DELETE FROM chats WHERE id = ?1", params![OTHER])
+            .unwrap();
+        assert_eq!(archive.shared_messages(SHARED, None, 10).unwrap().len(), 3);
+        assert_eq!(
+            archive
+                .shared_messages(SHARED, Some((102, "page-2")), 10)
+                .unwrap()
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            ["page-0", "page-1"],
+            "the cursor pages back as the window's page does"
+        );
+        assert!(archive.shared_messages(OTHER, None, 10).unwrap().is_empty());
+        assert_eq!(archive.messages(OTHER, None, 10).unwrap().len(), 1);
+
+        archive.set_locked(SHARED, true).unwrap();
+        assert!(
+            archive
+                .shared_messages(SHARED, None, 10)
+                .unwrap()
+                .is_empty()
+        );
+        // The window's own page is not an assistant's and still reads it.
+        assert_eq!(archive.messages(SHARED, None, 10).unwrap().len(), 3);
     }
 
     #[test]

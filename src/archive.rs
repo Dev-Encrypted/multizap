@@ -2137,18 +2137,33 @@ impl Archive {
         before: Option<(i64, &str)>,
         limit: usize,
     ) -> Result<Vec<Message>> {
+        self.page(chat, before, limit, false)
+    }
+
+    /// [`Self::messages`], and with `unlocked_only` nothing at all unless the
+    /// chat is filed and not locked, decided inside the same query.
+    fn page(
+        &self,
+        chat: &str,
+        before: Option<(i64, &str)>,
+        limit: usize,
+        unlocked_only: bool,
+    ) -> Result<Vec<Message>> {
         let mut statement = self.connection.prepare(
             "SELECT id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, thumbnail, mentions, forwarded, delivered_at, read_at, history_order
              FROM messages
-             WHERE chat = ?1 AND (timestamp < ?2 OR (timestamp = ?2 AND (COALESCE(history_order, 9223372036854775807), rowid) <
+             WHERE chat = ?1
+             AND (?5 = 0 OR EXISTS (SELECT 1 FROM chats WHERE id = ?1 AND locked = 0))
+             AND (timestamp < ?2 OR (timestamp = ?2 AND (COALESCE(history_order, 9223372036854775807), rowid) <
                  (SELECT COALESCE(history_order, 9223372036854775807), rowid
                   FROM messages WHERE chat = ?1 AND id = ?3)))
              ORDER BY timestamp DESC, COALESCE(history_order, 9223372036854775807) DESC, rowid DESC
              LIMIT ?4",
         )?;
         let (before_time, before_id) = before.unwrap_or((i64::MAX, ""));
-        let rows =
-            statement.query_map(params![chat, before_time, before_id, limit as i64], |row| {
+        let rows = statement.query_map(
+            params![chat, before_time, before_id, limit as i64, unlocked_only],
+            |row| {
                 let content: String = row.get(5)?;
                 let quoted: Option<String> = row.get(7)?;
                 let reactions: String = row.get(8)?;
@@ -2174,7 +2189,8 @@ impl Archive {
                     forwarded: row.get(12)?,
                     thumbnail: row.get(10)?,
                 })
-            })?;
+            },
+        )?;
         let mut messages: Vec<Message> = rows.collect::<Result<_>>()?;
         messages.reverse();
         Ok(messages)

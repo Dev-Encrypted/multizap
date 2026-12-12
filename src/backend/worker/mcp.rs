@@ -30,7 +30,7 @@ impl Worker {
                 chat,
                 before,
                 limit,
-            } => match self.archive.messages(
+            } => match self.archive.shared_messages(
                 &chat,
                 before.as_ref().map(|(time, id)| (*time, id.as_str())),
                 limit + 1,
