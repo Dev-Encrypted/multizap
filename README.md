@@ -29,9 +29,9 @@ MultiZap is a WhatsApp client written in Rust with
 framework behind a family of native desktop apps. It links to your phone as a
 companion device through
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) and has no browser
-engine. In ZapFast's Linux tests, the project MultiZap is a fork of, it opened
-in under a second and used about 200 MB of idle RAM, against 1.13 GB for WhatsApp
-Web. MultiZap itself has not been measured yet.
+engine. MultiZap has not been measured yet. ZapFast, the project it is a fork
+of, was measured on Linux: it opened in under a second and used about 200 MB of
+idle RAM, against 1.13 GB for WhatsApp Web.
 [See the measurements](https://dev-encrypted.github.io/multizap/benchmarks/).
 
 The interface is available in English, Chinese (Simplified and Traditional),
@@ -66,19 +66,20 @@ https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 
 ## Install
 
-On Linux and macOS, run:
+Download MultiZap from the [GitHub release](https://github.com/Dev-Encrypted/multizap/releases/latest)
+or the [Download page](https://dev-encrypted.github.io/multizap/download/), which lists
+every file for your system:
 
-```sh
-curl -fsSL https://dev-encrypted.github.io/multizap/install | sh
-```
+- **Windows:** the installer (`.msi`, needs no administrator rights) or a portable ZIP,
+  for most PCs and for ARM.
+- **macOS:** the disk image (`.dmg`), Apple Silicon and Intel in one. It is not always
+  notarized by Apple: the Download page says how to open it the first time.
+- **Linux:** a `.deb`, an `.rpm`, an AppImage, a Flatpak bundle, or the `.tar.gz`
+  archive, each for Intel/AMD or ARM (the Flatpak bundle for Intel/AMD only); or Nix.
 
-On Linux it adds Plenty's signed package repository and installs MultiZap,
-so it updates with your system; on a Mac it uses Homebrew. On Windows, run
-the installer from the [Download page](https://dev-encrypted.github.io/multizap/download/#windows).
-If none of that fits, the Download page has
-[every other way to install](https://dev-encrypted.github.io/multizap/download/#if-the-installer-doesnt-work),
-and [Getting started](https://dev-encrypted.github.io/multizap/getting-started/) shows how to
-build from source.
+MultiZap has no apt, dnf or pacman repository, Homebrew tap, AUR package or Flathub
+entry yet. [Getting started](https://dev-encrypted.github.io/multizap/getting-started/)
+shows how to build from source.
 
 ## Link your phone
 

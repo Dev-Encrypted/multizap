@@ -20,8 +20,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Builds with JEKYLL_ENV=production, which turns on analytics
-  # (docs/_includes/jekyll_vitepress/head_end.html), so a local
-  # `jekyll serve` does not report visits.
+  # Built and published by the theme's shared workflow. MultiZap's site loads
+  # no analytics: docs/_includes/jekyll_vitepress/head_end.html only adds the
+  # home page's stylesheet.
   docs:
     uses: crmne/jekyll-vitepress-theme/.github/workflows/publish-docs.yml@v1

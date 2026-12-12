@@ -15,7 +15,6 @@ seo:
     height: 630
 permalink: /
 download:
-  linux_command: curl -fsSL https://dev-encrypted.github.io/multizap/install | sh
   macos: https://github.com/Dev-Encrypted/multizap/releases/download/v{version}/multizap-v{version}-macos-universal.dmg
   windows: https://github.com/Dev-Encrypted/multizap/releases/download/v{version}/multizap-v{version}-x86_64-pc-windows-msvc.msi
   windows_arm: https://github.com/Dev-Encrypted/multizap/releases/download/v{version}/multizap-v{version}-aarch64-pc-windows-msvc.msi

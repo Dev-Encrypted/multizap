@@ -13,36 +13,12 @@ seo:
 
 The current version is **v{{ v }}**.
 
-## Linux
-
-Run this in a terminal:
-
-```sh
-curl -fsSL https://dev-encrypted.github.io/multizap/install | sh
-```
-
-It adds Plenty's signed package repository at `pkgs.plenty.is` to apt, dnf,
-zypper or pacman and installs {{ app }}, so it updates with the rest of your
-system. It works on Debian, Ubuntu, Fedora, openSUSE, Arch and the
-distributions built on them. It asks for your password through `sudo` and
-prints each command as it runs it. To see the commands without running them,
-add `-s -- --dry-run` after `sh`.
-
-{{ app }} needs glibc 2.35 and libpipewire 0.3.53 or newer: Debian 12, Ubuntu
-22.10, Fedora 37 or a newer release of each. Ubuntu 22.04 has a new enough
-glibc, but its PipeWire is too old.
-
-## macOS
-
-Run the same command in Terminal:
-
-```sh
-curl -fsSL https://dev-encrypted.github.io/multizap/install | sh
-```
-
-With [Homebrew](https://brew.sh) it installs {{ app }} through Homebrew.
-Without it, use the [Mac disk image](#mac-disk-image). One app runs on both
-Apple Silicon and Intel.
+Every file is a direct download from the GitHub release, with its SHA-256 in
+[checksums.txt]({{ base }}/checksums.txt). MultiZap has no package repository
+(apt, dnf, pacman), Homebrew tap, AUR package or Flathub entry yet, so each of
+these installs one release by hand. {{ app }} tells you when a new version is
+out (see [Updates]({{ '/settings-and-files/#updates' | relative_url }})). Older
+versions are on the [releases page](https://github.com/Dev-Encrypted/multizap/releases).
 
 ## Windows
 
@@ -54,36 +30,50 @@ PCs with an ARM processor, such as Snapdragon laptops:
 - [Windows installer (ARM PCs)]({{ base }}/{{ name }}-v{{ v }}-aarch64-pc-windows-msvc.msi)
 
 It may finish without a setup wizard or a completion message. Search for
-{{ app }} in the Start menu to open it. SmartScreen may warn about an unknown
-publisher on first run: choose **More info**, then **Run anyway**.
+{{ app }} in the Start menu to open it. Windows builds of {{ app }} are not
+code signed unless the release notes say they are, so SmartScreen may warn
+about an unknown publisher on first run: choose **More info**, then **Run
+anyway**.
 
 {{ app }} draws with OpenGL and needs a graphics driver with OpenGL 2.1 or
 newer. The Microsoft Basic Display Adapter, some virtual machines and some
 remote desktop sessions offer none, and Windows then shows a message instead
 of starting {{ app }}. Install the driver from the maker of your graphics chip.
 
-## If the installer doesn't work
-
-These install one release by hand. Most don't update with your system:
-{{ app }} tells you when a new version is out (see
-[Updates]({{ '/settings-and-files/#updates' | relative_url }})). Every file is listed with its
-SHA-256 in [checksums.txt]({{ base }}/checksums.txt). Older versions are on
-the [releases page](https://github.com/Dev-Encrypted/multizap/releases).
-
-### Mac disk image
-
-[Download for Mac]({{ base }}/{{ name }}-v{{ v }}-macos-universal.dmg), open
-it and drag **{{ app }}** to **Applications**. It is signed and notarized by
-Apple, so it opens without changing any security setting. Homebrew users can
-run `brew install --cask Dev-Encrypted/tap/multizap` themselves.
-
-### Windows ZIP
-
 To run {{ app }} without installing it, extract a ZIP and open
-`{{ name }}.exe`.
+`{{ name }}.exe`:
 
 - [Windows ZIP (most PCs)]({{ base }}/{{ name }}-v{{ v }}-x86_64-pc-windows-msvc.zip)
 - [Windows ZIP (ARM PCs)]({{ base }}/{{ name }}-v{{ v }}-aarch64-pc-windows-msvc.zip)
+
+## macOS
+
+[Download for Mac]({{ base }}/{{ name }}-v{{ v }}-macos-universal.dmg), open
+it and drag **{{ app }}** to **Applications**. One app runs on both Apple
+Silicon and Intel.
+
+Apple notarizes a release only when its
+[release notes](https://github.com/Dev-Encrypted/multizap/releases) say so. A
+notarized release opens without changing any security setting. Any other
+release is not signed with an Apple Developer ID, so macOS blocks it the first
+time you open it, and you allow it once:
+
+1. Open **{{ app }}** from Applications. macOS says it cannot verify the app;
+   close the message.
+2. Open **System Settings**, then **Privacy & Security**, scroll to the
+   **Security** section and click **Open Anyway** next to {{ app }}. Confirm
+   with your password or Touch ID, then choose **Open**.
+
+On macOS 14 Sonoma and earlier you can skip the settings: right-click (or
+Control-click) **{{ app }}** in Applications, choose **Open**, then **Open** in
+the dialog. Either way macOS remembers the choice, and later launches and
+updates open normally.
+
+## Linux
+
+{{ app }} needs glibc 2.35 and libpipewire 0.3.53 or newer: Debian 12, Ubuntu
+22.10, Fedora 37 or a newer release of each. Ubuntu 22.04 has a new enough
+glibc, but its PipeWire is too old.
 
 ### Debian and Ubuntu
 
@@ -104,25 +94,6 @@ sudo dnf install ~/Downloads/{{ name }}-{{ v }}-1.x86_64.rpm      # or .aarch64.
 sudo zypper install ~/Downloads/{{ name }}-{{ v }}-1.x86_64.rpm   # on openSUSE
 ```
 
-### Arch Linux
-
-{{ app }} is also in the [AUR](https://aur.archlinux.org/packages/{{ name }}-bin):
-
-```sh
-yay -S {{ name }}-bin    # the released build, ready made
-yay -S {{ name }}        # the release, built from source
-yay -S {{ name }}-git    # built from the latest commit
-```
-
-### Gentoo
-
-Enable and sync the [GURU overlay](https://wiki.gentoo.org/wiki/Project:GURU/Information_for_End_Users)
-first. Portage cannot find `gui-apps/multizap` until GURU is set up:
-
-```sh
-sudo emerge --ask gui-apps/multizap
-```
-
 ### Flatpak
 
 Download the [{{ app }} Flatpak]({{ base }}/{{ name }}-v{{ v }}-x86_64.flatpak)
@@ -134,7 +105,7 @@ flatpak install --user ~/Downloads/{{ name }}-v{{ v }}-x86_64.flatpak
 
 It runs in Flatpak's sandbox. It reaches the network, sound, the camera and
 microphone, the keyring and notifications, but not your files, which you
-attach through the system's file picker. {{ app }} is not on Flathub yet.
+attach through the system's file picker. {{ app }} is not on Flathub.
 
 ### AppImage
 
@@ -143,7 +114,8 @@ attach through the system's file picker. {{ app }} is not on Flathub yet.
 
 Make it executable and run it. It needs FUSE; without FUSE, start it with
 `--appimage-extract-and-run`. It does not update itself: download the new
-file when {{ app }} says a release is out.
+file when {{ app }} says a release is out. It also suits Arch Linux and the
+distributions built on it, which have no {{ app }} package.
 
 ### Other distributions
 

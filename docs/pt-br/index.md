@@ -1,6 +1,6 @@
 ---
 title: WhatsApp para Linux
-description: O WhatsApp não tem app para Linux. O MultiZap é um cliente nativo de WhatsApp para Linux, macOS e Windows, em Rust, sem navegador por dentro. Abre em menos de um segundo.
+description: O WhatsApp não tem app para Linux. O MultiZap é um cliente nativo de WhatsApp para Linux, macOS e Windows, em Rust, sem navegador por dentro.
 permalink: /pt-br/
 lang: pt-BR
 seo:
@@ -24,9 +24,10 @@ Linux, sobram três caminhos:
 - **Um cliente nativo como o MultiZap.** Ele fala diretamente o protocolo de
   dispositivos conectados do WhatsApp, sem página web e sem navegador.
 
-O MultiZap é um único programa escrito em Rust. No nosso teste no Linux, ele
-abre em menos de um segundo e usa cerca de 200 MB de memória, contra 1,13 GB
-do WhatsApp Web com os processos do Chromium.
+O MultiZap é um único programa escrito em Rust. O próprio MultiZap ainda não foi
+medido. O ZapFast, o projeto do qual ele é um fork, foi medido em testes no
+Linux: abriu em menos de um segundo e usou cerca de 200 MB de memória, contra
+1,13 GB do WhatsApp Web com os processos do Chromium.
 [Veja as medições]({{ '/benchmarks/' | relative_url }}) (em inglês).
 
 <img class="VPImage dark" src="{{ '/screenshot.png' | relative_url }}" alt="O MultiZap mostrando uma conversa com um anexo, mensagens de voz, reações, uma resposta citada e uma prévia de link" width="1800" height="1360">
@@ -37,19 +38,13 @@ do seu sistema.
 
 ## Como instalar
 
-Rode isto num terminal:
-
-```sh
-curl -fsSL https://dev-encrypted.github.io/multizap/install | sh
-```
-
-O comando adiciona o repositório de pacotes assinado da Plenty ao apt, dnf,
-zypper ou pacman e instala o MultiZap, que passa a ser atualizado junto com o
-resto do sistema. Funciona no Debian, Ubuntu, Linux Mint, Pop!_OS, Fedora,
-openSUSE, Arch, Manjaro, CachyOS e Omarchy. Se não funcionar no seu caso, a
-página de download tem
-[todas as outras formas de instalar]({{ '/download/#if-the-installer-doesnt-work' | relative_url }})
-(em inglês): o AUR, Nix e Home Manager, Flatpak, o AppImage e mais.
+Baixe o arquivo do seu sistema na [página de download]({{ '/download/#linux' | relative_url }})
+(em inglês): um `.deb` para Debian, Ubuntu, Linux Mint e Pop!_OS, um `.rpm`
+para Fedora e openSUSE, um pacote Flatpak, um AppImage (que também serve para
+Arch, Manjaro, CachyOS e Omarchy) ou o arquivo `.tar.gz`, para processadores
+Intel/AMD ou ARM (o pacote Flatpak é só para Intel/AMD). Quem usa Nix pode
+instalar pelo flake e pelo Home Manager. O MultiZap ainda não tem repositório
+de pacotes, então a instalação é manual, e a página explica como.
 
 Também há versões para [macOS e Windows]({{ '/download/' | relative_url }}).
 
@@ -80,8 +75,9 @@ do mesmo jeito que o WhatsApp Web.
 
 ### Como usar o WhatsApp no Ubuntu?
 
-Rode `curl -fsSL https://dev-encrypted.github.io/multizap/install | sh` num terminal, abra o
-MultiZap pelos seus apps e escaneie o QR code com o celular em **Dispositivos conectados**.
+Baixe o `.deb` na [página de download]({{ '/download/#debian-and-ubuntu' | relative_url }}),
+instale com `sudo apt install ./multizap_*_amd64.deb`, abra o MultiZap pelos
+seus apps e escaneie o QR code com o celular em **Dispositivos conectados**.
 
 ### O celular precisa ficar ligado?
 

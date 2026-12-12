@@ -327,9 +327,10 @@ Release builds also carry GitHub provenance attestations
 
 The in-app updater handles portable downloads (keep `multizap-portable.txt`
 beside the executable), the Windows installer, and the macOS app in
-Applications. AUR, DEB, RPM, Flatpak, Nix, Cargo, and Homebrew installations
-update through their package manager; an AppImage is replaced by downloading
-the new one.
+Applications. MultiZap has no package repository, so a DEB, RPM or Flatpak
+bundle is replaced by installing the new file, a Nix or Cargo installation is
+updated with its own tool, and an AppImage is replaced by downloading the new
+one.
 
 ## The log
 

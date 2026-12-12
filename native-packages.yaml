@@ -120,9 +120,11 @@ nfpm:
       - libxrandr
   rpm:
     buildhost: github-actions
-# Windows code and installers are signed through Azure Artifact Signing as
-# PlentyLabs when the windows-signing environment provides the account
-# (PACKAGING.md, "Windows signing").
+# Windows code and installers are signed through Azure Artifact Signing when
+# the windows-signing environment provides the account (PACKAGING.md, "Windows
+# signing"). The publisher below is ZapFast's maintainer's, not MultiZap's:
+# replace it with the subject of MultiZap's own certificate profile before
+# defining any AZURE_* variable. Without them releases build unsigned.
 windows:
   signing:
     provider: azure-artifact-signing
@@ -256,13 +258,13 @@ repositories:
     version_file: ".SRCINFO"
     version_pattern: "^\\s*pkgver = (\\S+)"
     publish: push
-# The signed repositories at https://pkgs.plenty.is that Linux machines
-# install and update MultiZap from, shared with Takt and the other apps
-# published there under one name, "plenty": the DEB in apt, the RPM in dnf
-# and the Arch package in pacman. Stable releases only: native-packages
-# never publishes a prerelease here, and packaging.yml publishes only when
-# the repository variable PUBLISH_HOSTED is true. keep: the versions of
-# each package a repository holds, so a bad release can be rolled back.
+# ZapFast's inherited sections: the signed repositories at
+# https://pkgs.plenty.is, which belong to ZapFast's maintainer (the key, the
+# bucket and the domain are theirs, shared with Takt and other apps). MultiZap
+# has no access to them and must not publish there: leave the repository
+# variable PUBLISH_HOSTED unset (PACKAGING.md, "Package repositories"). Replace
+# the url, signing_key and bucket of all three with MultiZap's own before ever
+# turning it on. keep: the versions of each package a repository holds.
 apt:
   url: https://pkgs.plenty.is/apt
   name: plenty

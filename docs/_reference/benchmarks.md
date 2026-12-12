@@ -7,7 +7,7 @@ seo:
   title: "Memory and Startup: ZapFast vs WhatsApp Web"
 ---
 
-> These measurements were taken on ZapFast, the project MultiZap is a fork of. MultiZap has not been measured yet.
+> These measurements were taken on ZapFast, the project MultiZap is forked from. MultiZap has not been measured yet.
 
 ## Results
 
@@ -105,11 +105,7 @@ of private chats.
 
 ## Try it
 
-ZapFast is a native WhatsApp client written in Rust for Linux, macOS, and
-Windows. On Arch Linux:
+MultiZap is a fork of ZapFast, a native WhatsApp client written in Rust for
+Linux, macOS, and Windows. The numbers above are ZapFast's, not MultiZap's.
 
-```sh
-yay -S multizap-bin
-```
-
-[Download ZapFast]({{ '/download/' | relative_url }}).
+[Download MultiZap]({{ '/download/' | relative_url }}).

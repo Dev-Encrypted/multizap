@@ -16,9 +16,10 @@ written in Rust with [egui](https://www.egui.rs) and
 desktop apps. It connects through
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust). MultiZap is a
 single binary with no browser engine and uses a layout similar to WhatsApp Web.
-In ZapFast's Linux tests, the project MultiZap is a fork of, it opened in under
-a second and used about 200 MB of idle RAM, compared with 1.13 GB for WhatsApp
-Web and its Chromium processes. MultiZap itself has not been measured yet.
+MultiZap itself has not been measured yet. ZapFast, the project it is a fork
+of, was measured in Linux tests: it opened in under a second and used about
+200 MB of idle RAM, compared with 1.13 GB for WhatsApp Web and its Chromium
+processes.
 [See the measurements]({{ '/benchmarks/' | relative_url }}).
 
 <img class="VPImage dark" src="{{ '/screenshot.png' | relative_url }}" alt="MultiZap showing a conversation with an attachment, voice messages, reactions, a quoted reply, and a link preview" width="1800" height="1360">

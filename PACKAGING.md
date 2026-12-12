@@ -15,7 +15,7 @@ notarization are ZapFast's, kept as the recipes MultiZap would use: MultiZap has
 no account or credential for any of them yet.
 
 ```sh
-gem install native-packages --version 0.14.1
+gem install native-packages --version 0.16.1
 native-packages validate
 native-packages doctor --target linux-amd64 --target linux-arm64
 native-packages build --release v1.2.3 --target linux-amd64 --target linux-arm64
@@ -55,64 +55,85 @@ Homebrew automation needs `PUBLISH_HOMEBREW=true` and
 The native macOS configuration, Windows and Flatpak build steps remain responsible
 for their native artifacts. Additional nFPM formats require suitable platform
 inputs and dependencies; adding a format does not port the application.
-See the [shared CLI documentation](https://github.com/crmne/native-packages/tree/v0.14.1)
+See the [shared CLI documentation](https://github.com/crmne/native-packages/tree/v0.16.1)
 for commands and supported formats.
 
-To upgrade the tool, change `tool.version` in `native-packages.yaml`, the matching immutable workflow reference, and any release-job gem installation
-pin together. Applications need no packaging Gemfile, lockfile or Ruby wrapper.
+The repository uses native-packages 0.16.1: `tool.version` in
+`native-packages.yaml`, the immutable workflow reference in `packaging.yml` and
+`release.yml`, and the gem installed by the release jobs all name it. To upgrade
+the tool, change them together. Applications need no packaging Gemfile, lockfile or Ruby wrapper.
 
 ## Package repositories
 
-Linux machines can install and update MultiZap with their own package manager
-from the signed repositories at `https://pkgs.plenty.is`, which MultiZap shares
-with Takt and the other apps published there under the name `plenty`: the DEB
-goes to apt at `/apt`, the RPM to dnf (and zypper) at `/rpm`, and the Arch
-package to pacman at `/arch`, all signed with the OpenPGP key
-`B0B95BF2B3E883399AD408210F7B5D50F63E25E8`. The `apt`, `dnf` and `pacman`
-sections of `native-packages.yaml` configure them: native-packages publishes
-straight into the R2 bucket `pkgs` behind the site, one folder per repository,
-under a lock so apps can release at the same time, and keeps the newest 5
-versions of each package. The AppImage is attached to the release only, and
-the AUR recipes are separate and unchanged.
+MultiZap has no package repository. Its releases carry the DEB, RPM, AppImage,
+Flatpak bundle, archives, MSI and DMG as plain files on the GitHub release, and
+the download page links them; nothing here installs or updates through apt, dnf,
+zypper or pacman.
 
-The shared workflow publishes them right after attaching the packages to the
-release, for a stable release only and only while the repository variable
-`PUBLISH_HOSTED` is `true`. It needs these repository secrets, the same ones
-Takt uses; the Takt session that set up the repositories sets them from
-1Password:
+`native-packages.yaml` still has the `apt`, `dnf` and `pacman` sections it
+inherited from ZapFast: the repositories at `https://pkgs.plenty.is`, shared
+with Takt and other apps of ZapFast's maintainer, their OpenPGP key
+`B0B95BF2B3E883399AD408210F7B5D50F63E25E8` and their R2 bucket `pkgs`. They
+belong to that maintainer, not to MultiZap, and MultiZap must never publish to
+them or ask users to trust their key. Nothing publishes there today: the shared
+workflow does it only for a stable release, while the repository variable
+`PUBLISH_HOSTED` is `true` and these secrets exist, and none of that is set:
 
-- `NATIVE_PACKAGES_GPG_KEY`: the repositories' OpenPGP secret key,
-  ASCII-armoured (`NATIVE_PACKAGES_GPG_PASSPHRASE` too if it has a passphrase).
+- `NATIVE_PACKAGES_GPG_KEY` (and `NATIVE_PACKAGES_GPG_PASSPHRASE`): the
+  repositories' OpenPGP secret key, ASCII-armoured.
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`: an R2 API token with Object
-  Read & Write on the `pkgs` bucket alone.
+  Read & Write on the bucket.
 
-The install script, `docs/install` (served at dev-encrypted.github.io/multizap/install), adds the
-same repositories: the same URL, prefixes, repository name and key. Change
-them together.
+Do not set `PUBLISH_HOSTED`. To give MultiZap repositories, create its own
+bucket, domain and signing key, replace the three sections' `url`, `signing_key`
+and `bucket` with them, and only then write an installer that pins that key's
+fingerprint.
 
-## Automatic macOS notarization
+The one-line installer, `docs/install` (served at
+dev-encrypted.github.io/multizap/install), is a stub for that reason. ZapFast's
+installer added the maintainer's repository and key as root and installed a
+`multizap` package that does not exist there; this one prints where to download
+MultiZap and exits 1. No workflow tests it. Do not restore the old behaviour
+until the repositories above are MultiZap's own.
 
-`packaging/macos/entitlements.plist` grants microphone access under the hardened
-runtime, and `Info.plist` supplies the permission prompt. `bundle.sh` embeds the
-entitlement in its initial signature so native-packages preserves it when signing
-with Developer ID. After notarization, `verify.sh` mounts the final DMG and checks
-its ticket, Gatekeeper acceptance, both architectures, and microphone metadata.
+## macOS signing and notarization (optional)
+
+`packaging/macos/entitlements.plist` grants microphone and camera access under
+the hardened runtime, and `Info.plist` supplies the permission prompts.
+`bundle.sh` embeds the entitlements in its initial signature (ad-hoc, which arm64
+requires) so native-packages preserves them when signing with Developer ID.
+`verify.sh` then mounts the final DMG. With `notarized` (its default) it checks
+Apple's ticket, Gatekeeper's acceptance, the signature, both architectures and
+the permission metadata; with `unsigned` it checks only the signature, both
+architectures and the permission metadata, since a build without Apple
+credentials has no ticket and Gatekeeper rejects it.
+
+MultiZap has no Apple Developer account yet, so its DMGs are not notarized: the
+`macos` job of `release.yml` begins with a step that counts the six secrets
+below, and with none set it builds the unsigned DMG, warns in the run's summary
+and verifies it as `unsigned`. The download page tells users to allow it once in
+Privacy & Security. Six set means notarization; any other count fails the job
+before it builds, as native-packages itself would.
 
 The macOS release job builds the app first, then uses
 `native-packages.yaml` and `packaging/macos/dmg.rb` to package it.
 The shared gem signs its owned input copy, notarizes the DMG, staples and validates
-Apple's ticket, and only then records final checksums. Configure these repository
-secrets, which the job exposes as environment variables:
+Apple's ticket, and only then records final checksums. Configure these secrets, which only the
+check step and the packaging step of the `macos` job read (they are not in the
+job's environment, so `cargo build` and its build scripts never see them). To
+keep them out of reach of other workflows, put them in an environment of their
+own with a `v*` tag policy (see [UPDATE_SIGNING.md](packaging/UPDATE_SIGNING.md))
+and name it in the job's `environment:`:
 
 - `APPLE_CERTIFICATE_P12`: base64 PKCS#12 Developer ID Application certificate and private key.
 - `APPLE_CERTIFICATE_PASSWORD`: the export password.
 - `APPLE_SIGNING_IDENTITY`: exact `Developer ID Application: Name (TEAMID)` identity.
 - `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`: Apple email, Team ID and app-specific password.
 
-A complete set enables notarization automatically. An incomplete set fails;
-no values retain local builds without Developer ID signing. Application inputs
-and the user's normal keychains remain unchanged. See the shared
-[Apple setup and phase contract](https://github.com/crmne/native-packages/blob/v0.8.1/docs/apple-notarization.md).
+A complete set enables notarization automatically. An incomplete set fails; no
+values retain builds without Developer ID signing. Application inputs and the
+user's normal keychains remain unchanged. See the shared
+[Apple setup and phase contract](https://github.com/crmne/native-packages/blob/v0.16.1/docs/_guides/apple-notarization.md).
 
 After preparing `dist/macos-input` on a Mac, test packaging without publishing:
 
@@ -174,38 +195,49 @@ registered `whatsapp:` after MultiZap loses its registration then. `wa:`, which
 
 ## Windows signing
 
-Tag releases sign `multizap.exe` and the MSI with Azure Artifact Signing, as
-**PlentyLabs UG (haftungsbeschränkt) & Co. KG**, through native-packages:
-`windows.signing` in `native-packages.yaml` turns it on,
-`native-packages sign-windows` signs `multizap.exe` before the zip and the MSI
-pack it, and `native-packages build` signs the MSI before recording its
-checksum. Each
-signature is SHA-256 Authenticode with Microsoft's RFC 3161 timestamp, checked
-to be `Valid` and PlentyLabs' before anything is attested or uploaded (see
+Signing is optional, and MultiZap does not have it yet: without the variables
+below the Windows build jobs produce an unsigned `multizap.exe`, zip and MSI,
+and SmartScreen warns about an unknown publisher on first run (the download
+page says so). Nothing else about the release changes.
+
+When the variables exist, tag releases sign `multizap.exe` and the MSI with
+Azure Artifact Signing through native-packages: `windows.signing` in
+`native-packages.yaml` turns it on, `native-packages sign-windows` signs
+`multizap.exe` before the zip and the MSI pack it, and `native-packages build`
+signs the MSI before recording its checksum. Each signature is SHA-256
+Authenticode with Microsoft's RFC 3161 timestamp, checked to be `Valid` and the
+configured publisher's before anything is attested or uploaded (see
 native-packages'
-[Windows code signing](https://github.com/crmne/native-packages/blob/v0.14.1/docs/_guides/windows-signing.md)).
-The account, `plentylabs` in West Europe,
-is shared by Carmine's Windows apps and managed in `crmne/terraform`
-(`azure/signing.tf`, its README's "Code signing").
+[Windows code signing](https://github.com/crmne/native-packages/blob/v0.16.1/docs/_guides/windows-signing.md)).
+
+**Before defining any `AZURE_*` variable, replace ZapFast's values**, which are
+not MultiZap's:
+
+- `windows.signing.publisher` in `native-packages.yaml` is still
+  **PlentyLabs UG (haftungsbeschränkt) & Co. KG**, the publisher of ZapFast's
+  maintainer. It must be the exact subject of the certificate profile MultiZap's
+  own Artifact Signing account issues, or the signature check fails.
+- The Entra app's federated credential must trust MultiZap's repository and its
+  `windows-signing` environment, as GitHub's immutable subject
+  `repo:<owner>@<owner id>/multizap@<repository id>:environment:windows-signing`.
+  ZapFast's subject names `crmne`'s repository, not this one, and a trust copied
+  from it would sign for the wrong repository or never match.
+- The Azure account, its endpoint, certificate profile and identity validation
+  are the owner's to create. ZapFast's account (`plentylabs`, West Europe) is
+  shared by its maintainer's apps and is not available to MultiZap.
 
 No secret is involved. The Windows build jobs run in this repository's
-`windows-signing` environment, which deploys only from `v*` tags, and sign in
-through GitHub's OIDC token as the Entra app `GitHub multizap Windows signing`.
-That app trusts only `repo:crmne@106617/multizap@1350713137:environment:windows-signing` (GitHub's immutable subject, with the owner's and repository's ids) and holds
-the "Artifact Signing Certificate Profile Signer" role on the account. The
-environment's variables, none of them secret, are `AZURE_CLIENT_ID`,
-`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT`,
-`AZURE_SIGNING_ACCOUNT` and `AZURE_SIGNING_PROFILE`.
-
-`AZURE_SIGNING_PROFILE` names the Public Trust certificate profile
-`plentylabs`, created once PlentyLabs' identity validation completed
-(2026-10-26), so every tag release signs. Without the environment's signing
-variables releases build unsigned; with only some of them, the Windows build
-fails rather than ship unsigned.
+`windows-signing` environment, which should deploy only from `v*` tags, and sign
+in through GitHub's OIDC token as an Entra app that holds the "Artifact Signing
+Certificate Profile Signer" role on the account. The environment's variables,
+none of them secret, are `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT` and
+`AZURE_SIGNING_PROFILE`. With only some of them, the Windows build fails rather
+than ship unsigned.
 
 A signature doesn't silence SmartScreen at once: reputation builds as people
 download releases signed by the same publisher, so keep signing every release
-with this identity.
+with one identity.
 
 ## Flatpak
 
@@ -246,8 +278,8 @@ sed -e "s/@VERSION@/X.Y.Z/g" -e "s/@DATE@/$(LC_ALL=C date '+%a %b %d %Y')/" \
 spectool -g -R multizap.spec && rpmbuild -bs multizap.spec
 ```
 
-Fedora users install MultiZap from the RPM repository at `https://pkgs.plenty.is`
-(Package repositories above), which the one-line installer adds to dnf.
+The OBS package is not published yet; until it is, Fedora and openSUSE users
+install the RPM from the GitHub release.
 
 ## winget
 
@@ -264,8 +296,8 @@ published release, then validate and submit them from a fork of winget-pkgs:
 
 ```sh
 python3 packaging/winget/manifests.py vX.Y.Z /path/to/winget-pkgs
-winget validate --manifest /path/to/winget-pkgs/manifests/c/crmne/MultiZap/X.Y.Z
-winget install --manifest /path/to/winget-pkgs/manifests/c/crmne/MultiZap/X.Y.Z
+winget validate --manifest /path/to/winget-pkgs/manifests/d/Dev-Encrypted/MultiZap/X.Y.Z
+winget install --manifest /path/to/winget-pkgs/manifests/d/Dev-Encrypted/MultiZap/X.Y.Z
 ```
 
 Commit only that version's directory and open a pull request to
