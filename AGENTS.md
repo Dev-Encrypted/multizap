@@ -140,7 +140,14 @@ protocol. These notes are for coding agents and new contributors.
   through `ui::caption_room`; the rail beside it starts at the top. Events from an account that is not on screen are
   applied with `App::events_hidden` set: they update that account only, never
   the window's composer, dialogs, playback, or read state (a hidden account's
-  remembered chat is not being read, so it sends no receipts). Process-wide
+  remembered chat is not being read, so it sends no receipts). A chat locked
+  or deleted there still takes that account's own viewer, album, info panel
+  and dialogs with it (`leave_chat`), since the pane beside keeps them while
+  it has no room and shows them again once it fits; only the window's player
+  and camera are left alone. The pane beside's composer is loaded even while
+  it is not drawn (`App::composer_loaded`), so its text is parked as a draft
+  rather than carried to the next chat. The viewer itself never draws a
+  locked chat's media while its locked folder is closed. Process-wide
   settings (download folder, proxy) go to every backend. `paths.rs` moves a
   single-account layout into `accounts/1/` at startup, after logging starts:
   it refuses when anything is in the way (a linked `accounts/1/` wins, and

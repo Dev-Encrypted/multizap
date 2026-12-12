@@ -46,6 +46,18 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         });
         return;
     };
+    // A locked chat's media shows only behind the open locked folder,
+    // whatever left the viewer open over it: the chat locked on the phone,
+    // or the folder closed, while its pane was not drawn.
+    if !preview.stands_alone()
+        && app.chat(preview.chat()).is_some_and(|chat| chat.locked)
+        && !app.locked_folder_open()
+    {
+        app.viewer_media.clear();
+        app.viewer_media_chat = None;
+        app.viewer_media_state.clear();
+        return;
+    }
     let album = std::mem::take(&mut app.viewer_media);
     let palette = app.palette;
     // The album the viewer browses, and where this picture sits in it.

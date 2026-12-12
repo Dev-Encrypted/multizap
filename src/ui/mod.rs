@@ -65,6 +65,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // headers beside it; none behind the lock or while linking.
     account_column::begin(app, ctx);
     info::release_thumbnails(app, ctx);
+    // The pane beside drops its panel's pictures too, drawn or not: a panel
+    // closed while it had no room leaves them otherwise until it is shown.
+    app.as_beside(|app| info::release_thumbnails(app, ctx));
     picker::release_gif_animations(app, ctx);
     // The message list sets it again when it is drawn with focus.
     app.messages_focused = false;

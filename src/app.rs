@@ -2958,10 +2958,25 @@ impl App {
         }
     }
 
+    /// Whether the account being applied holds its pane's composer: the one
+    /// on screen, or the one beside, drawn or not. Any other account's text
+    /// was parked among its drafts when it left its pane, so its empty
+    /// composer says nothing about what the person typed.
+    fn composer_loaded(&self) -> bool {
+        !self.events_hidden || crate::ui::in_side_pane()
+    }
+
     /// Takes everything on screen away from a chat the user can no longer
     /// reach, whether it was locked or deleted: its notifications, search
-    /// hits and dialogs, and, when it is open, the conversation with its
-    /// composer, recording and playback. Keeping a draft is up to the caller.
+    /// hits, info panel, viewer and dialogs, and, when it is open, the
+    /// conversation with its composer, recording and playback. Keeping a
+    /// draft is up to the caller.
+    ///
+    /// The account's own panels go even while it is not on screen: a pane
+    /// beside with no room keeps what it had open to show again once it
+    /// fits, and would then show the chat's pictures without the code.
+    /// Only what the window holds (the player, the camera) is left to the
+    /// account on screen.
     fn leave_chat(&mut self, id: &str) {
         if !self.events_hidden && self.open_chat.as_deref() == Some(id) {
             self.invalidate_composer_undo();
@@ -2971,17 +2986,14 @@ impl App {
         // A locked or deleted chat keeps none of its pinned words on screen.
         self.pins.remove(id);
         self.chat_pins.remove(id);
-        if self.events_hidden {
-            if self.open_chat.as_deref() == Some(id) {
-                self.open_chat = None;
-            }
-            return;
-        }
         if self.info.as_ref().is_some_and(|info| info.chat == id) {
             self.close_info();
         }
         if self.image_preview.as_ref().map(PreviewState::chat) == Some(id) {
             self.image_preview = None;
+            self.viewer_media.clear();
+            self.viewer_media_chat = None;
+            self.viewer_media_state.clear();
         }
         if matches!(
             &self.dialog,
@@ -3017,8 +3029,10 @@ impl App {
             self.emoji_jump = None;
             self.dialog = None;
             self.drop_recording_of_this_account(Some(id));
-            self.camera = None;
-            self.player.stop();
+            if !self.events_hidden {
+                self.camera = None;
+                self.player.stop();
+            }
         }
     }
 
@@ -4494,27 +4508,36 @@ impl App {
                     }
                 }
                 self.chats = chats;
+                // A chat locked meanwhile takes its panel and its viewer with
+                // it in an account that is not on screen too: the pane beside
+                // shows them again once it has room.
+                self.drop_locked_panel();
                 if live {
                     self.info_members = None;
-                    self.drop_locked_panel();
                     // A chat the phone unlocked can be listed now.
                     self.request_info_media_if_unloaded();
                 }
-                if !self.events_hidden
-                    && self
-                        .image_preview
-                        .as_ref()
-                        .filter(|preview| !preview.stands_alone())
-                        .map(PreviewState::chat)
-                        .is_some_and(|id| {
-                            self.chat(id)
-                                .is_none_or(|chat| chat.locked && !self.locked_folder_open())
-                        })
+                if self
+                    .image_preview
+                    .as_ref()
+                    .filter(|preview| !preview.stands_alone())
+                    .map(PreviewState::chat)
+                    .is_some_and(|id| {
+                        self.chat(id)
+                            .is_none_or(|chat| chat.locked && !self.locked_folder_open())
+                    })
                 {
                     self.image_preview = None;
+                    self.viewer_media.clear();
+                    self.viewer_media_chat = None;
+                    self.viewer_media_state.clear();
                 }
                 if let Some(open) = self.open_chat.clone() {
-                    if self.chat(&open).is_none_or(|chat| chat.locked) {
+                    if self.chat(&open).is_some_and(|chat| chat.locked) {
+                        // Its draft is kept and its composer, dialogs and
+                        // panels go, as when the chat itself is locked.
+                        self.hide_locked_chat(&open);
+                    } else if self.chat(&open).is_none() {
                         if live {
                             self.invalidate_composer_undo();
                         }
@@ -6416,9 +6439,10 @@ impl App {
     /// Parks the open locked chat's draft before hiding its conversation and controls.
     fn hide_locked_chat(&mut self, id: &str) {
         // A locked chat still exists, so its unsent text waits as a draft.
-        // Text emptied in the composer clears the stored copy too. A hidden
-        // account's composer text is already parked among its drafts.
-        if self.events_hidden {
+        // Text emptied in the composer clears the stored copy too. An
+        // account out of its pane has its composer text parked among its
+        // drafts already; the pane beside keeps its own while it has no room.
+        if !self.composer_loaded() {
             self.leave_chat(id);
             return;
         }
@@ -12281,15 +12305,22 @@ impl App {
         {
             self.video.stop();
         }
-        // The viewer shows the open chat's media, and leaves with it. A
-        // profile picture belongs to no chat and stays until closed (#1299).
-        if self.image_preview.as_ref().is_some_and(|preview| {
-            !preview.stands_alone() && self.open_chat.as_deref() != Some(preview.chat())
-        }) {
-            self.image_preview = None;
-            self.viewer_media.clear();
-            self.viewer_media_chat = None;
-            self.viewer_media_state.clear();
+        // The viewer shows the open chat's media, and leaves with it, in
+        // either pane. A profile picture belongs to no chat and stays until
+        // closed (#1299).
+        for index in [Some(self.active), self.beside_index()]
+            .into_iter()
+            .flatten()
+        {
+            let account = &mut self.accounts[index];
+            if account.image_preview.as_ref().is_some_and(|preview| {
+                !preview.stands_alone() && account.open_chat.as_deref() != Some(preview.chat())
+            }) {
+                account.image_preview = None;
+                account.viewer_media.clear();
+                account.viewer_media_chat = None;
+                account.viewer_media_state.clear();
+            }
         }
         // Larger frames while the viewer or a status card shows the clip,
         // the bubble's size otherwise. Only a clip on the viewer plays while
@@ -17007,6 +17038,82 @@ mod tests {
         assert_eq!(app.accounts[1].composer, "from the pane");
     }
 
+    /// A chat locked on the phone while the pane beside has no room takes its
+    /// viewer, album, panel and dialogs with it there, so none of it shows
+    /// without the code once the pane fits again, and what was typed for it
+    /// waits as its draft instead of moving to the next chat opened.
+    #[test]
+    fn a_chat_locked_while_the_pane_beside_has_no_room_leaves_nothing_there() {
+        let directory = tempfile::tempdir().unwrap();
+        let dirs = AppDirs::under(directory.path());
+        let mut app = App::headless(dirs.clone(), Settings::default()).0;
+        let (second, events) = Account::detached(
+            &dirs,
+            second_id(),
+            crate::settings::AccountSettings::default(),
+        )
+        .unwrap();
+        app.accounts.push(second);
+        app.accounts[1].link = LinkStatus::Connected;
+        app.accounts[0].link = LinkStatus::Connected;
+        app.active = 0;
+        let ctx = egui::Context::default();
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        app.beside_shown = false;
+        let grace = "15550000003@s.whatsapp.net";
+        let mut chat = Chat::new(grace.into(), "Grace".into());
+        let beside = &mut app.accounts[1];
+        beside.chats = vec![chat.clone()];
+        beside.open_chat = Some(grace.into());
+        beside.composer = "for Grace".into();
+        beside.image_preview = Some(PreviewState::new(None, grace.into(), "m1".into()));
+        beside.viewer_media_chat = Some(grace.into());
+        beside.info = Some(InfoPanel {
+            chat: grace.into(),
+            view: InfoView::Overview,
+        });
+        beside.dialog = Some(Dialog::ConfirmClearChat(grace.into()));
+        chat.locked = true;
+        events.send(Event::ChatUpdated(Box::new(chat))).unwrap();
+        app.handle_events();
+        let beside = &app.accounts[1];
+        assert!(beside.image_preview.is_none(), "the viewer closed");
+        assert!(beside.viewer_media_chat.is_none(), "so did its album");
+        assert!(beside.info.is_none(), "and the panel");
+        assert!(beside.dialog.is_none(), "and the dialog");
+        assert!(beside.open_chat.is_none());
+        assert!(
+            beside.composer.is_empty(),
+            "the next chat does not inherit it"
+        );
+        assert_eq!(
+            beside.drafts.get(grace).map(String::as_str),
+            Some("for Grace"),
+            "it waits as the locked chat's draft"
+        );
+    }
+
+    /// A viewer left open over a locked chat draws nothing while the locked
+    /// folder is closed, whatever kept it open, and closes instead.
+    #[test]
+    fn the_viewer_never_draws_a_locked_chat_without_its_folder() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let grace = "15550000003@s.whatsapp.net";
+        let mut chat = Chat::new(grace.into(), "Grace".into());
+        chat.locked = true;
+        app.chats.push(chat);
+        app.open_chat = Some(grace.into());
+        app.image_preview = Some(PreviewState::new(None, grace.into(), "m1".into()));
+        app.viewer_media_chat = Some(grace.into());
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            crate::ui::image_preview::show(&mut app, ui.ctx());
+        });
+        output.textures_delta.clear();
+        assert!(app.image_preview.is_none());
+        assert!(app.viewer_media_chat.is_none());
+    }
+
     /// An account list saved before the pane existed still loads, with no
     /// pane, and a pane naming an account that is gone or on screen is dropped.
     #[test]
@@ -21720,8 +21827,10 @@ mod tests {
         }
     }
 
+    /// A hidden account's viewer is reconciled too: the pane beside keeps it
+    /// while it has no room, and would show it again once it fits.
     #[test]
-    fn chat_snapshots_reconcile_image_preview_access_only_for_the_visible_account() {
+    fn chat_snapshots_reconcile_image_preview_access_in_every_account() {
         let ctx = egui::Context::default();
         for present in [false, true] {
             for locked in [false, true] {
@@ -21746,7 +21855,7 @@ mod tests {
                         app.events_hidden = hidden;
                         app.apply_backend_event(Event::Chats(chats), true);
                         let accessible = present && (!locked || authorized);
-                        assert_eq!(app.image_preview.is_some(), hidden || accessible);
+                        assert_eq!(app.image_preview.is_some(), accessible);
                         if !hidden {
                             for step in [-1, 1] {
                                 app.image_preview = Some(preview.clone());
