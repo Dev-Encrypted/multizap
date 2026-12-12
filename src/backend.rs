@@ -1373,6 +1373,61 @@ pub enum Command {
         prepared: Box<crate::updates::Prepared>,
         arguments: Vec<String>,
     },
+    /// Reads the archive for an AI assistant (`multizap mcp`) and hands the
+    /// answer to `reply`, waking the window. Only the archive: nothing goes
+    /// to WhatsApp, not even a receipt.
+    McpQuery {
+        query: McpQuery,
+        reply: std::sync::mpsc::Sender<McpAnswer>,
+    },
+    /// Files one tool call in the account's access log.
+    McpLogAccess(crate::archive::mcp_access::Access),
+    /// Hands the newest entries of the access log to the sender, after
+    /// emptying the log first when `clear` is set.
+    McpReadLog {
+        clear: bool,
+        reply: std::sync::mpsc::Sender<Vec<crate::archive::mcp_access::Access>>,
+    },
+}
+
+/// What an AI assistant asked the archive for. The app has already checked
+/// that the person shares the chats named here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpQuery {
+    /// Up to `limit` messages of `chat` before `before`, or its newest.
+    Page {
+        chat: ChatId,
+        before: Option<PageKey>,
+        limit: usize,
+    },
+    /// Up to `limit` hits for `needle` in `chats`, inside the Unix-second
+    /// range `from` (inclusive) to `until` (exclusive).
+    Search {
+        chats: Vec<ChatId>,
+        needle: String,
+        from: Option<i64>,
+        until: Option<i64>,
+        limit: usize,
+    },
+}
+
+/// The archive's answer to an [`McpQuery`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum McpAnswer {
+    /// A page, oldest first; `complete` when nothing older is archived.
+    Page {
+        messages: Vec<Message>,
+        complete: bool,
+    },
+    /// Hits, newest first; `truncated` when there were more than asked for.
+    Hits {
+        messages: Vec<Message>,
+        truncated: bool,
+    },
+    /// MultiZap is still confirming which chats are locked.
+    NotReady,
+    /// The archive could not be read.
+    Failed,
 }
 
 #[derive(Debug)]

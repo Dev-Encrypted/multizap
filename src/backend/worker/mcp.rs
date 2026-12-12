@@ -1,0 +1,248 @@
+//! The archive reads behind `multizap mcp` (docs/specs/mcp.md).
+//!
+//! The app decides which chats an assistant may see and asks only for
+//! those; this side reads the archive and nothing else. It never calls the
+//! client: no receipt, no presence, no group metadata, no history request
+//! and no download, so reading through an assistant leaves no trace on
+//! WhatsApp. While the chat locks are still being confirmed it answers
+//! `NotReady`, as the interface's own pages wait.
+
+use super::*;
+use std::sync::mpsc::Sender;
+
+use crate::archive::mcp_access::Access;
+use crate::backend::{McpAnswer, McpQuery};
+
+/// How many entries of the access log the settings page shows.
+pub(crate) const LOG_SHOWN: usize = 200;
+
+impl Worker {
+    pub(super) fn mcp_query(&self, query: McpQuery, reply: &Sender<McpAnswer>) {
+        // The app may have stopped waiting; then nobody takes the answer.
+        if reply.send(self.mcp_answer(query)).is_ok() {
+            self.waker.wake();
+        }
+    }
+
+    fn mcp_answer(&self, query: McpQuery) -> McpAnswer {
+        if !self.privacy_ready {
+            return McpAnswer::NotReady;
+        }
+        match query {
+            McpQuery::Page {
+                chat,
+                before,
+                limit,
+            } => match self.archive.messages(
+                &chat,
+                before.as_ref().map(|(time, id)| (*time, id.as_str())),
+                limit + 1,
+            ) {
+                Ok(mut messages) => {
+                    let complete = messages.len() <= limit;
+                    if !complete {
+                        messages.remove(0);
+                    }
+                    for message in &mut messages {
+                        self.polish(message);
+                    }
+                    McpAnswer::Page { messages, complete }
+                }
+                Err(error) => {
+                    log::warn!("could not read a page for an assistant: {error}");
+                    McpAnswer::Failed
+                }
+            },
+            McpQuery::Search {
+                chats,
+                needle,
+                from,
+                until,
+                limit,
+            } => match self
+                .archive
+                .search_shared_messages(&chats, &needle, from, until, limit + 1)
+            {
+                Ok(mut messages) => {
+                    let truncated = messages.len() > limit;
+                    messages.truncate(limit);
+                    for message in &mut messages {
+                        self.polish(message);
+                    }
+                    McpAnswer::Hits {
+                        messages,
+                        truncated,
+                    }
+                }
+                Err(error) => {
+                    log::warn!("could not search for an assistant: {error}");
+                    McpAnswer::Failed
+                }
+            },
+        }
+    }
+
+    pub(super) fn mcp_log_access(&self, access: &Access) {
+        if let Err(error) = self.archive.log_access(access) {
+            log::warn!("could not file an assistant's access: {error}");
+        }
+    }
+
+    pub(super) fn mcp_read_log(&self, clear: bool, reply: &Sender<Vec<Access>>) {
+        if clear && let Err(error) = self.archive.clear_access_log() {
+            log::warn!("could not clear the assistants' access log: {error}");
+        }
+        let log = self.archive.access_log(LOG_SHOWN).unwrap_or_else(|error| {
+            log::warn!("could not read the assistants' access log: {error}");
+            Vec::new()
+        });
+        if reply.send(log).is_ok() {
+            self.waker.wake();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::archive::tests::message;
+
+    const CHAT: &str = "5511900000001@s.whatsapp.net";
+
+    fn filed(worker: &Worker, count: i64) {
+        worker.archive.ensure_chat(CHAT, "Fixture").unwrap();
+        for n in 0..count {
+            let mut row = message(CHAT, &format!("m{n}"), 1_000 + n, n % 2 == 0);
+            row.content = crate::model::Content::text(format!("hello {n}"));
+            worker.archive.insert_message(&row, None).unwrap();
+        }
+    }
+
+    fn ask(worker: &Worker, query: McpQuery) -> McpAnswer {
+        let (reply, answer) = std::sync::mpsc::channel();
+        worker.mcp_query(query, &reply);
+        answer.try_recv().expect("an answer")
+    }
+
+    fn ids(messages: &[Message]) -> Vec<&str> {
+        messages.iter().map(|message| message.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_page_reads_the_archive_only_and_pages_back() {
+        let (worker, events, mut inbox, _wa) = receipt_tests::worker();
+        filed(&worker, 5);
+        let McpAnswer::Page { messages, complete } = ask(
+            &worker,
+            McpQuery::Page {
+                chat: CHAT.into(),
+                before: None,
+                limit: 3,
+            },
+        ) else {
+            panic!("a page");
+        };
+        assert!(!complete);
+        assert_eq!(
+            ids(&messages),
+            ["m2", "m3", "m4"],
+            "the newest, oldest first"
+        );
+        let McpAnswer::Page { messages, complete } = ask(
+            &worker,
+            McpQuery::Page {
+                chat: CHAT.into(),
+                before: Some((messages[0].timestamp, messages[0].id.clone())),
+                limit: 3,
+            },
+        ) else {
+            panic!("a page");
+        };
+        assert!(complete);
+        assert_eq!(ids(&messages), ["m0", "m1"]);
+        // Reading queued nothing more and told the window nothing: no
+        // history request for the phone, as the interface's own page of a
+        // short chat would, and no event that could mark the chat read.
+        assert!(
+            inbox.try_recv().is_err(),
+            "an assistant's read asks for nothing more"
+        );
+        assert!(events.try_recv().is_err(), "nor tells the window anything");
+    }
+
+    #[test]
+    fn a_search_counts_only_the_chats_it_was_given() {
+        let (worker, _events, _inbox, _wa) = receipt_tests::worker();
+        filed(&worker, 4);
+        let McpAnswer::Hits {
+            messages,
+            truncated,
+        } = ask(
+            &worker,
+            McpQuery::Search {
+                chats: vec![CHAT.into()],
+                needle: "HELLO".into(),
+                from: None,
+                until: None,
+                limit: 3,
+            },
+        )
+        else {
+            panic!("hits");
+        };
+        assert!(truncated);
+        assert_eq!(ids(&messages), ["m3", "m2", "m1"]);
+        assert_eq!(
+            ask(
+                &worker,
+                McpQuery::Search {
+                    chats: vec!["5511900000009@s.whatsapp.net".into()],
+                    needle: "hello".into(),
+                    from: None,
+                    until: None,
+                    limit: 3,
+                },
+            ),
+            McpAnswer::Hits {
+                messages: Vec::new(),
+                truncated: false
+            }
+        );
+    }
+
+    #[test]
+    fn nothing_is_read_while_the_locks_are_unconfirmed() {
+        let (mut worker, _events, _inbox, _wa) = receipt_tests::worker();
+        filed(&worker, 2);
+        worker.privacy_ready = false;
+        assert_eq!(
+            ask(
+                &worker,
+                McpQuery::Page {
+                    chat: CHAT.into(),
+                    before: None,
+                    limit: 10,
+                },
+            ),
+            McpAnswer::NotReady
+        );
+    }
+
+    #[test]
+    fn the_access_log_files_lists_and_clears() {
+        let (worker, _events, _inbox, _wa) = receipt_tests::worker();
+        worker.mcp_log_access(&Access {
+            at: 2_000_000_000,
+            client: "Test".into(),
+            tool: "read_messages".into(),
+            chat: Some(CHAT.into()),
+            outcome: "ok".into(),
+            items: 5,
+        });
+        let (reply, log) = std::sync::mpsc::channel();
+        worker.mcp_read_log(false, &reply);
+        assert_eq!(log.try_recv().unwrap().len(), 1);
+        worker.mcp_read_log(true, &reply);
+        assert!(log.try_recv().unwrap().is_empty());
+    }
+}

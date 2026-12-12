@@ -60,6 +60,7 @@ mod interactive;
 mod link_preview;
 mod link_preview_setting;
 mod link_watch;
+mod mcp;
 mod new_community;
 mod new_group;
 mod poll_history;
@@ -9589,6 +9590,9 @@ impl Worker {
                     waker.wake();
                 });
             }
+            Command::McpQuery { query, reply } => self.mcp_query(query, &reply),
+            Command::McpLogAccess(access) => self.mcp_log_access(&access),
+            Command::McpReadLog { clear, reply } => self.mcp_read_log(clear, &reply),
             Command::InstallUpdate {
                 prepared,
                 arguments,
