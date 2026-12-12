@@ -51,6 +51,47 @@ updater's publisher-signature check or prove the source is safe. Consumers can
 run `gh attestation verify FILE -R Dev-Encrypted/multizap`. See
 [GitHub's attestation documentation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
 
+## Apple signing is one-way
+
+This rule starts with the first macOS release signed with a Developer ID, and
+it cannot be undone for the installs that release reaches.
+
+Before it installs an update, fastframe-update's macOS code (`validate` in
+`crates/fastframe-update/src/macos.rs`, at the revision `Cargo.lock` pins) reads
+the installed app's `TeamIdentifier` from `codesign --display --verbose=4`. An
+app signed ad hoc has none (`TeamIdentifier=not set`), and then the updater
+checks nothing about the team. When the installed app does have a team, the
+update must carry exactly the same one, or it is refused with "The update was
+signed by a different publisher", and it must also pass Gatekeeper
+(`spctl --assess`). An ad-hoc update has no team, so it counts as a different
+publisher.
+
+So once a MultiZap release has been published with Developer ID:
+
+- Never publish another release, stable or prerelease, with only the ad-hoc
+  signature. Every install of a signed release would refuse it, and the app has
+  no way to recover on its own: those users would have to download the DMG by
+  hand.
+- Never change the Apple team (a new Developer account, a transferred app, a
+  renamed organisation that gets a new Team ID) without the same plan: the old
+  team's installs refuse the new team's update. A change of team is a manual
+  reinstall for everyone.
+- Keep the six `APPLE_*` secrets, and the certificate behind them, working for
+  every later release. A Developer ID certificate that expires or is revoked
+  must be renewed under the same team before the next tag.
+- The reverse is allowed: an install that is ad hoc accepts a signed update,
+  whatever the team, which is how the first signed release reaches the
+  installs made before it.
+
+To enforce this, the `macos` job of `release.yml` reads the repository variable
+`MACOS_SIGNED_RELEASES`. The owner sets it to `true` (Settings, Secrets and
+variables, Actions, Variables) when the first signed release is published. From
+then on a tag with none of the `APPLE_*` secrets fails the job's first step,
+before anything builds, instead of shipping an ad-hoc DMG. Setting only some of
+them already fails, as before. The variable is a guard, not the rule: it only
+works if the owner turns it on, and unsetting it to get an unsigned release out
+defeats it.
+
 ## Key custody and rotation
 
 Keep a protected backup of the private key outside the checkout, and back it up

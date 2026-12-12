@@ -201,6 +201,13 @@ jobs:
       # in the env of this step and of the packaging step below, never in the
       # job's env, which every build script of `cargo build` would inherit.
       # Names only are printed, never a value.
+      #
+      # Once a release has gone out signed, none set is no longer allowed: the
+      # updater refuses an update whose Apple team differs from the installed
+      # app's, and an ad-hoc one has no team (packaging/UPDATE_SIGNING.md,
+      # "Apple signing is one-way"). The owner turns that on by setting the
+      # repository variable MACOS_SIGNED_RELEASES to true when publishing the
+      # first signed release.
       - name: Check Apple credentials
         id: apple
         shell: bash
@@ -211,6 +218,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          MACOS_SIGNED_RELEASES: ${{ vars.MACOS_SIGNED_RELEASES }}
         run: |
           count=0
           missing=""
@@ -225,6 +233,10 @@ jobs:
           if [ "$count" -eq 6 ]; then
             echo "notarize=true" >> "$GITHUB_OUTPUT"
           elif [ "$count" -eq 0 ]; then
+            if [ "${MACOS_SIGNED_RELEASES:-}" = "true" ]; then
+              echo "::error title=Apple credentials missing::An earlier release was signed with Developer ID (MACOS_SIGNED_RELEASES is true), but no APPLE_* secrets are set. An ad-hoc DMG would be refused by the updater of every signed install. Restore the six secrets, or read packaging/UPDATE_SIGNING.md before changing the variable."
+              exit 1
+            fi
             echo "notarize=false" >> "$GITHUB_OUTPUT"
             echo "::warning title=macOS app not notarized::No APPLE_* secrets are set, so the DMG has only an ad-hoc signature and Gatekeeper will ask users to allow it on first run."
             echo "The macOS DMG was built without notarization (no APPLE_* secrets). Users must allow it on first run: System Settings, Privacy & Security, Open Anyway." >> "$GITHUB_STEP_SUMMARY"

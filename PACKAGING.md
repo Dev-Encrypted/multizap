@@ -136,6 +136,12 @@ and name it in the job's `environment:`:
 - `APPLE_SIGNING_IDENTITY`: exact `Developer ID Application: Name (TEAMID)` identity.
 - `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`: Apple email, Team ID and app-specific password.
 
+native-packages runs `packaging/macos/dmg.rb` as a child process with the
+packaging step's whole environment, and reads the credentials itself in its own
+process; the recipe needs none of them, so it removes every `APPLE_*` variable
+before it runs a command. Keep that when editing it, and do not add a recipe
+step that needs one.
+
 A complete set enables notarization automatically. An incomplete set fails; no
 values retain builds without Developer ID signing. Application inputs and the
 user's normal keychains remain unchanged. See the shared
@@ -150,6 +156,15 @@ native-packages build \
 
 Secret configuration applies to future builds. Existing published DMGs retain
 their original signatures; this setup does not replace release assets.
+
+Signing is one-way. The updater refuses an update signed by a different Apple
+team than the installed app's, and an ad-hoc update counts as different, so
+once a release has been published with Developer ID, never publish another one
+with only the ad-hoc signature, and keep the same team. When the first signed
+release goes out, set the repository variable `MACOS_SIGNED_RELEASES` to `true`:
+the `macos` job then fails a tag that has none of the Apple secrets instead of
+building an unsigned DMG. The reasoning and the updater's check are in
+[UPDATE_SIGNING.md](packaging/UPDATE_SIGNING.md#apple-signing-is-one-way).
 
 Linux releases build in a Debian 12 container. The binaries need glibc 2.35 or
 newer (the newest symbol they use), and the packages install on Debian 12,
