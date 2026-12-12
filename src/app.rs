@@ -1662,9 +1662,11 @@ impl App {
     }
 
     /// Ends the camera and the recording once the chat they were started for
-    /// leaves the screen, in whichever pane it stood. Nobody sees a
-    /// viewfinder without a window, and a photo or a voice message goes only
-    /// to the chat it was taken in, never to whatever chat is open later.
+    /// leaves the screen, in whichever pane it stood, or the window goes
+    /// away. Nobody sees a viewfinder or the recording bars without a
+    /// window, so neither the camera nor the microphone keeps capturing
+    /// behind the tray, and a photo or a voice message goes only to the chat
+    /// it was taken in, never to whatever chat is open later.
     fn settle_capture(&mut self) {
         if self.window_hidden
             || !self
@@ -1674,10 +1676,11 @@ impl App {
         {
             self.camera = None;
         }
-        if !self
-            .recording_chat
-            .as_ref()
-            .is_some_and(|(account, chat)| self.chat_on_screen(account, chat))
+        if self.window_hidden
+            || !self
+                .recording_chat
+                .as_ref()
+                .is_some_and(|(account, chat)| self.chat_on_screen(account, chat))
         {
             self.recording = None;
         }
@@ -17114,6 +17117,24 @@ mod tests {
         app.finish_removed(1);
         app.settle_capture();
         assert!(app.recording.is_none(), "its account is gone");
+    }
+
+    /// Closing the window to the tray ends a recording, as it ends the
+    /// camera: the microphone does not keep listening with no window.
+    #[test]
+    fn a_recording_ends_when_the_window_goes_away() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let ada = "15550000001@s.whatsapp.net";
+        app.chats.push(Chat::new(ada.into(), "Ada".into()));
+        app.open_chat = Some(ada.into());
+        app.record_here(Recorder::rehearsal());
+        app.background_frame(&ctx);
+        assert!(app.recording.is_some(), "its chat is on screen");
+        app.window_gone();
+        app.background_frame(&ctx);
+        assert!(app.recording.is_none());
+        assert!(app.recording_chat.is_none());
     }
 
     /// A voice message the worker refused waits in its own account: the pane
