@@ -16,13 +16,14 @@ On Linux:
 | Account list | `~/.config/multizap/accounts.json` | Which numbers are linked here and which one is showing |
 | Session keys | `~/.local/state/multizap/accounts/<id>/session.db` | Deleting it unlinks that number |
 | Message archive | `~/.local/state/multizap/accounts/<id>/archive.db` | Encrypted; the only copy of history WhatsApp will not send again |
-| Per-number settings | `~/.local/state/multizap/accounts/<id>/settings.json` | Notifications, receipts, typing, automatic downloads, background history, the last open chat, the chat-list chip or label, and the wallpaper |
+| Per-number settings | `~/.local/state/multizap/accounts/<id>/settings.json` | Notifications, receipts, typing, automatic downloads, background history, the last open chat, the chat-list chip or label, the wallpaper, and what AI assistants may see |
 | Stickers and packs | `~/.local/state/multizap/accounts/<id>/stickers/` | Plain WebP files; each pack is a folder |
 | Wallpaper image | `~/.local/state/multizap/accounts/<id>/wallpaper.jpg` | Copy of the chosen picture (or `.png`, `.webp`, `.gif`) |
 | Attachments, avatars | `~/.cache/multizap/accounts/<id>/` | Safe to delete; available files download again when viewed |
 | Last run's log | `~/.local/state/multizap/multizap.log` | `--verbose` for more |
 | The run before's log | `~/.local/state/multizap/multizap.previous.log` | Kept for one more start |
 | Crash log | `~/.local/state/multizap/panic.log` | Safe to delete |
+| Assistant channel | `$XDG_RUNTIME_DIR/multizap/mcp.sock` and `mcp.key` | Only while [AI assistants](#ai-assistants) are on; removed when MultiZap quits |
 
 Back up the archive if you need its history. WhatsApp sends only recent
 history to a new device, although MultiZap can request some older messages from
@@ -228,6 +229,8 @@ name or description, in the interface language or in English.
 - **Blocked contacts**: view your WhatsApp account’s blocked contacts and unblock
   them, including people without a local chat. Changes require a connection.
 - **App lock**: hide MultiZap behind a password. See [App lock](#app-lock).
+- **AI assistants (MCP)**: let an AI client on this computer read the chats you
+  choose and write drafts. See [AI assistants](#ai-assistants).
 
 **System**
 
@@ -311,6 +314,46 @@ nothing beyond the archive, and someone who can edit your files can remove it
 from `settings.json`, which keeps only a salted PBKDF2 verifier of the
 password. It is independent of the locked-chats code: unlocking one never
 opens the other.
+
+## AI assistants
+
+**Settings > AI assistants (MCP)** sets up the read-and-draft server that
+`multizap mcp` offers AI clients; [AI assistants]({{ '/ai-assistants/' | relative_url }}) explains
+what it does and how to connect a client. Nothing is shared until you make a
+token and turn an account on.
+
+- **Token**: one for the whole app. `settings.json` keeps only its SHA-256
+  hash (`mcp_token_hash`) and when it was made (`mcp_token_created`); the token
+  itself is shown once. **Make another** replaces it and **Revoke** removes it,
+  and either disconnects every client. `mcp_ref_key`, made with the first
+  token, is the random key behind the opaque references assistants see
+  instead of chat ids; revoking keeps it, so references stay the same.
+- **Allow AI assistants**, per account (`mcp` in that account's
+  `settings.json`): off by default. With it on, the chats shared are either
+  **All** (`all_chats`) or **Chosen**, the ones ticked in the list (`chats`),
+  which starts empty. Locked chats are never shared.
+- **Read messages**, **Search messages**, **Write drafts** (`read`, `search`,
+  `draft`): on by default once the account is allowed.
+- **Connected**: which clients are connected and since when, and when a
+  connection was last refused.
+- **Access log**: the account's latest 200 requests, with the time, client,
+  tool, chat and result, never what was read or searched for. It lives in the
+  account's encrypted `archive.db` and is kept for 30 days, at most 5,000
+  entries; **Clear log** empties it.
+
+While any token exists, MultiZap listens for `multizap mcp` only on this
+computer: a socket, `mcp.sock`, that only your user can open (mode `0600` in a
+`0700` folder) in its runtime folder on Linux and macOS, and a port on
+`127.0.0.1` on Windows. Each run writes a new secret, plus the port on
+Windows, to `mcp.key` in that folder, and proves it knows the secret before
+`multizap mcp` presents the token. The runtime folder is
+`$XDG_RUNTIME_DIR/multizap` on Linux (`$XDG_RUNTIME_DIR/app/io.github.dev_encrypted.MultiZap`
+in the Flatpak), `$TMPDIR/io.github.dev-encrypted.multizap` on macOS and
+`%LOCALAPPDATA%\dev-encrypted\multizap\data.run` on Windows. Both files go
+when the token is revoked or MultiZap quits.
+
+The log records only that the channel opened or closed and which client
+connected or was refused, never a token, a chat or anything read.
 
 ## Updates
 
