@@ -261,19 +261,31 @@ impl AppDirs {
 
     pub fn ensure(&self) -> std::io::Result<()> {
         for dir in [&self.config, &self.state, &self.cache] {
-            let mut builder = std::fs::DirBuilder::new();
-            builder.recursive(true);
-            // Create new directories privately, even with a permissive umask.
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
-            builder.create(dir)?;
-            restrict_directory(dir)?;
+            create_private(dir)?;
         }
         Ok(())
     }
+
+    /// The file a running copy holds locked while it uses the linked
+    /// accounts, in the state directory beside them. It guards the sessions
+    /// even when the instance channel in `runtime` cannot be served.
+    pub fn session_lock_file(&self) -> PathBuf {
+        self.state.join("session.lock")
+    }
+}
+
+/// Creates `dir` and its parents privately, even with a permissive umask,
+/// and narrows an existing one to the user.
+pub fn create_private(dir: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)?;
+    restrict_directory(dir)
 }
 
 /// Per-account session, archive, stickers, and caches.
@@ -287,15 +299,7 @@ pub struct AccountDirs {
 impl AccountDirs {
     pub fn ensure(&self) -> std::io::Result<()> {
         for dir in [&self.state, &self.cache] {
-            let mut builder = std::fs::DirBuilder::new();
-            builder.recursive(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
-            builder.create(dir)?;
-            restrict_directory(dir)?;
+            create_private(dir)?;
         }
         Ok(())
     }
@@ -367,9 +371,20 @@ fn restrict_directory(_path: &Path) -> std::io::Result<()> {
 }
 
 /// Private directory for the instance lock and control channel. Uses
+/// `$XDG_RUNTIME_DIR` where there is one. On macOS it is the user's private
+/// temporary directory (`$TMPDIR`), as fastframe-instance's own default: a
+/// socket path has room for 104 bytes there, which a directory in
+/// Application Support under a long user name uses up. Elsewhere the
+/// directory sits beside the state directory rather than inside it.
+#[cfg(target_os = "macos")]
+fn runtime_dir(_project: &ProjectDirs, _state: &Path) -> PathBuf {
+    std::env::temp_dir().join("io.github.dev-encrypted.multizap")
+}
+
+/// Private directory for the instance lock and control channel. Uses
 /// `$XDG_RUNTIME_DIR` where there is one. Elsewhere the directory sits
-/// beside the state directory rather than inside it, where every release
-/// has looked for a running copy.
+/// beside the state directory rather than inside it.
+#[cfg(not(target_os = "macos"))]
 fn runtime_dir(project: &ProjectDirs, state: &Path) -> PathBuf {
     // Flatpak gives each sandbox a private runtime directory and shares only
     // this one between instances of the app.
@@ -410,6 +425,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    /// A Unix socket's address has room for 104 bytes on macOS, which a
+    /// directory in Application Support under a long user name uses up.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_instance_socket_fits_in_a_socket_address() {
+        let dirs = AppDirs::discover();
+        assert!(dirs.runtime.join("instance.sock").as_os_str().len() < 104);
     }
 
     #[cfg(unix)]

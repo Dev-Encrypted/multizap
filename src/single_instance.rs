@@ -8,7 +8,8 @@
 //! one. The slot is in MultiZap's own runtime directory, so it never meets a
 //! ZapFast's. MultiZap neither listens on nor asks a fixed port, which a
 //! ZapFast running beside it could hold: it never had copies from before the
-//! lock to answer there.
+//! lock to answer there. A second lock in the state directory guards the
+//! linked accounts themselves, for the case the channel cannot be served.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -59,6 +60,8 @@ pub struct Guard {
     commands: Queue,
     /// Held until the process exits.
     _claim: fastframe_instance::Guard,
+    /// The linked accounts' lock, held until the process exits.
+    _session: Option<std::fs::File>,
 }
 
 impl Guard {
@@ -78,7 +81,14 @@ fn slot(dir: &Path) -> fastframe_instance::Slot {
 /// Whatever the running copy makes of `verb`, a launch that finds one never
 /// runs beside it on the same archive and linked device: a copy too old to
 /// know the verb is asked to show its window instead.
-pub fn acquire(dir: &Path, waker: &crate::backend::Waker, verb: &str) -> Outcome {
+///
+/// fastframe-instance runs unguarded when it cannot serve its channel (a
+/// socket path too long, a directory it cannot write), and lets its lock go
+/// so later launches do not wait for an answer that never comes. A second
+/// lock beside the linked accounts (`AppDirs::session_lock_file`) keeps such
+/// a launch from opening the same sessions: it stops as unanswered.
+pub fn acquire(dirs: &crate::paths::AppDirs, waker: &crate::backend::Waker, verb: &str) -> Outcome {
+    let dir = dirs.runtime.as_path();
     let commands = Queue::default();
     let claim = match claim(dir, verb, &commands, waker) {
         fastframe_instance::Claim::First(claim) => claim,
@@ -91,10 +101,41 @@ pub fn acquire(dir: &Path, waker: &crate::backend::Waker, verb: &str) -> Outcome
             return fall_back(verb, || matches!(send(dir, "show"), Sent::Taken));
         }
     };
+    let session = match lock_session(dirs) {
+        Ok(Some(session)) => Some(session),
+        Ok(None) => {
+            log::warn!("another MultiZap holds the linked accounts but did not answer");
+            return Outcome::Unanswered;
+        }
+        Err(error) => {
+            log::warn!("cannot take the linked accounts' lock: {error}");
+            None
+        }
+    };
     Outcome::Only(Guard {
         commands,
         _claim: claim,
+        _session: session,
     })
+}
+
+/// Takes the linked accounts' lock, or returns `None` while another process
+/// holds it. The operating system lets it go when the process ends.
+fn lock_session(dirs: &crate::paths::AppDirs) -> std::io::Result<Option<std::fs::File>> {
+    crate::paths::create_private(&dirs.state)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(dirs.session_lock_file())?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(error)) => Err(error),
+    }
 }
 
 /// What a launch reports when the copy holding the slot did not take `verb`.
@@ -242,7 +283,8 @@ mod tests {
     #[test]
     fn a_copy_that_declines_the_verb_is_brought_forward() {
         let home = tempfile::tempdir().unwrap();
-        let dir = home.path().join("runtime");
+        let dirs = crate::paths::AppDirs::under(home.path());
+        let dir = dirs.runtime.clone();
         let seen = Seen::default();
         let record = Arc::clone(&seen);
         let fastframe_instance::Claim::First(older) = slot(&dir).claim("show", move |request| {
@@ -251,7 +293,7 @@ mod tests {
         }) else {
             panic!("the older copy takes the slot");
         };
-        let outcome = acquire(&dir, &crate::backend::Waker::default(), INVITE);
+        let outcome = acquire(&dirs, &crate::backend::Waker::default(), INVITE);
         assert!(matches!(outcome, Outcome::Outdated));
         assert_eq!(
             *seen.lock().unwrap(),
@@ -267,7 +309,8 @@ mod tests {
     fn a_copy_that_ignores_the_verb_is_brought_forward() {
         use std::io::BufRead;
         let home = tempfile::tempdir().unwrap();
-        let dir = home.path().join("runtime");
+        let dirs = crate::paths::AppDirs::under(home.path());
+        let dir = dirs.runtime.clone();
         std::fs::create_dir_all(&dir).unwrap();
         let lock = std::fs::File::create(dir.join("instance.lock")).unwrap();
         lock.try_lock().expect("the older copy's lock");
@@ -288,7 +331,7 @@ mod tests {
                 record.lock().unwrap().push(line);
             }
         });
-        let outcome = acquire(&dir, &crate::backend::Waker::default(), INVITE);
+        let outcome = acquire(&dirs, &crate::backend::Waker::default(), INVITE);
         assert!(matches!(outcome, Outcome::Outdated));
         let seen = seen.lock().unwrap();
         assert_eq!(seen.last().map(String::as_str), Some("fastsapp:show"));
@@ -435,6 +478,35 @@ mod tests {
         });
         assert!(matches!(send(home.path(), "quit"), Sent::Older));
         older.join().unwrap();
+    }
+
+    /// A copy whose channel cannot be reached (fastframe-instance runs
+    /// unguarded and lets its lock go when it cannot listen) still holds the
+    /// linked accounts: a second launch stops instead of opening the same
+    /// sessions, and starts once that copy has ended.
+    #[test]
+    fn a_copy_without_a_channel_still_keeps_a_second_one_off_its_sessions() {
+        let home = tempfile::tempdir().unwrap();
+        let dirs = crate::paths::AppDirs::under(home.path());
+        let waker = crate::backend::Waker::default();
+        let Outcome::Only(first) = acquire(&dirs, &waker, "show") else {
+            panic!("the first launch takes the slot");
+        };
+        // A slot the second launch takes for itself, as it does when the
+        // first could not listen and let its lock go.
+        let unreachable = crate::paths::AppDirs {
+            runtime: home.path().join("elsewhere"),
+            ..dirs.clone()
+        };
+        assert!(matches!(
+            acquire(&unreachable, &waker, "show"),
+            Outcome::Unanswered
+        ));
+        drop(first);
+        assert!(matches!(
+            acquire(&unreachable, &waker, "show"),
+            Outcome::Only(_)
+        ));
     }
 
     /// No copy in the slot means none runs: MultiZap asks no fixed port,

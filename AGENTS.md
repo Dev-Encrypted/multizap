@@ -725,7 +725,13 @@ protocol. These notes are for coding agents and new contributors.
   private socket (a token-checked loopback port on Windows); the handler
   queues `ControlCommand`s and declines unknown verbs. MultiZap neither
   listens on nor asks ZapFast's fixed port 47119: a ZapFast running beside it
-  holds that port, and either app would answer the other's launches.
+  holds that port, and either app would answer the other's launches. On
+  macOS the runtime directory is in `$TMPDIR` (`paths::runtime_dir`), as
+  fastframe-instance's own default, since a socket path has 104 bytes there.
+  fastframe-instance runs unguarded and lets its lock go when it cannot serve
+  the channel, so `acquire` also holds `AppDirs::session_lock_file` in the
+  state directory beside the linked accounts: a launch that finds it held
+  stops as unanswered and never opens the same sessions.
   `src/notify.rs` sends desktop notifications
   for `Event::Incoming` (live messages from others, not history) when the
   reader is away from that chat; a click carries the chat and the message

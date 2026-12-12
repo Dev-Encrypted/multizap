@@ -292,7 +292,7 @@ fn run() -> eframe::Result<()> {
             (None, None) if cli.start_hidden => "ping".to_owned(),
             (None, None) => "show".to_owned(),
         };
-        match single_instance::acquire(&discovered.runtime, &waker, &verb) {
+        match single_instance::acquire(&discovered, &waker, &verb) {
             single_instance::Outcome::Only(guard) => Some(guard),
             single_instance::Outcome::Surfaced
                 if cli.start_hidden && target.is_none() && invite.is_none() =>
