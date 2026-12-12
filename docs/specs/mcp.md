@@ -149,16 +149,24 @@ cliente MCP ──stdio──> multizap mcp ──canal privado──> app (thre
    com seus esquemas e traduz cada chamada em um pedido no canal privado. Lê o
    token da variável de ambiente `MULTIZAP_MCP_TOKEN` (nunca de argumento, que
    aparece na lista de processos). Escreve só MCP no stdout; avisos vão ao
-   stderr, sem conteúdo nem token. Conecta ao app no `initialize` e reconecta a
-   cada chamada se o app não estava aberto; sem app, a ferramenta responde o
-   erro `not_running` em vez de o servidor cair.
-2. **Canal do app** (`src/mcp/channel.rs`). Uma thread do processo, criada e
-   encerrada pelo `App` conforme as configurações. Aceita até 4 conexões,
-   exige o `hello` com o token em 2 s, limita cada pedido a 64 KiB, encaminha
+   stderr, sem conteúdo nem token. Conecta ao app na primeira chamada de
+   ferramenta, e de novo na seguinte se a conexão caiu; sem app, a ferramenta
+   responde o erro `not_running` em vez de o servidor cair. Só uma build com a
+   feature `demo` aceita `--runtime <pasta>`, para achar o app da demo, que
+   roda em pastas temporárias; fora dela a pasta é sempre a do perfil.
+2. **Canal do app** (`src/mcp/channel.rs`). Threads do processo (`mcp-accept`,
+   que aceita, e um leitor e um escritor por conexão), abertas pelo `App`
+   enquanto existe um token e fechadas quando ele é revogado ou o app termina.
+   Aceita até 4 conexões (a quinta é fechada sem resposta, e o relay responde
+   `refused`), exige o `hello` com o token em 2 s, limita cada pedido a 64 KiB,
+   encaminha
    os pedidos à thread da interface por uma fila (como `control_commands`) e
    acorda a janela, ou o laço sem janela, pelo `Waker`. Mantém o estado da
    conexão (clientes conectados, desde quando, última recusa) num
-   `Arc<Mutex<..>>` que a página de Configurações lê.
+   `Arc<Mutex<..>>` que a página de Configurações lê. O prazo de 2 s vale só
+   para a abertura e é posto e tirado no próprio leitor da conexão: no Windows
+   um socket clonado guarda o prazo do original, e deixá-lo ali derrubava a
+   conexão em toda resposta que demorasse mais que isso.
 3. **`App`** (`src/app/mcp.rs`, submódulo como `src/app/calls.rs`). Drena a
    fila em `background_frame`, ao lado de `handle_control_commands`, e é o
    único ponto de decisão: confere trava do app, conta, capacidade e escopo do
@@ -174,7 +182,9 @@ cliente MCP ──stdio──> multizap mcp ──canal privado──> app (thre
 5. **Registro de acessos** (`src/archive/mcp_access.rs`). Tabela no arquivo
    cifrado de cada conta. O `App` grava por `Command::McpLogAccess`.
 6. **Configurações** (`src/mcp/policy.rs` para os tipos e regras,
-   `src/ui/mcp.rs` para a subpágina).
+   `src/ui/assistants.rs` para a subpágina, `Page::Assistants`, cujas ações são
+   `Action::Mcp(McpAction)`; o `App` lê o registro por
+   `Command::McpReadLog { clear, reply }`).
 
 ### 3.3 Protocolo privado entre relay e app
 
@@ -182,25 +192,28 @@ JSON delimitado por linha, versão 1. É interno: relay e app vêm do mesmo
 binário, e a versão só existe para dar uma mensagem clara quando o app aberto é
 de uma versão anterior à do binário que o cliente lançou.
 
-Abertura. O app fala primeiro, com o segredo da execução lido de `mcp.key`
-(3.1); o relay fecha a conexão sem mandar nada se o segredo não confere:
+Os tipos ficam em `src/mcp/protocol.rs`, todos com `deny_unknown_fields`.
+
+Abertura. O app fala primeiro (`ServerHello`), com o segredo da execução lido
+de `mcp.key` (3.1); o relay fecha a conexão sem mandar nada se o segredo não
+confere:
 
 ```json
-{"type":"server","protocol":1,"proof":"<segredo desta execução>"}
+{"protocol":1,"proof":"<segredo desta execução>"}
 ```
 
-Depois o relay se apresenta, em até 2 s:
+Depois o relay se apresenta (`ClientHello`), em até 2 s:
 
 ```json
-{"type":"hello","protocol":1,"token":"mzp_...","client":{"name":"Claude Desktop","version":"1.2.3"}}
+{"protocol":1,"token":"mzp_...","client":{"name":"Claude Desktop","version":"1.2.3"}}
 ```
 
 O nome do cliente vem do `clientInfo` do `initialize` do MCP, cortado em 64
-caracteres e sem caracteres de controle. Respostas do app:
+caracteres e sem caracteres de controle. Respostas do app (`Admission`):
 
 ```json
-{"type":"welcome","protocol":1,"app_version":"0.22.0"}
-{"type":"refused","reason":"token"}
+{"welcome":{"protocol":1,"app_version":"0.23.0"}}
+{"refused":{"reason":"token"}}
 ```
 
 `reason` é `token` (token ausente, errado ou revogado), `disabled` (nenhuma
@@ -208,12 +221,13 @@ conta com MCP ligado) ou `protocol` (versão diferente). Depois de `refused` o
 app fecha a conexão. Uma recusa por token vira a "última conexão recusada" na
 página de Configurações.
 
-Pedidos e respostas:
+Pedidos (`Request`, com a chamada em `Call`; `list_accounts`, sem
+argumentos, vai como `"call":"list_accounts"`) e respostas (`Reply`):
 
 ```json
-{"id":7,"call":"read_messages","args":{"chat":"c_k3j5...","limit":50}}
-{"id":7,"ok":{"messages":[...],"next_before":"..."}}
-{"id":7,"error":{"code":"not_found","message":"No chat with that id is shared with assistants."}}
+{"id":7,"call":{"read_messages":{"chat":"c_k3j5...","limit":50}}}
+{"id":7,"outcome":{"ok":{"messages":[...],"next_before":"..."}}}
+{"id":7,"outcome":{"error":{"code":"not_found","message":"No chat with that id is shared with assistants."}}}
 ```
 
 `id` é escolhido pelo relay; o app pode responder fora de ordem e aceita até 8
@@ -324,8 +338,9 @@ Entrada:
 | `offset` | inteiro | `0` | |
 | `limit` | inteiro | `50` | 1 a 200 |
 
-Saída: chats em escopo, na mesma ordem da lista de chats do app, com
-`next_offset` quando há mais:
+Saída: chats em escopo, na ordem da lista de chats do app (fixados primeiro,
+o fixado por último antes; depois a atividade mais recente), com `next_offset`
+quando há mais:
 
 ```json
 {
@@ -341,7 +356,7 @@ Saída: chats em escopo, na mesma ordem da lista de chats do app, com
       "pinned": true,
       "muted": false,
       "has_draft": false,
-      "last_message": {"from_me": false, "sender": "Ana", "summary": "Chego às 8", "at": "2026-12-12T14:02:11-03:00"}
+      "last_message": {"from_me": false, "sender": "Ana", "summary": "Chego às 8"}
     }
   ],
   "next_offset": 50
@@ -349,7 +364,8 @@ Saída: chats em escopo, na mesma ordem da lista de chats do app, com
 ```
 
 `kind` é `direct`, `group` ou `channel`. `last_message` só vem com a capacidade
-de leitura ligada.
+de leitura ligada; seu instante é o `last_activity` do chat, então não se
+repete nele.
 
 ### 4.3 `get_chat`
 
@@ -490,7 +506,7 @@ por chat:
 Saída:
 
 ```json
-{"written": true, "replaced": false, "shown_in_composer": true}
+{"replaced": false, "shown_in_composer": true}
 ```
 
 ### 4.7 Erros
@@ -511,6 +527,7 @@ Saída:
 | `draft_exists` | ver 4.6 |
 | `invalid_params` | argumento fora dos limites ou cursor inválido |
 | `timeout` | o app não respondeu em 30 s |
+| `internal` | o app não conseguiu ler o arquivo da conta |
 
 ## 5. Configurações
 
@@ -522,7 +539,7 @@ Em `Settings` (global, `settings.json`):
 |---|---|---|
 | `mcp_token_hash` | `Option<String>` | SHA-256 do token, em hex. `None`: sem token, canal fechado |
 | `mcp_token_created` | `Option<i64>` | quando o token foi gerado, para a página mostrar |
-| `mcp_ref_key` | `Option<String>` | chave aleatória das referências opacas de chat (3.4), criada na primeira vez que uma conta liga o MCP |
+| `mcp_ref_key` | `Option<String>` | chave aleatória das referências opacas de chat (3.4), criada com o primeiro token (ou no primeiro uso, se faltar) |
 
 Em `AccountSettings` (`accounts/<id>/settings.json`), com `#[serde(default)]`
 para arquivos antigos:
@@ -636,7 +653,7 @@ não deixa ninguém ver a página.
    desserializa tipos `serde` estritos (`deny_unknown_fields`) do protocolo
    privado, com tamanho limitado.
 9. **Cadeia de suprimentos**: `rmcp = { version = "=3.13.0",
-   default-features = false, features = ["server", "macros", "transport-io"] }`,
+   default-features = false, features = ["server", "transport-io"] }`,
    do crates.io (repositório oficial `modelcontextprotocol/rust-sdk`, licença
    Apache-2.0, MSRV 1.88, abaixo do Rust 1.98 do projeto). Conferido em
    2026-12-12 como a versão estável mais recente. `check-dependency-sources.py`
@@ -712,14 +729,18 @@ Unidade e integração, em `cargo test`:
     (`src/demo.rs`).
 
 Ponta a ponta, fora do `cargo test`: o app em modo demo numa área de trabalho
-oculta (nunca na tela da dona), com o MCP ligado nas contas de exemplo por uma
-opção só de demo (`--demo-mcp-token`, que liga todas as capacidades em todos os
-chats e escreve o diretório de runtime no stderr), e um cliente MCP real (o
-MCP Inspector em modo CLI, ou um script que fala o protocolo) lançando
-`multizap mcp` (com `--runtime <dir>`, outra opção só de demo, porque a demo
-roda em pastas temporárias). O roteiro chama as seis ferramentas, confere que
-nenhum recibo saiu e que o rascunho aparece no compositor. O script e as saídas
-ficam fora do repositório.
+oculta (nunca na tela da dona), aberto em `--demo-page assistants`, que liga o
+MCP na conta de exemplo com dois chats escolhidos e o token fixo
+`DEMO_MCP_TOKEN`, e um cliente MCP real (o SDK oficial em TypeScript, que
+também valida as respostas contra os `outputSchema`) lançando `multizap mcp
+--runtime <pasta run da demo>`. O roteiro chama as seis ferramentas, confere
+que um chat fora do escopo dá `not_found`, que o rascunho é escrito e que um
+segundo não o substitui sem `replace`. O script e as saídas ficam fora do
+repositório.
+
+Os esquemas das ferramentas passam por `relay::plain`, que tira os `format`
+numéricos que o schemars põe (`uint32` e outros, que não são do JSON Schema e
+o validador do SDK apontava); o tipo e o mínimo ficam.
 
 ## 10. Plano de implementação
 
