@@ -29,9 +29,6 @@ nfpm:
   homepage: https://dev-encrypted.github.io/multizap
   description: Fast native WhatsApp client
   license: MIT
-  provides: [fastsapp]
-  conflicts: [fastsapp]
-  replaces: [fastsapp]
   contents:
   - src: "@PAYLOAD@/multizap-v@VERSION@-@TARGET@/multizap"
     dst: "/usr/bin/multizap"
