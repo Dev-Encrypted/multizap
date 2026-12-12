@@ -1370,11 +1370,18 @@ impl App {
             question: None,
             options: Vec::new(),
             place: None,
-            quoted: message.quoted.as_ref().map(|quoted| QuotedOut {
-                id: quoted.id.clone(),
-                sender: self.display_name_or(&quoted.sender, quoted.sender_name.as_deref()),
-                summary: self.resolve_mention_tokens(&quoted.summary),
-            }),
+            // A quote from another chat (a private reply to a group's
+            // message) comes along only if that chat is shared too: else
+            // nothing of it, not even whose it was.
+            quoted: message
+                .quoted
+                .as_ref()
+                .filter(|quoted| self.mcp_quote_shared(message, quoted))
+                .map(|quoted| QuotedOut {
+                    id: quoted.id.clone(),
+                    sender: self.display_name_or(&quoted.sender, quoted.sender_name.as_deref()),
+                    summary: self.resolve_mention_tokens(&quoted.summary),
+                }),
             reactions: reactions(message),
             edited: message.edited,
             forwarded: message.forwarded,
@@ -1471,6 +1478,19 @@ impl App {
             }
         }
         out
+    }
+
+    /// Whether `quoted`, quoted in `message`, may reach an assistant along
+    /// with it, as the active account: a quote of the same chat always, one
+    /// from another chat only while that chat is shared and not locked.
+    fn mcp_quote_shared(&self, message: &Message, quoted: &crate::model::Quoted) -> bool {
+        match quoted.chat.as_deref() {
+            None => true,
+            Some(source) if source == message.chat => true,
+            Some(source) => self
+                .chat(source)
+                .is_some_and(|chat| self.account().settings.mcp.covers(chat)),
+        }
     }
 
     /// Answers an archive query from the sample in memory, for an offline
@@ -2314,6 +2334,48 @@ mod tests {
             code(run(&mut app, Call::ListChats(ListChatsArgs::default()))),
             ErrorCode::AccountNotFound
         );
+    }
+
+    /// A private reply to a group's message carries that group's quote:
+    /// it reaches an assistant only while the group is shared and unlocked,
+    /// and otherwise nothing of it does, not its id nor whose it was.
+    #[test]
+    fn a_quote_from_a_chat_not_shared_stays_out() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let quoting = |source: &str| {
+            let mut reply = message(ANA, "r1", 700, false, "about that");
+            reply.quoted = Some(crate::model::Quoted {
+                chat: Some(source.into()),
+                id: "q1".into(),
+                sender: ANA.into(),
+                sender_name: None,
+                summary: "the plan for Sunday".into(),
+                labelled: None,
+                mentions: Vec::new(),
+            });
+            reply
+        };
+        assert!(app.mcp_message(&quoting(GROUP)).quoted.is_some(), "shared");
+        assert!(app.mcp_message(&quoting(SECRET)).quoted.is_none(), "locked");
+        assert!(
+            app.mcp_message(&quoting("120363000000009999@g.us"))
+                .quoted
+                .is_none(),
+            "not filed"
+        );
+        let ana = ANA.to_owned();
+        let access = &mut app.account_mut().settings.mcp;
+        access.all_chats = false;
+        access.chats = vec![ana];
+        let out = app.mcp_message(&quoting(GROUP));
+        assert!(out.quoted.is_none(), "not chosen");
+        let text = serde_json::to_string(&out).unwrap();
+        assert!(!text.contains("Sunday") && !text.contains("q1"), "{text}");
+        // A quote of the same chat is that chat's own.
+        let mut own = quoting(ANA);
+        own.quoted.as_mut().unwrap().chat = None;
+        assert!(app.mcp_message(&own).quoted.is_some());
     }
 
     #[test]
