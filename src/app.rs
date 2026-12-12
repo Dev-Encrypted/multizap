@@ -1102,6 +1102,7 @@ fn is_pane_action(action: &Action) -> bool {
             | Action::AddAccount
             | Action::CancelAddAccount
             | Action::OpenUnreadIn { .. }
+            | Action::OpenNotified { .. }
     )
 }
 
@@ -2601,16 +2602,11 @@ impl App {
             // Queued, not switched now: another click handled in this pass
             // would switch again before this one's message opens, and open
             // both in the last account.
-            self.actions.push(Action::SwitchAccount(target.account));
-            match target.message {
-                Some(message) => self.actions.push(Action::OpenMessage {
-                    chat: target.chat,
-                    message,
-                }),
-                // A call's notification brings the window up, where the call
-                // is waiting.
-                None => self.actions.push(Action::ReturnToCall),
-            }
+            self.actions.push(Action::OpenNotified {
+                account: target.account,
+                chat: target.chat,
+                message: target.message,
+            });
             self.actions.push(Action::ShowWindow);
         }
     }
@@ -8191,6 +8187,19 @@ impl App {
                         },
                     ));
                 }
+                Action::OpenNotified {
+                    account,
+                    chat,
+                    message,
+                } => {
+                    self.app_lock.defer(crate::app_lock::Deferred::Message(
+                        crate::notify::NotificationTarget {
+                            account,
+                            chat,
+                            message,
+                        },
+                    ));
+                }
                 Action::StartChat { id, .. } => {
                     // The name is the number, which the chat carries, so
                     // nothing extra has to be kept for the replay.
@@ -10440,6 +10449,24 @@ impl App {
                     self.search_hits.clear();
                 }
             }
+            Action::OpenNotified {
+                account,
+                chat,
+                message,
+            } => {
+                // As for an unread row: an account removed since the click
+                // opens nothing, and marks nothing read, in the one on screen.
+                self.switch_account(&account);
+                if self.account().id != account {
+                    return;
+                }
+                match message {
+                    Some(message) => self.apply(Action::OpenMessage { chat, message }, ctx),
+                    // A call's notification brings the window up, where the
+                    // call is waiting.
+                    None => self.apply(Action::ReturnToCall, ctx),
+                }
+            }
             Action::OpenUnreadIn { account, chat } => {
                 // A chat id means something only in its own account: an
                 // account removed meanwhile opens nothing, rather than a chat
@@ -12028,22 +12055,19 @@ impl App {
     /// too, so each request lands in its account after the ones before it.
     fn replay_deferred(&mut self, request: crate::app_lock::Deferred, here: &AccountId) {
         use crate::app_lock::Deferred;
-        let account = match &request {
-            Deferred::Message(target) => target.account.clone(),
-            Deferred::Chat(_) | Deferred::Invite(_) => here.clone(),
-        };
-        self.actions.push(Action::SwitchAccount(account));
+        if let Deferred::Message(target) = request {
+            // Its account and what it opens there go as one action: an
+            // account removed while locked opens nothing elsewhere.
+            self.actions.push(Action::OpenNotified {
+                account: target.account,
+                chat: target.chat,
+                message: target.message,
+            });
+            return;
+        }
+        self.actions.push(Action::SwitchAccount(here.clone()));
         match request {
-            Deferred::Message(target) => {
-                // A call's notification has no message: switching to its
-                // account is all it asked for.
-                if let Some(message) = target.message {
-                    self.actions.push(Action::OpenMessage {
-                        chat: target.chat,
-                        message,
-                    });
-                }
-            }
+            Deferred::Message(_) => {}
             Deferred::Chat(request) => {
                 self.actions.push(Action::ShowWindow);
                 self.actions.push(Action::StartChat {
@@ -17819,6 +17843,44 @@ mod tests {
             app.accounts[1].open_chat.as_deref(),
             Some(grace),
             "the first click opened its chat in its own account"
+        );
+    }
+
+    /// A click on a notification whose account is gone by the time it is
+    /// handled opens nothing: not a chat of the same id in the account on
+    /// screen, which would also be marked read there.
+    #[test]
+    fn a_click_for_an_account_gone_opens_nothing_in_another() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut second) = two_accounts(directory.path());
+        let (backend, mut first) = Backend::recording();
+        app.backend = backend;
+        app.link = LinkStatus::Connected;
+        let ctx = egui::Context::default();
+        let chat = "15550000001@s.whatsapp.net";
+        for account in &mut app.accounts {
+            let mut unread = Chat::new(chat.into(), "Ada".into());
+            unread.unread = 1;
+            account.chats = vec![unread];
+        }
+        app.notification_opens.lock().unwrap().push(
+            crate::notify::NotificationTarget {
+                account: second_id(),
+                chat: chat.into(),
+                message: Some("m1".into()),
+            }
+            .into(),
+        );
+        app.handle_notification_opens();
+        app.finish_removed(1);
+        while second.try_recv().is_ok() {}
+        app.apply_actions(&ctx);
+        assert_eq!(app.account().id, AccountId::first());
+        assert_eq!(app.open_chat, None, "nothing opens in the account left");
+        assert!(
+            !std::iter::from_fn(|| first.try_recv().ok())
+                .any(|command| matches!(command, Command::MarkRead { .. })),
+            "nothing is marked read there"
         );
     }
 

@@ -739,7 +739,10 @@ protocol. These notes are for coding agents and new contributors.
   `src/notify.rs` sends desktop notifications
   for `Event::Incoming` (live messages from others, not history) when the
   reader is away from that chat; a click carries the chat and the message
-  id, so the reader lands on the announced message. macOS has no title bar:
+  id, so the reader lands on the announced message. It is applied as one
+  `Action::OpenNotified` with its account, a pane action like
+  `OpenUnreadIn`: an account gone meanwhile opens and marks read nothing in
+  the one on screen. macOS has no title bar:
   the content runs to the top. `src/macos.rs` keeps native application menus alive across window
   recreation; `fastframe_titlebar::align_traffic_lights` centres the traffic
   lights on the chat header. Linking retains

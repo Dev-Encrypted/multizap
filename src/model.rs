@@ -3613,6 +3613,15 @@ pub enum Action {
         account: AccountId,
         chat: ChatId,
     },
+    /// Opens what a clicked notification announced, in its own account: the
+    /// message, or the call (`message` is `None`). One action, so an account
+    /// gone meanwhile opens nothing, rather than a chat of the same id in
+    /// the account on screen.
+    OpenNotified {
+        account: AccountId,
+        chat: ChatId,
+        message: Option<String>,
+    },
     /// Mutes (`true`) or unmutes every followed channel.
     MuteAllChannels(bool),
     /// Joins the group of the invite being previewed.
