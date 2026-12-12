@@ -10,7 +10,7 @@ MultiZap today is the source repository, `Dev-Encrypted/multizap`, whose source
 archives extract into `multizap-VERSION`, and the GitHub release workflow, which
 needs the `MULTIZAP_UPDATE_SIGNING_KEY` secret (see
 [UPDATE_SIGNING.md](packaging/UPDATE_SIGNING.md)). The AUR, Homebrew, winget,
-COPR, Flathub and apt/dnf channels below, the Windows code signing and the Apple
+OBS, Flathub and apt/dnf channels below, the Windows code signing and the Apple
 notarization are ZapFast's, kept as the recipes MultiZap would use: MultiZap has
 no account or credential for any of them yet.
 
@@ -231,26 +231,22 @@ submitting. The manifests use the current Freedesktop 26.08 runtime; the CI buil
 container is 25.08 and installs the runtime and SDK named by the manifest. The GitHub release job includes the bundle
 in `checksums.txt`. No existing release files are replaced by this change.
 
-## Fedora COPR and openSUSE OBS
+## openSUSE OBS
 
 `packaging/rpm/multizap.spec` builds MultiZap from its release source for the
-[dev-encrypted/multizap](https://copr.fedorainfracloud.org/coprs/dev-encrypted/multizap/) COPR
-and the `home:dev-encrypted` OBS project. Fill in `@VERSION@` and `@DATE@` (in RPM
-changelog form, such as `Tue Nov 03 2026`), then build a source RPM and submit
-it. Cargo fetches the locked dependencies during the build, so the COPR project
-has network access turned on for builds. Fedora 44 and newer ship a new enough
-Rust. Submissions are a manual maintainer step that needs a COPR API token:
-`~/.config/copr`, also in 1Password as "Fedora COPR API". It lasts 180 days
-from the COPR API page; the current one expires on 2026-12-03. `copr-cli` is
-not packaged for Arch, so run it from a Fedora container with the config
-mounted read-only.
+`home:dev-encrypted` OBS project. Fill in `@VERSION@` and `@DATE@` (in RPM changelog
+form, such as `Tue Nov 03 2026`), then build a source RPM and submit it. Cargo
+fetches the locked dependencies during the build, so the OBS package needs
+network access during builds.
 
 ```sh
 sed -e "s/@VERSION@/X.Y.Z/g" -e "s/@DATE@/$(LC_ALL=C date '+%a %b %d %Y')/" \
   packaging/rpm/multizap.spec > multizap.spec
 spectool -g -R multizap.spec && rpmbuild -bs multizap.spec
-copr-cli build dev-encrypted/multizap ~/rpmbuild/SRPMS/multizap-X.Y.Z-1.*.src.rpm
 ```
+
+Fedora users install MultiZap from the RPM repository at `https://pkgs.plenty.is`
+(Package repositories above), which the one-line installer adds to dnf.
 
 ## winget
 

@@ -1,6 +1,6 @@
-# MultiZap built from its release source, for Fedora COPR (dev-encrypted/multizap) and
-# openSUSE OBS. Cargo fetches the locked dependencies while building, so the
-# COPR project and the OBS package need network access during builds.
+# MultiZap built from its release source, for openSUSE OBS. Cargo fetches the
+# locked dependencies while building, so the OBS package needs network access
+# during builds.
 
 Name:           multizap
 Version:        @VERSION@
