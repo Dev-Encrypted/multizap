@@ -79,16 +79,21 @@ ask users to trust their key, and the sections are optional for the tool (they
 only feed `publish --to apt|dnf|pacman` and the shared workflow's hosted step).
 Without them that step has nothing to do even if the repository variable
 `PUBLISH_HOSTED` were set, and it stops with an error instead of publishing.
-`packaging.yml` and `release.yml` still pass the shared workflow's four optional
-secrets for hosted repositories (`NATIVE_PACKAGES_GPG_KEY`,
-`NATIVE_PACKAGES_GPG_PASSPHRASE`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`)
-because it declares them; none is set for MultiZap.
+The shared workflow declares four optional secrets for those repositories
+(`NATIVE_PACKAGES_GPG_KEY`, `NATIVE_PACKAGES_GPG_PASSPHRASE`,
+`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). At the pinned revision they feed
+only its hosted-repository step, and native-packages itself reads the key and the
+bucket's credentials only when publishing to `apt`, `dnf`, `pacman` or a Flatpak
+repository: it does not use the key to sign the DEB and RPM files it builds, and
+the AWS pair is only the bucket's. So `packaging.yml` and `release.yml` do not
+forward them, and no workflow here can hand them to third-party code.
 
 Do not set `PUBLISH_HOSTED`. To give MultiZap repositories, create its own
 bucket, domain and signing key, add `apt`, `dnf` and `pacman` sections with
 their `url`, `signing_key` and `bucket` (see the shared CLI's guide on hosted
-repositories), and only then write an installer that pins that key's
-fingerprint.
+repositories), declare the four secrets again in `packaging.yml`'s
+`workflow_call` and pass them from `release.yml`, and only then write an
+installer that pins that key's fingerprint.
 
 The one-line installer, `docs/install` (served at
 dev-encrypted.github.io/multizap/install), is a stub for that reason. ZapFast's
