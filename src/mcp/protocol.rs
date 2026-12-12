@@ -1,10 +1,12 @@
 //! What `multizap mcp` and the running app say to each other, and the tools'
 //! arguments and results.
 //!
-//! The channel carries one JSON value per line. The app speaks first, with
-//! the secret of this run ([`ServerHello`]), so the relay never hands the
+//! The channel carries one JSON value per line. The relay speaks first, with
+//! a fresh random challenge ([`Challenge`]); the app answers it with an HMAC
+//! under this run's secret ([`ServerHello`]), so the relay never hands the
 //! person's token to a program that took over a port an earlier run left
-//! behind. The relay then presents the token ([`ClientHello`]) and, once
+//! behind, and an answer heard on one connection is worth nothing on the
+//! next. The relay then presents the token ([`ClientHello`]) and, once
 //! admitted, sends [`Request`]s, which the app answers with [`Reply`]s,
 //! possibly out of order. Both ends come from the same build; the protocol
 //! number only lets an app older than the binary a client launched say so.
@@ -24,8 +26,15 @@ use serde::{Deserialize, Serialize};
 /// [`ClientHello`] both carry.
 pub const PROTOCOL: u32 = 1;
 
-/// The longest line the app reads from the relay: a request, or the hello.
-pub const REQUEST_LIMIT: usize = 64 * 1024;
+/// The longest request line the app reads from the relay: room for a draft
+/// of [`DRAFT_MAX`] characters each escaped as `\uXXXX` (six bytes), plus
+/// the rest of the request. The relay refuses a longer one before writing
+/// it, so a call that is too long fails alone and the connection stays.
+pub const REQUEST_LIMIT: usize = DRAFT_MAX * 6 + 16 * 1024;
+
+/// The longest line either end reads before the relay is admitted: the
+/// challenge, its answer, the hello and the admission.
+pub const OPENING_LIMIT: usize = 4 * 1024;
 
 /// The longest line the relay reads from the app.
 pub const REPLY_LIMIT: usize = 4 * 1024 * 1024;
@@ -34,15 +43,19 @@ pub const REPLY_LIMIT: usize = 4 * 1024 * 1024;
 /// [`REPLY_LIMIT`]: past it the app stops adding and says where it stopped.
 pub const REPLY_BUDGET: usize = 2 * 1024 * 1024;
 
-/// How long either end waits for the other's opening line.
-pub const OPENING_TIME: Duration = Duration::from_secs(2);
+/// How long the whole opening may take, from the connection until the
+/// relay is admitted, on either end. Four short lines on this computer take
+/// milliseconds; the rest is room for a machine busy enough to starve the
+/// threads involved, which 2 seconds did not always give.
+pub const OPENING_TIME: Duration = Duration::from_secs(5);
 
 /// How long the relay waits for an answer: a search in a long archive takes
 /// seconds.
 pub const ANSWER_TIME: Duration = Duration::from_secs(30);
 
-/// How many requests one connection may have waiting for answers. The app
-/// stops reading a connection that has this many.
+/// How many requests one connection may have waiting for answers, counted
+/// until the answer is written to the connection. The app stops reading a
+/// connection that has this many.
 pub const IN_FLIGHT: usize = 8;
 
 /// The longest client name the app keeps, in characters.
@@ -63,7 +76,17 @@ pub const QUERY_MAX: usize = 200;
 /// The longest draft, in characters: WhatsApp's own limit for a message.
 pub const DRAFT_MAX: usize = 65_536;
 
-/// The app's first line: the secret this run wrote to `mcp.key`.
+/// The relay's first line: 32 random bytes in hex, new for each connection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Challenge {
+    pub protocol: u32,
+    pub nonce: String,
+}
+
+/// The app's answer to the [`Challenge`]: an HMAC-SHA256 of the nonce under
+/// the secret this run wrote to `mcp.key`, in hex. The secret itself never
+/// goes on the channel.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServerHello {
@@ -71,7 +94,7 @@ pub struct ServerHello {
     pub proof: String,
 }
 
-/// The relay's first line, once the app proved itself.
+/// The relay's second line, once the app proved itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientHello {

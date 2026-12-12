@@ -27,9 +27,9 @@ use tokio::sync::oneshot;
 
 use super::channel::{Requests, Session, Unreachable};
 use super::protocol::{
-    ANSWER_TIME, AccountsOut, Call, ChatDetailOut, ChatsOut, ClientInfo, DraftOut, ErrorCode,
-    GetChatArgs, ListChatsArgs, MessagesOut, Outcome, ReadMessagesArgs, Refusal, Request,
-    SearchMessagesArgs, SearchOut, ToolError, WriteDraftArgs,
+    ANSWER_TIME, AccountsOut, CLIENT_NAME_LIMIT, Call, ChatDetailOut, ChatsOut, ClientInfo,
+    DraftOut, ErrorCode, GetChatArgs, ListChatsArgs, MessagesOut, Outcome, ReadMessagesArgs,
+    Refusal, Request, SearchMessagesArgs, SearchOut, ToolError, WriteDraftArgs,
 };
 
 /// What every tool that returns message text says about it.
@@ -69,8 +69,10 @@ pub fn run(runtime: &Path) -> i32 {
                 let _ = service.waiting().await;
                 0
             }
-            Err(error) => {
-                eprintln!("multizap mcp: the client did not start an MCP session: {error}");
+            // The error may quote what the client sent, which stays out of
+            // stderr.
+            Err(_) => {
+                eprintln!("multizap mcp: the client did not start an MCP session");
                 1
             }
         }
@@ -142,20 +144,43 @@ impl Relay {
                  it in this client's configuration.",
             ));
         };
-        let (requests, waiting) = self.link(token, client).await?;
+        let (requests, waiting, open) = self.link(token, client).await?;
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (reply, answer) = oneshot::channel();
         lock(&waiting).insert(id, reply);
         let request = Request { id, call };
-        let sent = tokio::task::spawn_blocking(move || lock(&requests).send(&request))
-            .await
-            .map(|sent| sent.is_ok())
-            .unwrap_or(false);
-        if !sent {
+        // The time allowed runs from before the request is written: an app
+        // that stops reading holds up the write as much as the answer.
+        let deadline = std::time::Instant::now() + ANSWER_TIME;
+        let sent = tokio::task::spawn_blocking(move || {
+            let mut requests = lock(&requests);
+            let sent = requests.send(&request, deadline);
+            // A write that failed partway closed the connection: the next
+            // call makes another.
+            if requests.closed() {
+                open.store(false, Ordering::Relaxed);
+            }
+            sent
+        })
+        .await
+        .unwrap_or_else(|_| Err(std::io::ErrorKind::BrokenPipe.into()));
+        if let Err(error) = sent {
             lock(&waiting).remove(&id);
-            return Err(unreachable(&Unreachable::NotRunning));
+            return Err(match error.kind() {
+                // Refused before anything was written: the connection stays.
+                std::io::ErrorKind::InvalidInput => ToolError::new(
+                    ErrorCode::InvalidParams,
+                    "The arguments are too long for MultiZap to take: a draft may have up to \
+                     65,536 characters, and ids are short.",
+                ),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => ToolError::new(
+                    ErrorCode::Timeout,
+                    "MultiZap did not answer in time. Try again.",
+                ),
+                _ => unreachable(&Unreachable::NotRunning),
+            });
         }
-        match tokio::time::timeout(ANSWER_TIME, answer).await {
+        match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), answer).await {
             Ok(Ok(Outcome::Ok(value))) => Ok(value),
             Ok(Ok(Outcome::Error(error))) => Err(error),
             // The connection closed before the answer: MultiZap quit, or
@@ -180,12 +205,16 @@ impl Relay {
         &self,
         token: String,
         client: ClientInfo,
-    ) -> Result<(Arc<Mutex<Requests>>, Waiting), ToolError> {
+    ) -> Result<(Arc<Mutex<Requests>>, Waiting, Arc<AtomicBool>), ToolError> {
         let mut link = self.link.lock().await;
         if let Some(open) = link.as_ref()
             && open.open.load(Ordering::Relaxed)
         {
-            return Ok((Arc::clone(&open.requests), Arc::clone(&open.waiting)));
+            return Ok((
+                Arc::clone(&open.requests),
+                Arc::clone(&open.waiting),
+                Arc::clone(&open.open),
+            ));
         }
         let runtime = self.runtime.clone();
         let session =
@@ -218,19 +247,26 @@ impl Relay {
         *link = Some(Link {
             requests: Arc::clone(&requests),
             waiting: Arc::clone(&waiting),
-            open,
+            open: Arc::clone(&open),
         });
-        Ok((requests, waiting))
+        Ok((requests, waiting, open))
     }
 }
 
-/// The client's name and version, as its `initialize` gave them.
+/// The client's name and version, as its `initialize` gave them, cut as the
+/// app keeps them, so the hello stays within the opening's limit.
 fn client_of(context: &RequestContext<RoleServer>) -> ClientInfo {
+    let short = |text: &str| -> String {
+        text.chars()
+            .filter(|c| !c.is_control())
+            .take(CLIENT_NAME_LIMIT)
+            .collect()
+    };
     context
         .client_info()
         .map(|info| ClientInfo {
-            name: info.name,
-            version: info.version,
+            name: short(&info.name),
+            version: short(&info.version),
         })
         .unwrap_or_else(|| ClientInfo {
             name: String::new(),
