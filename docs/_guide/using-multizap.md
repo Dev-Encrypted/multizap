@@ -1077,7 +1077,8 @@ Choose **Locked** in the rail on the left, above **Settings**, and type your
 local code to open
 them; the first time, MultiZap offers to set one up. The code is separate from
 your phone's and adds no encryption beyond the encrypted message archive.
-Leaving the tab, changing the code, or closing the window hides them again.
+Leaving the tab, changing the code, closing the window, or locking MultiZap
+hides them again, in every linked number, the one beside included.
 
 ## Labels
 

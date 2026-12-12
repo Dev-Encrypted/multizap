@@ -2239,15 +2239,7 @@ impl App {
     /// Updates the linked app while no window exists.
     pub fn window_gone(&mut self) {
         self.flush_open_drafts();
-        self.clear_chat_lock_entry();
-        if self.dialog == Some(Dialog::UnlockLockedChats) {
-            self.dialog = None;
-        }
-        if self.locked_folder || self.secret_code_matched() {
-            self.close_locked_folder();
-            self.search.clear();
-            self.search_hits.clear();
-        }
+        self.close_every_locked_folder();
         self.window_hidden = true;
         self.window_focused = false;
         self.hide_intent = false;
@@ -5972,6 +5964,26 @@ impl App {
             return None;
         }
         self.conversations.get(source)?.message(target)
+    }
+
+    /// Ends the locked-chats authentication of every account, not only the
+    /// one on screen: the window going away or the app lock leaves none of
+    /// them open behind it, the pane beside's included. The code typed, its
+    /// dialog and a search that matched the secret code go with it.
+    fn close_every_locked_folder(&mut self) {
+        for index in 0..self.accounts.len() {
+            self.run_as(index, |app| {
+                app.clear_chat_lock_entry();
+                if app.dialog == Some(Dialog::UnlockLockedChats) {
+                    app.dialog = None;
+                }
+                if app.locked_folder || app.secret_code_matched() {
+                    app.close_locked_folder();
+                    app.search.clear();
+                    app.search_hits.clear();
+                }
+            });
+        }
     }
 
     fn close_locked_folder(&mut self) {
@@ -12001,15 +12013,7 @@ impl App {
         self.pending_follow = None;
         self.dropping = false;
         self.notifications.clear_all();
-        self.clear_chat_lock_entry();
-        if self.dialog == Some(Dialog::UnlockLockedChats) {
-            self.dialog = None;
-        }
-        if self.locked_folder || self.secret_code_matched() {
-            self.close_locked_folder();
-            self.search.clear();
-            self.search_hits.clear();
-        }
+        self.close_every_locked_folder();
         self.copy_rows
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -16736,6 +16740,38 @@ mod tests {
 
     fn second_id() -> AccountId {
         AccountId::parse("2").unwrap()
+    }
+
+    /// Closing the window, or locking the app, ends the locked-chats folder of
+    /// every account, the one beside included, not only the one on screen.
+    #[test]
+    fn the_window_going_or_the_app_lock_closes_every_accounts_locked_folder() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        app.accounts[0].link = LinkStatus::Connected;
+        app.settings.set_chat_lock_code(Some("fixture-code"));
+        app.settings.app_lock_hash = Some(crate::app_lock::verifier("secret"));
+        let session = app.settings.chat_lock_code_hash.clone();
+        let open = |app: &mut App| {
+            for account in &mut app.accounts {
+                account.locked_folder = true;
+                account.chat_lock_session = session.clone();
+            }
+            app.beside = Some(second_id());
+        };
+        let closed = |app: &App| {
+            app.accounts
+                .iter()
+                .all(|account| !account.locked_folder && account.chat_lock_session.is_none())
+        };
+        open(&mut app);
+        app.accounts[1].dialog = Some(Dialog::UnlockLockedChats);
+        app.window_gone();
+        assert!(closed(&app), "closing the window");
+        assert_eq!(app.accounts[1].dialog, None);
+        open(&mut app);
+        app.lock_app();
+        assert!(closed(&app), "locking the app");
     }
 
     /// A shortcut that switches accounts is handled before the composer in

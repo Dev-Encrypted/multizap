@@ -786,7 +786,9 @@ protocol. These notes are for coding agents and new contributors.
   outside `allowed_while_locked` (a clicked notification's message waits for
   the unlock), `window_focused` stays false so nothing is marked read, and
   notifications say only "New message". Unlinking (`LoggedOut`) forgets the
-  password, which is how a forgotten one is recovered.
+  password, which is how a forgotten one is recovered. Locking, and the
+  window going away, close the locked-chats folder of every account
+  (`close_every_locked_folder`), not only the one on screen.
 - Private read-state writes all use the `regular_low` app-state collection.
   `backend::read_sync` permits one at a time and backs off the whole queue after
   failure; per-chat retry queues would repeatedly rebuild the same failed
