@@ -5636,11 +5636,15 @@ impl App {
                 Ok(()) => self.actions.push(Action::Quit),
                 Err(error) => self.update_download = crate::updates::DownloadState::Failed(error),
             },
+            // A send queued before the account was unlinked belonged to the
+            // link that went: the next one gets nothing of it back.
+            Event::SendRefused { unlinks, .. } if unlinks != self.unlinks => {}
             Event::SendRefused {
                 chat,
                 quoting,
                 unsent,
                 reason,
+                ..
             } => self.send_refused(chat, quoting, unsent, reason),
             Event::GroupSaving { chat, saving } => {
                 if saving {
@@ -5920,12 +5924,15 @@ impl App {
                     self.close_info();
                 }
                 // Unsent text belongs to the account that was unlinked, and so
-                // does a refused voice message, and any refusal on its way.
+                // does a refused voice message. A refusal still on its way
+                // carries the count from before this unlink: the worker reads
+                // `Unlinked` after every command sent before it.
                 self.drafts.clear();
                 self.draft_mentions.clear();
                 self.attachment_drafts.clear();
                 self.unsent_voice = None;
                 self.unlinks += 1;
+                self.backend.send(Command::Unlinked);
                 // So do the status feed, its viewer and the composer's draft.
                 self.statuses.clear();
                 self.statuses_loaded = false;
@@ -6542,11 +6549,9 @@ impl App {
         unsent: Unsent,
         reason: Refusal,
     ) {
-        // A private reply quotes another chat, so its recovery needs the
-        // destination chat to still exist.
-        if quoting.as_ref().is_some_and(|target| target.chat.is_some())
-            && self.chat(&chat).is_none()
-        {
+        // A chat removed since gets nothing back: its drafts went with it,
+        // and a private reply's quote would wait for a chat that may return.
+        if self.chat(&chat).is_none() {
             return;
         }
         let open = !self.events_hidden && self.open_chat.as_deref() == Some(chat.as_str());
@@ -6588,10 +6593,7 @@ impl App {
                     self.restore_text(&chat, spot);
                 }
             }
-            // A voice message sent before the account was unlinked belonged
-            // to the link that went: the next one never gets it back.
-            Unsent::Voice { unlinks, .. } if unlinks != self.unlinks => {}
-            Unsent::Voice { samples, .. } => {
+            Unsent::Voice(samples) => {
                 self.unsent_voice = Some((chat, samples));
                 self.focus_composer = open;
             }
@@ -13132,7 +13134,6 @@ impl App {
                     chat,
                     samples,
                     quoting,
-                    unlinks: self.unlinks,
                 });
                 self.follow_outgoing();
             }
@@ -13149,11 +13150,10 @@ impl App {
                     .as_ref()
                     .is_some_and(|target| !self.reply_source_visible(target, &chat))
                 {
-                    let unlinks = self.unlinks;
                     self.send_refused(
                         chat,
                         self.reply_to.clone(),
-                        Unsent::Voice { samples, unlinks },
+                        Unsent::Voice(samples),
                         Refusal::QuoteUnavailable,
                     );
                     return;
@@ -13163,7 +13163,6 @@ impl App {
                     chat,
                     samples,
                     quoting,
-                    unlinks: self.unlinks,
                 });
                 self.follow_sent_chat();
             }
@@ -16703,6 +16702,7 @@ mod tests {
                 quoting: Some(quote.clone()),
                 unsent: Unsent::Text("Hidden correction".into()),
                 reason: Refusal::QuoteUnavailable,
+                unlinks: 0,
             })
             .unwrap();
         app.handle_events();
@@ -26008,6 +26008,7 @@ mod tests {
             quoting: quoting.map(crate::model::ReplyTarget::from),
             unsent,
             reason,
+            unlinks: 0,
         }
     }
 
@@ -26090,6 +26091,7 @@ mod tests {
         let (backend, mut commands, events) = Backend::recording_with_events();
         app.backend = backend;
         let chat = "fixture@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
         app.open_chat = Some(chat.into());
         app.dialog = Some(Dialog::SendLocation(chat.into()));
         app.location_draft = "-23.5505, -46.6333".into();
@@ -26137,6 +26139,7 @@ mod tests {
         app.backend = backend;
         let chat = "fixture@s.whatsapp.net";
         let other = "other@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
         let spot = Unsent::Location {
             latitude: -23.5505,
             longitude: -46.6333,
@@ -26182,6 +26185,7 @@ mod tests {
         let (backend, mut commands, events) = Backend::recording_with_events();
         app.backend = backend;
         let chat = "fixture@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
         app.open_chat = Some(chat.into());
         app.reply_to = Some("original".into());
         app.apply(
@@ -26822,6 +26826,7 @@ mod tests {
         app.open_chat = Some("other@s.whatsapp.net".into());
         app.composer = "Other chat's text".into();
         let chat = "fixture@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
         events
             .send(refused(
                 chat,
@@ -26870,6 +26875,7 @@ mod tests {
         app.backend = backend;
         let ctx = egui::Context::default();
         let chat = "fixture@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
         app.open_chat = Some(chat.into());
         app.reply_to = Some("original".into());
         app.stage(Pending::Picture {
@@ -27204,6 +27210,7 @@ mod tests {
         app.backend = backend;
         let ctx = egui::Context::default();
         let chat = "fixture@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
         app.open_chat = Some(chat.into());
         app.apply(Action::Attach { documents: true }, &ctx);
         assert!(matches!(
@@ -27425,15 +27432,13 @@ mod tests {
         let chat = "fixture@s.whatsapp.net";
         let other = "other@s.whatsapp.net";
         let clip = vec![0.25; crate::voice::RATE as usize * 2];
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
         app.open_chat = Some(chat.into());
         events
             .send(refused(
                 chat,
                 Some("original"),
-                Unsent::Voice {
-                    samples: clip.clone(),
-                    unlinks: 0,
-                },
+                Unsent::Voice(clip.clone()),
                 Refusal::QuoteUnavailable,
             ))
             .unwrap();
@@ -27453,7 +27458,7 @@ mod tests {
         app.apply(Action::SendRecording, &ctx);
         assert!(matches!(
             commands.try_recv(),
-            Ok(Command::SendVoice { chat: sent, samples, quoting: None, unlinks: 0 })
+            Ok(Command::SendVoice { chat: sent, samples, quoting: None })
                 if sent == chat && samples == clip
         ));
         assert!(app.unsent_voice.is_none());
@@ -27463,10 +27468,7 @@ mod tests {
             .send(refused(
                 chat,
                 Some("original"),
-                Unsent::Voice {
-                    samples: clip.clone(),
-                    unlinks: 0,
-                },
+                Unsent::Voice(clip.clone()),
                 Refusal::Offline,
             ))
             .unwrap();
@@ -27484,15 +27486,7 @@ mod tests {
         ));
         // Discarding drops it for good.
         events
-            .send(refused(
-                chat,
-                None,
-                Unsent::Voice {
-                    samples: clip,
-                    unlinks: 0,
-                },
-                Refusal::Offline,
-            ))
+            .send(refused(chat, None, Unsent::Voice(clip), Refusal::Offline))
             .unwrap();
         app.handle_events();
         app.apply(Action::DiscardUnsentVoice, &ctx);
@@ -27501,56 +27495,104 @@ mod tests {
         assert!(commands.try_recv().is_err());
     }
 
-    /// A refused voice message goes with its account's link and with its
-    /// chat, and a refusal from before an unlink, arriving after it, is not
-    /// restored into the next link.
+    /// A refusal goes with its account's link and with its chat, whatever was
+    /// refused: one from before an unlink, arriving after it, restores
+    /// nothing into the next link, and one arriving after its chat was
+    /// removed restores nothing should the chat come back.
     #[test]
-    fn a_refused_voice_message_goes_with_its_link_and_its_chat() {
+    fn a_refusal_from_before_an_unlink_or_a_removal_restores_nothing() {
         let root = tempfile::tempdir().unwrap();
         let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
         let (backend, mut commands, events) = Backend::recording_with_events();
         app.backend = backend;
         app.link = LinkStatus::Connected;
-        let ctx = egui::Context::default();
         let chat = "fixture@s.whatsapp.net";
         let clip = vec![0.25; crate::voice::RATE as usize * 2];
+        let everything = || {
+            [
+                Unsent::Text("Fixture text".into()),
+                Unsent::Files {
+                    paths: vec!["/fixture/a.pdf".into()],
+                    documents: true,
+                    view_once: false,
+                    caption: Some("Fixture caption".into()),
+                },
+                Unsent::Voice(clip.clone()),
+            ]
+        };
+        let refusal = |unsent, unlinks| Event::SendRefused {
+            chat: chat.into(),
+            quoting: None,
+            unsent,
+            reason: Refusal::Offline,
+            unlinks,
+        };
+        let restored_nothing = |app: &App| {
+            app.composer.is_empty()
+                && app.pending.is_empty()
+                && app.unsent_voice.is_none()
+                && !app.drafts.contains_key(chat)
+                && !app.attachment_drafts.contains_key(chat)
+        };
+        let saved_text = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
+            std::iter::from_fn(|| commands.try_recv().ok()).any(
+                |command| matches!(command, Command::SaveDraft { text, .. } if !text.is_empty()),
+            )
+        };
+
+        // Removed: its drafts went with it, and the chat comes back with none
+        // (another message from it).
         app.chats.push(Chat::new(chat.into(), "Fixture".into()));
         app.open_chat = Some(chat.into());
-        app.unsent_voice = Some((chat.into(), clip.clone()));
         events
             .send(Event::ChatRemoved { chat: chat.into() })
             .unwrap();
+        for unsent in everything() {
+            events.send(refusal(unsent, app.unlinks)).unwrap();
+        }
         app.handle_events();
-        assert!(app.unsent_voice.is_none(), "its chat is gone");
-
+        assert!(restored_nothing(&app), "after its chat was removed");
         app.chats.push(Chat::new(chat.into(), "Fixture".into()));
-        app.open_chat = Some(chat.into());
-        app.unsent_voice = Some((chat.into(), clip.clone()));
-        app.apply(Action::SendRecording, &ctx);
-        let unlinks = match commands.try_recv() {
-            Ok(Command::SendVoice { unlinks, .. }) => unlinks,
-            other => panic!("expected the clip to be sent, got {other:?}"),
-        };
-        app.unsent_voice = Some((chat.into(), clip.clone()));
+        app.open_chat(chat.into());
+        assert!(restored_nothing(&app), "once the chat is back");
+        assert!(!saved_text(&mut commands), "nothing is stored as a draft");
+
+        // Unlinked: the worker reads the unlink after the sends queued before
+        // it, and refuses those with the count from before.
+        let before = app.unlinks;
         events.send(Event::Link(LinkStatus::LoggedOut)).unwrap();
         app.handle_events();
-        assert!(app.unsent_voice.is_none(), "unlinking drops it");
-        // The worker refuses the clip sent before the unlink only after it.
-        events
-            .send(refused(
-                chat,
-                None,
-                Unsent::Voice {
-                    samples: clip,
-                    unlinks,
-                },
-                Refusal::Offline,
-            ))
-            .unwrap();
+        assert!(
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .any(|command| matches!(command, Command::Unlinked)),
+            "the worker learns of the unlink"
+        );
+        // The next link has the same chat.
+        app.link = LinkStatus::Connected;
         app.chats.push(Chat::new(chat.into(), "Fixture".into()));
         app.open_chat = Some(chat.into());
+        for unsent in everything() {
+            events.send(refusal(unsent, before)).unwrap();
+        }
         app.handle_events();
-        assert!(app.unsent_voice.is_none(), "the next link never gets it");
+        assert!(restored_nothing(&app), "in the next link's open chat");
+        app.open_chat = None;
+        for unsent in everything() {
+            events.send(refusal(unsent, before)).unwrap();
+        }
+        app.handle_events();
+        assert!(restored_nothing(&app), "among the next link's drafts");
+        assert!(!saved_text(&mut commands), "nothing is stored as a draft");
+
+        // The next link's own sends still come back when refused.
+        app.open_chat = Some(chat.into());
+        for unsent in everything() {
+            events.send(refusal(unsent, app.unlinks)).unwrap();
+        }
+        app.handle_events();
+        assert_eq!(app.composer, "Fixture text");
+        assert_eq!(app.pending.len(), 1);
+        assert_eq!(app.unsent_voice, Some((chat.to_owned(), clip)));
     }
 
     #[test]
@@ -27678,10 +27720,7 @@ mod tests {
                 let samples = vec![0.0; 10];
                 app.unsent_voice = Some((recipient.into(), samples.clone()));
                 app.apply(Action::SendRecording, &ctx);
-                Unsent::Voice {
-                    samples,
-                    unlinks: 0,
-                }
+                Unsent::Voice(samples)
             } else {
                 app.apply(
                     Action::SendText {

@@ -1330,6 +1330,7 @@ pub async fn run(
         archive_requests: HashMap::new(),
         archive_sequence: 0,
         account_session: 0,
+        unlinks: 0,
         communities_refresh_generation: 0,
         communities_refresh: None,
         early_acks: HashMap::new(),
@@ -1985,6 +1986,11 @@ struct Worker {
     /// group edit's) or ack from the old session is ignored rather than
     /// written to the next one.
     account_session: u64,
+    /// How many [`Command::Unlinked`] this worker has read: the interface's
+    /// unlink count as of the command being handled. Every refusal carries it,
+    /// so one for a command queued before an unlink restores nothing into the
+    /// next link.
+    unlinks: u64,
     /// Bumped on every `refresh_communities` call so older snapshots cannot
     /// overwrite a newer refresh within the same account session.
     communities_refresh_generation: u64,
@@ -9449,8 +9455,7 @@ impl Worker {
                 chat,
                 samples,
                 quoting,
-                unlinks,
-            } => self.send_voice(chat, samples, quoting, unlinks),
+            } => self.send_voice(chat, samples, quoting),
             Command::MarkPlayed {
                 chat,
                 message,
@@ -10148,6 +10153,7 @@ impl Worker {
                 self.stop_bot().await;
                 self.start_bot().await;
             }
+            Command::Unlinked => self.unlinks += 1,
             Command::Shutdown => {}
             Command::OlderSent {
                 chat,
@@ -10921,6 +10927,7 @@ impl Worker {
             quoting,
             unsent,
             reason,
+            unlinks: self.unlinks,
         });
     }
 
@@ -13377,19 +13384,17 @@ impl Worker {
         chat: ChatId,
         samples: Vec<f32>,
         quoting: Option<crate::model::ReplyTarget>,
-        unlinks: u64,
     ) {
         let (context, shown) = match self.quote_target(&chat, quoting.as_ref()) {
             Ok(Some((context, shown))) => (Some(Box::new(context)), Some(shown)),
             Ok(None) => (None, None),
             Err(reason) => {
-                self.refuse(chat, quoting, Unsent::Voice { samples, unlinks }, reason);
+                self.refuse(chat, quoting, Unsent::Voice(samples), reason);
                 return;
             }
         };
         let Some(client) = self.connected_client() else {
-            let unsent = Unsent::Voice { samples, unlinks };
-            self.refuse(chat, quoting, unsent, Refusal::Offline);
+            self.refuse(chat, quoting, Unsent::Voice(samples), Refusal::Offline);
             return;
         };
         let commands = self.commands.clone();
@@ -20875,6 +20880,46 @@ mod tests {
         }
     }
 
+    /// Every refusal carries the unlinks the worker had read before its
+    /// command, whatever was refused: the interface tells by it a send queued
+    /// before an unlink from one made after it.
+    #[tokio::test]
+    async fn a_refusal_carries_the_unlinks_read_before_its_command() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        let text = || Command::SendText {
+            chat: receipt_tests::PEER.into(),
+            text: "Fixture".into(),
+            quoting: None,
+            mentions: Vec::new(),
+            preview: None,
+        };
+        let files = || Command::SendFiles {
+            chat: receipt_tests::PEER.into(),
+            paths: vec!["/fixture/a.pdf".into()],
+            documents: true,
+            view_once: false,
+            caption: None,
+            mentions: Vec::new(),
+            quoting: None,
+        };
+        let refused = |events: &std::sync::mpsc::Receiver<Event>| {
+            events
+                .try_iter()
+                .filter_map(|event| match event {
+                    Event::SendRefused { unlinks, .. } => Some(unlinks),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        worker.handle_command(text()).await;
+        worker.handle_command(files()).await;
+        assert_eq!(refused(&events), [0, 0]);
+        worker.handle_command(Command::Unlinked).await;
+        worker.handle_command(text()).await;
+        worker.handle_command(files()).await;
+        assert_eq!(refused(&events), [1, 1]);
+    }
+
     #[test]
     fn mentioning_everyone_sets_its_bit_and_keeps_other_mentions() {
         let member = "491702222222@s.whatsapp.net".to_owned();
@@ -22946,6 +22991,7 @@ mod receipt_tests {
             archive_requests: HashMap::new(),
             archive_sequence: 0,
             account_session: 0,
+            unlinks: 0,
             communities_refresh_generation: 0,
             communities_refresh: None,
             early_acks: HashMap::new(),
@@ -27238,7 +27284,7 @@ mod receipt_tests {
                     .filter(|event| matches!(event, Event::SendRefused { .. }))
                     .collect();
                 assert!(
-                    matches!(refused.as_slice(), [Event::SendRefused { chat, quoting: Some(quote), unsent: returned, reason: refusal }] if chat == PEER && quote == &target && returned == &unsent && refusal == &reason)
+                    matches!(refused.as_slice(), [Event::SendRefused { chat, quoting: Some(quote), unsent: returned, reason: refusal, .. }] if chat == PEER && quote == &target && returned == &unsent && refusal == &reason)
                 );
             }
         }
@@ -27348,12 +27394,8 @@ mod receipt_tests {
                     chat: PEER.into(),
                     samples: vec![0.25; 8],
                     quoting: quoting.clone(),
-                    unlinks: 3,
                 },
-                Unsent::Voice {
-                    samples: vec![0.25; 8],
-                    unlinks: 3,
-                },
+                Unsent::Voice(vec![0.25; 8]),
             ),
             (
                 Command::SendFiles {
@@ -27665,7 +27707,7 @@ mod receipt_tests {
                 assert!(
                     matches!(
                         refused.as_slice(),
-                        [Event::SendRefused { chat, quoting: q, unsent: u, reason: r }]
+                        [Event::SendRefused { chat, quoting: q, unsent: u, reason: r, .. }]
                             if chat == PEER && q.as_deref() == quoting && *u == unsent && *r == reason
                     ),
                     "{label} with {quoting:?}: {refused:?}"
@@ -27711,7 +27753,7 @@ mod receipt_tests {
                 assert!(
                     matches!(
                         refused.as_slice(),
-                        [Event::SendRefused { chat, quoting: q, unsent: u, reason: Refusal::Offline }]
+                        [Event::SendRefused { chat, quoting: q, unsent: u, reason: Refusal::Offline, .. }]
                             if chat == PEER && q.as_deref() == quoting && *u == unsent
                     ),
                     "{label} with {quoting:?}: {refused:?}"

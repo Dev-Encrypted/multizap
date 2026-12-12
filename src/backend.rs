@@ -543,13 +543,10 @@ pub enum Command {
         labels: Vec<String>,
     },
     /// Normalizes, encodes, and sends mono 48 kHz push-to-talk audio.
-    /// `unlinks` is the account's unlink count (`Account::unlinks`) when it
-    /// was sent, handed back with a refusal.
     SendVoice {
         chat: ChatId,
         samples: Vec<f32>,
         quoting: Option<crate::model::ReplyTarget>,
-        unlinks: u64,
     },
     /// Places a 1:1 call, or starts a call in a group for a group chat, offering video from the
     /// first frame when asked.
@@ -1114,6 +1111,12 @@ pub enum Command {
     /// the library ended for good (a spent QR-only pairing) and that a
     /// reconnect therefore cannot revive.
     Relink,
+    /// The interface applied this account's unlink and counted it in
+    /// `Account::unlinks`. Commands reach the worker in the order they were
+    /// sent, so every [`Event::SendRefused`] for a command queued before this
+    /// one carries the old count, and the interface restores nothing from it
+    /// into the next link.
+    Unlinked,
     /// Use this proxy setting and reconnect. Empty follows the environment.
     SetProxy(String),
     /// The language of the worker's own words to the person: file dialog
@@ -1905,11 +1908,14 @@ pub enum Event {
     UpdateInstalling(Result<(), String>),
     /// A send was refused before anything left this computer. It returns
     /// what was being sent so the user loses neither text nor a recording.
+    /// `unlinks` counts the [`Command::Unlinked`] the worker had read when it
+    /// refused: one from before the account's last unlink restores nothing.
     SendRefused {
         chat: ChatId,
         quoting: Option<crate::model::ReplyTarget>,
         unsent: Unsent,
         reason: Refusal,
+        unlinks: u64,
     },
     /// The account folders were deleted after RemoveAccount.
     AccountRemoved,
@@ -2059,12 +2065,7 @@ pub enum Unsent {
         latitude: f64,
         longitude: f64,
     },
-    /// A voice message, with the account's unlink count when it was sent:
-    /// one refused from before an unlink is not restored into the next link.
-    Voice {
-        samples: Vec<f32>,
-        unlinks: u64,
-    },
+    Voice(Vec<f32>),
     Files {
         paths: Vec<PathBuf>,
         documents: bool,

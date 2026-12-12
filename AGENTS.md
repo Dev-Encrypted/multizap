@@ -207,9 +207,12 @@ protocol. These notes are for coding agents and new contributors.
   outlives a chat switch but not its account leaving the screen
   (`settle_voice_clip`), as a switch of accounts stops it. A voice message
   the worker refused stays in its `Account` (`unsent_voice`) until its chat
-  is removed or the account is unlinked; `SendVoice` carries the account's
-  `unlinks` and the refusal hands it back, so one from before an unlink is
-  not restored into the next link.
+  is removed or the account is unlinked. Applying an unlink counts it
+  (`Account::unlinks`) and sends the worker `Command::Unlinked`, which it
+  reads after every command sent before it; each `Event::SendRefused`
+  carries the worker's count, so a refusal of anything sent before an unlink
+  (text, files, a picture, a spot or a voice message) restores nothing into
+  the next link, and one for a chat removed since restores nothing at all.
 - `src/archive.rs` is the SQLite store of chats, messages, contacts, and
   privacy-id mappings. The phone sends recent history at link time and can
   supply older history on request, but recovery is not guaranteed. Preserve

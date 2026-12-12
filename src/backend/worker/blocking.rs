@@ -185,8 +185,7 @@ impl Worker {
                 chat,
                 samples,
                 quoting,
-                unlinks,
-            } => (chat, quoting, Unsent::Voice { samples, unlinks }),
+            } => (chat, quoting, Unsent::Voice(samples)),
             Command::SendSticker { chat, quoting, .. }
             | Command::StickerMade {
                 chat: Some(chat),
@@ -413,7 +412,7 @@ mod tests {
             worker.handle_command(command).await;
             let events: Vec<_> = events.try_iter().collect();
             assert!(matches!(events.as_slice(), [Event::SendRefused {
-                chat, quoting: target, unsent, reason: Refusal::Blocked,
+                chat, quoting: target, unsent, reason: Refusal::Blocked, ..
             }] if chat == peer && target == &quoting && unsent == &expected));
         }
     }
