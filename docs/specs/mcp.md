@@ -683,7 +683,10 @@ por chat:
     clique em enviar produzido no mesmo quadro, ou antes de a pessoa ver o
     texto novo, não envia nada. Vale também para o compositor do painel ao
     lado. Sem isso, um Enter já digitado ou um clique já em curso mandaria um
-    texto que a pessoa nunca leu.
+    texto que a pessoa nunca leu. Pelo mesmo motivo, enquanto o compositor
+    tem o texto do assistente intocado, as repetições de um Enter segurado
+    (que vêm de um aperto anterior ao texto) são consumidas sem enviar: só um
+    aperto novo envia.
 
 Saída:
 

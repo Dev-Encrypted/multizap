@@ -178,8 +178,9 @@ typed it. MultiZap tells nobody that you are typing.
 
 When an assistant changes the text in a message box, an Enter or a click on
 Send made in the same moment, or before you could see the new text, sends
-nothing. That also holds for the message box in the pane beside. Press Send
-again once you have read the draft.
+nothing. That also holds for the message box in the pane beside, and for a
+held Enter: while the draft is as the assistant wrote it, only a fresh press
+sends it. Press Send again once you have read the draft.
 
 Text an assistant wrote does not get an automatic link preview until you edit
 it or click in the message box, so a link in it is not fetched before you have
