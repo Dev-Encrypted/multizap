@@ -53,7 +53,8 @@ pub struct Status {
 }
 
 impl Status {
-    const IDLE: Self = Self {
+    /// Nothing loaded, or another clip.
+    pub const IDLE: Self = Self {
         state: State::Idle,
         position: Duration::ZERO,
         total: Duration::ZERO,
@@ -378,6 +379,16 @@ impl Player {
             paused: true,
             done: false,
         });
+    }
+
+    /// Holds a playing clip of `message`, without a sound device.
+    #[cfg(test)]
+    pub fn hold_playing(&mut self, message: &str) {
+        self.hold_paused(message);
+        self.decoding = None;
+        if let Some(loaded) = &mut self.loaded {
+            loaded.paused = false;
+        }
     }
 
     /// Takes the message whose clip just played to its end, once. The app uses

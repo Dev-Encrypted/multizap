@@ -1041,6 +1041,7 @@ fn video_keys(app: &mut App, ctx: &egui::Context) {
         preview.message() == message
             && preview.shows_video(&app.viewer_media)
             && preview.clip_path() == Some(path.as_path())
+            && app.video_in(preview.chat())
     });
     if !on_screen {
         return;

@@ -584,6 +584,9 @@ pub struct App {
     /// its account and when the download began. Media stays paused for a
     /// short while meanwhile.
     voice_wanted: Option<(AccountId, ChatId, String, Instant)>,
+    /// Voice message the reader started, with its account and chat, whose
+    /// played receipt goes once the player plays it (`tell_voice_played`).
+    voice_receipt: Option<(AccountId, ChatId, String)>,
     /// Active voice recorder. There is one microphone for the window, so
     /// one recording, for the chat in `recording_chat`.
     pub recording: Option<Recorder>,
@@ -1460,6 +1463,7 @@ impl App {
             voice_chat: None,
             voice_clip_chat: None,
             voice_wanted: None,
+            voice_receipt: None,
             recording: None,
             recording_chat: None,
             media_hold: None,
@@ -2052,6 +2056,7 @@ impl App {
         self.voice_chat = None;
         self.voice_clip_chat = None;
         self.voice_wanted = None;
+        self.voice_receipt = None;
         self.recording = None;
         self.recording_chat = None;
         self.camera = None;
@@ -8868,7 +8873,7 @@ impl App {
                         && self.motion_playing
                             != Some((self.account().id.clone(), chat.clone(), message.clone()))
                         && !matches!(
-                            self.player.status(message).state,
+                            self.voice_status(chat, message).state,
                             crate::audio::State::Playing
                         )
                     {
@@ -12154,6 +12159,7 @@ impl App {
         if let Err(error) = self.player.poll() {
             self.toast_error(error);
         }
+        self.tell_voice_played();
         if let Some(finished) = self.player.take_finished() {
             self.voice_finished(&finished);
         }
@@ -12260,9 +12266,16 @@ impl App {
         self.voice_chat = None;
         self.voice_wanted = None;
         self.cancel_sticker_sound();
+        // The same group in the other pane, another account's, has the same
+        // message ids: a click there starts its own copy instead of pausing
+        // this one, and only then tells that account it played.
+        let target = (self.account().id.clone(), chat.clone());
+        if self.video_chat.as_ref() != Some(&target) {
+            self.video.stop();
+        }
         let starting = self.video.message() != Some(message.as_str());
         self.video.toggle(&message, &path);
-        self.video_chat = Some((self.account().id.clone(), chat.clone()));
+        self.video_chat = Some(target);
         self.video_status = None;
         let note = self
             .conversations
@@ -12334,6 +12347,9 @@ impl App {
                 } if motion.path.as_deref() == Some(path.as_path()) => media.path.clone(),
                 _ => None,
             });
+        // The video player may hold the same group message for the other
+        // pane's account.
+        let elsewhere = !self.video_in(&chat);
         let showing = self
             .image_preview
             .as_ref()
@@ -12353,6 +12369,7 @@ impl App {
         self.video.set_expanded(true);
         if self.video.message() != Some(message.as_str())
             || self.video.path() != Some(path.as_path())
+            || elsewhere
         {
             self.play_video(message, path);
         }
@@ -12376,16 +12393,53 @@ impl App {
         self.video.stop();
         self.voice_wanted = None;
         self.cancel_sticker_sound();
-        self.voice_chat = self.open_target();
-        self.voice_clip_chat = self.open_target();
+        let target = self.open_target();
+        // The player names its clip by message alone, and the same group in
+        // the other pane, another account's, has the same ids: a click on
+        // that copy starts it there instead of pausing this one.
+        if self.voice_clip_chat != target {
+            self.player.stop();
+        }
+        self.voice_chat = target.clone();
+        self.voice_clip_chat = target.clone();
         let speed = self.voice_speed_for(Some(&message));
         self.player.set_speed(speed);
         if let Err(error) = self.player.toggle(&message, &path) {
             self.toast_error(error);
             return;
         }
-        if !self.voice_is_sticker(&message) {
-            self.tell_played(message);
+        // The played receipt waits until the clip plays: one that never
+        // decodes, or is paused or replaced first, was not heard.
+        if !self.voice_is_sticker(&message)
+            && let Some((account, chat)) = target
+        {
+            self.voice_receipt = Some((account, chat, message));
+        }
+    }
+
+    /// Sends the played receipt of the voice message the reader started,
+    /// as its account and for its chat, once the player plays it. It is
+    /// forgotten when another clip, or another account's copy of the same
+    /// message, takes the player first.
+    fn tell_voice_played(&mut self) {
+        let Some((account, chat, message)) = self.voice_receipt.clone() else {
+            return;
+        };
+        let status = if self.voice_clip_chat.as_ref() == Some(&(account.clone(), chat.clone())) {
+            self.player.status(&message)
+        } else {
+            crate::audio::Status::IDLE
+        };
+        let heard = match status.state {
+            crate::audio::State::Loading | crate::audio::State::Paused => return,
+            crate::audio::State::Playing => true,
+            // Idle with a length is a clip that played to its end since the
+            // last look; without one, nothing of it played.
+            crate::audio::State::Idle => status.total > Duration::ZERO,
+        };
+        self.voice_receipt = None;
+        if heard {
+            self.as_account(&account, |app| app.tell_played_in(&chat, message));
         }
     }
 
@@ -12523,6 +12577,35 @@ impl App {
         }
     }
 
+    /// Whether the clip in the voice player is `chat`'s in the account drawn
+    /// now. The player holds one clip, named by its message, and the same
+    /// group open in the other pane, another account's, has the same message
+    /// ids: only the pane whose account and chat started the clip shows it
+    /// playing.
+    pub(crate) fn voice_clip_in(&self, chat: &str) -> bool {
+        self.voice_clip_chat
+            .as_ref()
+            .is_some_and(|(account, clip)| *account == self.account().id && clip == chat)
+    }
+
+    /// The voice player's state for `message` of `chat` in the account
+    /// drawn now: idle for the same message of another account's chat.
+    pub(crate) fn voice_status(&self, chat: &str, message: &str) -> crate::audio::Status {
+        if self.voice_clip_in(chat) {
+            self.player.status(message)
+        } else {
+            crate::audio::Status::IDLE
+        }
+    }
+
+    /// Whether the video player's clip is `chat`'s in the account drawn now,
+    /// as [`App::voice_clip_in`] says for the voice player.
+    pub(crate) fn video_in(&self, chat: &str) -> bool {
+        self.video_chat
+            .as_ref()
+            .is_some_and(|(account, playing)| *account == self.account().id && playing == chat)
+    }
+
     /// Files the clip in the player under `chat` of the account drawn now,
     /// as playing it there would.
     #[cfg(any(test, feature = "demo"))]
@@ -12534,12 +12617,18 @@ impl App {
         let Some(chat) = self.open_chat.clone() else {
             return;
         };
+        self.tell_played_in(&chat, message);
+    }
+
+    /// Sends the played receipt for `message` of `chat`, in the account
+    /// drawn now, once per message.
+    fn tell_played_in(&mut self, chat: &str, message: String) {
         if self.played_told.contains(&message) {
             return;
         }
         let Some(row) = self
             .conversations
-            .get(&chat)
+            .get(chat)
             .and_then(|conversation| conversation.message(&message))
         else {
             return;
@@ -12551,7 +12640,7 @@ impl App {
         let sender = row.sender.clone();
         self.played_told.insert(message.clone());
         self.backend.send(Command::MarkPlayed {
-            chat,
+            chat: chat.to_owned(),
             message,
             sender,
             receipts: self.account().settings.send_read_receipts,
@@ -12562,7 +12651,11 @@ impl App {
     /// finished clip played in, which may stand in the pane beside: its chat,
     /// its next message and its played receipt are that account's.
     fn voice_finished(&mut self, finished: &str) {
-        if let Some((account, _)) = self.voice_chat.clone() {
+        // Whether the run's chat is on screen is asked as the window: standing
+        // in for its account makes that account the one on screen.
+        if let Some((account, chat)) = self.voice_chat.clone()
+            && self.chat_on_screen(&account, &chat)
+        {
             self.as_account(&account, |app| app.continue_voice(finished));
         }
     }
@@ -12579,10 +12672,10 @@ impl App {
         if self.voice_is_sticker(finished) {
             return;
         }
+        // `voice_finished` saw the chat on screen before running as its
+        // account; this is the chat the run played in.
         let account = self.account().id.clone();
-        if self.voice_chat.as_ref() != Some(&(account.clone(), chat.clone()))
-            || !self.chat_on_screen(&account, &chat)
-        {
+        if self.voice_chat.as_ref() != Some(&(account.clone(), chat.clone())) {
             return;
         }
         let Some(next) = self.next_voice_after(&chat, finished) else {
@@ -17121,6 +17214,105 @@ mod tests {
                 && matches!(action, Action::PlayVoice { message, .. } if message == "second")
         }));
         assert!(app.voice_wanted.is_none());
+    }
+
+    /// The same group open in both panes has the same voice message in
+    /// each: the clip one account plays shows as playing in its pane only,
+    /// and a click on the other account's copy starts that copy instead of
+    /// pausing this one. Its played receipt goes, as that account, once it
+    /// plays, never at the click.
+    #[test]
+    fn a_voice_clip_and_its_receipt_belong_to_the_pane_that_plays_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut main, mut beside) = two_panes(directory.path());
+        let group = "120363000000000001@g.us";
+        for account in &mut app.accounts {
+            account.chats = vec![Chat::new(group.into(), "Both".into())];
+            account.open_chat = Some(group.into());
+            account
+                .conversations
+                .entry(group.into())
+                .or_default()
+                .merge(vec![voice(group, "clip", 1, Some("clip.ogg"))], false);
+        }
+        let first = app.account().id.clone();
+        app.player.hold_playing("clip");
+        app.voice_clip_chat = Some((first.clone(), group.into()));
+        let state = |app: &App| app.voice_status(group, "clip").state;
+        assert_eq!(state(&app), crate::audio::State::Playing);
+        assert_eq!(
+            app.as_beside(|app| state(app)),
+            Some(crate::audio::State::Idle),
+            "the other account's copy is not the one playing"
+        );
+        app.video_chat = Some((first.clone(), group.into()));
+        assert!(app.video_in(group));
+        assert_eq!(app.as_beside(|app| app.video_in(group)), Some(false));
+        app.video_chat = None;
+
+        app.as_beside(|app| app.play_voice("clip".into(), PathBuf::from("clip.ogg")));
+        assert_eq!(app.voice_clip_chat, Some((second_id(), group.into())));
+        assert_ne!(
+            app.player.status("clip").state,
+            crate::audio::State::Paused,
+            "the click beside did not pause the first pane's clip in its place"
+        );
+        assert_eq!(state(&app), crate::audio::State::Idle);
+        let played = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
+            sent(commands)
+                .iter()
+                .any(|command| matches!(command, Command::MarkPlayed { message, .. } if message == "clip"))
+        };
+        app.tell_voice_played();
+        assert!(!played(&mut beside), "nothing has played yet");
+        assert!(!played(&mut main));
+
+        // Its clip plays: the receipt goes, as the pane's account.
+        app.player.hold_playing("clip");
+        app.tell_voice_played();
+        assert!(played(&mut beside));
+        assert!(!played(&mut main), "the first account heard nothing");
+        assert_eq!(app.voice_receipt, None);
+    }
+
+    /// A clip whose run's account has left the screen ends the run: the
+    /// check is made before standing in for that account, which would make
+    /// it the one on screen.
+    #[test]
+    fn a_voice_run_ends_with_its_pane_off_screen() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, mut beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        let group = "120363000000000001@g.us";
+        for account in &mut app.accounts {
+            account.chats = vec![Chat::new(group.into(), "Both".into())];
+            account.open_chat = Some(group.into());
+            account
+                .conversations
+                .entry(group.into())
+                .or_default()
+                .merge(
+                    vec![
+                        voice(group, "first", 1, Some("first.ogg")),
+                        voice(group, "second", 2, None),
+                    ],
+                    false,
+                );
+        }
+        app.voice_chat = Some((second_id(), group.into()));
+        app.beside_shown = false;
+        app.voice_finished("first");
+        assert!(
+            app.actions.is_empty() && app.deferred_account_actions.is_empty(),
+            "the run does not go on in a pane no one sees"
+        );
+        app.apply_actions(&ctx);
+        assert!(
+            !sent(&mut beside)
+                .iter()
+                .any(|command| matches!(command, Command::Download { .. })),
+            "nothing is fetched for a pane no one sees"
+        );
     }
 
     /// A video asked for in one pane plays once that pane's account has it,
