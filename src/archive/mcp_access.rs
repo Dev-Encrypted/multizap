@@ -5,6 +5,8 @@
 //! it ended, never what was read, searched for or drafted. It lives in the
 //! encrypted archive because it names chats, and goes with the account.
 
+use std::time::Instant;
+
 use super::{Archive, Result, SEARCH_COLUMNS, SEARCHED_TEXT, params, search_pattern};
 use crate::model::Message;
 
@@ -27,6 +29,11 @@ pub const ACCESS_ROWS: i64 = 5_000;
 
 /// How many of the newest rows the settings page shows.
 pub const LOG_SHOWN: usize = 200;
+
+/// How many SQLite virtual machine steps an assistant's search runs between
+/// looks at its deadline: often enough to stop within a few milliseconds of
+/// it, seldom enough to cost nothing measurable.
+const SEARCH_STEPS: std::ffi::c_int = 1_000;
 
 /// One tool call, as the log keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,7 +133,37 @@ impl Archive {
     /// optional Unix-second range (`from` inclusive, `until` exclusive),
     /// newest first. The chats go into the query, so the limit counts only
     /// hits an assistant may see; a locked chat is left out even if listed.
+    ///
+    /// SQLite stops the search once `deadline` passes, so it never holds the
+    /// account's worker past it; that answers `None`. Stopping a read leaves
+    /// the connection, and any batch open on it, as they were.
     pub fn search_shared_messages(
+        &mut self,
+        chats: &[String],
+        needle: &str,
+        from: Option<i64>,
+        until: Option<i64>,
+        limit: usize,
+        deadline: Instant,
+    ) -> Result<Option<Vec<Message>>> {
+        if chats.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        self.connection
+            .progress_handler(SEARCH_STEPS, Some(move || Instant::now() >= deadline))?;
+        let found = self.search_shared(chats, needle, from, until, limit);
+        self.connection.progress_handler(0, None::<fn() -> bool>)?;
+        match found {
+            Err(error)
+                if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted) =>
+            {
+                Ok(None)
+            }
+            found => found.map(Some),
+        }
+    }
+
+    fn search_shared(
         &self,
         chats: &[String],
         needle: &str,
@@ -134,9 +171,6 @@ impl Archive {
         until: Option<i64>,
         limit: usize,
     ) -> Result<Vec<Message>> {
-        if chats.is_empty() {
-            return Ok(Vec::new());
-        }
         let sql = format!(
             "SELECT {SEARCH_COLUMNS}
              FROM messages
@@ -174,6 +208,11 @@ mod tests {
     const SHARED: &str = "5511900000001@s.whatsapp.net";
     const OTHER: &str = "5511900000002@s.whatsapp.net";
     const LOCKED: &str = "5511900000003@s.whatsapp.net";
+
+    /// A deadline no test reaches.
+    fn later() -> Instant {
+        Instant::now() + std::time::Duration::from_secs(600)
+    }
 
     fn entry(at: i64, tool: &str) -> Access {
         Access {
@@ -296,7 +335,7 @@ mod tests {
 
     #[test]
     fn a_shared_search_sees_only_the_shared_unlocked_chats() {
-        let archive = Archive::in_memory().unwrap();
+        let mut archive = Archive::in_memory().unwrap();
         for chat in [SHARED, OTHER, LOCKED] {
             archive.ensure_chat(chat, "Fixture").unwrap();
         }
@@ -312,7 +351,8 @@ mod tests {
         }
         let shared = vec![SHARED.to_owned(), LOCKED.to_owned()];
         let hits = archive
-            .search_shared_messages(&shared, "reuniao", None, None, 50)
+            .search_shared_messages(&shared, "reuniao", None, None, 50, later())
+            .unwrap()
             .unwrap();
         assert_eq!(hits.len(), 3, "only the shared chat, never the locked one");
         assert!(hits.iter().all(|hit| hit.chat == SHARED));
@@ -325,7 +365,8 @@ mod tests {
         // The limit counts only what may be seen.
         let both = vec![SHARED.to_owned(), OTHER.to_owned()];
         let hits = archive
-            .search_shared_messages(&both, "reuniao", None, None, 4)
+            .search_shared_messages(&both, "reuniao", None, None, 4, later())
+            .unwrap()
             .unwrap();
         assert_eq!(hits.len(), 4);
         assert!(
@@ -335,7 +376,8 @@ mod tests {
 
         // A day range bounds it, from inclusive and until exclusive.
         let hits = archive
-            .search_shared_messages(&both, "reuniao", Some(110), Some(140), 50)
+            .search_shared_messages(&both, "reuniao", Some(110), Some(140), 50, later())
+            .unwrap()
             .unwrap();
         assert_eq!(
             hits.iter().map(|hit| hit.timestamp).collect::<Vec<_>>(),
@@ -344,9 +386,47 @@ mod tests {
 
         assert!(
             archive
-                .search_shared_messages(&[], "reuniao", None, None, 50)
+                .search_shared_messages(&[], "reuniao", None, None, 50, later())
+                .unwrap()
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// A search past its deadline is stopped inside SQLite and answers
+    /// `None`. The connection carries on as before: the next search finds
+    /// what it should, and a batch open around the stopped search keeps
+    /// its writes and commits them.
+    #[test]
+    fn a_search_past_its_deadline_stops_and_the_archive_carries_on() {
+        let mut archive = Archive::in_memory().unwrap();
+        archive.ensure_chat(SHARED, "Fixture").unwrap();
+        archive.begin_batch().unwrap();
+        // Enough rows that the search runs many times `SEARCH_STEPS`
+        // steps, so it is stopped mid-way, not before or after.
+        for n in 0..300 {
+            let mut row = message(SHARED, &format!("slow-{n}"), 100 + n, false);
+            row.content = Content::text(format!("Reunião número {n}"));
+            archive.insert_message(&row, None).unwrap();
+        }
+        let shared = vec![SHARED.to_owned()];
+        let passed = Instant::now();
+        assert_eq!(
+            archive
+                .search_shared_messages(&shared, "reuniao", None, None, 500, passed)
+                .unwrap(),
+            None,
+            "stopped, not an error and not a partial answer"
+        );
+        archive.ensure_chat(OTHER, "Written after").unwrap();
+        archive.end_batch().unwrap();
+        assert_eq!(archive.count_messages_for_test().unwrap(), 300);
+        assert!(archive.chat(OTHER).unwrap().is_some());
+        let hits = archive
+            .search_shared_messages(&shared, "reuniao", None, None, 500, later())
+            .unwrap()
+            .expect("in time");
+        assert_eq!(hits.len(), 300, "the deadline went with the search");
+        assert_eq!(archive.shared_messages(SHARED, None, 10).unwrap().len(), 10);
     }
 }

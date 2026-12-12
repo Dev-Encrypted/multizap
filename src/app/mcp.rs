@@ -34,6 +34,24 @@ use super::App;
 /// wait, so the client hears why rather than a bare timeout.
 const ARCHIVE_WAIT: Duration = Duration::from_secs(25);
 
+/// The most calls a frame answers. The rest wait, in order, for the frames
+/// after, so a client asking a lot never holds up the window's drawing.
+const CALLS_PER_FRAME: usize = 4;
+
+/// The most characters of a message's text or caption, a poll's question
+/// or a quote's summary an assistant reads: WhatsApp's own limit on a
+/// message. Longer text is cut and says so (`clipped`).
+const TEXT_MAX: usize = 65_536;
+/// The most characters of a file's name, a place or a poll option.
+const DETAIL_MAX: usize = 1_024;
+/// The most characters of a person's or a chat's name.
+const NAME_MAX: usize = 256;
+/// The most characters of a reaction's emoji.
+const EMOJI_MAX: usize = 32;
+/// The most poll options, and distinct reactions, one message shows.
+const OPTIONS_MAX: usize = 64;
+const REACTIONS_MAX: usize = 64;
+
 /// What the app keeps for the server.
 #[derive(Default)]
 pub(crate) struct Server {
@@ -191,6 +209,14 @@ fn timed_out() -> ToolError {
     )
 }
 
+/// The worker stopped a search that ran past its time.
+fn search_too_long() -> ToolError {
+    error(
+        ErrorCode::Timeout,
+        "The search took too long and was stopped. Narrow it with chat, from or until, or a longer query.",
+    )
+}
+
 fn capability_off(capability: Capability) -> ToolError {
     let what = match capability {
         Capability::Read => "reading messages",
@@ -271,21 +297,36 @@ fn size(value: &impl serde::Serialize) -> usize {
     serde_json::to_vec(value).map_or(0, |bytes| bytes.len())
 }
 
+/// `text` cut to its first `max` characters, saying how much was left out,
+/// so that one message always fits in a reply (`REPLY_BUDGET`).
+fn clipped(text: String, max: usize) -> String {
+    let Some((end, _)) = text.char_indices().nth(max) else {
+        return text;
+    };
+    let left_out = text[end..].chars().count();
+    let mut cut = text;
+    cut.truncate(end);
+    cut.push_str(&format!(" [cut by MultiZap: {left_out} more characters]"));
+    cut
+}
+
 impl App {
     /// Runs the server for this frame: keeps the channel in step with the
-    /// settings, answers the calls that came in, and finishes those whose
-    /// archive answered or ran out of time.
+    /// settings, answers the calls that came in, up to [`CALLS_PER_FRAME`],
+    /// and finishes those whose archive answered or ran out of time.
     pub(super) fn serve_mcp(&mut self, ctx: &egui::Context) {
         self.settle_mcp_channel();
         if self.page != Page::Assistants {
             // Shown once: leaving the page forgets it.
             self.mcp.fresh_token = None;
         }
+        // The channel keeps the rest, in order, and wakes the window for
+        // them; it also drops what a connection that closed left behind.
         let incoming = self
             .mcp
             .channel
             .as_ref()
-            .map(Channel::take)
+            .map(|channel| channel.take_at_most(CALLS_PER_FRAME))
             .unwrap_or_default();
         for call in incoming {
             self.take_mcp_call(ctx, call);
@@ -947,6 +988,8 @@ impl App {
                 }
             }
         }
+        // The worker stops searching when this call stops waiting for it.
+        let deadline = Instant::now() + ARCHIVE_WAIT;
         let accounts = asked
             .into_iter()
             .map(|(index, chats)| Searched {
@@ -960,6 +1003,7 @@ impl App {
                         from,
                         until,
                         limit,
+                        deadline,
                     },
                 ),
                 answer: None,
@@ -1202,6 +1246,7 @@ impl App {
                     McpAnswer::UnknownCursor => Err(invalid(
                         "before names no message this chat still has. Read again without before.",
                     )),
+                    McpAnswer::TimedOut => Err(timed_out()),
                     McpAnswer::Hits { .. } | McpAnswer::Failed => Err(internal()),
                 });
                 let outcome = answer.as_ref().map(|(_, items)| *items).map_err(|e| e.code);
@@ -1241,7 +1286,9 @@ impl App {
 
     /// `read_messages`' page as the active account: oldest first, cut short
     /// of the reply budget from the oldest end, with the cursor where it
-    /// stopped.
+    /// stopped. Every message fits the budget on its own (`clipped`), so a
+    /// page holds at least one while the chat has any, and a cursor always
+    /// moves back.
     fn mcp_page(
         &self,
         refs: &ChatRefs,
@@ -1254,7 +1301,7 @@ impl App {
         for message in messages.iter().rev() {
             let out = self.mcp_message(refs, message);
             used += size(&out);
-            if used > REPLY_BUDGET && !kept.is_empty() {
+            if used > REPLY_BUDGET {
                 cut = true;
                 break;
             }
@@ -1330,6 +1377,7 @@ impl App {
                     Ok(())
                 }
                 (Ok(_), Some(Answered::Archive(McpAnswer::NotReady))) => Err(not_ready()),
+                (Ok(_), Some(Answered::Archive(McpAnswer::TimedOut))) => Err(search_too_long()),
                 (Ok(_), Some(Answered::TimedOut)) => Err(timed_out()),
                 (Ok(_), _) => Err(internal()),
             };
@@ -1361,7 +1409,7 @@ impl App {
                 message: app.mcp_message(&refs, message),
             });
             used += size(&hit);
-            if used > REPLY_BUDGET && !hits.is_empty() {
+            if used > REPLY_BUDGET {
                 truncated = true;
                 break;
             }
@@ -1389,7 +1437,10 @@ impl App {
         let account = &self.account().id.0;
         let mentions = self.mcp_mention_list(refs, message);
         let named = |text: &str| {
-            self.mcp_mention_tokens(refs, &crate::markup::name_mentions(text, &mentions))
+            clipped(
+                self.mcp_mention_tokens(refs, &crate::markup::name_mentions(text, &mentions)),
+                TEXT_MAX,
+            )
         };
         let caption = |caption: &Option<String>| {
             caption
@@ -1430,7 +1481,7 @@ impl App {
                         &quoted.id,
                     ),
                     sender: self.mcp_person(refs, &quoted.sender, quoted.sender_name.as_deref()),
-                    summary: self.mcp_mention_tokens(refs, &quoted.summary),
+                    summary: clipped(self.mcp_mention_tokens(refs, &quoted.summary), TEXT_MAX),
                 }),
             reactions: reactions(message),
             edited: message.edited,
@@ -1473,7 +1524,9 @@ impl App {
                 ..
             } => {
                 out.kind = MessageKind::Document;
-                out.file_name = Some(file_name.clone()).filter(|name| !name.is_empty());
+                out.file_name = Some(file_name.clone())
+                    .filter(|name| !name.is_empty())
+                    .map(|name| clipped(name, DETAIL_MAX));
                 out.text = caption(text);
             }
             Content::Sticker { .. } => out.kind = MessageKind::Sticker,
@@ -1483,13 +1536,14 @@ impl App {
                 out.place = name
                     .clone()
                     .or_else(|| address.clone())
-                    .filter(|place| !place.trim().is_empty());
+                    .filter(|place| !place.trim().is_empty())
+                    .map(|place| clipped(place, DETAIL_MAX));
             }
             Content::LiveLocation { .. } => out.kind = MessageKind::Location,
             Content::Contact { display_name, .. } => {
                 // The card's name, never its number.
                 out.kind = MessageKind::Contact;
-                out.text = Some(display_name.clone());
+                out.text = Some(clipped(display_name.clone(), TEXT_MAX));
             }
             Content::Poll {
                 question,
@@ -1497,12 +1551,18 @@ impl App {
                 state,
             } => {
                 out.kind = MessageKind::Poll;
-                out.question = Some(question.clone());
+                let mut question = clipped(question.clone(), TEXT_MAX);
+                if options.len() > OPTIONS_MAX {
+                    let left_out = options.len() - OPTIONS_MAX;
+                    question.push_str(&format!(" [cut by MultiZap: {left_out} more options]"));
+                }
+                out.question = Some(question);
                 out.options = options
                     .iter()
+                    .take(OPTIONS_MAX)
                     .enumerate()
                     .map(|(at, option)| PollOptionOut {
-                        option: option.clone(),
+                        option: clipped(option.clone(), DETAIL_MAX),
                         votes: state
                             .counts
                             .get(at)
@@ -1513,18 +1573,18 @@ impl App {
             Content::Revoked => out.kind = MessageKind::Deleted,
             Content::DisappearingTimer { .. } => {
                 out.kind = MessageKind::System;
-                out.text = Some(message.summary());
+                out.text = Some(clipped(message.summary(), TEXT_MAX));
             }
             Content::Call { duration, .. } => {
                 out.kind = MessageKind::Call;
-                out.text = Some(message.summary());
+                out.text = Some(clipped(message.summary(), TEXT_MAX));
                 out.duration_seconds =
                     (*duration > 0).then(|| u32::try_from(*duration).unwrap_or(u32::MAX));
             }
             Content::StickerPack { .. }
             | Content::Unsupported { .. }
             | Content::PhoneOnly { .. } => {
-                out.text = Some(message.summary());
+                out.text = Some(clipped(message.summary(), TEXT_MAX));
             }
         }
         out
@@ -1542,7 +1602,7 @@ impl App {
         if self.mcp_nameless(&name) {
             return self.mcp_unnamed(refs, id);
         }
-        name
+        clipped(name, NAME_MAX)
     }
 
     /// Whether `name`, as the window would show it, names nobody: a phone
@@ -1570,7 +1630,7 @@ impl App {
         if !chat.is_group() && self.mcp_nameless(&title) {
             return self.mcp_unnamed(refs, &chat.id);
         }
-        title
+        clipped(title, NAME_MAX)
     }
 
     /// `message`'s mentions, named for an assistant.
@@ -1683,6 +1743,7 @@ impl App {
                 from,
                 until,
                 limit,
+                ..
             } => {
                 let needle = crate::util::search_key(needle);
                 let mut messages: Vec<Message> = chats
@@ -1817,15 +1878,16 @@ fn is_number(name: &str) -> bool {
             .all(|c| c.is_ascii_digit() || " +-().\u{2219}\u{2022}\u{00b7}".contains(c))
 }
 
+/// A message's reactions, counted by emoji in the order first given; past
+/// [`REACTIONS_MAX`] distinct ones the rest are left out.
 fn reactions(message: &Message) -> Vec<ReactionOut> {
     let mut out: Vec<ReactionOut> = Vec::new();
     for reaction in &message.reactions {
-        match out.iter_mut().find(|seen| seen.emoji == reaction.emoji) {
-            Some(seen) => seen.count += 1,
-            None => out.push(ReactionOut {
-                emoji: reaction.emoji.clone(),
-                count: 1,
-            }),
+        let emoji = clipped(reaction.emoji.clone(), EMOJI_MAX);
+        if let Some(seen) = out.iter_mut().find(|seen| seen.emoji == emoji) {
+            seen.count = seen.count.saturating_add(1);
+        } else if out.len() < REACTIONS_MAX {
+            out.push(ReactionOut { emoji, count: 1 });
         }
     }
     out
@@ -2167,14 +2229,19 @@ mod tests {
     fn a_page_stops_short_of_the_reply_budget() {
         let root = tempfile::tempdir().unwrap();
         let mut app = app(root.path());
-        let long = "x".repeat(600 * 1024);
-        let messages: Vec<Message> = (1..=5)
+        // Each as long as a message's text may be, in characters JSON
+        // writes at six bytes: five fit the budget, a sixth does not.
+        let long = worst(TEXT_MAX);
+        let messages: Vec<Message> = (1..=8)
             .map(|n| message(ANA, &format!("m{n}"), 100 * n, false, &long))
             .collect();
         let refs = app.mcp_refs();
         let (page, items) = app.mcp_page(&refs, messages, true);
-        assert_eq!(items, 3);
-        assert_eq!(ids(&page), mrefs(&mut app, ANA, &["m3", "m4", "m5"]));
+        assert_eq!(items, 5);
+        assert_eq!(
+            ids(&page),
+            mrefs(&mut app, ANA, &["m4", "m5", "m6", "m7", "m8"])
+        );
         assert_eq!(
             page["complete"], false,
             "more is left, though the archive ended"
@@ -2182,8 +2249,253 @@ mod tests {
         let before = page["next_before"].as_str().unwrap();
         assert_eq!(
             crate::mcp::protocol::parse_cursor(before),
-            Some((300, mrefs(&mut app, ANA, &["m3"]).remove(0)))
+            Some((400, mrefs(&mut app, ANA, &["m4"]).remove(0)))
         );
+    }
+
+    /// A frame answers at most `CALLS_PER_FRAME` calls, taken oldest first
+    /// from the channel, which keeps the rest and wakes the window for
+    /// them; the frames after answer them all.
+    #[test]
+    fn calls_past_a_frame_s_share_wait_for_the_next() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let token = crate::mcp::policy::new_token();
+        app.settings.mcp_token_hash = Some(crate::mcp::policy::verifier(&token));
+        app.account_mut().settings.mcp.enabled = true;
+        let ctx = egui::Context::default();
+        app.serve_mcp(&ctx);
+        let client = crate::mcp::protocol::ClientInfo {
+            name: CLIENT.into(),
+            version: "1".into(),
+        };
+        let crate::mcp::channel::Session {
+            mut requests,
+            mut replies,
+            ..
+        } = crate::mcp::channel::Session::connect(&app.dirs.runtime, &token, client).unwrap();
+        let total = CALLS_PER_FRAME + 3;
+        for id in 1..=total as u64 {
+            let request = crate::mcp::protocol::Request {
+                id,
+                call: Call::ListAccounts,
+            };
+            requests
+                .send(&request, Instant::now() + Duration::from_secs(5))
+                .unwrap();
+        }
+        let channel = app.mcp.channel.as_ref().unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while channel.queued() < total {
+            assert!(Instant::now() < until, "the requests reached the channel");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let id = app.account().id.clone();
+        let answered = |app: &App| app.mcp.demo_log.get(&id).map_or(0, Vec::len);
+        app.serve_mcp(&ctx);
+        assert_eq!(answered(&app), CALLS_PER_FRAME, "one frame's share");
+        assert_eq!(
+            app.mcp.channel.as_ref().unwrap().queued(),
+            3,
+            "the rest wait"
+        );
+        app.serve_mcp(&ctx);
+        assert_eq!(answered(&app), total, "the next frame answers the rest");
+        for _ in 0..total {
+            assert!(matches!(
+                replies.receive().unwrap().outcome,
+                crate::mcp::protocol::Outcome::Ok(_)
+            ));
+        }
+    }
+
+    /// `chars` characters JSON writes at its longest, six bytes each.
+    fn worst(chars: usize) -> String {
+        "\u{1}".repeat(chars)
+    }
+
+    /// A message with every field an assistant reads as long as anyone could
+    /// make it: its sender's name, its quote and a thousand reactions.
+    fn worst_message(id: &str, at: i64, content: Content) -> Message {
+        let mut message = message(ANA, id, at, false, "");
+        message.content = content;
+        message.sender_name = Some(worst(4 * NAME_MAX));
+        message.quoted = Some(crate::model::Quoted {
+            chat: None,
+            id: "quoted".into(),
+            sender: "15550000009@s.whatsapp.net".into(),
+            sender_name: Some(worst(4 * NAME_MAX)),
+            summary: worst(2 * TEXT_MAX),
+            labelled: None,
+            mentions: Vec::new(),
+        });
+        message.reactions = (0..1_000)
+            .map(|n| crate::model::Reaction {
+                sender: format!("1555{n:07}@s.whatsapp.net"),
+                from_me: false,
+                emoji: format!("{n}{}", worst(4 * EMOJI_MAX)),
+            })
+            .collect();
+        message
+    }
+
+    /// However long what people wrote, one message fits a reply on its own:
+    /// each field is cut to its limit, saying so. With every field at its
+    /// limit at once, more than any one kind of message carries, it still
+    /// fits, as a search hit with its chat's name too.
+    #[test]
+    fn one_message_always_fits_the_reply_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let kinds = [
+            Content::text(worst(2 * TEXT_MAX)),
+            Content::Poll {
+                question: worst(2 * TEXT_MAX),
+                options: (0..1_000)
+                    .map(|n| format!("{n}{}", worst(4 * DETAIL_MAX)))
+                    .collect(),
+                state: crate::model::PollState::default(),
+            },
+            Content::Location {
+                latitude: 0.0,
+                longitude: 0.0,
+                name: Some(worst(4 * DETAIL_MAX)),
+                address: None,
+            },
+            Content::Contact {
+                display_name: worst(2 * TEXT_MAX),
+                vcard: String::new(),
+            },
+        ];
+        for content in kinds {
+            let message = worst_message("w", 100, content);
+            let out = shown(&mut app, &message);
+            assert!(size(&out) <= REPLY_BUDGET, "{} bytes", size(&out));
+            for text in [&out.text, &out.question, &out.place].into_iter().flatten() {
+                assert!(text.contains("[cut by MultiZap: "), "the cut says so");
+            }
+            assert!(out.options.len() <= OPTIONS_MAX);
+            assert_eq!(out.reactions.len(), REACTIONS_MAX);
+            let refs = app.mcp_refs();
+            let (page, items) = app.mcp_page(&refs, vec![message], true);
+            assert_eq!(items, 1);
+            assert_eq!(page["complete"], true);
+        }
+
+        let cut = |max: usize| clipped(worst(2 * max), max);
+        let every_field = HitOut {
+            account: app.account().id.0.clone(),
+            chat: reference(&mut app, ANA),
+            chat_name: cut(NAME_MAX),
+            message: MessageOut {
+                text: Some(cut(TEXT_MAX)),
+                file_name: Some(cut(DETAIL_MAX)),
+                duration_seconds: Some(u32::MAX),
+                question: Some(cut(TEXT_MAX)),
+                options: (0..OPTIONS_MAX)
+                    .map(|_| PollOptionOut {
+                        option: cut(DETAIL_MAX),
+                        votes: u32::MAX,
+                    })
+                    .collect(),
+                place: Some(cut(DETAIL_MAX)),
+                quoted: Some(QuotedOut {
+                    id: mrefs(&mut app, ANA, &["quoted"]).remove(0),
+                    sender: cut(NAME_MAX),
+                    summary: cut(TEXT_MAX),
+                }),
+                reactions: (0..REACTIONS_MAX)
+                    .map(|_| ReactionOut {
+                        emoji: cut(EMOJI_MAX),
+                        count: u32::MAX,
+                    })
+                    .collect(),
+                ..shown(&mut app, &worst_message("w", 100, Content::text("")))
+            },
+        };
+        assert!(
+            size(&every_field) <= REPLY_BUDGET,
+            "{} bytes",
+            size(&every_field)
+        );
+    }
+
+    /// Paging back through messages each written longer than a whole reply
+    /// never returns an empty page or a cursor that stays put: every page
+    /// holds at least one message, stays inside the budget, and the reading
+    /// reaches the start.
+    #[test]
+    fn long_messages_page_back_to_the_start() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let all: Vec<Message> = (1..=5)
+            .map(|n| {
+                worst_message(
+                    &format!("m{n}"),
+                    100 * n,
+                    Content::text(worst(8 * TEXT_MAX)),
+                )
+            })
+            .collect();
+        let refs = app.mcp_refs();
+        let mut left = all.clone();
+        let mut seen = Vec::new();
+        let mut pages = 0;
+        loop {
+            pages += 1;
+            assert!(pages <= all.len(), "each page moves back");
+            let (page, items) = app.mcp_page(&refs, left.clone(), true);
+            assert!(items >= 1, "never an empty page");
+            assert!(size(&page["messages"]) <= REPLY_BUDGET);
+            let mut got = ids(&page);
+            got.extend(seen);
+            seen = got;
+            if page["complete"] == true {
+                break;
+            }
+            let (_, cursor) =
+                crate::mcp::protocol::parse_cursor(page["next_before"].as_str().unwrap()).unwrap();
+            let end = left
+                .iter()
+                .position(|message| refs.message(&app.account().id.0, ANA, &message.id) == cursor)
+                .expect("the cursor names a message read");
+            assert!(end < left.len(), "the cursor moved back");
+            left.truncate(end);
+        }
+        assert_eq!(seen, mrefs(&mut app, ANA, &["m1", "m2", "m3", "m4", "m5"]));
+    }
+
+    /// A search's hits keep to the budget too, and the first always fits,
+    /// however long the messages were written.
+    #[test]
+    fn a_long_hit_fits_the_reply_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let (_reply, waiting) = mpsc::channel();
+        let messages = (1..=4)
+            .map(|n| {
+                worst_message(
+                    &format!("h{n}"),
+                    100 * n,
+                    Content::text(worst(8 * TEXT_MAX)),
+                )
+            })
+            .collect();
+        let searched = vec![Searched {
+            account: app.account().id.clone(),
+            unlinks: app.account().unlinks,
+            waiting,
+            answer: Some(Answered::Archive(McpAnswer::Hits {
+                messages,
+                truncated: false,
+            })),
+        }];
+        let found = ok(app.mcp_hits(CLIENT, 25, None, searched));
+        let hits = found["hits"].as_array().unwrap();
+        assert!(!hits.is_empty());
+        assert!(hits.len() < 4, "the budget cut it");
+        assert_eq!(found["truncated"], true);
+        assert!(size(&found["hits"]) <= REPLY_BUDGET);
     }
 
     #[test]

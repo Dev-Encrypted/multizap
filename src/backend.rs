@@ -1426,13 +1426,16 @@ pub enum McpQuery {
         limit: usize,
     },
     /// Up to `limit` hits for `needle` in `chats`, inside the Unix-second
-    /// range `from` (inclusive) to `until` (exclusive).
+    /// range `from` (inclusive) to `until` (exclusive). The search stops at
+    /// `deadline`, when the app stops waiting for it, or after the worker's
+    /// own `SEARCH_TIME`, whichever comes first, and answers `TimedOut`.
     Search {
         chats: Vec<ChatId>,
         needle: String,
         from: Option<i64>,
         until: Option<i64>,
         limit: usize,
+        deadline: Instant,
     },
 }
 
@@ -1479,6 +1482,8 @@ pub enum McpAnswer {
     UnknownCursor,
     /// The archive could not be read.
     Failed,
+    /// The search ran out of time and was stopped.
+    TimedOut,
 }
 
 #[derive(Debug)]

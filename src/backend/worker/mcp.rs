@@ -13,15 +13,20 @@ use std::sync::mpsc::Sender;
 use crate::archive::mcp_access::{Access, LOG_SHOWN};
 use crate::backend::{McpAnswer, McpQuery};
 
+/// The longest an assistant's search may hold the account's worker, which
+/// answers the account's commands and events meanwhile. A search past it is
+/// stopped and answers `TimedOut`.
+const SEARCH_TIME: std::time::Duration = std::time::Duration::from_secs(10);
+
 impl Worker {
-    pub(super) fn mcp_query(&self, query: McpQuery, reply: &Sender<McpAnswer>) {
+    pub(super) fn mcp_query(&mut self, query: McpQuery, reply: &Sender<McpAnswer>) {
         // The app may have stopped waiting; then nobody takes the answer.
         if reply.send(self.mcp_answer(query)).is_ok() {
             self.waker.wake();
         }
     }
 
-    fn mcp_answer(&self, query: McpQuery) -> McpAnswer {
+    fn mcp_answer(&mut self, query: McpQuery) -> McpAnswer {
         if !self.privacy_ready {
             return McpAnswer::NotReady;
         }
@@ -55,11 +60,16 @@ impl Worker {
                 from,
                 until,
                 limit,
-            } => match self
-                .archive
-                .search_shared_messages(&chats, &needle, from, until, limit + 1)
-            {
-                Ok(mut messages) => {
+                deadline,
+            } => match self.archive.search_shared_messages(
+                &chats,
+                &needle,
+                from,
+                until,
+                limit + 1,
+                deadline.min(std::time::Instant::now() + SEARCH_TIME),
+            ) {
+                Ok(Some(mut messages)) => {
                     let truncated = messages.len() > limit;
                     messages.truncate(limit);
                     for message in &mut messages {
@@ -69,6 +79,10 @@ impl Worker {
                         messages,
                         truncated,
                     }
+                }
+                Ok(None) => {
+                    log::info!("an assistant's search ran out of time and was stopped");
+                    McpAnswer::TimedOut
                 }
                 Err(error) => {
                     log::warn!("could not search for an assistant: {error}");
@@ -142,7 +156,7 @@ mod tests {
         }
     }
 
-    fn ask(worker: &Worker, query: McpQuery) -> McpAnswer {
+    fn ask(worker: &mut Worker, query: McpQuery) -> McpAnswer {
         let (reply, answer) = std::sync::mpsc::channel();
         worker.mcp_query(query, &reply);
         answer.try_recv().expect("an answer")
@@ -162,16 +176,21 @@ mod tests {
         }
     }
 
+    /// A deadline no test reaches.
+    fn later() -> std::time::Instant {
+        std::time::Instant::now() + std::time::Duration::from_secs(600)
+    }
+
     fn ids(messages: &[Message]) -> Vec<&str> {
         messages.iter().map(|message| message.id.as_str()).collect()
     }
 
     #[test]
     fn a_page_reads_the_archive_only_and_pages_back() {
-        let (worker, events, mut inbox, _wa) = receipt_tests::worker();
+        let (mut worker, events, mut inbox, _wa) = receipt_tests::worker();
         filed(&worker, 5);
         let McpAnswer::Page { messages, complete } = ask(
-            &worker,
+            &mut worker,
             McpQuery::Page {
                 chat: CHAT.into(),
                 before: None,
@@ -187,7 +206,7 @@ mod tests {
             "the newest, oldest first"
         );
         let McpAnswer::Page { messages, complete } = ask(
-            &worker,
+            &mut worker,
             McpQuery::Page {
                 chat: CHAT.into(),
                 before: Some(before(&messages[0])),
@@ -204,7 +223,7 @@ mod tests {
         stale.message = refs().message("1", CHAT, "gone");
         assert_eq!(
             ask(
-                &worker,
+                &mut worker,
                 McpQuery::Page {
                     chat: CHAT.into(),
                     before: Some(stale),
@@ -225,19 +244,20 @@ mod tests {
 
     #[test]
     fn a_search_counts_only_the_chats_it_was_given() {
-        let (worker, _events, _inbox, _wa) = receipt_tests::worker();
+        let (mut worker, _events, _inbox, _wa) = receipt_tests::worker();
         filed(&worker, 4);
         let McpAnswer::Hits {
             messages,
             truncated,
         } = ask(
-            &worker,
+            &mut worker,
             McpQuery::Search {
                 chats: vec![CHAT.into()],
                 needle: "HELLO".into(),
                 from: None,
                 until: None,
                 limit: 3,
+                deadline: later(),
             },
         )
         else {
@@ -247,13 +267,14 @@ mod tests {
         assert_eq!(ids(&messages), ["m3", "m2", "m1"]);
         assert_eq!(
             ask(
-                &worker,
+                &mut worker,
                 McpQuery::Search {
                     chats: vec!["5511900000009@s.whatsapp.net".into()],
                     needle: "hello".into(),
                     from: None,
                     until: None,
                     limit: 3,
+                    deadline: later(),
                 },
             ),
             McpAnswer::Hits {
@@ -270,7 +291,7 @@ mod tests {
         worker.privacy_ready = false;
         assert_eq!(
             ask(
-                &worker,
+                &mut worker,
                 McpQuery::Page {
                     chat: CHAT.into(),
                     before: None,
@@ -279,6 +300,45 @@ mod tests {
             ),
             McpAnswer::NotReady
         );
+    }
+
+    /// A search the app no longer waits for is stopped and answers
+    /// `TimedOut`; the worker then answers the next query as before.
+    #[test]
+    fn a_search_out_of_time_stops_and_the_next_query_is_answered() {
+        let (mut worker, _events, _inbox, _wa) = receipt_tests::worker();
+        filed(&worker, 300);
+        let search = |deadline| McpQuery::Search {
+            chats: vec![CHAT.into()],
+            needle: "hello".into(),
+            from: None,
+            until: None,
+            limit: 100,
+            deadline,
+        };
+        assert_eq!(
+            ask(&mut worker, search(std::time::Instant::now())),
+            McpAnswer::TimedOut
+        );
+        let McpAnswer::Hits {
+            messages,
+            truncated,
+        } = ask(&mut worker, search(later()))
+        else {
+            panic!("hits");
+        };
+        assert_eq!((messages.len(), truncated), (100, true));
+        let McpAnswer::Page { messages, .. } = ask(
+            &mut worker,
+            McpQuery::Page {
+                chat: CHAT.into(),
+                before: None,
+                limit: 3,
+            },
+        ) else {
+            panic!("a page");
+        };
+        assert_eq!(ids(&messages), ["m297", "m298", "m299"]);
     }
 
     #[test]

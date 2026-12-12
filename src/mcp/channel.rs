@@ -393,7 +393,7 @@ impl Channel {
 
     /// How many requests wait for [`Channel::take`].
     #[cfg(test)]
-    fn queued(&self) -> usize {
+    pub(crate) fn queued(&self) -> usize {
         lock(&self.shared.state).incoming.len()
     }
 }
