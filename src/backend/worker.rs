@@ -2434,6 +2434,7 @@ impl Worker {
                     | Event::BlocklistMapped { .. }
                     | Event::Chats(_)
                     | Event::Drafts(_)
+                    | Event::AssistantDrafts(_)
                     | Event::ChatHits { .. }
                     | Event::ChatUpdated(_)
                     | Event::Messages { .. }
@@ -2780,6 +2781,11 @@ impl Worker {
                 });
                 self.emit_labels();
                 self.emit_communities();
+                // The marks go first, so no draft is ever in the window
+                // without its mark.
+                self.emit(Event::AssistantDrafts(
+                    self.archive.assistant_drafts().unwrap_or_default(),
+                ));
                 self.emit(Event::Drafts(self.archive.drafts().unwrap_or_default()));
             }
             Err(error) => log::warn!("could not list chats: {error}"),
@@ -8347,6 +8353,16 @@ impl Worker {
                     .unwrap_or_default();
                 if let Err(error) = self.archive.set_draft(&chat, &text, at) {
                     log::warn!("could not store a draft: {error}");
+                }
+            }
+            Command::AssistantDraft { chat, text } => {
+                if let Err(error) = self.archive.mark_assistant_draft(&chat, &text) {
+                    log::warn!("could not mark an assistant's draft: {error}");
+                }
+            }
+            Command::DraftReviewed { chat } => {
+                if let Err(error) = self.archive.unmark_assistant_draft(&chat) {
+                    log::warn!("could not mark a draft reviewed: {error}");
                 }
             }
             Command::Composing { chat, composing } => {
@@ -20792,6 +20808,61 @@ mod tests {
             Event::LinkPreview { preview: None, .. }
         ));
         assert!(worker.preview_fetch.is_none());
+    }
+
+    /// A draft an assistant wrote is marked in the archive after it is
+    /// stored, and its mark reaches the window just before the drafts, so
+    /// no draft is ever there without it. Edited, it is the person's.
+    #[tokio::test]
+    async fn an_assistant_s_draft_reaches_the_window_marked_before_the_drafts() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        let chat = "15550000002@s.whatsapp.net";
+        let written = "Read https://example.com/fixture";
+        worker.archive.ensure_chat(chat, "Ana").unwrap();
+        for command in [
+            Command::SaveDraft {
+                chat: chat.into(),
+                text: written.into(),
+            },
+            Command::AssistantDraft {
+                chat: chat.into(),
+                text: written.into(),
+            },
+        ] {
+            worker.handle_command(command).await;
+        }
+        worker.emit_chats();
+        let emitted: Vec<Event> = events.try_iter().collect();
+        let marks = emitted
+            .iter()
+            .position(|event| matches!(event, Event::AssistantDrafts(_)))
+            .expect("the marks are sent");
+        let drafts = emitted
+            .iter()
+            .position(|event| matches!(event, Event::Drafts(_)))
+            .expect("the drafts are sent");
+        assert!(marks < drafts, "the marks come first");
+        assert!(matches!(
+            &emitted[marks],
+            Event::AssistantDrafts(marked) if marked == &[(chat.to_owned(), written.to_owned())]
+        ));
+        worker
+            .handle_command(Command::DraftReviewed { chat: chat.into() })
+            .await;
+        assert!(worker.archive.assistant_drafts().unwrap().is_empty());
+        worker
+            .handle_command(Command::AssistantDraft {
+                chat: chat.into(),
+                text: written.into(),
+            })
+            .await;
+        worker
+            .handle_command(Command::SaveDraft {
+                chat: chat.into(),
+                text: "Read it later".into(),
+            })
+            .await;
+        assert!(worker.archive.assistant_drafts().unwrap().is_empty());
     }
 
     #[test]

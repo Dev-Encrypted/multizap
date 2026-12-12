@@ -3161,6 +3161,9 @@ pub enum Action {
         message: String,
         choices: Vec<usize>,
     },
+    /// The person clicked the composer holding a draft an assistant wrote in
+    /// this chat: they have looked at it, so its link may be previewed.
+    ReviewAssistantDraft(ChatId),
     /// Updates our typing state in a chat.
     Composing {
         chat: ChatId,

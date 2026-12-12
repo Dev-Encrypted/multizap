@@ -285,6 +285,16 @@ pub enum Command {
         chat: ChatId,
         text: String,
     },
+    /// Marks the chat's stored draft as an assistant's, while it still holds
+    /// exactly `text`: its link waits for the person, after a restart too.
+    AssistantDraft {
+        chat: ChatId,
+        text: String,
+    },
+    /// The person looked at the chat's draft: its mark as an assistant's goes.
+    DraftReviewed {
+        chat: ChatId,
+    },
     /// Marks a visible chat read and optionally sends receipts.
     MarkRead {
         chat: ChatId,
@@ -1548,6 +1558,9 @@ pub enum Event {
     },
     /// Unsent text stored for each chat, sent once at startup.
     Drafts(Vec<(ChatId, String)>),
+    /// The stored drafts an assistant wrote that nobody has touched since,
+    /// with their text, sent just before `Drafts`.
+    AssistantDrafts(Vec<(ChatId, String)>),
     /// The starred messages of one chat, for the mark in the conversation.
     Stars {
         chat: ChatId,

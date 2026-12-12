@@ -2969,6 +2969,7 @@ impl App {
         self.drafts.remove(id);
         self.draft_mentions.remove(id);
         self.attachment_drafts.remove(id);
+        self.assistant_drafts.remove(id);
         if self
             .unsent_voice
             .as_ref()
@@ -4491,6 +4492,14 @@ impl App {
                     }
                 }
             }
+            Event::AssistantDrafts(drafts) => {
+                // Drafts an assistant wrote in an earlier session that nobody
+                // has looked at since. One written in this session wins over
+                // the stored copy, as typed text does in `Drafts`.
+                for (chat, text) in drafts {
+                    self.assistant_drafts.entry(chat).or_insert(text);
+                }
+            }
             Event::Stars { chat, ids } => {
                 self.stars.insert(chat, ids.into_iter().collect());
             }
@@ -5930,6 +5939,7 @@ impl App {
                 self.drafts.clear();
                 self.draft_mentions.clear();
                 self.attachment_drafts.clear();
+                self.assistant_drafts.clear();
                 self.unsent_voice = None;
                 self.unlinks += 1;
                 self.backend.send(Command::Unlinked);
@@ -6152,6 +6162,7 @@ impl App {
         self.drafts.remove(id);
         self.draft_mentions.remove(id);
         self.attachment_drafts.remove(id);
+        self.assistant_drafts.remove(id);
         self.search_hits
             .retain(|message| message.chat != id || message.timestamp > through);
         // Nothing earlier is left here, and the phone no longer has it either.
@@ -7328,6 +7339,7 @@ impl App {
                 self.editing.is_none()
                     && !self.link_previews_disabled
                     && self.chat(chat).is_some_and(Chat::can_write)
+                    && !self.assistant_text_untouched(chat)
             })
             .zip(composer_link(&self.composer));
         let Some((chat, url)) = link else {
@@ -7363,6 +7375,23 @@ impl App {
         });
         self.backend.send(Command::FetchLinkPreview { url });
         None
+    }
+
+    /// Whether the composer of `chat` holds exactly what an assistant wrote
+    /// there: a preview would fetch its link before the person has looked.
+    fn assistant_text_untouched(&self, chat: &str) -> bool {
+        self.assistant_drafts
+            .get(chat)
+            .is_some_and(|written| *written == self.composer)
+    }
+
+    /// The person clicked the composer of `chat` holding an assistant's
+    /// draft: its link is watched afresh, and the archive's mark goes.
+    fn review_assistant_draft(&mut self, chat: ChatId) {
+        if self.assistant_drafts.remove(&chat).is_some() {
+            self.preview_seen = None;
+            self.backend.send(Command::DraftReviewed { chat });
+        }
     }
 
     /// The composer's preview while it belongs to `text` in `chat` of the
@@ -7565,6 +7594,7 @@ impl App {
         // Whatever is typed next is watched afresh, the same link included.
         self.composer_preview = None;
         self.preview_seen = None;
+        self.assistant_drafts.remove(&chat);
         let (text, mentions) = self.encode_composer_mentions(&chat, text);
         let mention_everyone = self.chat(&chat).is_some_and(Chat::can_mention_everyone)
             && crate::mentions::has_everyone_token(&text);
@@ -8813,6 +8843,7 @@ impl App {
                     });
                 }
             }
+            Action::ReviewAssistantDraft(chat) => self.review_assistant_draft(chat),
             Action::Composing { chat, composing } => {
                 if composing {
                     self.note_keystroke();

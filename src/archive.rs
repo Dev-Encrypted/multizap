@@ -356,6 +356,8 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
     ("chats", "voice_speed", "REAL"),
     // A group's permissions and admins as JSON; NULL until its metadata says.
     ("chats", "group_settings", "TEXT"),
+    // Set while a draft is still exactly as an assistant wrote it.
+    ("drafts", "assistant", "INTEGER NOT NULL DEFAULT 0"),
     ("contacts", "first_name", "TEXT"),
     // Whether the phone's address book saved the contact, for status audiences.
     ("contacts", "saved", "INTEGER NOT NULL DEFAULT 0"),
@@ -1778,8 +1780,10 @@ impl Archive {
             params![lid_chat, phone_chat],
         )?;
         transaction.execute(
-            "INSERT INTO drafts (chat, text, updated_at) SELECT ?2, text, updated_at FROM drafts WHERE chat = ?1
-             ON CONFLICT(chat) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at
+            "INSERT INTO drafts (chat, text, updated_at, assistant)
+                SELECT ?2, text, updated_at, assistant FROM drafts WHERE chat = ?1
+             ON CONFLICT(chat) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at,
+                assistant = excluded.assistant
              WHERE excluded.updated_at > drafts.updated_at",
             params![lid_chat, phone_chat],
         )?;
@@ -6054,6 +6058,7 @@ pub(crate) mod tests {
             .set_chat_labels(lid, std::slice::from_ref(&label.id))
             .unwrap();
         archive.set_draft(lid, "unsent", 100).unwrap();
+        archive.mark_assistant_draft(lid, "unsent").unwrap();
 
         assert!(archive.put_lid("9", "1").unwrap());
 
@@ -6074,6 +6079,11 @@ pub(crate) mod tests {
         assert!(archive.messages(lid, None, 50).unwrap().is_empty());
         assert_eq!(archive.chat_labels(phone).unwrap(), [label.id]);
         assert_eq!(archive.drafts().unwrap(), [(phone.into(), "unsent".into())]);
+        assert_eq!(
+            archive.assistant_drafts().unwrap(),
+            [(phone.into(), "unsent".into())],
+            "an assistant's draft keeps its mark under the phone number"
+        );
         assert_eq!(archive.read_through(phone).unwrap(), None);
         let ephemeral_timestamp: Option<i64> = archive
             .connection

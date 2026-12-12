@@ -2120,6 +2120,11 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                         response.request_focus();
                                     }
                                 }
+                                // A click on what an assistant wrote is the
+                                // person looking at it.
+                                if response.clicked() && app.assistant_drafts.contains_key(&chat.id) {
+                                    app.actions.push(Action::ReviewAssistantDraft(chat.id.clone()));
+                                }
                                 if response.changed() {
                                     app.actions.push(Action::Composing {
                                         chat: chat.id.clone(),
@@ -2244,9 +2249,13 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             theme::focus_outline(ui, id, pill.response.rect, f32::from(COMPOSER_RADIUS));
             ui.ctx()
                 .data_mut(|data| data.insert_temp(composer_pill_id(), pill.response.rect));
-            if (send_key || send_click)
-                && (!app.composer.trim().is_empty() || !app.pending.is_empty())
-            {
+            // Text an assistant put in the composer since it was last drawn is
+            // on screen only from this frame: a key or click that arrived
+            // with it was meant for what the composer showed before, so it
+            // sends nothing, the text or a refused voice message alike.
+            let unseen = std::mem::take(&mut app.assistant_text_unseen);
+            let send = (send_key || send_click) && !unseen;
+            if send && (!app.composer.trim().is_empty() || !app.pending.is_empty()) {
                 let text = std::mem::take(&mut app.composer);
                 if app.pending.is_empty() {
                     app.actions.push(Action::SendText {
@@ -2263,7 +2272,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                     });
                 }
                 app.focus_composer = true;
-            } else if (send_key || send_click) && unsent_voice.is_some() && app.editing.is_none() {
+            } else if send && unsent_voice.is_some() && app.editing.is_none() {
                 // An empty composer with a refused voice message: Send tries
                 // that message again.
                 app.actions.push(Action::SendRecording);

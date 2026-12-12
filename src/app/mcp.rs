@@ -1061,15 +1061,26 @@ impl App {
         }
         let text = args.text;
         let undoable = !self.window_hidden;
+        // An account in no pane is not `live`: its composer text was parked
+        // among its drafts when it left its pane, so the draft goes there
+        // and comes back into the composer when the account does.
         self.run_as(index, |app| {
             if open {
-                app.put_in_composer(ctx, text, undoable);
+                app.put_in_composer(ctx, text.clone(), undoable);
                 app.store_draft(&chat.id, &app.composer);
             } else {
                 app.draft_mentions.remove(&chat.id);
                 app.store_draft(&chat.id, &text);
-                app.drafts.insert(chat.id.clone(), text);
+                app.drafts.insert(chat.id.clone(), text.clone());
             }
+            // Nobody has looked at it yet: no link in it is previewed, here
+            // or after a restart, until the person edits it or clicks the
+            // composer. The worker reads this after the draft just stored.
+            app.assistant_drafts.insert(chat.id.clone(), text.clone());
+            app.backend.send(Command::AssistantDraft {
+                chat: chat.id.clone(),
+                text,
+            });
         });
         if open && undoable {
             self.toast(
@@ -1086,9 +1097,16 @@ impl App {
     /// Replaces the active account's composer text, without taking the
     /// keyboard or sending a typing notice. With the window open the change
     /// goes into the composer's undo history, so Ctrl+Z brings the earlier
-    /// text back.
+    /// text back. Until the composer has been drawn with the new text, no
+    /// send from it goes out: a key or click already on its way was meant
+    /// for what it held before.
     fn put_in_composer(&mut self, ctx: &egui::Context, text: String, undoable: bool) {
         if undoable {
+            // The history belongs to this composer's owner (account, chat,
+            // edit), which may have changed since it was last drawn: settle
+            // that first, as drawing would, or drawing would then clear the
+            // step added here.
+            self.prepare_composer_undo(ctx);
             let id = crate::ui::pane_id("composer-text");
             let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
             let end = |text: &str| {
@@ -1108,6 +1126,7 @@ impl App {
             egui::TextEdit::store_state(ctx, id, state);
         }
         self.composer = text;
+        self.assistant_text_unseen = true;
         // What an assistant wrote counts as the person's draft, never as a
         // link's text, and carries no mentions of its own.
         self.prefilled = None;
@@ -2053,7 +2072,10 @@ mod tests {
             assert!(
                 matches!(
                     command,
-                    Command::McpLogAccess(_) | Command::SaveDraft { .. } | Command::McpQuery { .. }
+                    Command::McpLogAccess(_)
+                        | Command::SaveDraft { .. }
+                        | Command::AssistantDraft { .. }
+                        | Command::McpQuery { .. }
                 ),
                 "a tool sent {command:?}"
             );
@@ -2316,6 +2338,452 @@ mod tests {
             code(run(&mut app, draft(&ana, "Hi", true))),
             ErrorCode::CannotPost
         );
+    }
+
+    /// The composer field of the window's pane, or of the pane beside.
+    fn composer_field(beside: bool) -> egui::Id {
+        if beside {
+            crate::ui::in_pane(crate::ui::BESIDE, || crate::ui::pane_id("composer-text"))
+        } else {
+            crate::ui::pane_id("composer-text")
+        }
+    }
+
+    /// One frame of a window 1180 points wide at egui time `time`, with the
+    /// keyboard in the composer of the pane `beside` names, as the person
+    /// left it there.
+    fn window_frame(
+        app: &mut App,
+        ctx: &egui::Context,
+        time: f64,
+        beside: bool,
+        events: Vec<egui::Event>,
+    ) {
+        app.beside_focus = beside;
+        ctx.memory_mut(|memory| memory.request_focus(composer_field(beside)));
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1180.0, 780.0),
+                )),
+                ..Default::default()
+            },
+            |ui| app.frame_ui(ui),
+        );
+        output.textures_delta.clear();
+    }
+
+    fn pressed(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    fn enter() -> egui::Event {
+        pressed(egui::Key::Enter, egui::Modifiers::NONE)
+    }
+
+    fn undo_key() -> egui::Event {
+        pressed(egui::Key::Z, egui::Modifiers::COMMAND)
+    }
+
+    /// The texts among `commands` that went to WhatsApp.
+    fn sent_texts(commands: &[Command]) -> Vec<&str> {
+        commands
+            .iter()
+            .filter_map(|command| match command {
+                Command::SendText { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The links among `commands` whose page was asked for.
+    fn fetched(commands: &[Command]) -> Vec<&str> {
+        commands
+            .iter()
+            .filter_map(|command| match command {
+                Command::FetchLinkPreview { url } => Some(url.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn commands_of(receiver: &mut tokio::sync::mpsc::UnboundedReceiver<Command>) -> Vec<Command> {
+        std::iter::from_fn(|| receiver.try_recv().ok()).collect()
+    }
+
+    /// Adds a second linked account, "2", sharing every chat and holding Ana
+    /// and the group too; what it sends lands in the receiver returned.
+    fn add_second_account(
+        app: &mut App,
+        root: &std::path::Path,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<Command> {
+        let dirs = AppDirs::under(root);
+        let mut second = Account::detached(
+            &dirs,
+            AccountId::parse("2").unwrap(),
+            crate::settings::AccountSettings::default(),
+        )
+        .unwrap()
+        .0;
+        let (backend, commands) = crate::backend::Backend::recording();
+        second.backend = backend;
+        second.link = LinkStatus::Connected;
+        second.me = Some(ME.into());
+        second.chats = vec![
+            Chat::new(ANA.into(), "Ana".into()),
+            Chat::new(GROUP.into(), "Family".into()),
+        ];
+        second.settings.mcp = McpAccess {
+            enabled: true,
+            all_chats: true,
+            ..McpAccess::default()
+        };
+        app.accounts.push(second);
+        commands
+    }
+
+    /// A draft for `chat` of account `account`, by its reference there.
+    fn draft_in(app: &mut App, account: &str, chat: &str, text: &str, replace: bool) -> Call {
+        let refs = app.mcp_refs();
+        Call::WriteDraft(WriteDraftArgs {
+            account: Some(account.into()),
+            chat: refs.of(account, chat),
+            text: text.into(),
+            replace,
+        })
+    }
+
+    /// Answers `call` between two frames, as `background_frame` does before
+    /// the interface draws.
+    fn answer_now(app: &mut App, ctx: &egui::Context, call: Call) -> serde_json::Value {
+        match app.answer_mcp(ctx, CLIENT, call) {
+            Step::Done(outcome) => ok(outcome),
+            Step::Wait(_) => panic!("a draft is written at once"),
+        }
+    }
+
+    /// An Enter already on its way when an assistant's draft replaced the
+    /// composer's text answers the text the person saw: it sends nothing,
+    /// neither the draft nor a refused voice message waiting in the chat,
+    /// and the draft stays. Once the composer has shown it, Enter sends it.
+    #[test]
+    fn a_send_on_its_way_never_takes_an_assistant_s_draft() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        app.open_chat(ANA.into());
+        app.composer = "Hi".into();
+        app.unsent_voice = Some((ANA.into(), vec![0.0; 800]));
+        window_frame(&mut app, &ctx, 0.0, false, vec![]);
+        let call = draft_in(&mut app, "1", ANA, "See you at 8", true);
+        answer_now(&mut app, &ctx, call);
+        app.backend.take_demo_commands();
+        window_frame(&mut app, &ctx, 0.1, false, vec![enter()]);
+        let commands = app.backend.take_demo_commands();
+        assert!(sent_texts(&commands).is_empty(), "{commands:?}");
+        assert!(
+            !commands
+                .iter()
+                .any(|command| matches!(command, Command::SendVoice { .. })),
+            "{commands:?}"
+        );
+        assert_eq!(app.composer, "See you at 8");
+        assert!(app.unsent_voice.is_some(), "the voice message still waits");
+        window_frame(&mut app, &ctx, 0.2, false, vec![enter()]);
+        let commands = app.backend.take_demo_commands();
+        assert_eq!(sent_texts(&commands), ["See you at 8"]);
+        assert!(app.composer.is_empty());
+        assert!(!app.assistant_drafts.contains_key(ANA), "sent, it is gone");
+    }
+
+    /// The same holds in the pane beside: its composer's Enter that arrived
+    /// with the draft sends nothing from either account.
+    #[test]
+    fn a_send_on_its_way_in_the_pane_beside_never_takes_the_draft() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let mut second = add_second_account(&mut app, root.path());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        app.open_chat(GROUP.into());
+        app.apply(
+            crate::model::Action::OpenBeside(AccountId::parse("2").unwrap()),
+            &ctx,
+        );
+        app.as_beside(|app| {
+            app.open_chat(ANA.into());
+            app.composer = "Hi".into();
+        });
+        window_frame(&mut app, &ctx, 0.0, true, vec![]);
+        assert!(app.beside_shown, "the pane is drawn");
+        let call = draft_in(&mut app, "2", ANA, "See you at 8", true);
+        let out = answer_now(&mut app, &ctx, call);
+        assert_eq!(out["shown_in_composer"], true);
+        commands_of(&mut second);
+        window_frame(&mut app, &ctx, 0.1, true, vec![enter()]);
+        assert!(sent_texts(&commands_of(&mut second)).is_empty());
+        assert!(sent_texts(&app.backend.take_demo_commands()).is_empty());
+        assert_eq!(app.accounts[1].composer, "See you at 8");
+        window_frame(&mut app, &ctx, 0.2, true, vec![enter()]);
+        assert_eq!(sent_texts(&commands_of(&mut second)), ["See you at 8"]);
+        assert!(sent_texts(&app.backend.take_demo_commands()).is_empty());
+    }
+
+    /// A draft written while the window is away holds back only the first
+    /// send of the window that shows it again, never every one after.
+    #[test]
+    fn a_draft_written_with_the_window_away_holds_back_one_frame_only() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        app.open_chat(ANA.into());
+        window_frame(&mut app, &ctx, 0.0, false, vec![]);
+        app.window_gone();
+        let call = draft_in(&mut app, "1", ANA, "See you at 8", false);
+        let out = answer_now(&mut app, &ctx, call);
+        assert_eq!(out["shown_in_composer"], true);
+        // A new window, with a context of its own.
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        app.backend.take_demo_commands();
+        window_frame(&mut app, &ctx, 0.0, false, vec![enter()]);
+        assert!(sent_texts(&app.backend.take_demo_commands()).is_empty());
+        window_frame(&mut app, &ctx, 0.1, false, vec![enter()]);
+        assert_eq!(
+            sent_texts(&app.backend.take_demo_commands()),
+            ["See you at 8"]
+        );
+    }
+
+    /// Ctrl+Z after an assistant's draft brings the earlier text back even
+    /// when the composer changed hands (another chat, another account, the
+    /// pane beside's chat) since it was last drawn: the first drawing after
+    /// the draft keeps its step.
+    #[test]
+    fn a_draft_after_a_switch_still_undoes_once_drawn() {
+        for case in ["chat", "account", "beside"] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let _second = add_second_account(&mut app, root.path());
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            app.open_chat(GROUP.into());
+            let beside = case == "beside";
+            if beside {
+                app.apply(
+                    crate::model::Action::OpenBeside(AccountId::parse("2").unwrap()),
+                    &ctx,
+                );
+                app.as_beside(|app| app.open_chat(GROUP.into()));
+            } else if case == "account" {
+                let second = &mut app.accounts[1];
+                second.open_chat = Some(ANA.into());
+                second.drafts.insert(ANA.into(), "Hi".into());
+            }
+            window_frame(&mut app, &ctx, 0.0, beside, vec![]);
+            let account = match case {
+                "chat" => {
+                    app.drafts.insert(ANA.into(), "Hi".into());
+                    app.open_chat(ANA.into());
+                    "1"
+                }
+                "account" => {
+                    app.switch_account(&AccountId::parse("2").unwrap());
+                    "2"
+                }
+                _ => {
+                    app.as_beside(|app| {
+                        app.drafts.insert(ANA.into(), "Hi".into());
+                        app.open_chat(ANA.into());
+                    });
+                    "2"
+                }
+            };
+            let call = draft_in(&mut app, account, ANA, "See you at 8", true);
+            let out = answer_now(&mut app, &ctx, call);
+            assert_eq!(out["shown_in_composer"], true, "{case}");
+            let index = if account == "1" { 0 } else { 1 };
+            assert_eq!(app.accounts[index].composer, "See you at 8", "{case}");
+            window_frame(&mut app, &ctx, 0.1, beside, vec![]);
+            window_frame(&mut app, &ctx, 0.2, beside, vec![undo_key()]);
+            assert_eq!(app.accounts[index].composer, "Hi", "{case}");
+        }
+    }
+
+    /// An account in no pane had its composer's text parked among its
+    /// drafts: an assistant's draft goes there and to the archive, leaves
+    /// the composer alone, counts the parked text as a draft to replace,
+    /// and shows in the composer when the account comes back.
+    #[test]
+    fn a_draft_for_an_account_in_no_pane_goes_among_its_drafts() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let mut second = add_second_account(&mut app, root.path());
+        let ctx = egui::Context::default();
+        app.open_chat(GROUP.into());
+        app.composer = "typed in the first".into();
+        let account = &mut app.accounts[1];
+        account.open_chat = Some(ANA.into());
+        account.drafts.insert(ANA.into(), "Parked draft".into());
+        assert!(app.beside.is_none() && !app.on_screen(1), "in no pane");
+        let call = draft_in(&mut app, "2", ANA, "See you at 8", false);
+        assert_eq!(
+            code(match app.answer_mcp(&ctx, CLIENT, call) {
+                Step::Done(outcome) => outcome,
+                Step::Wait(_) => panic!("a draft is written at once"),
+            }),
+            ErrorCode::DraftExists,
+            "the parked text is a draft"
+        );
+        let call = draft_in(&mut app, "2", ANA, "See you at 8", true);
+        let out = answer_now(&mut app, &ctx, call);
+        assert_eq!(
+            out,
+            serde_json::json!({"replaced": true, "shown_in_composer": false})
+        );
+        let account = &app.accounts[1];
+        assert!(account.composer.is_empty(), "its composer is left alone");
+        assert_eq!(
+            account.drafts.get(ANA).map(String::as_str),
+            Some("See you at 8")
+        );
+        assert_eq!(app.composer, "typed in the first");
+        assert!(!app.assistant_text_unseen);
+        let commands = commands_of(&mut second);
+        assert!(commands.iter().any(|command| matches!(
+            command,
+            Command::SaveDraft { chat, text } if chat == ANA && text == "See you at 8"
+        )));
+        assert!(commands.iter().any(|command| matches!(
+            command,
+            Command::AssistantDraft { chat, text } if chat == ANA && text == "See you at 8"
+        )));
+        app.switch_account(&AccountId::parse("2").unwrap());
+        assert_eq!(app.composer, "See you at 8");
+    }
+
+    /// No link an assistant wrote is previewed, which would fetch its page,
+    /// before the person has looked: not in the open composer, not when the
+    /// chat holding the draft opens, not after a restart. Editing the text
+    /// or clicking the composer lets the preview come.
+    #[test]
+    fn an_assistant_s_link_waits_for_the_person() {
+        const TEXT: &str = "Menu at https://example.com/menu";
+        const URL: &str = "https://example.com/menu";
+        // In the open composer, until it is clicked.
+        {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            app.open_chat(ANA.into());
+            window_frame(&mut app, &ctx, 0.0, false, vec![]);
+            let call = draft_in(&mut app, "1", ANA, TEXT, false);
+            answer_now(&mut app, &ctx, call);
+            for time in [0.1, 1.0, 2.0] {
+                window_frame(&mut app, &ctx, time, false, vec![]);
+            }
+            assert!(fetched(&app.backend.take_demo_commands()).is_empty());
+            let field = ctx
+                .read_response(composer_field(false))
+                .expect("the composer is drawn")
+                .rect
+                .center();
+            let button = |pressed| egui::Event::PointerButton {
+                pos: field,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            window_frame(
+                &mut app,
+                &ctx,
+                2.1,
+                false,
+                vec![egui::Event::PointerMoved(field), button(true)],
+            );
+            window_frame(&mut app, &ctx, 2.2, false, vec![button(false)]);
+            window_frame(&mut app, &ctx, 3.0, false, vec![]);
+            let commands = app.backend.take_demo_commands();
+            assert_eq!(fetched(&commands), [URL], "clicked, it is previewed");
+            assert!(commands.iter().any(|command| matches!(
+                command,
+                Command::DraftReviewed { chat } if chat == ANA
+            )));
+        }
+        // Edited in the open composer.
+        {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            app.open_chat(ANA.into());
+            window_frame(&mut app, &ctx, 0.0, false, vec![]);
+            let call = draft_in(&mut app, "1", ANA, TEXT, false);
+            answer_now(&mut app, &ctx, call);
+            window_frame(&mut app, &ctx, 1.0, false, vec![]);
+            window_frame(
+                &mut app,
+                &ctx,
+                1.1,
+                false,
+                vec![egui::Event::Text(" ok".into())],
+            );
+            assert_eq!(app.composer, format!("{TEXT} ok"));
+            window_frame(&mut app, &ctx, 2.0, false, vec![]);
+            assert_eq!(fetched(&app.backend.take_demo_commands()), [URL]);
+        }
+        // Written while the chat was closed, then opened.
+        {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            let call = draft_in(&mut app, "1", ANA, TEXT, false);
+            let out = answer_now(&mut app, &ctx, call);
+            assert_eq!(out["shown_in_composer"], false);
+            app.open_chat(ANA.into());
+            assert_eq!(app.composer, TEXT);
+            for time in [0.0, 1.0, 2.0] {
+                window_frame(&mut app, &ctx, time, false, vec![]);
+            }
+            assert!(fetched(&app.backend.take_demo_commands()).is_empty());
+        }
+        // After a restart: the archive's marks come before its drafts.
+        {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            app.apply_backend_event(
+                crate::backend::Event::AssistantDrafts(vec![(ANA.into(), TEXT.into())]),
+                true,
+            );
+            app.apply_backend_event(
+                crate::backend::Event::Drafts(vec![(ANA.into(), TEXT.into())]),
+                true,
+            );
+            app.open_chat(ANA.into());
+            assert_eq!(app.composer, TEXT);
+            for time in [0.0, 1.0, 2.0] {
+                window_frame(&mut app, &ctx, time, false, vec![]);
+            }
+            assert!(fetched(&app.backend.take_demo_commands()).is_empty());
+            // Unlinking forgets the marks with the drafts.
+            app.handle_link(LinkStatus::LoggedOut, true);
+            assert!(app.assistant_drafts.is_empty());
+        }
     }
 
     #[test]
