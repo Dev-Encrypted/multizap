@@ -1735,6 +1735,11 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             // `consume_key(NONE, Enter)` also matches Shift+Enter. Check the
             // event modifiers directly. An active suggestion list consumes
             // plain Enter first when it has a selection.
+            // A held Enter's repeats come from a key pressed before an
+            // assistant's text appeared: while the composer holds that text
+            // untouched, they are taken without sending it, and only a fresh
+            // press does.
+            let assistant_untouched = app.assistant_text_untouched(&chat.id);
             let send_key = has_focus
                 && ui.input_mut(|input| {
                     let mut sent = false;
@@ -1742,18 +1747,28 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         if sent {
                             return true;
                         }
-                        let is_send = matches!(
-                            event,
-                            egui::Event::Key {
-                                key: Key::Enter,
-                                pressed: true,
-                                modifiers,
-                                ..
-                            } if !modifiers.shift && !modifiers.alt
-                                && (if enter_sends { !modifiers.command && !modifiers.ctrl } else { modifiers.command })
-                        );
-                        sent |= is_send;
-                        !is_send
+                        let egui::Event::Key {
+                            key: Key::Enter,
+                            pressed: true,
+                            modifiers,
+                            repeat,
+                            ..
+                        } = event
+                        else {
+                            return true;
+                        };
+                        let is_send = !modifiers.shift
+                            && !modifiers.alt
+                            && (if enter_sends {
+                                !modifiers.command && !modifiers.ctrl
+                            } else {
+                                modifiers.command
+                            });
+                        if !is_send {
+                            return true;
+                        }
+                        sent = !(*repeat && assistant_untouched);
+                        false
                     });
                     sent
                 });

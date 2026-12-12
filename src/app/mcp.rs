@@ -2702,6 +2702,22 @@ mod tests {
         pressed(egui::Key::Enter, egui::Modifiers::NONE)
     }
 
+    fn enter_up() -> egui::Event {
+        egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: Some(egui::Key::Enter),
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// Enter pressed and let go, as a keystroke reaches egui. A press while
+    /// the key is still down is a repeat to egui, whatever the event says.
+    fn tap_enter() -> Vec<egui::Event> {
+        vec![enter(), enter_up()]
+    }
+
     fn undo_key() -> egui::Event {
         pressed(egui::Key::Z, egui::Modifiers::COMMAND)
     }
@@ -2800,7 +2816,7 @@ mod tests {
         let call = draft_in(&mut app, "1", ANA, "See you at 8", true);
         answer_now(&mut app, &ctx, call);
         app.backend.take_demo_commands();
-        window_frame(&mut app, &ctx, 0.1, false, vec![enter()]);
+        window_frame(&mut app, &ctx, 0.1, false, tap_enter());
         let commands = app.backend.take_demo_commands();
         assert!(sent_texts(&commands).is_empty(), "{commands:?}");
         assert!(
@@ -2811,11 +2827,58 @@ mod tests {
         );
         assert_eq!(app.composer, "See you at 8");
         assert!(app.unsent_voice.is_some(), "the voice message still waits");
-        window_frame(&mut app, &ctx, 0.2, false, vec![enter()]);
+        window_frame(&mut app, &ctx, 0.2, false, tap_enter());
         let commands = app.backend.take_demo_commands();
         assert_eq!(sent_texts(&commands), ["See you at 8"]);
         assert!(app.composer.is_empty());
         assert!(!app.assistant_drafts.contains_key(ANA), "sent, it is gone");
+    }
+
+    /// A held Enter keeps repeating after the frame that first shows an
+    /// assistant's draft, but every repeat comes from a press made before
+    /// the draft appeared: none sends it while it is untouched, a fresh
+    /// press does, and once the person has edited the text a repeat sends
+    /// as it always did.
+    #[test]
+    fn a_held_enter_never_sends_an_assistant_s_draft() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        app.open_chat(ANA.into());
+        // Enter goes down on an empty composer, and stays down.
+        window_frame(&mut app, &ctx, 0.0, false, vec![enter()]);
+        let call = draft_in(&mut app, "1", ANA, "See you at 8", true);
+        answer_now(&mut app, &ctx, call);
+        app.backend.take_demo_commands();
+        for (frame, time) in [0.1, 0.2, 0.3].into_iter().enumerate() {
+            window_frame(&mut app, &ctx, time, false, vec![enter()]);
+            let commands = app.backend.take_demo_commands();
+            assert!(
+                sent_texts(&commands).is_empty(),
+                "frame {frame}: {commands:?}"
+            );
+            assert_eq!(app.composer, "See you at 8", "no newline either");
+        }
+        window_frame(&mut app, &ctx, 0.4, false, tap_enter());
+        assert!(
+            sent_texts(&app.backend.take_demo_commands()).is_empty(),
+            "let go"
+        );
+        window_frame(&mut app, &ctx, 0.5, false, vec![enter()]);
+        assert_eq!(
+            sent_texts(&app.backend.take_demo_commands()),
+            ["See you at 8"],
+            "a fresh press sends it"
+        );
+        // The person's own text: with the key still down, a repeat sends
+        // it, as before.
+        app.composer = "My own words".into();
+        window_frame(&mut app, &ctx, 0.6, false, vec![enter()]);
+        assert_eq!(
+            sent_texts(&app.backend.take_demo_commands()),
+            ["My own words"]
+        );
     }
 
     /// The same holds in the pane beside: its composer's Enter that arrived
@@ -2842,11 +2905,11 @@ mod tests {
         let out = answer_now(&mut app, &ctx, call);
         assert_eq!(out["shown_in_composer"], true);
         commands_of(&mut second);
-        window_frame(&mut app, &ctx, 0.1, true, vec![enter()]);
+        window_frame(&mut app, &ctx, 0.1, true, tap_enter());
         assert!(sent_texts(&commands_of(&mut second)).is_empty());
         assert!(sent_texts(&app.backend.take_demo_commands()).is_empty());
         assert_eq!(app.accounts[1].composer, "See you at 8");
-        window_frame(&mut app, &ctx, 0.2, true, vec![enter()]);
+        window_frame(&mut app, &ctx, 0.2, true, tap_enter());
         assert_eq!(sent_texts(&commands_of(&mut second)), ["See you at 8"]);
         assert!(sent_texts(&app.backend.take_demo_commands()).is_empty());
     }
@@ -2869,9 +2932,9 @@ mod tests {
         let ctx = egui::Context::default();
         app.attach(&ctx);
         app.backend.take_demo_commands();
-        window_frame(&mut app, &ctx, 0.0, false, vec![enter()]);
+        window_frame(&mut app, &ctx, 0.0, false, tap_enter());
         assert!(sent_texts(&app.backend.take_demo_commands()).is_empty());
-        window_frame(&mut app, &ctx, 0.1, false, vec![enter()]);
+        window_frame(&mut app, &ctx, 0.1, false, tap_enter());
         assert_eq!(
             sent_texts(&app.backend.take_demo_commands()),
             ["See you at 8"]

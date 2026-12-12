@@ -7378,8 +7378,9 @@ impl App {
     }
 
     /// Whether the composer of `chat` holds exactly what an assistant wrote
-    /// there: a preview would fetch its link before the person has looked.
-    fn assistant_text_untouched(&self, chat: &str) -> bool {
+    /// there: a preview would fetch its link before the person has looked,
+    /// and a held key's repeat would send it.
+    pub(crate) fn assistant_text_untouched(&self, chat: &str) -> bool {
         self.assistant_drafts
             .get(chat)
             .is_some_and(|written| *written == self.composer)
