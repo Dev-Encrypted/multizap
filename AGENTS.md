@@ -138,8 +138,10 @@ protocol. These notes are for coding agents and new contributors.
   database. Removing an account deletes its folders after its backend has
   stopped, then its keyring entry.
 - A second linked account can stand in a pane beside the one on screen
-  (`src/ui/beside.rs`, `App::beside`, kept as `AccountRoster::beside`; the
-  pane's width is `Settings::beside_pane_width`). Everything a view reads from a
+  (`src/ui/beside.rs`, `App::beside`, kept as `AccountRoster::beside`, which a
+  start keeps for any other listed account, linked or not yet, since
+  `beside_index` waits for the link; the pane's width is
+  `Settings::beside_pane_width`). Everything a view reads from a
   conversation lives in `Account`, not `App`, and views draw the active account
   through `App`'s `Deref`, so the pane draws with `App::as_beside`: it makes its
   account the active one for the closure, gives widget ids their own salt

@@ -1389,6 +1389,9 @@ impl App {
         // With a password set, MultiZap starts locked.
         let app_lock = crate::app_lock::AppLock::new(settings.app_lock_hash.is_some());
         let tray_lockable = settings.app_lock_hash.is_some();
+        // No account is linked yet at start: the link comes up later, and
+        // `beside_index` waits for it before the pane is drawn. Dropping the
+        // pane here would lose it at the next save.
         let beside = roster
             .beside
             .as_deref()
@@ -1397,7 +1400,7 @@ impl App {
                 accounts
                     .iter()
                     .position(|account| &account.id == id)
-                    .is_some_and(|index| index != active && accounts[index].is_linked())
+                    .is_some_and(|index| index != active)
             });
         let beside_on_start = beside.is_some();
         let mut app = Self {
@@ -1912,7 +1915,10 @@ impl App {
         // shown until now moves over, with what was typed in it kept.
         let leaving = self.active;
         let swapping = abandoned.is_none() && self.beside_index() == Some(index);
-        if swapping {
+        // What was typed in the pane beside becomes a draft before its account
+        // moves over, or `restore_composer` would replace it with the draft
+        // the pane took when it opened.
+        if self.beside_index() == Some(index) {
             self.park_pane(index);
         }
         // The page and the hidden chat list are the window's, not an account's:
@@ -2163,6 +2169,11 @@ impl App {
         } else if self.active >= self.accounts.len() {
             self.active = self.accounts.len() - 1;
         }
+        // The account beside, when it takes the window, keeps what was typed
+        // in its pane: parked as a draft, then restored as the window's.
+        if removing_active && self.beside.as_ref() == Some(&self.accounts[self.active].id) {
+            self.park_pane(self.active);
+        }
         if removing_active {
             self.adding_account = false;
             self.restore_composer();
@@ -2182,7 +2193,7 @@ impl App {
 
     /// Updates the linked app while no window exists.
     pub fn window_gone(&mut self) {
-        self.flush_open_draft();
+        self.flush_open_drafts();
         self.clear_chat_lock_entry();
         if self.dialog == Some(Dialog::UnlockLockedChats) {
             self.dialog = None;
@@ -11897,7 +11908,7 @@ impl App {
         // Nothing private stays readable in the tree behind the lock screen.
         self.announcer.forget_private();
         self.window_focused = false;
-        self.flush_open_draft();
+        self.flush_open_drafts();
         self.recording = None;
         self.camera = None;
         self.player.stop();
@@ -13410,7 +13421,7 @@ impl App {
     pub fn shutdown(&mut self) {
         self.call_tones.set(None);
         self.save_state();
-        self.flush_open_draft();
+        self.flush_open_drafts();
         self.recording = None;
         self.camera = None;
         // A background resume would die with the process.
@@ -13426,6 +13437,13 @@ impl App {
             account.backend.wait_for_shutdown(deadline);
         }
         self.files.flush(fastframe_file::FLUSH_TIMEOUT);
+    }
+
+    /// Stores the unsent text of the open chat in each pane, the window's own
+    /// and the one beside.
+    fn flush_open_drafts(&mut self) {
+        self.flush_open_draft();
+        self.as_beside(|app| app.flush_open_draft());
     }
 
     /// Stores the open chat's unsent text, which otherwise only moves into
@@ -17027,6 +17045,89 @@ mod tests {
         assert!(
             app.beside_focus,
             "with nothing over it, the pane takes the keys"
+        );
+    }
+
+    /// The pane beside comes back at the next start, when no account is
+    /// linked yet, and is kept by the saves made before its link comes up.
+    #[test]
+    fn the_pane_beside_comes_back_at_the_next_start() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = AppDirs::under(root.path());
+        let default = crate::settings::AccountSettings::default;
+        let first = Account::detached(&dirs, AccountId::first(), default())
+            .unwrap()
+            .0;
+        let second = Account::detached(&dirs, second_id(), default()).unwrap().0;
+        assert!(!second.is_linked(), "nothing is linked yet at start");
+        let roster = AccountRoster {
+            next_id: 3,
+            active: "1".into(),
+            order: vec!["1".into(), "2".into()],
+            beside: Some("2".into()),
+        };
+        let mut app = App::with_accounts(
+            dirs,
+            Settings::default(),
+            roster,
+            vec![first, second],
+            0,
+            Waker::default(),
+        );
+        assert_eq!(app.beside, Some(second_id()));
+        assert_eq!(app.beside_index(), None, "not drawn before it is linked");
+        app.save_roster();
+        assert_eq!(app.roster.beside.as_deref(), Some("2"));
+        app.accounts[0].link = LinkStatus::Connected;
+        app.accounts[1].link = LinkStatus::Connected;
+        assert_eq!(app.beside_index(), Some(1));
+    }
+
+    /// What was typed in the pane beside is stored when the window goes, as
+    /// the first pane's is.
+    #[test]
+    fn the_pane_besides_draft_is_stored_when_the_window_goes() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, mut beside) = two_panes(directory.path());
+        let grace = "15550000003@s.whatsapp.net";
+        app.accounts[1].open_chat = Some(grace.into());
+        app.accounts[1].composer = "typed beside".into();
+        app.window_gone();
+        assert!(sent(&mut beside).iter().any(|command| matches!(
+            command,
+            Command::SaveDraft { chat, text } if chat == grace && text == "typed beside"
+        )));
+    }
+
+    /// When the account beside takes the window because the one there is
+    /// removed, or was an account left before it was linked, what was typed
+    /// in its pane stays in its composer.
+    #[test]
+    fn the_account_beside_keeps_its_text_when_it_takes_the_window() {
+        let grace = "15550000003@s.whatsapp.net";
+        let prepare = |directory: &std::path::Path| {
+            let (mut app, main, beside) = two_panes(directory);
+            app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+            app.accounts[1].open_chat = Some(grace.into());
+            app.accounts[1].composer = "typed beside".into();
+            (app, main, beside)
+        };
+
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = prepare(directory.path());
+        app.finish_removed(0);
+        assert_eq!(app.account().id, second_id());
+        assert_eq!(app.composer, "typed beside", "removing the first account");
+
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = prepare(directory.path());
+        app.adding_account = true;
+        app.accounts[0].link = LinkStatus::Starting;
+        app.switch_account(&second_id());
+        assert_eq!(app.account().id, second_id());
+        assert_eq!(
+            app.composer, "typed beside",
+            "leaving an account being added"
         );
     }
 
