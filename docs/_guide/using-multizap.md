@@ -919,10 +919,13 @@ The chips under the search bar narrow the list to **Unread**, **Private**
 (one-to-one chats), **Favorites** (in your phone's order), or **Groups**.
 Followed channels have their own **Channels** chip. A channel you only follow
 is read-only. In a channel you own or administer, as WhatsApp reported when
-MultiZap last connected, the composer posts text, with a link preview when the
+MultiZap last connected (or, for a channel created or followed since, when it
+first appeared), the composer posts text, with a link preview when the
 link has one; photos, videos, voice messages, polls, replies, editing a post
 and deleting it for everyone still need your phone. A post shows one tick once
-WhatsApp takes it, and reads **Not sent** if WhatsApp refuses it. **Archived**, in the rail
+WhatsApp takes it. If WhatsApp refuses it, the post reads **Not sent**, a
+notice says the channel did not accept it, and MultiZap asks WhatsApp again
+whether you still run the channel. **Archived**, in the rail
 on the left above **Settings**, opens the archived chats in the list, and
 shows how many of them are unread; with no chat open, Escape goes back to
 the chats. A chip with unread chats shows how many it has. Click the active

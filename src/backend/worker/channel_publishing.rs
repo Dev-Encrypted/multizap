@@ -10,7 +10,15 @@
 //! ordinary text path, which whatsapp-rust sends to a channel in plain text
 //! (channels are not end-to-end encrypted), without a quote, mentions or a
 //! disappearing timer. A channel answers with the server's ack, never with
-//! receipts, so a post stays at one tick; a refusing ack fails it.
+//! receipts, so a post stays at one tick; a refusing ack fails it, says so,
+//! and asks the channel's metadata for our role again, since a refusal
+//! usually means we no longer run it.
+//!
+//! A channel's chat row can be filed after the list came (a first link, or a
+//! channel made or followed on the phone since), and a new row starts as not
+//! ours to post in. The worker keeps the last list's roles and files the
+//! role with the row (`channel_row_created`); a channel the list did not
+//! name is asked for on its own.
 
 use super::*;
 use whatsapp_rust::features::{NewsletterMetadata, NewsletterRole};
@@ -30,11 +38,13 @@ pub(super) fn roles_of(list: &[NewsletterMetadata]) -> Vec<(ChatId, bool)> {
 impl Worker {
     /// Files our role in each followed channel from the list numbered
     /// `generation`. A channel the list leaves out is no longer followed, and
-    /// no longer takes our posts either. Channels without a chat stay out.
+    /// no longer takes our posts either. A channel without a chat is not
+    /// filed; its role waits for the row (`channel_row_created`).
     pub(super) fn channel_roles_listed(&mut self, generation: u64, roles: Vec<(ChatId, bool)>) {
         if generation != self.channel_list_generation {
             return;
         }
+        self.listed_channel_roles = Some(roles.iter().cloned().collect());
         let mut changed = Vec::new();
         for (chat, admin) in &roles {
             match self.archive.set_channel_admin(chat, *admin) {
@@ -59,6 +69,68 @@ impl Worker {
         }
     }
 
+    /// A channel's chat was just filed: it takes the role the last list
+    /// named for it. A channel that list did not name, followed or made since,
+    /// is asked for. Before any list has come there is nothing to ask: the
+    /// list files the role once it comes.
+    pub(super) fn channel_row_created(&mut self, chat: &str) {
+        if !chat.ends_with("@newsletter") {
+            return;
+        }
+        let Some(listed) = &self.listed_channel_roles else {
+            return;
+        };
+        match listed.get(chat) {
+            Some(&admin) => {
+                if let Err(error) = self.archive.set_channel_admin(chat, admin) {
+                    log::warn!("could not store a channel role: {error}");
+                }
+            }
+            None => self.ask_channel_role(chat),
+        }
+    }
+
+    /// Reads our role in one channel from its metadata, answered by
+    /// `Command::ChannelRole`. Without a link there is nothing to ask; the
+    /// next connection's list files it.
+    pub(super) fn ask_channel_role(&self, chat: &str) {
+        let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(chat)) else {
+            return;
+        };
+        let commands = self.commands.clone();
+        let session = self.account_session;
+        let chat = chat.to_owned();
+        tokio::spawn(async move {
+            match client.newsletter().get_metadata(&jid).await {
+                Ok(metadata) => {
+                    let _ = commands.send(Command::ChannelRole {
+                        session,
+                        chat,
+                        admin: posts(metadata.role.as_ref()),
+                    });
+                }
+                Err(error) => log::debug!("channel role not read: {error}"),
+            }
+        });
+    }
+
+    /// Files our role in one channel, read from its metadata, and keeps it
+    /// with the list's for a row filed later.
+    pub(super) fn channel_role_read(&mut self, session: u64, chat: &str, admin: bool) {
+        // An answer for an account since unlinked is not this one's.
+        if session != self.account_session {
+            return;
+        }
+        if let Some(listed) = self.listed_channel_roles.as_mut() {
+            listed.insert(chat.to_owned(), admin);
+        }
+        match self.archive.set_channel_admin(chat, admin) {
+            Ok(true) => self.emit_chat(chat),
+            Ok(false) => {}
+            Err(error) => log::warn!("could not store a channel role: {error}"),
+        }
+    }
+
     /// Refuses an edit or a deletion for everyone in a channel. Those take
     /// the channel's own protocol, which MultiZap does not speak, and the
     /// window offers neither there. Returns whether `command` was refused.
@@ -80,7 +152,9 @@ impl Worker {
 
     /// The server refused one of our channel posts: we no longer run the
     /// channel, or it would not take the post. The send itself completed, so
-    /// this ack is the only word of it.
+    /// this ack is the only word of it: the post fails, the window says so,
+    /// and our role is read again, so a channel we no longer run stops
+    /// offering the composer.
     pub(super) fn channel_post_refused(&mut self, chat: &str, id: &str) {
         self.awaiting_ack.remove(id);
         if let Err(error) = self
@@ -91,6 +165,10 @@ impl Worker {
         }
         self.emit_message(chat, id);
         self.emit_chat(chat);
+        self.emit(Event::Error(
+            crate::i18n::gettext(self.locale, "The channel did not accept your post.").into_owned(),
+        ));
+        self.ask_channel_role(chat);
     }
 }
 
@@ -196,6 +274,86 @@ mod tests {
             })
             .await;
         assert!(!admin(&worker, CHANNEL), "a channel left out of the list");
+    }
+
+    /// A channel's chat filed after the list came, by a message or by the
+    /// window opening it, takes the role the list named, and one the list
+    /// did not name takes the role its metadata answered.
+    #[tokio::test]
+    async fn a_channel_filed_after_the_list_takes_its_listed_role() {
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        const LATER: &str = "120363000000000003@newsletter";
+        // A row filed before any list comes waits for the list.
+        worker.ensure_chat(LATER, None);
+        assert!(!admin(&worker, LATER));
+        let generation = worker.channel_list_generation;
+        worker
+            .handle_command(Command::ChannelRoles {
+                generation,
+                roles: roles_of(&[
+                    listed(CHANNEL, Some(NewsletterRole::Owner)),
+                    listed(FOLLOWED, Some(NewsletterRole::Subscriber)),
+                ]),
+            })
+            .await;
+        assert!(worker.archive.chat(CHANNEL).unwrap().is_none());
+        // A message files the channel we run.
+        worker.ensure_chat(CHANNEL, None);
+        assert!(
+            admin(&worker, CHANNEL),
+            "the listed role, without reconnecting"
+        );
+        // The window opens the one we follow.
+        worker
+            .handle_command(Command::EnsureChat {
+                chat: FOLLOWED.into(),
+                name: "Fixture".into(),
+            })
+            .await;
+        assert!(!admin(&worker, FOLLOWED));
+
+        // A channel made on the phone since the list: its metadata answers,
+        // for this account only, and a row filed later takes it.
+        const MADE: &str = "120363000000000004@newsletter";
+        worker
+            .handle_command(Command::ChannelRole {
+                session: worker.account_session.wrapping_add(1),
+                chat: MADE.into(),
+                admin: true,
+            })
+            .await;
+        worker.ensure_chat(MADE, None);
+        assert!(!admin(&worker, MADE), "another session's answer");
+        while events.try_recv().is_ok() {}
+        worker
+            .handle_command(Command::ChannelRole {
+                session: worker.account_session,
+                chat: MADE.into(),
+                admin: true,
+            })
+            .await;
+        assert!(admin(&worker, MADE));
+        assert!(
+            events
+                .try_iter()
+                .any(|event| matches!(event, Event::ChatUpdated(chat) if chat.id == MADE)),
+            "the window hears of it"
+        );
+        const FOLLOWED_SINCE: &str = "120363000000000005@newsletter";
+        worker
+            .handle_command(Command::ChannelRole {
+                session: worker.account_session,
+                chat: FOLLOWED_SINCE.into(),
+                admin: true,
+            })
+            .await;
+        worker.ensure_chat(FOLLOWED_SINCE, None);
+        assert!(admin(&worker, FOLLOWED_SINCE), "kept for a row filed later");
+
+        // Unlinked: the next account's channels wait for its own list.
+        worker.on_logged_out().await;
+        worker.ensure_chat(CHANNEL, None);
+        assert!(!admin(&worker, CHANNEL), "not the previous account's role");
     }
 
     #[tokio::test]
@@ -353,7 +511,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_post_fails_and_an_accepted_one_stays_sent() {
-        let (mut worker, _events) = with_channels();
+        let (mut worker, events) = with_channels();
         let own = |id: &str| Message {
             id: id.into(),
             chat: CHANNEL.into(),
@@ -411,6 +569,13 @@ mod tests {
             "placed at the server's time"
         );
         assert_eq!(status(&worker, "refused"), Delivery::Failed);
+        assert!(
+            events.try_iter().any(|event| matches!(
+                &event,
+                Event::Error(said) if said == "The channel did not accept your post."
+            )),
+            "the window says so"
+        );
         // A completion reported late does not undo the refusal.
         worker
             .handle_command(Command::Sent {

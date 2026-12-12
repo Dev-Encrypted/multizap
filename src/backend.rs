@@ -1343,6 +1343,13 @@ pub enum Command {
         generation: u64,
         roles: Vec<(ChatId, bool)>,
     },
+    /// Internal: whether we may post in one channel, read from its metadata
+    /// for the account session `session`.
+    ChannelRole {
+        session: u64,
+        chat: ChatId,
+        admin: bool,
+    },
     /// Internal: the pictures of followed channels, or `None` when the list
     /// could not be read.
     ChannelPictures(Option<Vec<(ChatId, ChannelPicture)>>),

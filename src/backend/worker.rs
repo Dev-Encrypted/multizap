@@ -1385,6 +1385,7 @@ pub async fn run(
         presence_refresh_pending: false,
         presence_generation: 0,
         channel_list_generation: 0,
+        listed_channel_roles: None,
         pending_older: HashMap::new(),
         older_warned: HashSet::new(),
         pending_avatars: HashMap::new(),
@@ -2031,6 +2032,10 @@ struct Worker {
     /// Bumped by each connection's followed-channel query, so the answer of
     /// an earlier one cannot rename or drop channels after a newer one.
     channel_list_generation: u64,
+    /// Whether we may post in each channel the last followed-channel list
+    /// named, by chat id, kept for channel chats filed after it came;
+    /// `None` until a list has come.
+    listed_channel_roles: Option<HashMap<ChatId, bool>>,
     /// Pending phone-history requests by chat.
     pending_older: HashMap<ChatId, OlderRequest>,
     /// Chats already told that the phone did not answer; cleared when the
@@ -4523,6 +4528,8 @@ impl Worker {
                 let name = self.chat_name(id, push_name);
                 if self.archive.ensure_chat(id, &name).is_err() {
                     log::warn!("could not create a chat");
+                } else {
+                    self.channel_row_created(id);
                 }
                 if crate::model::is_bot(id) {
                     self.ask_bot_names_for(vec![id.to_owned()]);
@@ -5489,6 +5496,8 @@ impl Worker {
         self.awaiting_ack.clear();
         self.early_acks.clear();
         self.account_session = self.account_session.wrapping_add(1);
+        // The channels we ran were the account's that just left.
+        self.listed_channel_roles = None;
         self.group_pictures_sent.clear();
         self.me_pn = None;
         self.me_lid = None;
@@ -7270,6 +7279,9 @@ impl Worker {
                     log::warn!("could not store a chat");
                     continue;
                 }
+                if existing.is_none() {
+                    self.channel_row_created(&id);
+                }
                 // History has no lock timestamp, so it must not supersede
                 // an app-state update already received from the phone.
                 if let Some(locked) = chat.locked {
@@ -8449,6 +8461,8 @@ impl Worker {
                 let is_new = self.archive.chat(&chat).ok().flatten().is_none();
                 if let Err(error) = self.archive.ensure_chat(&chat, &name) {
                     log::warn!("could not create the chat: {error}");
+                } else if is_new && chat.ends_with("@newsletter") {
+                    self.channel_row_created(&chat);
                 } else if is_new
                     && ChatKind::from_id(&chat) == ChatKind::Direct
                     && let Some(expiration) = self.default_ephemeral_expiration()
@@ -9933,6 +9947,11 @@ impl Worker {
             Command::ChannelRoles { generation, roles } => {
                 self.channel_roles_listed(generation, roles)
             }
+            Command::ChannelRole {
+                session,
+                chat,
+                admin,
+            } => self.channel_role_read(session, &chat, admin),
             Command::ChannelPictures(list) => self.channel_pictures_listed(list),
             Command::SetFavorite(chat, favorite) => self.set_favorite_chat(&chat, favorite),
             Command::FavoritesSent {
@@ -22878,6 +22897,7 @@ mod receipt_tests {
             presence_refresh_pending: false,
             presence_generation: 0,
             channel_list_generation: 0,
+            listed_channel_roles: None,
             pending_older: HashMap::new(),
             older_warned: HashSet::new(),
             pending_avatars: HashMap::new(),
