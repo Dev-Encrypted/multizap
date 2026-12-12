@@ -5,6 +5,13 @@
 require "fileutils"
 require "tmpdir"
 
+# native-packages runs this recipe with the job's environment intact, Apple
+# credentials included (they are read by the gem itself, in the parent process,
+# which this does not touch). Packaging a disk image needs none of them, and
+# hdiutil, du and df below would inherit every one, so drop them before any
+# command runs.
+ENV.keys.grep(/\AAPPLE_/).each { |name| ENV.delete(name) }
+
 payload, output = ARGV
 abort "usage: dmg.rb PAYLOAD OUTPUT.dmg" unless payload && output
 abort "output already exists: #{output}" if File.exist?(output)
