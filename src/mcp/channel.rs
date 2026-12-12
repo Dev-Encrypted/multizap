@@ -12,15 +12,29 @@
 //! secret itself never goes on the channel.
 //!
 //! The app runs the channel on threads of its own: one accepts, and each
-//! connection has a reader and a writer. A connection takes one of
-//! [`CONNECTIONS`] places as it is accepted, before its thread starts, and
-//! its whole opening runs by one deadline. Requests queue for the interface
-//! thread, which the waker wakes; replies go back through the connection's
-//! writer, so a client that stops reading never holds up the interface. A
-//! request holds one of its connection's [`IN_FLIGHT`] places until its reply
-//! is written to the connection, which bounds what waits on either side.
+//! connection has a reader and a writer. An opening takes one of
+//! [`OPENINGS`] threads as it is accepted, before its thread starts, and its
+//! whole opening runs by one deadline; with all of them taken, a new
+//! connection lets the oldest opening go. Openings never take the place of
+//! a connected client: only an admitted connection counts among
+//! [`CONNECTIONS`]. Requests queue for the interface thread, which the waker
+//! wakes; replies go back through the connection's writer, so a client that
+//! stops reading never holds up the interface. A request holds one of its
+//! connection's [`IN_FLIGHT`] places until its reply is written to the
+//! connection, which bounds what waits on either side.
+//!
+//! On Windows any program on the computer reaches the port, without the
+//! token or `mcp.key`. Letting the oldest opening go, one the app has not
+//! answered yet first, means idle connections cannot lock the relay out, as
+//! they could while openings took the connected clients' places. A program
+//! that answers challenges as fast as it can may still let a relay's opening
+//! go now and then, which fails that one call; the next call opens again.
+//!
+//! Turning a connection away or refusing it is any local program's to
+//! cause, so the log, which goes with bug reports, says so at most once a
+//! minute at a level that ships.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::path::{Path, PathBuf};
@@ -55,8 +69,18 @@ pub const SOCKET_FILE: &str = "mcp.sock";
 /// The run's secret, and on Windows its port, in the runtime folder.
 pub const KEY_FILE: &str = "mcp.key";
 
-/// The most clients connected or opening at once.
+/// The most clients connected at once.
 pub const CONNECTIONS: usize = 4;
+
+/// The most openings in progress at once, each on a thread of its own. They
+/// never take a connected client's place. With all of them taken, a new
+/// connection lets the oldest go, one not answered yet first: the relay's
+/// own opening takes milliseconds.
+pub const OPENINGS: usize = 16;
+
+/// How often at most a line that ships says connections were turned away or
+/// refused, which any program on this computer can cause at will.
+const LOG_EVERY: Duration = Duration::from_secs(60);
 
 /// How long the app waits for a client to take a reply before letting the
 /// connection go.
@@ -94,6 +118,65 @@ fn secret_bytes(text: &str) -> Option<Vec<u8>> {
     (text.len() == SECRET_BYTES * 2 && text.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .then(|| unhex(text))
         .flatten()
+}
+
+/// Counts something any local program may cause at will, for a line that
+/// ships at most every [`LOG_EVERY`]: the first time, then with how many
+/// came since the line before. The log goes with bug reports, and a line
+/// for each would let any program fill it.
+struct Tally(Mutex<(Option<Instant>, u64)>);
+
+impl Tally {
+    const fn new() -> Self {
+        Self(Mutex::new((None, 0)))
+    }
+
+    /// Counts one; `Some` with how many since the last line, this one
+    /// included, when a line is due.
+    fn count(&self) -> Option<u64> {
+        self.count_at(Instant::now())
+    }
+
+    fn count_at(&self, now: Instant) -> Option<u64> {
+        let mut tally = lock(&self.0);
+        let (last, since) = &mut *tally;
+        *since += 1;
+        if last.is_some_and(|last| now.saturating_duration_since(last) < LOG_EVERY) {
+            return None;
+        }
+        *last = Some(now);
+        Some(std::mem::take(since))
+    }
+}
+
+/// Connections let go while opening, or closed with every place taken. For
+/// the whole process, as the log is.
+static TURNED_AWAY: Tally = Tally::new();
+/// Openings refused, whatever the reason.
+static REFUSED: Tally = Tally::new();
+
+/// Logs a connection turned away: each at debug, and at `level`, which
+/// ships, at most once every [`LOG_EVERY`].
+fn turned_away(level: log::Level, why: &str) {
+    log::debug!("assistant connection turned away: {why}");
+    if let Some(count) = TURNED_AWAY.count() {
+        log::log!(
+            level,
+            "assistant connections turned away: {count} since this was last logged (latest: \
+             {why})"
+        );
+    }
+}
+
+/// Logs a refused opening, as [`turned_away`] does.
+fn refused(reason: Refusal) {
+    log::debug!("assistant connection refused: {reason:?}");
+    if let Some(count) = REFUSED.count() {
+        log::info!(
+            "assistant connections refused: {count} since this was last logged (latest: \
+             {reason:?})"
+        );
+    }
 }
 
 /// A tool call from a client, for the interface thread.
@@ -182,13 +265,41 @@ impl Connection {
 /// token takes to close the old one's connections.
 struct State {
     verifier: String,
+    /// Admitted connections, no more than [`CONNECTIONS`].
     connections: HashMap<u64, Connection>,
-    /// Openings in progress, each holding a place among [`CONNECTIONS`].
-    opening: usize,
+    /// Openings in progress, by id and so oldest first. One let go for a
+    /// newer one leaves at once, though its thread may take a moment to end.
+    openings: BTreeMap<u64, Opening>,
+    /// Threads of openings, those let go included: no more than
+    /// [`OPENINGS`].
+    opening_threads: usize,
     /// Requests of open connections only: a connection that closes takes its
     /// own out.
     incoming: VecDeque<Incoming>,
     last_refused: Option<i64>,
+}
+
+/// An opening in progress.
+struct Opening {
+    /// Another handle on the stream, to let the opening go from the
+    /// accepting thread.
+    stream: Stream,
+    /// Set to let the opening go: its reads poll it.
+    let_go: Arc<AtomicBool>,
+    /// Whether the app answered its challenge. One it has not is let go
+    /// first: a program that only opens connections never gets that far,
+    /// and the relay gets there at once.
+    answered: bool,
+}
+
+impl Opening {
+    /// Ends the opening soon: shutting the stream down tells the peer, and
+    /// the flag ends the opening's read, which on Windows a shutdown from
+    /// another handle does not wake.
+    fn let_go(&self) {
+        self.let_go.store(true, Ordering::Relaxed);
+        let _ = self.stream.shutdown(Shutdown::Both);
+    }
 }
 
 impl State {
@@ -198,49 +309,152 @@ impl State {
         }
         self.incoming.clear();
     }
+
+    /// The opening to let go for a new one: the oldest not answered yet,
+    /// else the oldest.
+    fn oldest_opening(&self) -> Option<u64> {
+        self.openings
+            .iter()
+            .find(|(_, opening)| !opening.answered)
+            .or_else(|| self.openings.iter().next())
+            .map(|(id, _)| *id)
+    }
+
+    /// Gives back the thread of opening `id`.
+    fn end_opening(&mut self, id: u64) {
+        self.openings.remove(&id);
+        self.opening_threads -= 1;
+    }
 }
 
 struct Shared {
     state: Mutex<State>,
+    /// Signalled under `state` when an opening's thread is done with it.
+    ended: Condvar,
     enabled: AtomicBool,
     /// The run's secret, as `mcp.key` holds it in hex.
     secret: Vec<u8>,
     stopping: AtomicBool,
     next: AtomicU64,
     wake: Box<dyn Fn() + Send + Sync>,
+    /// Holds openings at a moment a test chooses.
+    #[cfg(test)]
+    hook: Mutex<Option<(Moment, Hook)>>,
 }
 
-/// A place among [`CONNECTIONS`], taken as a connection is accepted and given
-/// back when its opening ends, however it ends, unless it was admitted.
+/// What a test runs where it holds openings.
+#[cfg(test)]
+type Hook = Arc<dyn Fn() + Send + Sync>;
+
+/// A thread among [`OPENINGS`], taken as a connection is accepted and given
+/// back when its opening ends, however it ends. An admitted connection keeps
+/// the thread as its reader, and counts among [`CONNECTIONS`] instead.
 struct Place {
     shared: Option<Arc<Shared>>,
+    /// The connection's id, admitted or not.
+    id: u64,
+    /// Set when the opening is let go.
+    let_go: Arc<AtomicBool>,
 }
 
 impl Place {
-    /// A place, if one is free.
-    fn take(shared: &Arc<Shared>) -> Option<Self> {
+    /// A thread for an opening on `stream`. While all are taken it lets the
+    /// oldest opening go and waits for its thread to end, which takes as long
+    /// as the opening's read polls at most. `None` once the channel is
+    /// stopping.
+    fn take(shared: &Arc<Shared>, stream: &Stream) -> Option<Self> {
+        let handle = stream.try_clone().ok()?;
         let mut state = lock(&shared.state);
-        if state.connections.len() + state.opening >= CONNECTIONS {
+        while state.opening_threads >= OPENINGS {
+            if shared.stopping.load(Ordering::Relaxed) {
+                return None;
+            }
+            // One opening let go per thread wanted: while the thread of one
+            // let go before has not ended, letting more go would gain nothing.
+            if state.openings.len() >= state.opening_threads
+                && let Some(oldest) = state.oldest_opening()
+                && let Some(opening) = state.openings.remove(&oldest)
+            {
+                opening.let_go();
+                turned_away(log::Level::Info, &format!("{OPENINGS} openings at once"));
+            }
+            state = shared
+                .ended
+                .wait_timeout(state, Duration::from_millis(50))
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .0;
+        }
+        if shared.stopping.load(Ordering::Relaxed) {
             return None;
         }
-        state.opening += 1;
+        let id = shared.next.fetch_add(1, Ordering::Relaxed);
+        let let_go = Arc::new(AtomicBool::new(false));
+        state.openings.insert(
+            id,
+            Opening {
+                stream: handle,
+                let_go: Arc::clone(&let_go),
+                answered: false,
+            },
+        );
+        state.opening_threads += 1;
         Some(Self {
             shared: Some(Arc::clone(shared)),
+            id,
+            let_go,
         })
     }
 
-    /// Hands the place to the connection being registered in `state`.
+    /// Notes that the app answered the opening's challenge.
+    fn answered(&self) {
+        if let Some(shared) = &self.shared
+            && let Some(opening) = lock(&shared.state).openings.get_mut(&self.id)
+        {
+            opening.answered = true;
+        }
+    }
+
+    /// Whether the opening is still in progress, not let go for a newer one.
+    fn open(&self, state: &State) -> bool {
+        state.openings.contains_key(&self.id)
+    }
+
+    /// Hands the thread to the connection being registered in `state`.
     fn admitted(mut self, state: &mut State) {
-        state.opening -= 1;
-        self.shared = None;
+        if let Some(shared) = self.shared.take() {
+            state.end_opening(self.id);
+            shared.ended.notify_all();
+        }
     }
 }
 
 impl Drop for Place {
     fn drop(&mut self) {
         if let Some(shared) = self.shared.take() {
-            lock(&shared.state).opening -= 1;
+            lock(&shared.state).end_opening(self.id);
+            shared.ended.notify_all();
         }
+    }
+}
+
+/// Where a test may hold an opening.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Moment {
+    /// The relay's hello, with its token, is read, and nothing is decided.
+    BeforeDecision,
+    /// The opening is admitted and registered, and its welcome not written.
+    AfterDecision,
+}
+
+/// Runs the test's hook if it waits at `moment`.
+#[cfg(test)]
+fn reached(shared: &Shared, moment: Moment) {
+    let hook = lock(&shared.hook).clone();
+    if let Some((at, hook)) = hook
+        && at == moment
+    {
+        hook();
     }
 }
 
@@ -284,15 +498,19 @@ impl Channel {
             state: Mutex::new(State {
                 verifier,
                 connections: HashMap::new(),
-                opening: 0,
+                openings: BTreeMap::new(),
+                opening_threads: 0,
                 incoming: VecDeque::new(),
                 last_refused: None,
             }),
+            ended: Condvar::new(),
             enabled: AtomicBool::new(enabled),
             secret: secret_bytes(&secret).expect("a fresh secret"),
             stopping: AtomicBool::new(false),
             next: AtomicU64::new(1),
             wake: Box::new(wake),
+            #[cfg(test)]
+            hook: Mutex::new(None),
         });
         write_key(dir, &Key { secret, port })?;
         let accepting = Arc::clone(&shared);
@@ -322,12 +540,6 @@ impl Channel {
 
     pub fn set_enabled(&self, enabled: bool) {
         self.shared.enabled.store(enabled, Ordering::Relaxed);
-    }
-
-    /// Closes every connection.
-    pub fn close_all(&self) {
-        lock(&self.shared.state).close_every();
-        (self.shared.wake)();
     }
 
     /// The requests that arrived since the last call, oldest first.
@@ -396,6 +608,20 @@ impl Channel {
     pub(crate) fn queued(&self) -> usize {
         lock(&self.shared.state).incoming.len()
     }
+
+    /// How many threads openings hold, and how many of those openings are
+    /// still in progress.
+    #[cfg(test)]
+    fn openings(&self) -> (usize, usize) {
+        let state = lock(&self.shared.state);
+        (state.opening_threads, state.openings.len())
+    }
+
+    /// Has every opening run `hook` at `moment`.
+    #[cfg(test)]
+    fn hold_at(&self, moment: Moment, hook: impl Fn() + Send + Sync + 'static) {
+        *lock(&self.shared.hook) = Some((moment, Arc::new(hook)));
+    }
 }
 
 impl Drop for Channel {
@@ -410,7 +636,14 @@ impl Drop for Channel {
             &std::net::SocketAddr::from(([127, 0, 0, 1], self.port)),
             Duration::from_secs(1),
         );
-        lock(&self.shared.state).close_every();
+        {
+            let mut state = lock(&self.shared.state);
+            state.close_every();
+            for opening in state.openings.values() {
+                opening.let_go();
+            }
+        }
+        self.shared.ended.notify_all();
         let _ = std::fs::remove_file(self.dir.join(KEY_FILE));
         #[cfg(unix)]
         let _ = std::fs::remove_file(self.dir.join(SOCKET_FILE));
@@ -479,13 +712,13 @@ fn accept(listener: Listener, shared: Arc<Shared>) {
         let Ok(stream) = stream else {
             continue;
         };
-        // The place is taken before the thread exists: openings count, so
-        // programs that never finish one cannot pile up threads.
-        let Some(place) = Place::take(&shared) else {
-            log::info!(
-                "assistant connection turned away: {CONNECTIONS} already connected or opening"
-            );
+        // The thread is counted before it exists, so programs that never
+        // finish an opening cannot pile up threads.
+        let Some(place) = Place::take(&shared, &stream) else {
             let _ = stream.shutdown(Shutdown::Both);
+            if shared.stopping.load(Ordering::Relaxed) {
+                break;
+            }
             continue;
         };
         let deadline = Instant::now() + OPENING_TIME;
@@ -496,7 +729,7 @@ fn accept(listener: Listener, shared: Arc<Shared>) {
             .name("mcp-connection".to_owned())
             .spawn(move || serve(stream, &serving, place, deadline));
         if let Err(error) = spawned {
-            log::warn!("could not serve an assistant connection: {error}");
+            turned_away(log::Level::Warn, &format!("no thread to serve it: {error}"));
         }
     }
 }
@@ -507,45 +740,115 @@ fn accept(listener: Listener, shared: Arc<Shared>) {
 struct Timed {
     stream: Stream,
     deadline: Option<Instant>,
+    /// On the app's end of an opening, which this lets go: the stream does
+    /// not block, and reads poll it and this. On Windows a shutdown from
+    /// another handle does not wake a read that blocks.
+    let_go: Option<Arc<AtomicBool>>,
 }
 
+/// How long an opening's read first waits between polls, doubling up to
+/// [`POLL_MOST`]: the relay's next line comes within a millisecond or two.
+const POLL_FIRST: Duration = Duration::from_millis(1);
+const POLL_MOST: Duration = Duration::from_millis(10);
+
 impl Timed {
+    /// The relay's end of an opening: reads block, until the deadline.
     fn opening(stream: Stream, deadline: Instant) -> Self {
         Self {
             stream,
             deadline: Some(deadline),
+            let_go: None,
         }
     }
 
+    /// The app's end of an opening, which `let_go` ends within a poll.
+    fn polled(stream: Stream, deadline: Instant, let_go: Arc<AtomicBool>) -> std::io::Result<Self> {
+        stream.set_nonblocking(true)?;
+        Ok(Self {
+            stream,
+            deadline: Some(deadline),
+            let_go: Some(let_go),
+        })
+    }
+
     /// Lifts the deadline: from here an answer may take as long as a search
-    /// does.
+    /// does, and reads block.
     fn settle(&mut self) -> std::io::Result<()> {
         self.deadline = None;
+        if self.let_go.take().is_some() {
+            self.stream.set_nonblocking(false)?;
+        }
         self.stream.set_read_timeout(None)
     }
 }
 
 impl Read for Timed {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if let Some(deadline) = self.deadline {
+        let Some(deadline) = self.deadline else {
+            return self.stream.read(buf);
+        };
+        let mut pause = POLL_FIRST;
+        loop {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Err(std::io::ErrorKind::TimedOut.into());
             }
-            self.stream.set_read_timeout(Some(left))?;
+            let Some(let_go) = &self.let_go else {
+                self.stream.set_read_timeout(Some(left))?;
+                return self.stream.read(buf);
+            };
+            if let_go.load(Ordering::Relaxed) {
+                return Err(std::io::ErrorKind::ConnectionAborted.into());
+            }
+            match self.stream.read(buf) {
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(pause.min(left));
+                    pause = (pause * 2).min(POLL_MOST);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                read => return read,
+            }
         }
-        self.stream.read(buf)
     }
 }
 
-/// Writes `text` whole by `deadline`.
-fn write_by(stream: &mut Stream, text: &str, deadline: Instant) -> std::io::Result<()> {
-    let left = deadline.saturating_duration_since(Instant::now());
-    if left.is_zero() {
-        return Err(std::io::ErrorKind::TimedOut.into());
+/// A writer whose writes can be made to give up.
+trait WriteTimeout: Write {
+    fn set_write_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()>;
+}
+
+impl WriteTimeout for Stream {
+    fn set_write_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+        Stream::set_write_timeout(self, timeout)
     }
-    stream.set_write_timeout(Some(left))?;
-    stream.write_all(text.as_bytes())
+}
+
+/// Writes `text` whole by `deadline`. Each write waits only for what is left
+/// of it, so a peer that takes a few bytes at a time cannot stretch the
+/// write past it, as one timeout set for the whole text let it.
+fn write_by(stream: &mut impl WriteTimeout, text: &str, deadline: Instant) -> std::io::Result<()> {
+    let mut rest = text.as_bytes();
+    while !rest.is_empty() {
+        let left = deadline.saturating_duration_since(Instant::now());
+        // A zero timeout is an error to set, and none at all is no deadline.
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        stream.set_write_timeout(Some(left))?;
+        match stream.write(rest) {
+            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(written) => rest = &rest[written..],
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            // A stream that does not block, as an opening's may be, has no
+            // room yet; one that blocks gave up waiting. Either way the next
+            // round tries again with what is left, or times out.
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(POLL_FIRST.min(left));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 /// Reads one line of at most `limit` bytes, without its newline. `None` at
@@ -611,14 +914,18 @@ fn forget(shared: &Shared, id: u64) {
 enum Verdict {
     Admitted,
     Refused(Refusal),
+    /// Every place among [`CONNECTIONS`] is taken: closed without a word.
+    Full,
+    /// Let go for a newer opening, which counted it.
+    LetGo,
     /// The channel is closing.
     Stopping,
 }
 
 /// The opening, all by `deadline`: the relay's challenge, the app's proof,
-/// the relay's token. On success the connection is registered and its
-/// writer started, and `place` becomes its place among [`CONNECTIONS`];
-/// otherwise the place is given back.
+/// the relay's token. On success the connection is registered among
+/// [`CONNECTIONS`] and its writer started, and `place`'s thread goes on as
+/// its reader; otherwise the thread is given back.
 fn admit(
     stream: &Stream,
     shared: &Shared,
@@ -626,10 +933,18 @@ fn admit(
     deadline: Instant,
 ) -> Option<(u64, String, Arc<Gate>, BufReader<Timed>)> {
     let mut writer = stream.try_clone().ok()?;
-    // The timeouts go on the reader's own handle: on Windows a cloned socket
-    // keeps its own, and one left on it would end the connection as soon as
-    // an answer took longer than the opening.
-    let mut reader = BufReader::new(Timed::opening(stream.try_clone().ok()?, deadline));
+    // The opening's mode goes on the reader's own handle, and settling it
+    // there lifts it: on Windows a cloned socket keeps its own timeouts, and
+    // one left on it would end the connection as soon as an answer took
+    // longer than the opening.
+    let mut reader = BufReader::new(
+        Timed::polled(
+            stream.try_clone().ok()?,
+            deadline,
+            Arc::clone(&place.let_go),
+        )
+        .ok()?,
+    );
     let challenge: Challenge =
         serde_json::from_str(&read_line(&mut reader, OPENING_LIMIT)?).ok()?;
     let nonce = secret_bytes(&challenge.nonce)?;
@@ -638,11 +953,12 @@ fn admit(
         proof: proof(&shared.secret, &nonce),
     };
     write_by(&mut writer, &line(&answer), deadline).ok()?;
+    place.answered();
     let hello: ClientHello = serde_json::from_str(&read_line(&mut reader, OPENING_LIMIT)?).ok()?;
     let name = client_name(&hello.client.name);
     let (replies, outgoing) = mpsc::sync_channel::<String>(IN_FLIGHT);
     let gate = Arc::<Gate>::default();
-    let id = shared.next.fetch_add(1, Ordering::Relaxed);
+    let id = place.id;
     let connection = Connection {
         client: Client {
             name: name.clone(),
@@ -652,17 +968,28 @@ fn admit(
         replies,
         gate: Arc::clone(&gate),
     };
+    #[cfg(test)]
+    reached(shared, Moment::BeforeDecision);
+    // The settings page shows the second of the last refusal, so a program
+    // refusing in a loop wakes the interface once a second at most.
+    let mut seen_refused = false;
     let verdict = {
         let mut state = lock(&shared.state);
         let verdict = if shared.stopping.load(Ordering::Relaxed) {
             Verdict::Stopping
+        } else if !place.open(&state) {
+            Verdict::LetGo
         } else if hello.protocol != PROTOCOL {
             Verdict::Refused(Refusal::Protocol)
         } else if !policy::token_matches(&state.verifier, &hello.token) {
-            state.last_refused = Some(crate::util::now());
+            let now = Some(crate::util::now());
+            seen_refused = state.last_refused != now;
+            state.last_refused = now;
             Verdict::Refused(Refusal::Token)
         } else if !shared.enabled.load(Ordering::Relaxed) {
             Verdict::Refused(Refusal::Disabled)
+        } else if state.connections.len() >= CONNECTIONS {
+            Verdict::Full
         } else {
             Verdict::Admitted
         };
@@ -674,22 +1001,34 @@ fn admit(
     };
     match verdict {
         Verdict::Admitted => {}
-        Verdict::Stopping => return None,
+        Verdict::Stopping | Verdict::LetGo => return None,
+        Verdict::Full => {
+            turned_away(
+                log::Level::Info,
+                &format!("{CONNECTIONS} already connected"),
+            );
+            return None;
+        }
         Verdict::Refused(reason) => {
-            if reason == Refusal::Token {
+            if seen_refused {
                 (shared.wake)();
             }
-            log::info!("assistant connection refused: {reason:?}");
+            refused(reason);
             let _ = write_by(&mut writer, &line(&Admission::Refused { reason }), deadline);
             return None;
         }
     }
+    #[cfg(test)]
+    reached(shared, Moment::AfterDecision);
     let welcome = line(&Admission::Welcome {
         protocol: PROTOCOL,
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
     });
+    // Whether a handle's blocking mode reaches its clones differs between
+    // platforms; the replies' thread needs a writer that blocks either way.
     let started = write_by(&mut writer, &welcome, deadline).is_ok()
         && reader.get_mut().settle().is_ok()
+        && writer.set_nonblocking(false).is_ok()
         && writer.set_write_timeout(Some(WRITE_TIME)).is_ok()
         && write_replies(writer, outgoing, Arc::clone(&gate)).is_ok();
     if !started {
@@ -731,7 +1070,7 @@ pub enum Unreachable {
     /// MultiZap turned the connection away.
     Refused(Refusal),
     /// MultiZap closed the connection without a word: it has as many
-    /// clients as it takes.
+    /// clients as it takes, or let the opening go for newer ones.
     Closed,
 }
 
@@ -917,10 +1256,15 @@ mod tests {
         Channel::start(dir, policy::verifier(token), true, || {}).unwrap()
     }
 
+    /// How long a test waits for something that takes milliseconds on an
+    /// idle machine, so a machine busy with other builds does not fail it.
+    const PATIENCE: Duration = Duration::from_secs(30);
+
     /// Waits for the channel to queue `count` requests.
     fn requests(channel: &Channel, count: usize) -> Vec<Incoming> {
         let mut taken = Vec::new();
-        for _ in 0..200 {
+        let until = Instant::now() + PATIENCE;
+        while Instant::now() < until {
             taken.extend(channel.take());
             if taken.len() >= count {
                 return taken;
@@ -930,15 +1274,16 @@ mod tests {
         panic!("{} of {count} requests arrived", taken.len());
     }
 
-    /// Waits until `done`, for a few seconds at most.
+    /// Waits until `done`, for [`PATIENCE`] at most.
     fn eventually(mut done: impl FnMut() -> bool) -> bool {
-        for _ in 0..500 {
+        let until = Instant::now() + PATIENCE;
+        while Instant::now() < until {
             if done() {
                 return true;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        false
+        done()
     }
 
     fn ask(session: &mut Session, id: u64) {
@@ -1151,39 +1496,50 @@ mod tests {
         assert!(Session::connect(dir.path(), &next, client()).is_ok());
     }
 
-    /// A new token replaces the old one for openings it meets halfway too:
-    /// whatever presented the old token is refused, or closed with the
-    /// rest, and never left connected. The token used to be checked and the
-    /// connection registered under separate locks, and a replacement in
-    /// between left that connection open.
-    #[test]
-    fn a_token_replaced_while_clients_open_admits_none_with_the_old_one() {
+    /// Opens a client with `token` that the channel holds at `moment`, and
+    /// replaces the channel's token while it is held. What the opening came
+    /// to.
+    fn replace_token_at(
+        moment: Moment,
+    ) -> (tempfile::TempDir, Channel, Result<Session, Unreachable>) {
         let dir = tempfile::tempdir().unwrap();
-        for round in 0..40u64 {
-            let old = policy::new_token();
-            let channel = channel(dir.path(), &old);
-            let start = Arc::new(Barrier::new(CONNECTIONS + 1));
-            let openings: Vec<_> = (0..CONNECTIONS)
-                .map(|_| {
-                    let (dir, old, start) =
-                        (dir.path().to_path_buf(), old.clone(), Arc::clone(&start));
-                    std::thread::spawn(move || {
-                        start.wait();
-                        Session::connect(&dir, &old, client())
-                    })
-                })
-                .collect();
-            start.wait();
-            // Each round replaces the token at another point of the openings.
-            std::thread::sleep(Duration::from_micros(round * 150));
-            channel.set_verifier(policy::verifier(&policy::new_token()));
-            for opening in openings {
-                if let Ok(mut session) = opening.join().unwrap() {
-                    assert!(closed(&mut session), "round {round}: left open");
-                }
-            }
-            assert!(channel.status().clients.is_empty(), "round {round}");
-        }
+        let old = policy::new_token();
+        let channel = channel(dir.path(), &old);
+        let (held, release) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+        let (holding, releasing) = (Arc::clone(&held), Arc::clone(&release));
+        channel.hold_at(moment, move || {
+            holding.wait();
+            releasing.wait();
+        });
+        let path = dir.path().to_path_buf();
+        let opening = std::thread::spawn(move || Session::connect(&path, &old, client()));
+        held.wait();
+        channel.set_verifier(policy::verifier(&policy::new_token()));
+        release.wait();
+        let outcome = opening.join().unwrap();
+        (dir, channel, outcome)
+    }
+
+    /// An opening that read the old token and is decided after the token
+    /// is replaced is refused. The token used to be checked and the
+    /// connection registered under separate locks, and a replacement in
+    /// between left that connection open; the test once reproduced that only
+    /// by luck.
+    #[test]
+    fn an_opening_decided_after_the_token_is_replaced_is_refused() {
+        let (_dir, channel, outcome) = replace_token_at(Moment::BeforeDecision);
+        assert_eq!(outcome.err(), Some(Unreachable::Refused(Refusal::Token)));
+        assert!(channel.status().clients.is_empty());
+        assert!(channel.status().last_refused.is_some());
+    }
+
+    /// An opening admitted before the token is replaced is closed with the
+    /// rest, before its welcome.
+    #[test]
+    fn an_opening_admitted_before_the_token_is_replaced_is_closed() {
+        let (_dir, channel, outcome) = replace_token_at(Moment::AfterDecision);
+        assert_eq!(outcome.err(), Some(Unreachable::Closed));
+        assert!(channel.status().clients.is_empty());
     }
 
     #[test]
@@ -1303,6 +1659,72 @@ mod tests {
             requests.send(&small, Instant::now() + ANSWER_TIME).is_err(),
             "closed"
         );
+    }
+
+    /// A peer that takes a few bytes a write, each after `step`, and gives up
+    /// as a socket does when the timeout set runs out first.
+    struct Trickle {
+        step: Duration,
+        timeout: std::cell::Cell<Option<Duration>>,
+        took: usize,
+    }
+
+    impl Write for Trickle {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            let timeout = self.timeout.get().expect("a timeout on every write");
+            if timeout < self.step {
+                std::thread::sleep(timeout);
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            std::thread::sleep(self.step);
+            let took = buf.len().min(8);
+            self.took += took;
+            Ok(took)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl WriteTimeout for Trickle {
+        fn set_write_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+            assert_ne!(timeout, Some(Duration::ZERO), "an error to set");
+            self.timeout.set(timeout);
+            Ok(())
+        }
+    }
+
+    /// A write that goes a few bytes at a time stops at its deadline. The
+    /// timeout was set once for the whole text, and each partial write could
+    /// wait all of it again: this one would have taken some six seconds.
+    #[test]
+    fn a_write_that_trickles_stops_at_its_deadline() {
+        let mut trickle = Trickle {
+            step: Duration::from_millis(50),
+            timeout: std::cell::Cell::new(None),
+            took: 0,
+        };
+        let began = Instant::now();
+        let error = write_by(
+            &mut trickle,
+            &"x".repeat(1000),
+            began + Duration::from_millis(500),
+        )
+        .unwrap_err();
+        let took = began.elapsed();
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(took < Duration::from_secs(2), "{took:?}");
+        assert!(trickle.took > 0 && trickle.took < 1000, "{}", trickle.took);
+        // A deadline already past writes nothing.
+        let before = trickle.took;
+        assert_eq!(
+            write_by(&mut trickle, "x", Instant::now())
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::TimedOut
+        );
+        assert_eq!(trickle.took, before);
     }
 
     /// Answers wait for a client that does not read them, and while they
@@ -1572,23 +1994,132 @@ mod tests {
         assert!(answer_to(run.path(), &policy::new_secret()).is_some());
     }
 
-    /// Openings take places among the connections before their thread
-    /// starts, and each ends by one deadline however slowly its bytes come.
-    /// Openings used to count for nothing, and each read had a timeout of
-    /// its own, so a program trickling bytes kept its thread forever.
+    /// Bare connections to the channel that say nothing, as any local
+    /// program may open them.
+    fn idle(dir: &Path, count: usize) -> Vec<Stream> {
+        (0..count).map(|_| raw(dir)).collect()
+    }
+
+    /// Connections that open and say nothing never keep a client with the
+    /// token out: openings do not take the connected clients' places, and a
+    /// new connection lets the oldest opening go. Openings used to take
+    /// those places, so four idle connections, made again every five
+    /// seconds, kept every client out for good.
     #[test]
-    fn openings_hold_places_and_end_by_their_deadline() {
+    fn idle_openings_never_keep_a_client_with_the_token_out() {
         let dir = tempfile::tempdir().unwrap();
         let token = policy::new_token();
         let channel = channel(dir.path(), &token);
-        let _idle: Vec<Stream> = (0..CONNECTIONS - 1).map(|_| raw(dir.path())).collect();
+        let began = Instant::now();
+        let mut held = idle(dir.path(), OPENINGS + CONNECTIONS);
+        // While every idle connection is well within its opening's time.
+        let sessions: Vec<Session> = (0..CONNECTIONS)
+            .map(|_| Session::connect(dir.path(), &token, client()).unwrap())
+            .collect();
+        let took = began.elapsed();
+        assert!(took < OPENING_TIME, "{took:?}");
+        assert_eq!(channel.status().clients.len(), CONNECTIONS);
+        // The oldest went for the newest, each client let one more go, and
+        // the connected clients took no opening's thread.
+        for stream in &mut held[..2 * CONNECTIONS] {
+            assert!(ended(stream, PATIENCE));
+        }
+        let (threads, _) = channel.openings();
+        assert!(threads <= OPENINGS, "{threads}");
+        drop(sessions);
+    }
+
+    /// However many connections open at once, openings hold no more than
+    /// [`OPENINGS`] threads: each new one waits for the thread of the one it
+    /// let go, which ends within a poll rather than at its deadline. On
+    /// Windows a shutdown does not wake a read blocked on another handle, so
+    /// that wait would last the whole opening's time.
+    #[test]
+    fn openings_take_no_more_threads_than_their_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let channel = channel(dir.path(), &policy::new_token());
+        let began = Instant::now();
+        let mut held = Vec::new();
+        for _ in 0..3 * OPENINGS {
+            held.push(raw(dir.path()));
+            let (threads, openings) = channel.openings();
+            assert!(
+                threads <= OPENINGS && openings <= threads,
+                "{threads} {openings}"
+            );
+        }
+        for stream in &mut held[..2 * OPENINGS] {
+            assert!(ended(stream, PATIENCE));
+        }
+        // Waiting out the deadlines would take two openings' time.
+        let took = began.elapsed();
+        assert!(took < OPENING_TIME, "{took:?}");
+        assert!(eventually(|| channel.openings() == (OPENINGS, OPENINGS)));
+    }
+
+    /// An opening the app has answered is let go only after those it has
+    /// not: the relay gets that far at once, and a program that only opens
+    /// connections never does.
+    #[test]
+    fn an_answered_opening_outlasts_idle_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let token = policy::new_token();
+        let channel = channel(dir.path(), &token);
+        let mut answered = raw(dir.path());
+        answered
+            .write_all(
+                line(&Challenge {
+                    protocol: PROTOCOL,
+                    nonce: policy::new_secret(),
+                })
+                .as_bytes(),
+            )
+            .unwrap();
+        // On the reader's own handle, as in `admit`.
+        let reading = answered.try_clone().unwrap();
+        reading.set_read_timeout(Some(PATIENCE)).unwrap();
+        let mut reader = BufReader::new(reading);
+        let _: ServerHello =
+            serde_json::from_str(&read_line(&mut reader, OPENING_LIMIT).unwrap()).unwrap();
+        let mut held = idle(dir.path(), OPENINGS);
+        // The first idle one went for the last; the answered one stays.
+        assert!(ended(&mut held[0], PATIENCE));
+        answered
+            .write_all(
+                line(&ClientHello {
+                    protocol: PROTOCOL,
+                    token,
+                    client: client(),
+                })
+                .as_bytes(),
+            )
+            .unwrap();
+        let admission: Admission =
+            serde_json::from_str(&read_line(&mut reader, OPENING_LIMIT).unwrap()).unwrap();
+        assert!(matches!(admission, Admission::Welcome { .. }));
+        assert_eq!(channel.status().clients.len(), 1);
+    }
+
+    /// An opening ends by one deadline however slowly its bytes come, and
+    /// gives its thread back. Each read used to have a timeout of its own,
+    /// so a program trickling bytes kept its thread forever.
+    #[test]
+    fn an_opening_ends_by_its_deadline_however_slowly_it_comes() {
+        let dir = tempfile::tempdir().unwrap();
+        let channel = channel(dir.path(), &policy::new_token());
         let mut trickle = raw(dir.path());
         let began = Instant::now();
         let trickling = std::thread::spawn(move || {
-            let challenge = line(&Challenge {
-                protocol: PROTOCOL,
-                nonce: policy::new_secret(),
-            });
+            // JSON may start with blanks: enough of them that the line would
+            // take far longer than the opening may.
+            let challenge = format!(
+                "{}{}",
+                " ".repeat(300),
+                line(&Challenge {
+                    protocol: PROTOCOL,
+                    nonce: policy::new_secret(),
+                })
+            );
             for byte in challenge.as_bytes() {
                 if trickle.write_all(&[*byte]).is_err() {
                     return Some(began.elapsed());
@@ -1597,18 +2128,10 @@ mod tests {
             }
             None
         });
-        // Every place is taken: one more is closed without a word.
-        std::thread::sleep(Duration::from_millis(200));
-        assert!(ended(&mut raw(dir.path()), Duration::from_millis(500)));
         let cut = trickling.join().unwrap().expect("the trickle is cut");
-        assert!(cut < OPENING_TIME + Duration::from_millis(1500), "{cut:?}");
-        // Their places came back, whichever way each opening ended.
-        let mut sessions = Vec::new();
-        assert!(eventually(|| {
-            sessions.extend(Session::connect(dir.path(), &token, client()).ok());
-            sessions.len() == CONNECTIONS
-        }));
-        assert_eq!(channel.status().clients.len(), CONNECTIONS);
+        // Writing it all would take some 39 seconds.
+        assert!(cut < OPENING_TIME + Duration::from_secs(10), "{cut:?}");
+        assert!(eventually(|| channel.openings() == (0, 0)));
     }
 
     #[test]
@@ -1627,8 +2150,8 @@ mod tests {
         drop(sessions);
     }
 
-    /// Records what the channel logs, for the test that reads it.
-    struct Capture(Mutex<Vec<String>>);
+    /// Records what the channel logs, for the tests that read it.
+    struct Capture(Mutex<Vec<(log::Level, String)>>);
 
     impl log::Log for Capture {
         fn enabled(&self, _: &log::Metadata<'_>) -> bool {
@@ -1637,7 +2160,7 @@ mod tests {
 
         fn log(&self, record: &log::Record<'_>) {
             if record.target().contains("mcp") {
-                lock(&self.0).push(record.args().to_string());
+                lock(&self.0).push((record.level(), record.args().to_string()));
             }
         }
 
@@ -1646,16 +2169,82 @@ mod tests {
 
     static CAPTURE: Capture = Capture(Mutex::new(Vec::new()));
 
-    /// A client names itself, and the log goes with bug reports: its name
-    /// is never in it.
-    #[test]
-    fn the_log_never_names_a_client() {
+    /// Captures every log line from here on, for the whole test process.
+    fn capture() {
         static INSTALLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         assert!(
             *INSTALLED.get_or_init(|| log::set_logger(&CAPTURE).is_ok()),
             "another logger came first"
         );
         log::set_max_level(log::LevelFilter::Trace);
+    }
+
+    /// The lines captured since the first `from`.
+    fn logged_since(from: usize) -> Vec<(log::Level, String)> {
+        lock(&CAPTURE.0)[from..].to_vec()
+    }
+
+    /// A line that ships every [`LOG_EVERY`] at most, however many times it
+    /// is counted, with how many came since the last.
+    #[test]
+    fn a_tally_logs_once_a_minute_with_the_count() {
+        let tally = Tally::new();
+        let start = Instant::now();
+        assert_eq!(tally.count_at(start), Some(1));
+        for _ in 0..100 {
+            assert_eq!(tally.count_at(start + Duration::from_secs(30)), None);
+        }
+        assert_eq!(tally.count_at(start + LOG_EVERY), Some(101));
+        assert_eq!(
+            tally.count_at(start + LOG_EVERY + Duration::from_secs(1)),
+            None
+        );
+    }
+
+    /// Any program on the computer may open connections in a loop, to be let
+    /// go while opening or refused for its token: a line that ships for each
+    /// would fill the log. Each such line used to go at `info`.
+    #[test]
+    fn connections_turned_away_or_refused_in_a_loop_log_little() {
+        capture();
+        let from = lock(&CAPTURE.0).len();
+        let dir = tempfile::tempdir().unwrap();
+        let channel = channel(dir.path(), &policy::new_token());
+        let mut held = idle(dir.path(), 3 * OPENINGS);
+        for stream in &mut held[..2 * OPENINGS] {
+            assert!(ended(stream, PATIENCE));
+        }
+        for round in 0..2 * OPENINGS {
+            assert_eq!(
+                Session::connect(dir.path(), &policy::new_token(), client()).err(),
+                Some(Unreachable::Refused(Refusal::Token)),
+                "round {round}: {:?}",
+                channel.openings()
+            );
+        }
+        assert!(channel.status().last_refused.is_some());
+        let logged = logged_since(from);
+        let count = |shipped: bool, text: &str| {
+            logged
+                .iter()
+                .filter(|(level, line)| {
+                    (*level <= log::Level::Info) == shipped && line.contains(text)
+                })
+                .count()
+        };
+        // Other tests log through the same tallies meanwhile, and a minute
+        // may turn while this one runs: two lines at most of each.
+        assert!(count(true, "turned away") <= 2, "{logged:?}");
+        assert!(count(true, "refused") <= 2, "{logged:?}");
+        assert!(count(false, "turned away") >= 2 * OPENINGS, "{logged:?}");
+        assert!(count(false, "refused") >= 2 * OPENINGS, "{logged:?}");
+    }
+
+    /// A client names itself, and the log goes with bug reports: its name
+    /// is never in it.
+    #[test]
+    fn the_log_never_names_a_client() {
+        capture();
         let name = format!("Client {}", &policy::new_secret()[..16]);
         let dir = tempfile::tempdir().unwrap();
         let token = policy::new_token();
@@ -1674,7 +2263,11 @@ mod tests {
         drop(session);
         assert!(eventually(|| channel.status().clients.is_empty()));
         std::thread::sleep(Duration::from_millis(200));
-        let logged = lock(&CAPTURE.0).join("\n");
+        let logged = lock(&CAPTURE.0)
+            .iter()
+            .map(|(_, line)| line.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         assert!(logged.contains("assistant connected"), "{logged}");
         assert!(!logged.contains(&name[7..]), "{logged}");
     }

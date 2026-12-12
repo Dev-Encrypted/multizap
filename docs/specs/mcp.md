@@ -176,16 +176,31 @@ cliente MCP ──stdio──> multizap mcp ──canal privado──> app (thre
    que aceita, e um leitor e um escritor por conexão), abertas pelo `App`
    enquanto existe um token e fechadas quando ele é revogado ou o app termina.
    Os limites, todos em `src/mcp/protocol.rs` ou `channel.rs`:
-   - `CONNECTIONS` = 4: conta as conexões admitidas **e** as negociações em
-     andamento. A vaga é reservada quando a conexão é aceita, antes de a
-     thread existir, e devolvida quando a abertura termina sem admissão, de
-     qualquer forma que termine; a quinta é fechada sem resposta (o relay lê
-     isso como `Closed` e responde `refused`). Assim um programa que abre
-     conexões e nunca termina de se apresentar não acumula threads nem vagas.
+   - `CONNECTIONS` = 4: conta só as conexões admitidas, na admissão, sob o
+     mesmo `Mutex` que confere o token. Com as quatro ocupadas, a quinta que
+     apresenta um token válido é fechada sem resposta (o relay lê isso como
+     `Closed` e responde `refused`).
+   - `OPENINGS` = 16: negociações em andamento, cada uma com uma thread. Elas
+     nunca tomam a vaga de uma conexão admitida, e a thread é contada quando
+     a conexão é aceita, antes de existir, e devolvida quando a abertura
+     termina, de qualquer forma que termine. Com as 16 ocupadas, uma conexão
+     nova derruba a abertura **mais antiga**, primeiro entre as que o app
+     ainda não respondeu (o relay passa desse ponto em microssegundos; um
+     programa que só abre conexões, nunca), e espera a thread dela terminar
+     antes de iniciar a sua, então nunca há mais de 16 threads de abertura.
+     Derrubar é fechar o stream e marcar a abertura: no Windows um `shutdown`
+     feito por outro handle não acorda um `recv` bloqueado (só o prazo dele
+     acordava, e o aceite parava 5 s), então do lado do app a abertura lê sem
+     bloquear, consultando o socket e a marca a cada 1 ms, dobrando até 10 ms.
+     Antes, as aberturas contavam entre as quatro vagas: no Windows, onde o
+     canal é uma porta TCP de `127.0.0.1` que qualquer programa local alcança
+     sem o token e sem `mcp.key`, quatro conexões paradas, refeitas a cada
+     5 s, deixavam todo cliente de fora.
    - `OPENING_TIME` = 5 s, prazo **absoluto** para a negociação inteira, nos
-     dois lados, do aceite até o `welcome`: cada leitura e cada escrita espera
-     só o que sobra dele, então um programa que manda um byte por vez não o
-     estica. Cada linha da abertura tem limite próprio, `OPENING_LIMIT` = 4 KiB.
+     dois lados, do aceite até o `welcome`: cada leitura e cada chamada de
+     escrita espera só o que sobra dele (a escrita recalcula o que sobra antes
+     de cada `write`, e não uma vez para a linha inteira), então um programa
+     que manda ou aceita um byte por vez não o estica. Cada linha da abertura tem limite próprio, `OPENING_LIMIT` = 4 KiB.
      O prazo é posto e tirado no próprio leitor da conexão: no Windows um
      socket clonado guarda o prazo do original, e deixá-lo ali derrubava a
      conexão em toda resposta que demorasse mais que isso.
@@ -849,8 +864,10 @@ não deixa ninguém ver a página.
    token nunca vai a um programa que ocupou uma porta antiga, e uma resposta
    ouvida numa conexão não serve em outra. O segredo nunca passa pelo canal.
    Limites contra um cliente travado ou abusivo: a abertura tem prazo absoluto
-   de 5 s e linhas de até 4 KiB, no máximo 4 conexões contando as negociações em
-   andamento (a vaga é reservada antes da thread), 8 pedidos por conexão
+   de 5 s e linhas de até 4 KiB, no máximo 4 conexões admitidas e 16
+   negociações em andamento, que não tomam vaga de conexão (a thread é contada
+   antes de existir, e com as 16 ocupadas a mais antiga é derrubada, primeiro
+   entre as ainda não respondidas), 8 pedidos por conexão
    contados até a resposta ser escrita, fila de respostas limitada, pedido de
    até 409 600 bytes e resposta de até 4 MiB (3.2). Trocar ou revogar o token
    fecha as conexões abertas com o antigo sob o mesmo `Mutex` que decide a
@@ -865,11 +882,17 @@ não deixa ninguém ver a página.
    **Números de telefone**: nenhum chega à IA (3.4); só os que alguém escreveu
    no texto de uma mensagem, que são conteúdo.
 7. **Logs**: o app registra em `info` só eventos sem dado pessoal: canal
-   aberto ou fechado, "assistant connected", "assistant disconnected", conexão
-   recusada com o motivo (`Token`, `Disabled` ou `Protocol`), conexão
-   encerrada por mandar algo que não é um pedido, e conexão recusada
-   por falta de vaga; em `warn`, uma resposta acima do limite do canal (só o
-   tamanho em bytes) e uma thread de conexão que não pôde iniciar. O nome do
+   aberto ou fechado, "assistant connected", "assistant disconnected" e
+   conexão encerrada por mandar algo que não é um pedido; em `warn`, uma
+   resposta acima do limite do canal (só o tamanho em bytes). O que qualquer
+   programa local pode provocar em laço, sem o token, vai em `debug` a cada
+   vez e em `info` no máximo uma vez por minuto para o processo inteiro (a
+   primeira, depois uma linha com a contagem desde a anterior): conexão
+   recusada (com o motivo da mais recente, `Token`, `Disabled` ou `Protocol`)
+   e conexão rejeitada (abertura derrubada por uma mais nova, as quatro vagas
+   ocupadas, ou thread que não pôde iniciar). A recusa por token continua
+   marcando a "última conexão recusada" a cada vez, mas acorda a interface só
+   quando muda o segundo que a página mostra. O nome do
    cliente não aparece em log nenhum, porque é o cliente que o escolhe e o
    arquivo de log vai junto com relatos de bug: ele fica só na página de
    Configurações (Conectado) e no registro de acessos. Nunca conteúdo, id de
@@ -961,15 +984,21 @@ Unidade e integração, em `cargo test`:
    página de um chat trancado depois da autorização do app volta vazia, e um
    cursor que não acha mais a mensagem é recusado.
 7. Canal: token errado recusado sem dados, pedido grande demais recusado,
-   versão diferente recusada, limite de conexões (negociações em andamento
-   contam), revogar derruba conexões, o relay não manda o token a quem não
+   versão diferente recusada, limite de conexões admitidas, revogar derruba
+   conexões, o relay não manda o token a quem não
    apresenta o segredo da execução, socket `0600` (teste só Unix), escuta só
    em `127.0.0.1` (teste só Windows). E, do endurecimento do canal (14.8): uma
    prova ouvida numa conexão não passa em outra (cada desafio tem a sua) e o
    segredo não aparece em nada que o canal carrega; a abertura que nunca
    termina, ou que pinga um byte por vez, acaba no prazo de 5 s e devolve a
-   vaga; uma troca de token com aberturas em curso não deixa nenhuma conexão do
-   token antigo aberta; o rascunho mais longo (65 536 caracteres) chega ao app,
+   thread; uma abertura que leu o token antigo e é decidida depois da troca é
+   recusada, e uma admitida antes da troca é fechada com as outras (um gancho
+   de teste segura a abertura nesses dois pontos, em vez de contar com a
+   sorte); conexões paradas, quantas forem, não deixam de fora um cliente com
+   o token, e as aberturas nunca passam de 16 threads, liberadas em bem menos
+   que o prazo; uma abertura já respondida dura mais que as paradas; uma
+   escrita que avança aos poucos para no prazo; conexões recusadas ou
+   derrubadas em laço geram no máximo uma linha por minuto em `info`; o rascunho mais longo (65 536 caracteres) chega ao app,
    e um pedido maior é recusado pelo relay antes de escrever, sem fechar a
    conexão; um pedido que não pode ser escrito a tempo dá `timeout`; um
    cliente que não lê não leva o app a acumular mais respostas que
@@ -1140,3 +1169,14 @@ item já está descrito na seção que ele muda.
    quadro, a busca para no prazo dentro do SQLite e responde `timeout`, e cada
    campo de texto tem um teto com aviso de corte, de modo que o orçamento de
    2 MiB vale também para o primeiro item (3.2, 4.4, 4.5).
+10. **Aberturas não tomam vaga de cliente, e o log não enche** (3.1, 7.4,
+    7.7): as negociações têm teto próprio (16 threads) e, cheio, derrubam a
+    mais antiga em vez de recusar a nova; a escrita com prazo recalcula o que
+    sobra a cada `write`; o que um programa local sem token provoca em laço
+    vai ao log de release no máximo uma vez por minuto, com a contagem. Sobra
+    um risco: no Windows, um programa local que complete desafios tão rápido
+    quanto puder, ou um relay sem CPU por dezenas de milissegundos, ainda pode
+    ter a abertura do relay derrubada de vez em quando; aquela chamada
+    responde `refused`, e a seguinte abre de novo. Não há trancamento
+    permanente, e acabar com isso exigiria um canal que só o usuário abre
+    (named pipe com ACL), fora deste passo.

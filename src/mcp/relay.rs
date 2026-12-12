@@ -127,8 +127,8 @@ fn unreachable(reason: &Unreachable) -> ToolError {
         ),
         Unreachable::Closed => ToolError::new(
             ErrorCode::Refused,
-            "MultiZap has as many assistants connected as it takes. Close another client and \
-             try again.",
+            "MultiZap closed the connection: it has as many assistants connected as it takes, \
+             or too many connections were opening at once. Close another client, or try again.",
         ),
     }
 }

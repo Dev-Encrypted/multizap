@@ -371,17 +371,25 @@ in the Flatpak), `$TMPDIR/io.github.dev-encrypted.multizap` on macOS and
 `%LOCALAPPDATA%\dev-encrypted\multizap\data.run` on Windows. Both files go
 when the token is revoked or MultiZap quits.
 
-The channel is bounded. At most four clients may be connected or still
-opening at once, and a fifth is closed without an answer. Opening must finish
-within 5 seconds, with lines of at most 4 KiB, or the connection is dropped. A
-client may have eight requests waiting for answers, and MultiZap stops reading
-from it until one is written. A request may be up to 400 KiB, enough for the
+The channel is bounded. At most four clients may be connected at once, and a
+fifth is closed without an answer. Opening must finish within 5 seconds, with
+lines of at most 4 KiB, or the connection is dropped. At most sixteen
+connections may be opening at once, and they never take a connected client's
+place: a seventeenth makes MultiZap drop the oldest opening, one it has not
+answered yet first, so connections that open and say nothing cannot keep
+`multizap mcp` out. On Windows any program on the computer can reach the
+port; one that keeps opening connections as fast as it can may still make a
+call fail now and then, and the next call connects again. A client may have
+eight requests waiting for answers, and MultiZap stops reading from it until
+one is written. A request may be up to 400 KiB, enough for the
 longest draft, and an answer up to 4 MiB; a longer answer goes as an error.
 Changing or revoking the token closes the connections made with the old one.
 
 The log records only that the channel opened or closed and that a client
-connected, disconnected or was refused (and why), never the client's name, a
-token, a chat or anything read. The client's name appears only on the
+connected or disconnected. Connections refused or dropped, which any program
+on the computer can cause, are summed up at most once a minute, with how many
+and why the latest was. It never records the client's name, a token, a chat
+or anything read. The client's name appears only on the
 Assistants page, under **Connected**, and in the access log.
 
 ## Updates

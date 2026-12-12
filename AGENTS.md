@@ -825,12 +825,19 @@ protocol. These notes are for coding agents and new contributors.
   relay present `MULTIZAP_MCP_TOKEN`, which the app checks against
   `Settings::mcp_token_hash` and never stores. `src/mcp/protocol.rs` holds the
   channel's strict serde types (`deny_unknown_fields`, size limits). The
-  whole opening runs by one 5 s deadline and four lines of at most 4 KiB; the
-  four places in `CONNECTIONS` count openings and are taken before the thread
-  exists; a connection has `IN_FLIGHT` (8) requests until their replies are
+  whole opening runs by one 5 s deadline and four lines of at most 4 KiB, and
+  each write waits only for what is left of it; `CONNECTIONS` (4) counts
+  admitted clients only; openings have `OPENINGS` (16) threads of their own,
+  counted before the thread exists, and a new one past them lets the oldest
+  go (unanswered first) and waits for its thread. The app's end of an opening
+  reads without blocking and polls a let-go flag, since on Windows a shutdown
+  from another handle does not wake a blocked read. A connection has
+  `IN_FLIGHT` (8) requests until their replies are
   written, with a bounded reply queue; the token check, a token change and
   admission share one lock, so no client of an old token stays admitted. Logs
-  never name the client. The channel exists only while a token does; its threads queue calls for the
+  never name the client, and what a program without the token can cause in a
+  loop (refusals, connections turned away) ships at most once a minute
+  (`Tally`). The channel exists only while a token does; its threads queue calls for the
   interface thread, which the waker wakes, and `App::serve_mcp`
   (`src/app/mcp.rs`) answers them from `background_frame`, at most
   `CALLS_PER_FRAME` (4) a frame through `Channel::take_at_most`, so a hidden
