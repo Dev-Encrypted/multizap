@@ -41,9 +41,8 @@ const BADGE_MARGIN: f32 = 2.0;
 const MIN_AVATARS: f32 = 64.0;
 /// Width of the line between the destinations and the chats' avatars.
 const DIVIDER: f32 = 24.0;
-/// How far below the window's top the macOS traffic lights end, centred as
-/// they are in the 60-point title bar, with a little room under them.
-const LIGHTS_CLEARANCE: f32 = theme::TOP_BAR_HEIGHT / 2.0 + 12.0;
+/// The left margin of the chat list's and the conversation's headers.
+const HEADER_MARGIN: f32 = 14.0;
 
 /// Where the rail was laid out, for layout tests.
 pub(crate) fn rect_id() -> egui::Id {
@@ -63,15 +62,41 @@ pub fn destination_id(destination: Destination) -> egui::Id {
 /// buttons MultiZap draws on the left (GNOME) are not counted here: headers
 /// measure their room from `ui::caption_room`.
 pub fn lights_overhang(ctx: &egui::Context) -> f32 {
+    lights_past(ctx, super::account_column::drawn_width(ctx) + WIDTH)
+}
+
+/// How far the macOS traffic lights reach into a header that starts `left`
+/// points from the window's edge, past the header's own margin. Their
+/// footprint already ends AppKit's gap after the zoom button, so the margin
+/// is not added to it.
+pub(crate) fn lights_past(ctx: &egui::Context, left: f32) -> f32 {
     if !theme::macos_chrome(ctx) {
         return 0.0;
     }
-    (theme::traffic_light_inset(ctx) - super::account_column::drawn_width(ctx) - WIDTH).max(0.0)
+    (theme::traffic_light_inset(ctx) - left - HEADER_MARGIN).max(0.0)
 }
 
 /// Where a destination's count was drawn, for layout tests.
 pub(crate) fn badge_rect_id(destination: Destination) -> egui::Id {
     egui::Id::unique(("nav-rail-badge", destination as u8))
+}
+
+/// The height of the window buttons' row over the rail's top, for a rail
+/// whose left edge is `rail_left` points from the window's. Only the macOS
+/// lights sit over the rail, when they reach past `rail_left` (with no
+/// column of accounts, or beside the compact one, narrower than they are):
+/// the row is then the title bar they share with the headers. Zero with
+/// their strip of their own above the rail ([`super::macos_title_strip`]),
+/// beside the full column, whose header holds them, and off macOS, where
+/// the window's buttons are in the title bar MultiZap draws above
+/// everything, or the desktop's. The first plate starts [`GAP`] under the
+/// row, as far as every plate sits from the rail's side.
+pub(crate) fn buttons_row(ctx: &egui::Context, strip: bool, rail_left: f32) -> f32 {
+    if strip || !theme::chrome_in_headers(ctx) || theme::traffic_light_inset(ctx) <= rail_left {
+        0.0
+    } else {
+        theme::TOP_BAR_HEIGHT
+    }
 }
 
 /// A place the rail leads to.
@@ -249,33 +274,46 @@ impl Destination {
 /// offers to show it again and stands beside the conversation.
 pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
     let palette = app.palette;
+    let strip = super::macos_title_strip(app, ui.ctx());
+    let rail_left = ui.available_rect_before_wrap().left() - ui.ctx().content_rect().left();
+    let above = buttons_row(ui.ctx(), strip, rail_left);
+    // Beside the list, the traffic lights over the rail sit in one title bar
+    // with the headers, so the rail's top takes the list's colour.
+    let title_bar = !hidden && above > 0.0;
     // Its own panel id: sharing the list's would hand that resizable panel
     // this narrow width, and it would save it as the list's width.
     let panel = egui::Panel::left("chat-rail")
         .resizable(false)
         .exact_size(WIDTH)
         .show_separator_line(false)
-        .frame(Frame::new().fill(palette.rail()).inner_margin(Margin::ZERO));
+        .frame(
+            Frame::new()
+                .fill(if title_bar {
+                    egui::Color32::TRANSPARENT
+                } else {
+                    palette.rail()
+                })
+                .inner_margin(Margin::ZERO),
+        );
     let response = panel.show(ui, |ui| {
+        if title_bar {
+            // Side by side, never one over the other: a translucent palette
+            // would show both.
+            let rect = ui.max_rect();
+            let (bar, rest) = rect.split_top_bottom_at_y(rect.top() + theme::TOP_BAR_HEIGHT);
+            ui.painter().rect_filled(bar, 0.0, palette.sidebar());
+            ui.painter().rect_filled(rest, 0.0, palette.rail());
+        }
         // The avatars keep the spacing they always had; the rest is tight.
         let row_gap = ui.spacing().item_spacing.y;
         ui.spacing_mut().item_spacing.y = 0.0;
         let width = ui.available_width();
-        if super::macos_title_strip(app, ui.ctx()) {
-            // The lights have a strip of their own above the rail. Its
-            // destinations stay where they are beside the list.
-            let below = (LIGHTS_CLEARANCE - super::title_strip_height(ui.ctx())).max(GAP);
-            let (strip, _) = ui.allocate_exact_size(vec2(width, below), Sense::hover());
-            super::titlebar_drag(ui, strip);
-        } else if theme::traffic_light_inset(ui.ctx())
-            > ui.max_rect().left() - ui.ctx().content_rect().left()
-        {
-            // The traffic lights, or the caption buttons MultiZap draws where
-            // the desktop puts them on the left (GNOME's round ones end 42
-            // points down), take the rail's top; it starts under them. Beside
-            // the column of accounts they are over its header instead.
-            let (strip, _) = ui.allocate_exact_size(vec2(width, LIGHTS_CLEARANCE), Sense::hover());
-            super::titlebar_drag(ui, strip);
+        if above > 0.0 || strip {
+            // The traffic lights take the rail's top, or the strip above it:
+            // the first plate starts as far under them as it sits from the
+            // rail's side, and the room above it drags the window.
+            let (top, _) = ui.allocate_exact_size(vec2(width, above + GAP), Sense::hover());
+            super::titlebar_drag(ui, top);
         } else {
             ui.add_space(GAP);
         }
