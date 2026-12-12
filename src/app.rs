@@ -5268,11 +5268,12 @@ impl App {
             Event::PinLimit(limit) => self.pin_limit = limit,
             Event::Receipts(receipts) => {
                 // A late answer for a dialog that has since closed is stale.
-                if live
-                    && self.receipts_watch.as_ref().is_some_and(|(chat, message)| {
-                        *chat == receipts.chat && *message == receipts.message
-                    })
-                {
+                // One for the account's own open dialog is kept even while it
+                // is not on screen: the pane beside keeps "Message info" open
+                // while it has no room, and would wait for it forever.
+                if self.receipts_watch.as_ref().is_some_and(|(chat, message)| {
+                    *chat == receipts.chat && *message == receipts.message
+                }) {
                     self.message_receipts = Some(receipts);
                 }
             }
@@ -17131,6 +17132,43 @@ mod tests {
         output.textures_delta.clear();
         assert!(app.image_preview.is_none());
         assert!(app.viewer_media_chat.is_none());
+    }
+
+    /// "Message info" left open in the pane beside while it has no room gets
+    /// its receipts there, so it does not read "Loading…" once it fits.
+    #[test]
+    fn receipts_reach_the_pane_beside_without_room() {
+        let directory = tempfile::tempdir().unwrap();
+        let dirs = AppDirs::under(directory.path());
+        let mut app = App::headless(dirs.clone(), Settings::default()).0;
+        let (second, events) = Account::detached(
+            &dirs,
+            second_id(),
+            crate::settings::AccountSettings::default(),
+        )
+        .unwrap();
+        app.accounts.push(second);
+        app.accounts[1].link = LinkStatus::Connected;
+        app.accounts[0].link = LinkStatus::Connected;
+        app.active = 0;
+        let ctx = egui::Context::default();
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        app.beside_shown = false;
+        let group = "120363000000000001@g.us";
+        app.accounts[1].receipts_watch = Some((group.into(), "m1".into()));
+        events
+            .send(Event::Receipts(crate::model::MessageReceipts {
+                chat: group.into(),
+                message: "m1".into(),
+                recipients: Vec::new(),
+            }))
+            .unwrap();
+        app.handle_events();
+        assert!(app.accounts[1].message_receipts.is_some());
+        assert!(
+            app.message_receipts.is_none(),
+            "the first pane's is its own"
+        );
     }
 
     /// A start in a window too narrow for the pane beside still puts its
