@@ -9449,7 +9449,8 @@ impl Worker {
                 chat,
                 samples,
                 quoting,
-            } => self.send_voice(chat, samples, quoting),
+                unlinks,
+            } => self.send_voice(chat, samples, quoting, unlinks),
             Command::MarkPlayed {
                 chat,
                 message,
@@ -13376,17 +13377,19 @@ impl Worker {
         chat: ChatId,
         samples: Vec<f32>,
         quoting: Option<crate::model::ReplyTarget>,
+        unlinks: u64,
     ) {
         let (context, shown) = match self.quote_target(&chat, quoting.as_ref()) {
             Ok(Some((context, shown))) => (Some(Box::new(context)), Some(shown)),
             Ok(None) => (None, None),
             Err(reason) => {
-                self.refuse(chat, quoting, Unsent::Voice(samples), reason);
+                self.refuse(chat, quoting, Unsent::Voice { samples, unlinks }, reason);
                 return;
             }
         };
         let Some(client) = self.connected_client() else {
-            self.refuse(chat, quoting, Unsent::Voice(samples), Refusal::Offline);
+            let unsent = Unsent::Voice { samples, unlinks };
+            self.refuse(chat, quoting, unsent, Refusal::Offline);
             return;
         };
         let commands = self.commands.clone();
@@ -27345,8 +27348,12 @@ mod receipt_tests {
                     chat: PEER.into(),
                     samples: vec![0.25; 8],
                     quoting: quoting.clone(),
+                    unlinks: 3,
                 },
-                Unsent::Voice(vec![0.25; 8]),
+                Unsent::Voice {
+                    samples: vec![0.25; 8],
+                    unlinks: 3,
+                },
             ),
             (
                 Command::SendFiles {

@@ -543,10 +543,13 @@ pub enum Command {
         labels: Vec<String>,
     },
     /// Normalizes, encodes, and sends mono 48 kHz push-to-talk audio.
+    /// `unlinks` is the account's [`crate::account::Account::unlinks`] when
+    /// it was sent, handed back with a refusal.
     SendVoice {
         chat: ChatId,
         samples: Vec<f32>,
         quoting: Option<crate::model::ReplyTarget>,
+        unlinks: u64,
     },
     /// Places a 1:1 call, or starts a call in a group for a group chat, offering video from the
     /// first frame when asked.
@@ -2056,7 +2059,12 @@ pub enum Unsent {
         latitude: f64,
         longitude: f64,
     },
-    Voice(Vec<f32>),
+    /// A voice message, with the account's unlink count when it was sent:
+    /// one refused from before an unlink is not restored into the next link.
+    Voice {
+        samples: Vec<f32>,
+        unlinks: u64,
+    },
     Files {
         paths: Vec<PathBuf>,
         documents: bool,

@@ -199,7 +199,10 @@ protocol. These notes are for coding agents and new contributors.
   runs as its account (`App::as_account`). The voice clip in the player
   outlives a chat switch but not its account leaving the screen
   (`settle_voice_clip`), as a switch of accounts stops it. A voice message
-  the worker refused stays in its `Account`.
+  the worker refused stays in its `Account` (`unsent_voice`) until its chat
+  is removed or the account is unlinked; `SendVoice` carries the account's
+  `unlinks` and the refusal hands it back, so one from before an unlink is
+  not restored into the next link.
 - `src/archive.rs` is the SQLite store of chats, messages, contacts, and
   privacy-id mappings. The phone sends recent history at link time and can
   supply older history on request, but recovery is not guaranteed. Preserve

@@ -185,7 +185,8 @@ impl Worker {
                 chat,
                 samples,
                 quoting,
-            } => (chat, quoting, Unsent::Voice(samples)),
+                unlinks,
+            } => (chat, quoting, Unsent::Voice { samples, unlinks }),
             Command::SendSticker { chat, quoting, .. }
             | Command::StickerMade {
                 chat: Some(chat),

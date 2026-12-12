@@ -247,6 +247,10 @@ pub struct Account {
     /// A voice message the worker refused, kept with its chat so it can be
     /// sent again from that chat or discarded. Its chat is this account's.
     pub(crate) unsent_voice: Option<(ChatId, Vec<f32>)>,
+    /// How many times this account was unlinked in this run. A voice message
+    /// carries it to the worker and back, so a refusal from before an unlink
+    /// is not restored into the next link.
+    pub(crate) unlinks: u64,
     /// Outgoing message being edited.
     pub(crate) editing: Option<String>,
     pub(crate) composing: bool,
@@ -708,6 +712,7 @@ impl Account {
             mention_selected: 0,
             reply_to: None,
             unsent_voice: None,
+            unlinks: 0,
             editing: None,
             composing: false,
             last_keystroke: None,

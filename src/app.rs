@@ -2944,6 +2944,13 @@ impl App {
         self.drafts.remove(id);
         self.draft_mentions.remove(id);
         self.attachment_drafts.remove(id);
+        if self
+            .unsent_voice
+            .as_ref()
+            .is_some_and(|(chat, _)| chat == id)
+        {
+            self.unsent_voice = None;
+        }
         self.typing.remove(id);
         self.unread_kept.remove(id);
         if self.scroll_chat_into_view.as_deref() == Some(id) {
@@ -5866,10 +5873,13 @@ impl App {
                     // So did the info panel's chat and its listing.
                     self.close_info();
                 }
-                // Unsent text belongs to the account that was unlinked.
+                // Unsent text belongs to the account that was unlinked, and so
+                // does a refused voice message, and any refusal on its way.
                 self.drafts.clear();
                 self.draft_mentions.clear();
                 self.attachment_drafts.clear();
+                self.unsent_voice = None;
+                self.unlinks += 1;
                 // So do the status feed, its viewer and the composer's draft.
                 self.statuses.clear();
                 self.statuses_loaded = false;
@@ -6532,7 +6542,10 @@ impl App {
                     self.restore_text(&chat, spot);
                 }
             }
-            Unsent::Voice(samples) => {
+            // A voice message sent before the account was unlinked belonged
+            // to the link that went: the next one never gets it back.
+            Unsent::Voice { unlinks, .. } if unlinks != self.unlinks => {}
+            Unsent::Voice { samples, .. } => {
                 self.unsent_voice = Some((chat, samples));
                 self.focus_composer = open;
             }
@@ -13073,6 +13086,7 @@ impl App {
                     chat,
                     samples,
                     quoting,
+                    unlinks: self.unlinks,
                 });
                 self.follow_outgoing();
             }
@@ -13089,10 +13103,11 @@ impl App {
                     .as_ref()
                     .is_some_and(|target| !self.reply_source_visible(target, &chat))
                 {
+                    let unlinks = self.unlinks;
                     self.send_refused(
                         chat,
                         self.reply_to.clone(),
-                        Unsent::Voice(samples),
+                        Unsent::Voice { samples, unlinks },
                         Refusal::QuoteUnavailable,
                     );
                     return;
@@ -13102,6 +13117,7 @@ impl App {
                     chat,
                     samples,
                     quoting,
+                    unlinks: self.unlinks,
                 });
                 self.follow_sent_chat();
             }
@@ -27221,7 +27237,10 @@ mod tests {
             .send(refused(
                 chat,
                 Some("original"),
-                Unsent::Voice(clip.clone()),
+                Unsent::Voice {
+                    samples: clip.clone(),
+                    unlinks: 0,
+                },
                 Refusal::QuoteUnavailable,
             ))
             .unwrap();
@@ -27241,7 +27260,7 @@ mod tests {
         app.apply(Action::SendRecording, &ctx);
         assert!(matches!(
             commands.try_recv(),
-            Ok(Command::SendVoice { chat: sent, samples, quoting: None })
+            Ok(Command::SendVoice { chat: sent, samples, quoting: None, unlinks: 0 })
                 if sent == chat && samples == clip
         ));
         assert!(app.unsent_voice.is_none());
@@ -27251,7 +27270,10 @@ mod tests {
             .send(refused(
                 chat,
                 Some("original"),
-                Unsent::Voice(clip.clone()),
+                Unsent::Voice {
+                    samples: clip.clone(),
+                    unlinks: 0,
+                },
                 Refusal::Offline,
             ))
             .unwrap();
@@ -27269,13 +27291,73 @@ mod tests {
         ));
         // Discarding drops it for good.
         events
-            .send(refused(chat, None, Unsent::Voice(clip), Refusal::Offline))
+            .send(refused(
+                chat,
+                None,
+                Unsent::Voice {
+                    samples: clip,
+                    unlinks: 0,
+                },
+                Refusal::Offline,
+            ))
             .unwrap();
         app.handle_events();
         app.apply(Action::DiscardUnsentVoice, &ctx);
         assert!(app.unsent_voice.is_none());
         app.apply(Action::SendRecording, &ctx);
         assert!(commands.try_recv().is_err());
+    }
+
+    /// A refused voice message goes with its account's link and with its
+    /// chat, and a refusal from before an unlink, arriving after it, is not
+    /// restored into the next link.
+    #[test]
+    fn a_refused_voice_message_goes_with_its_link_and_its_chat() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        app.link = LinkStatus::Connected;
+        let ctx = egui::Context::default();
+        let chat = "fixture@s.whatsapp.net";
+        let clip = vec![0.25; crate::voice::RATE as usize * 2];
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.open_chat = Some(chat.into());
+        app.unsent_voice = Some((chat.into(), clip.clone()));
+        events
+            .send(Event::ChatRemoved { chat: chat.into() })
+            .unwrap();
+        app.handle_events();
+        assert!(app.unsent_voice.is_none(), "its chat is gone");
+
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.open_chat = Some(chat.into());
+        app.unsent_voice = Some((chat.into(), clip.clone()));
+        app.apply(Action::SendRecording, &ctx);
+        let unlinks = match commands.try_recv() {
+            Ok(Command::SendVoice { unlinks, .. }) => unlinks,
+            other => panic!("expected the clip to be sent, got {other:?}"),
+        };
+        app.unsent_voice = Some((chat.into(), clip.clone()));
+        events.send(Event::Link(LinkStatus::LoggedOut)).unwrap();
+        app.handle_events();
+        assert!(app.unsent_voice.is_none(), "unlinking drops it");
+        // The worker refuses the clip sent before the unlink only after it.
+        events
+            .send(refused(
+                chat,
+                None,
+                Unsent::Voice {
+                    samples: clip,
+                    unlinks,
+                },
+                Refusal::Offline,
+            ))
+            .unwrap();
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.open_chat = Some(chat.into());
+        app.handle_events();
+        assert!(app.unsent_voice.is_none(), "the next link never gets it");
     }
 
     #[test]
@@ -27403,7 +27485,10 @@ mod tests {
                 let samples = vec![0.0; 10];
                 app.unsent_voice = Some((recipient.into(), samples.clone()));
                 app.apply(Action::SendRecording, &ctx);
-                Unsent::Voice(samples)
+                Unsent::Voice {
+                    samples,
+                    unlinks: 0,
+                }
             } else {
                 app.apply(
                     Action::SendText {
