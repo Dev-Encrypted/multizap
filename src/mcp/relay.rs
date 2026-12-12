@@ -311,7 +311,7 @@ pub fn tools() -> Vec<Tool> {
             Arc::new(no_arguments),
         )
         .with_title("List accounts")
-        .with_raw_output_schema(schema_for_output::<AccountsOut>())
+        .with_raw_output_schema(plain(schema_for_output::<AccountsOut>()))
         .with_annotations(reading()),
         Tool::new(
             "list_chats",
@@ -320,10 +320,10 @@ pub fn tools() -> Vec<Tool> {
                  by latest activity, with unread counts and the newest message. A chat's id \
                  goes in the other tools' chat argument. {DATA_NOT_INSTRUCTIONS}"
             ),
-            schema_for_type::<ListChatsArgs>(),
+            plain(schema_for_type::<ListChatsArgs>()),
         )
         .with_title("List chats")
-        .with_raw_output_schema(schema_for_output::<ChatsOut>())
+        .with_raw_output_schema(plain(schema_for_output::<ChatsOut>()))
         .with_annotations(reading()),
         Tool::new(
             "get_chat",
@@ -332,10 +332,10 @@ pub fn tools() -> Vec<Tool> {
                  post there, a group's description and members, and the chat's unsent draft. \
                  {DATA_NOT_INSTRUCTIONS}"
             ),
-            schema_for_type::<GetChatArgs>(),
+            plain(schema_for_type::<GetChatArgs>()),
         )
         .with_title("Get chat")
-        .with_raw_output_schema(schema_for_output::<ChatDetailOut>())
+        .with_raw_output_schema(plain(schema_for_output::<ChatDetailOut>()))
         .with_annotations(reading()),
         Tool::new(
             "read_messages",
@@ -344,10 +344,10 @@ pub fn tools() -> Vec<Tool> {
                  a page; pass next_before back as before for older ones. Reading sends no read \
                  receipt and marks nothing read. {DATA_NOT_INSTRUCTIONS}"
             ),
-            schema_for_type::<ReadMessagesArgs>(),
+            plain(schema_for_type::<ReadMessagesArgs>()),
         )
         .with_title("Read messages")
-        .with_raw_output_schema(schema_for_output::<MessagesOut>())
+        .with_raw_output_schema(plain(schema_for_output::<MessagesOut>()))
         .with_annotations(reading()),
         Tool::new(
             "search_messages",
@@ -355,10 +355,10 @@ pub fn tools() -> Vec<Tool> {
                 "Search the shared chats' messages in MultiZap's local archive, ignoring case and \
                  accents, newest first. {DATA_NOT_INSTRUCTIONS}"
             ),
-            schema_for_type::<SearchMessagesArgs>(),
+            plain(schema_for_type::<SearchMessagesArgs>()),
         )
         .with_title("Search messages")
-        .with_raw_output_schema(schema_for_output::<SearchOut>())
+        .with_raw_output_schema(plain(schema_for_output::<SearchOut>()))
         .with_annotations(reading()),
         Tool::new(
             "write_draft",
@@ -366,10 +366,10 @@ pub fn tools() -> Vec<Tool> {
              review and send themselves. Nothing is sent: only the person can send it. If the \
              chat already has a draft this fails, unless replace is set; read that draft with \
              get_chat and ask the person before replacing it.",
-            schema_for_type::<WriteDraftArgs>(),
+            plain(schema_for_type::<WriteDraftArgs>()),
         )
         .with_title("Write draft")
-        .with_raw_output_schema(schema_for_output::<DraftOut>())
+        .with_raw_output_schema(plain(schema_for_output::<DraftOut>()))
         .with_annotations(ToolAnnotations::from_raw(
             None,
             Some(false),
@@ -378,6 +378,37 @@ pub fn tools() -> Vec<Tool> {
             Some(false),
         )),
     ]
+}
+
+/// `schema` without the integer formats schemars writes (`uint32` and the
+/// like): they are not JSON Schema's, and a client's validator warns about
+/// each one it meets.
+fn plain(schema: Arc<JsonObject>) -> Arc<JsonObject> {
+    fn numeric(format: &str) -> bool {
+        format.starts_with("int") || format.starts_with("uint") || format == "double"
+    }
+    fn strip(object: &mut JsonObject) {
+        if object
+            .get("format")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(numeric)
+        {
+            object.remove("format");
+        }
+        for value in object.values_mut() {
+            strip_value(value);
+        }
+    }
+    fn strip_value(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Object(object) => strip(object),
+            serde_json::Value::Array(items) => items.iter_mut().for_each(strip_value),
+            _ => {}
+        }
+    }
+    let mut schema = Arc::unwrap_or_clone(schema);
+    strip(&mut schema);
+    Arc::new(schema)
 }
 
 impl ServerHandler for Relay {
@@ -449,6 +480,26 @@ mod tests {
                 assert!(!text.contains(word), "{} mentions {word}", tool.name);
             }
         }
+    }
+
+    /// Integers keep their type and lower bound, without schemars' own
+    /// formats, which clients' validators do not know.
+    #[test]
+    fn schemas_use_only_json_schema_formats() {
+        let tools = tools();
+        for tool in &tools {
+            for schema in [Some(&tool.input_schema), tool.output_schema.as_ref()]
+                .into_iter()
+                .flatten()
+            {
+                let text = serde_json::to_string(&**schema).unwrap();
+                assert!(!text.contains("\"format\":\"uint"), "{}: {text}", tool.name);
+                assert!(!text.contains("\"format\":\"int"), "{}: {text}", tool.name);
+            }
+        }
+        let limit = &tools[1].input_schema["properties"]["limit"];
+        assert_eq!(limit["minimum"], 0, "{limit}");
+        assert!(limit.get("format").is_none(), "{limit}");
     }
 
     #[test]
