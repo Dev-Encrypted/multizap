@@ -112,6 +112,16 @@ impl Archive {
         self.page(chat, before, limit, true)
     }
 
+    /// The ids of `chat`'s messages sent at Unix second `timestamp`, where a
+    /// page's cursor looks for the message it names.
+    pub fn message_ids_at(&self, chat: &str, timestamp: i64) -> Result<Vec<String>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT id FROM messages WHERE chat = ?1 AND timestamp = ?2")?;
+        let rows = statement.query_map(params![chat, timestamp], |row| row.get(0))?;
+        rows.collect()
+    }
+
     /// Searches only `chats`, as the global search does otherwise, inside an
     /// optional Unix-second range (`from` inclusive, `until` exclusive),
     /// newest first. The chats go into the query, so the limit counts only

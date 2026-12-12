@@ -1412,7 +1412,7 @@ pub enum McpQuery {
     /// Up to `limit` messages of `chat` before `before`, or its newest.
     Page {
         chat: ChatId,
-        before: Option<PageKey>,
+        before: Option<McpBefore>,
         limit: usize,
     },
     /// Up to `limit` hits for `needle` in `chats`, inside the Unix-second
@@ -1424,6 +1424,30 @@ pub enum McpQuery {
         until: Option<i64>,
         limit: usize,
     },
+}
+
+/// Where a page for an assistant ends: the message after it, by its time
+/// and the reference assistants know it by, which the worker matches
+/// against the messages of that time with `refs`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpBefore {
+    pub timestamp: i64,
+    pub message: String,
+    pub refs: crate::mcp::policy::ChatRefs,
+    pub account: String,
+}
+
+impl McpBefore {
+    /// The id of the message among `ids`, all of `chat` and its time, that
+    /// this names.
+    pub fn find(&self, chat: &str, ids: impl IntoIterator<Item = String>) -> Option<String> {
+        ids.into_iter().find(|id| {
+            crate::mcp::policy::same(
+                self.refs.message(&self.account, chat, id).as_bytes(),
+                self.message.as_bytes(),
+            )
+        })
+    }
 }
 
 /// The archive's answer to an [`McpQuery`].
@@ -1441,6 +1465,8 @@ pub enum McpAnswer {
     },
     /// MultiZap is still confirming which chats are locked.
     NotReady,
+    /// The page's `before` names no message the chat still has.
+    UnknownCursor,
     /// The archive could not be read.
     Failed,
 }

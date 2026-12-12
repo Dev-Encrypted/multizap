@@ -30,26 +30,25 @@ impl Worker {
                 chat,
                 before,
                 limit,
-            } => match self.archive.shared_messages(
-                &chat,
-                before.as_ref().map(|(time, id)| (*time, id.as_str())),
-                limit + 1,
-            ) {
-                Ok(mut messages) => {
-                    let complete = messages.len() <= limit;
-                    if !complete {
-                        messages.remove(0);
+            } => {
+                let before = match before {
+                    None => None,
+                    Some(before) => {
+                        let ids = match self.archive.message_ids_at(&chat, before.timestamp) {
+                            Ok(ids) => ids,
+                            Err(error) => {
+                                log::warn!("could not find a page's end for an assistant: {error}");
+                                return McpAnswer::Failed;
+                            }
+                        };
+                        match before.find(&chat, ids) {
+                            Some(id) => Some((before.timestamp, id)),
+                            None => return McpAnswer::UnknownCursor,
+                        }
                     }
-                    for message in &mut messages {
-                        self.polish(message);
-                    }
-                    McpAnswer::Page { messages, complete }
-                }
-                Err(error) => {
-                    log::warn!("could not read a page for an assistant: {error}");
-                    McpAnswer::Failed
-                }
-            },
+                };
+                self.mcp_page(&chat, before, limit)
+            }
             McpQuery::Search {
                 chats,
                 needle,
@@ -76,6 +75,29 @@ impl Worker {
                     McpAnswer::Failed
                 }
             },
+        }
+    }
+
+    fn mcp_page(&self, chat: &str, before: Option<(i64, String)>, limit: usize) -> McpAnswer {
+        match self.archive.shared_messages(
+            chat,
+            before.as_ref().map(|(time, id)| (*time, id.as_str())),
+            limit + 1,
+        ) {
+            Ok(mut messages) => {
+                let complete = messages.len() <= limit;
+                if !complete {
+                    messages.remove(0);
+                }
+                for message in &mut messages {
+                    self.polish(message);
+                }
+                McpAnswer::Page { messages, complete }
+            }
+            Err(error) => {
+                log::warn!("could not read a page for an assistant: {error}");
+                McpAnswer::Failed
+            }
         }
     }
 
@@ -107,6 +129,7 @@ impl Worker {
 mod tests {
     use super::*;
     use crate::archive::tests::message;
+    use crate::backend::McpBefore;
 
     const CHAT: &str = "5511900000001@s.whatsapp.net";
 
@@ -123,6 +146,20 @@ mod tests {
         let (reply, answer) = std::sync::mpsc::channel();
         worker.mcp_query(query, &reply);
         answer.try_recv().expect("an answer")
+    }
+
+    fn refs() -> crate::mcp::policy::ChatRefs {
+        crate::mcp::policy::ChatRefs::new(&"ab".repeat(32)).unwrap()
+    }
+
+    /// A page's end at `message`, as an assistant's cursor names it.
+    fn before(message: &Message) -> McpBefore {
+        McpBefore {
+            timestamp: message.timestamp,
+            message: refs().message("1", &message.chat, &message.id),
+            refs: refs(),
+            account: "1".into(),
+        }
     }
 
     fn ids(messages: &[Message]) -> Vec<&str> {
@@ -153,7 +190,7 @@ mod tests {
             &worker,
             McpQuery::Page {
                 chat: CHAT.into(),
-                before: Some((messages[0].timestamp, messages[0].id.clone())),
+                before: Some(before(&messages[0])),
                 limit: 3,
             },
         ) else {
@@ -161,6 +198,21 @@ mod tests {
         };
         assert!(complete);
         assert_eq!(ids(&messages), ["m0", "m1"]);
+        // A cursor naming no message of that time is refused, never read
+        // as some other place.
+        let mut stale = before(&messages[0]);
+        stale.message = refs().message("1", CHAT, "gone");
+        assert_eq!(
+            ask(
+                &worker,
+                McpQuery::Page {
+                    chat: CHAT.into(),
+                    before: Some(stale),
+                    limit: 3,
+                },
+            ),
+            McpAnswer::UnknownCursor
+        );
         // Reading queued nothing more and told the window nothing: no
         // history request for the phone, as the interface's own page of a
         // short chat would, and no event that could mark the chat read.

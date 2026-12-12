@@ -13,7 +13,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::archive::mcp_access::Access;
-use crate::backend::{Command, LinkStatus, McpAnswer, McpQuery, PageKey};
+use crate::backend::{Command, LinkStatus, McpAnswer, McpBefore, McpQuery};
 use crate::mcp::channel::{Channel, Incoming};
 use crate::mcp::policy::{self, Capability, ChatRefs};
 use crate::mcp::protocol::{
@@ -131,7 +131,7 @@ enum Answered {
 /// The page `read_messages` asks the archive for.
 struct PageAsked {
     chat: ChatId,
-    before: Option<PageKey>,
+    before: Option<McpBefore>,
     limit: usize,
 }
 
@@ -588,7 +588,7 @@ impl App {
                 let access = &account.settings.mcp;
                 AccountOut {
                     account: account.id.0.clone(),
-                    name: account.display_label(self.locale),
+                    name: mcp_account_name(account, self.locale),
                     status: link_state(&account.link),
                     unread_chats: account.unread_chat_count(),
                     capabilities: access.capabilities(),
@@ -628,7 +628,9 @@ impl App {
             .filter(|chat| access.covers(chat))
             .filter(|chat| args.include_archived || !chat.archived)
             .filter(|chat| !args.unread_only || chat.looks_unread())
-            .filter(|chat| needle.is_empty() || self.name_matches(&self.chat_title(chat), &needle))
+            .filter(|chat| {
+                needle.is_empty() || self.name_matches(&self.mcp_chat_title(refs, chat), &needle)
+            })
             .collect();
         chats.sort_by(|a, b| {
             b.pinned.cmp(&a.pinned).then_with(|| {
@@ -650,7 +652,7 @@ impl App {
             .take(limit)
             .map(|chat| ChatOut {
                 chat: refs.of(&self.account().id.0, &chat.id),
-                name: self.chat_title(chat),
+                name: self.mcp_chat_title(refs, chat),
                 kind: kind_of(chat),
                 unread: chat.unread,
                 marked_unread: chat.marked_unread,
@@ -663,7 +665,7 @@ impl App {
                     .last
                     .as_ref()
                     .filter(|_| read)
-                    .map(|last| self.mcp_last(chat, last)),
+                    .map(|last| self.mcp_last(refs, chat, last)),
             })
             .collect();
         let items = u32::try_from(page.len()).unwrap_or(u32::MAX);
@@ -674,12 +676,12 @@ impl App {
         (serde_json::to_value(out).expect("chats serialize"), items)
     }
 
-    fn mcp_last(&self, chat: &Chat, last: &LastMessage) -> LastMessageOut {
+    fn mcp_last(&self, refs: &ChatRefs, chat: &Chat, last: &LastMessage) -> LastMessageOut {
         LastMessageOut {
             from_me: last.from_me,
             sender: (chat.is_group() && !last.from_me)
-                .then(|| self.display_name_or(&last.sender, last.sender_name.as_deref())),
-            summary: self.resolve_mention_tokens(&last.summary),
+                .then(|| self.mcp_person(refs, &last.sender, last.sender_name.as_deref())),
+            summary: self.mcp_mention_tokens(refs, &last.summary),
         }
     }
 
@@ -711,7 +713,7 @@ impl App {
             chat.participants
                 .iter()
                 .map(|id| MemberOut {
-                    name: self.display_name(id),
+                    name: self.mcp_person(refs, id, None),
                     admin: admins.contains(id) || super_admins.contains(id),
                     me: self.me.as_deref() == Some(id.as_str()),
                 })
@@ -721,7 +723,7 @@ impl App {
         };
         ChatDetailOut {
             chat: refs.of(&self.account().id.0, &chat.id),
-            name: self.chat_title(chat),
+            name: self.mcp_chat_title(refs, chat),
             kind: kind_of(chat),
             unread: chat.unread,
             unread_mention: chat.unread_mention.is_some(),
@@ -811,9 +813,16 @@ impl App {
             let before = match args.before.as_deref() {
                 None => None,
                 Some(cursor) => {
-                    Some(crate::mcp::protocol::parse_cursor(cursor).ok_or_else(|| {
-                        invalid("before must be a next_before that read_messages gave.")
-                    })?)
+                    let (timestamp, message) = crate::mcp::protocol::parse_cursor(cursor)
+                        .ok_or_else(|| {
+                            invalid("before must be a next_before that read_messages gave.")
+                        })?;
+                    Some(McpBefore {
+                        timestamp,
+                        message,
+                        refs: refs.clone(),
+                        account: self.accounts[index].id.0.clone(),
+                    })
                 }
             };
             Ok((before, limit))
@@ -1165,11 +1174,15 @@ impl App {
                     Err(mpsc::TryRecvError::Disconnected) => Err(internal()),
                 };
                 let chat = chat.clone();
+                let refs = self.mcp_refs();
                 let answer = answer.and_then(|answer| match answer {
                     McpAnswer::Page { messages, complete } => {
-                        Ok(self.run_as(index, |app| app.mcp_page(messages, complete)))
+                        Ok(self.run_as(index, |app| app.mcp_page(&refs, messages, complete)))
                     }
                     McpAnswer::NotReady => Err(not_ready()),
+                    McpAnswer::UnknownCursor => Err(invalid(
+                        "before names no message this chat still has. Read again without before.",
+                    )),
                     McpAnswer::Hits { .. } | McpAnswer::Failed => Err(internal()),
                 });
                 let outcome = answer.as_ref().map(|(_, items)| *items).map_err(|e| e.code);
@@ -1210,12 +1223,17 @@ impl App {
     /// `read_messages`' page as the active account: oldest first, cut short
     /// of the reply budget from the oldest end, with the cursor where it
     /// stopped.
-    fn mcp_page(&self, messages: Vec<Message>, complete: bool) -> (serde_json::Value, u32) {
+    fn mcp_page(
+        &self,
+        refs: &ChatRefs,
+        messages: Vec<Message>,
+        complete: bool,
+    ) -> (serde_json::Value, u32) {
         let mut kept: Vec<MessageOut> = Vec::new();
         let mut used = 0;
         let mut cut = false;
         for message in messages.iter().rev() {
-            let out = self.mcp_message(message);
+            let out = self.mcp_message(refs, message);
             used += size(&out);
             if used > REPLY_BUDGET && !kept.is_empty() {
                 cut = true;
@@ -1228,7 +1246,10 @@ impl App {
         let next_before = (cut || !complete)
             .then(|| messages.get(oldest))
             .flatten()
-            .map(|message| crate::mcp::protocol::cursor(message.timestamp, &message.id));
+            .map(|message| {
+                let reference = refs.message(&self.account().id.0, &message.chat, &message.id);
+                crate::mcp::protocol::cursor(message.timestamp, &reference)
+            });
         let items = u32::try_from(kept.len()).unwrap_or(u32::MAX);
         let out = MessagesOut {
             messages: kept,
@@ -1314,10 +1335,11 @@ impl App {
             let hit = self.run_as(*index, |app| HitOut {
                 account: app.account().id.0.clone(),
                 chat: refs.of(&app.account().id.0, &message.chat),
-                chat_name: app
-                    .chat(&message.chat)
-                    .map_or_else(|| app.display_name(&message.chat), |c| app.chat_title(c)),
-                message: app.mcp_message(message),
+                chat_name: app.chat(&message.chat).map_or_else(
+                    || app.mcp_person(&refs, &message.chat, None),
+                    |c| app.mcp_chat_title(&refs, c),
+                ),
+                message: app.mcp_message(&refs, message),
             });
             used += size(&hit);
             if used > REPLY_BUDGET && !hits.is_empty() {
@@ -1344,8 +1366,12 @@ impl App {
     }
 
     /// A message as an assistant reads it, named as the window names it.
-    fn mcp_message(&self, message: &Message) -> MessageOut {
-        let named = |text: &str| crate::markup::name_mentions(text, &self.mention_list(message));
+    fn mcp_message(&self, refs: &ChatRefs, message: &Message) -> MessageOut {
+        let account = &self.account().id.0;
+        let mentions = self.mcp_mention_list(refs, message);
+        let named = |text: &str| {
+            self.mcp_mention_tokens(refs, &crate::markup::name_mentions(text, &mentions))
+        };
         let caption = |caption: &Option<String>| {
             caption
                 .as_deref()
@@ -1353,13 +1379,13 @@ impl App {
                 .map(named)
         };
         let mut out = MessageOut {
-            id: message.id.clone(),
+            id: refs.message(account, &message.chat, &message.id),
             from_me: message.from_me,
             sender: SenderOut {
                 name: if message.from_me {
-                    self.display_name_or(self.me.as_deref().unwrap_or(""), None)
+                    crate::i18n::gettext(self.locale, "You").into_owned()
                 } else {
-                    self.display_name_or(&message.sender, message.sender_name.as_deref())
+                    self.mcp_person(refs, &message.sender, message.sender_name.as_deref())
                 },
                 me: message.from_me,
             },
@@ -1379,9 +1405,13 @@ impl App {
                 .as_ref()
                 .filter(|quoted| self.mcp_quote_shared(message, quoted))
                 .map(|quoted| QuotedOut {
-                    id: quoted.id.clone(),
-                    sender: self.display_name_or(&quoted.sender, quoted.sender_name.as_deref()),
-                    summary: self.resolve_mention_tokens(&quoted.summary),
+                    id: refs.message(
+                        account,
+                        quoted.chat.as_deref().unwrap_or(&message.chat),
+                        &quoted.id,
+                    ),
+                    sender: self.mcp_person(refs, &quoted.sender, quoted.sender_name.as_deref()),
+                    summary: self.mcp_mention_tokens(refs, &quoted.summary),
                 }),
             reactions: reactions(message),
             edited: message.edited,
@@ -1481,6 +1511,103 @@ impl App {
         out
     }
 
+    /// A person as an assistant reads them, as the active account: the name
+    /// the window shows, but never a phone number. Someone known by no name
+    /// is an unnamed contact with a label of their own that stays the same,
+    /// so two can be told apart without learning who either is.
+    fn mcp_person(&self, refs: &ChatRefs, id: &str, hint: Option<&str>) -> String {
+        if self.me.as_deref() == Some(id) {
+            return crate::i18n::gettext(self.locale, "You").into_owned();
+        }
+        let name = self.person_name(id, hint);
+        if self.mcp_nameless(&name) {
+            return self.mcp_unnamed(refs, id);
+        }
+        name
+    }
+
+    /// Whether `name`, as the window would show it, names nobody: a phone
+    /// number, however written, or "Unknown".
+    fn mcp_nameless(&self, name: &str) -> bool {
+        is_number(name) || name == crate::i18n::gettext(self.locale, "Unknown")
+    }
+
+    fn mcp_unnamed(&self, refs: &ChatRefs, id: &str) -> String {
+        crate::i18n::gettext(self.locale, "Unnamed contact {label}")
+            .replace("{label}", &refs.person(&self.account().id.0, id))
+    }
+
+    /// A chat's title as an assistant reads it, as the active account: as
+    /// the chat list writes it, but a group without a subject is "Group",
+    /// never a list of its members, and a title that names nobody is an
+    /// unnamed contact.
+    fn mcp_chat_title(&self, refs: &ChatRefs, chat: &Chat) -> String {
+        if chat.is_group()
+            && (chat.name.trim().is_empty() || (chat.name == "Group" && !chat.group_subject_known))
+        {
+            return crate::i18n::gettext(self.locale, "Group").into_owned();
+        }
+        let title = self.chat_title(chat);
+        if !chat.is_group() && self.mcp_nameless(&title) {
+            return self.mcp_unnamed(refs, &chat.id);
+        }
+        title
+    }
+
+    /// `message`'s mentions, named for an assistant.
+    fn mcp_mention_list(&self, refs: &ChatRefs, message: &Message) -> Vec<crate::markup::Mention> {
+        message
+            .mentions
+            .iter()
+            .map(|mention| crate::markup::Mention {
+                user: mention.user.clone(),
+                name: self.mcp_mention_name(refs, &mention.id),
+            })
+            .collect()
+    }
+
+    /// Who a mention names, for an assistant: as the window names them, our
+    /// own profile name included, but never a number.
+    fn mcp_mention_name(&self, refs: &ChatRefs, id: &str) -> String {
+        if id == crate::mentions::ALL_ID {
+            return crate::mentions::ALL_USER.to_owned();
+        }
+        if self.me.as_deref() == Some(id) {
+            return self
+                .me_name
+                .clone()
+                .filter(|name| !name.trim().is_empty() && !is_number(name))
+                .unwrap_or_else(|| crate::i18n::gettext(self.locale, "You").into_owned());
+        }
+        self.mcp_person(refs, id, None)
+    }
+
+    /// `text` with every `@` and number, the way a mention reaches a preview
+    /// or a message with no mention behind it, named as
+    /// [`Self::mcp_mention_name`] names it.
+    fn mcp_mention_tokens(&self, refs: &ChatRefs, text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(at) = rest.find('@') {
+            out.push_str(&rest[..at]);
+            out.push('@');
+            let after = &rest[at + 1..];
+            let digits = after
+                .char_indices()
+                .find(|(_, c)| !c.is_ascii_digit())
+                .map_or(after.len(), |(index, _)| index);
+            if digits >= 5 {
+                let id = format!("{}@s.whatsapp.net", &after[..digits]);
+                out.push_str(&self.mcp_mention_name(refs, &id));
+                rest = &after[digits..];
+            } else {
+                rest = after;
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+
     /// Whether `quoted`, quoted in `message`, may reach an assistant along
     /// with it, as the active account: a quote of the same chat always, one
     /// from another chat only while that chat is shared and not locked.
@@ -1510,11 +1637,18 @@ impl App {
                     .map(|conversation| conversation.messages.clone())
                     .unwrap_or_default();
                 messages.sort_by(|a, b| newest_first(b, a));
-                if let Some((time, id)) = before {
+                if let Some(before) = before {
+                    let at_time = messages
+                        .iter()
+                        .filter(|message| message.timestamp == before.timestamp)
+                        .map(|message| message.id.clone());
+                    let Some(id) = before.find(chat, at_time) else {
+                        return McpAnswer::UnknownCursor;
+                    };
                     let end = messages
                         .iter()
-                        .position(|message| &message.id == id)
-                        .unwrap_or_else(|| messages.partition_point(|m| m.timestamp < *time));
+                        .position(|message| message.id == id)
+                        .expect("found among them");
                     messages.truncate(end);
                 }
                 let complete = messages.len() <= *limit;
@@ -1636,6 +1770,34 @@ impl App {
 }
 
 /// Reactions by emoji, in the order they first came.
+/// The account's name for an assistant: the name given it here, else its
+/// profile name, else "Account" and its number here, never its phone
+/// number.
+fn mcp_account_name(account: &crate::account::Account, locale: crate::i18n::Locale) -> String {
+    let named = |name: Option<&str>| {
+        name.map(str::trim)
+            .filter(|name| !name.is_empty() && !is_number(name))
+            .map(str::to_owned)
+    };
+    named(account.nickname())
+        .or_else(|| named(account.me_name.as_deref()))
+        .unwrap_or_else(|| {
+            crate::i18n::gettext(locale, "Account {id}").replace("{id}", account.id.as_str())
+        })
+}
+
+/// Whether `name` is a phone number, however it is written: grouped, with
+/// a plus, masked as WhatsApp masks one (`+233∙∙∙∙∙∙42`), or a profile name
+/// of digits after its tilde.
+fn is_number(name: &str) -> bool {
+    let name = name.trim().trim_start_matches('~').trim();
+    let digits = name.chars().filter(char::is_ascii_digit).count();
+    digits >= 3
+        && name
+            .chars()
+            .all(|c| c.is_ascii_digit() || " +-().\u{2219}\u{2022}\u{00b7}".contains(c))
+}
+
 fn reactions(message: &Message) -> Vec<ReactionOut> {
     let mut out: Vec<ReactionOut> = Vec::new();
     for reaction in &message.reactions {
@@ -1777,6 +1939,21 @@ mod tests {
         }
     }
 
+    /// Message `message` of `chat` as an assistant reads it.
+    fn shown(app: &mut App, message: &Message) -> MessageOut {
+        let refs = app.mcp_refs();
+        app.mcp_message(&refs, message)
+    }
+
+    /// The references assistants know `ids` of `chat` by.
+    fn mrefs(app: &mut App, chat: &str, ids: &[&str]) -> Vec<String> {
+        let refs = app.mcp_refs();
+        let account = app.account().id.0.clone();
+        ids.iter()
+            .map(|id| refs.message(&account, chat, id))
+            .collect()
+    }
+
     fn reference(app: &mut App, chat: &str) -> String {
         let refs = app.mcp_refs();
         refs.of(&app.account().id.0, chat)
@@ -1850,7 +2027,8 @@ mod tests {
         let hits = hits["hits"].as_array().unwrap();
         assert_eq!(hits.len(), 5, "the locked chat is not searched");
         assert!(hits.iter().all(|hit| hit["chat"] == ana.as_str()));
-        assert_eq!(hits[0]["message"]["id"], "m5", "newest first");
+        let newest = mrefs(&mut app, ANA, &["m5"]).remove(0);
+        assert_eq!(hits[0]["message"]["id"], newest.as_str(), "newest first");
         for command in app.backend.take_demo_commands() {
             assert!(
                 matches!(command, Command::McpQuery { .. } | Command::McpLogAccess(_)),
@@ -1935,14 +2113,18 @@ mod tests {
         let mut app = app(root.path());
         let ana = reference(&mut app, ANA);
         let page = ok(run(&mut app, read(&ana, None, Some(2))));
-        assert_eq!(ids(&page), ["m4", "m5"], "the newest, oldest first");
+        assert_eq!(
+            ids(&page),
+            mrefs(&mut app, ANA, &["m4", "m5"]),
+            "the newest, oldest first"
+        );
         assert_eq!(page["complete"], false);
         let before = page["next_before"].as_str().unwrap().to_owned();
         let page = ok(run(&mut app, read(&ana, Some(before), Some(2))));
-        assert_eq!(ids(&page), ["m2", "m3"]);
+        assert_eq!(ids(&page), mrefs(&mut app, ANA, &["m2", "m3"]));
         let before = page["next_before"].as_str().unwrap().to_owned();
         let page = ok(run(&mut app, read(&ana, Some(before), Some(2))));
-        assert_eq!(ids(&page), ["m1"]);
+        assert_eq!(ids(&page), mrefs(&mut app, ANA, &["m1"]));
         assert_eq!(page["complete"], true);
         assert!(page.get("next_before").is_none());
         assert_eq!(
@@ -1962,14 +2144,15 @@ mod tests {
     #[test]
     fn a_page_stops_short_of_the_reply_budget() {
         let root = tempfile::tempdir().unwrap();
-        let app = app(root.path());
+        let mut app = app(root.path());
         let long = "x".repeat(600 * 1024);
         let messages: Vec<Message> = (1..=5)
             .map(|n| message(ANA, &format!("m{n}"), 100 * n, false, &long))
             .collect();
-        let (page, items) = app.mcp_page(messages, true);
+        let refs = app.mcp_refs();
+        let (page, items) = app.mcp_page(&refs, messages, true);
         assert_eq!(items, 3);
-        assert_eq!(ids(&page), ["m3", "m4", "m5"]);
+        assert_eq!(ids(&page), mrefs(&mut app, ANA, &["m3", "m4", "m5"]));
         assert_eq!(
             page["complete"], false,
             "more is left, though the archive ended"
@@ -1977,7 +2160,7 @@ mod tests {
         let before = page["next_before"].as_str().unwrap();
         assert_eq!(
             crate::mcp::protocol::parse_cursor(before),
-            Some((300, "m3".into()))
+            Some((300, mrefs(&mut app, ANA, &["m3"]).remove(0)))
         );
     }
 
@@ -2014,7 +2197,7 @@ mod tests {
             name: Some("Harbour".into()),
             address: None,
         };
-        let out = app.mcp_message(&poll);
+        let out = shown(&mut app, &poll);
         assert_eq!(out.kind, MessageKind::Poll);
         assert_eq!(out.question.as_deref(), Some("Dinner?"));
         assert_eq!(out.options[0].votes, 2);
@@ -2026,7 +2209,7 @@ mod tests {
             }]
         );
         assert_eq!(out.status, None, "only our own messages carry a status");
-        let out = app.mcp_message(&place);
+        let out = shown(&mut app, &place);
         assert_eq!(out.kind, MessageKind::Location);
         assert_eq!(out.place.as_deref(), Some("Harbour"));
         assert!(out.sender.me);
@@ -2357,10 +2540,10 @@ mod tests {
             });
             reply
         };
-        assert!(app.mcp_message(&quoting(GROUP)).quoted.is_some(), "shared");
-        assert!(app.mcp_message(&quoting(SECRET)).quoted.is_none(), "locked");
+        assert!(shown(&mut app, &quoting(GROUP)).quoted.is_some(), "shared");
+        assert!(shown(&mut app, &quoting(SECRET)).quoted.is_none(), "locked");
         assert!(
-            app.mcp_message(&quoting("120363000000009999@g.us"))
+            shown(&mut app, &quoting("120363000000009999@g.us"))
                 .quoted
                 .is_none(),
             "not filed"
@@ -2369,14 +2552,14 @@ mod tests {
         let access = &mut app.account_mut().settings.mcp;
         access.all_chats = false;
         access.chats = vec![ana];
-        let out = app.mcp_message(&quoting(GROUP));
+        let out = shown(&mut app, &quoting(GROUP));
         assert!(out.quoted.is_none(), "not chosen");
         let text = serde_json::to_string(&out).unwrap();
         assert!(!text.contains("Sunday") && !text.contains("q1"), "{text}");
         // A quote of the same chat is that chat's own.
         let mut own = quoting(ANA);
         own.quoted.as_mut().unwrap().chat = None;
-        assert!(app.mcp_message(&own).quoted.is_some());
+        assert!(shown(&mut app, &own).quoted.is_some());
     }
 
     /// Turning reading off keeps every message from assistants, a search's
@@ -2393,6 +2576,89 @@ mod tests {
         );
         let accounts = ok(run(&mut app, Call::ListAccounts));
         assert_eq!(accounts["accounts"][0]["capabilities"]["search"], false);
+    }
+
+    /// No phone number reaches an assistant: a contact with no name, a group
+    /// without a subject, a sender, a quote's author, a mention by number and
+    /// the account itself are named without one, the unnamed with a label
+    /// that stays the same, and message ids and cursors carry no id of the
+    /// app's making. A number someone typed is the message's own text.
+    #[test]
+    fn no_phone_number_reaches_an_assistant() {
+        const NAMELESS: &str = "15550009876@s.whatsapp.net";
+        const MENTIONED: &str = "15550005432@s.whatsapp.net";
+        const UNNAMED_GROUP: &str = "120363000000000077@g.us";
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let mut nameless = Chat::new(NAMELESS.into(), String::new());
+        nameless.last_activity = 1_200;
+        let mut group = Chat::new(UNNAMED_GROUP.into(), String::new());
+        group.participants = vec![ME.into(), NAMELESS.into()];
+        group.last_activity = 1_100;
+        app.chats.push(nameless);
+        app.chats.push(group);
+        let mut said = message(NAMELESS, "15550009876-timer", 1_150, false, "");
+        said.sender = NAMELESS.into();
+        said.content = crate::model::Content::text("ask @15550005432 or dial 555 0100".to_owned());
+        said.quoted = Some(crate::model::Quoted {
+            chat: None,
+            id: "q-15550009876".into(),
+            sender: MENTIONED.into(),
+            sender_name: None,
+            summary: "see @15550005432".into(),
+            labelled: None,
+            mentions: Vec::new(),
+        });
+        app.conversations
+            .insert(NAMELESS.into(), conversation(vec![said]));
+        let chat = reference(&mut app, NAMELESS);
+        let group = reference(&mut app, UNNAMED_GROUP);
+
+        let chats = ok(run(&mut app, Call::ListChats(ListChatsArgs::default())));
+        let detail = ok(run(&mut app, get(&group)));
+        let page = ok(run(&mut app, read(&chat, None, Some(1))));
+        let accounts = ok(run(&mut app, Call::ListAccounts));
+        let everything = [&chats, &detail, &page, &accounts]
+            .map(|value| value.to_string())
+            .join("\n");
+        for number in ["15550009876", "15550005432", "15550000001", "1 555"] {
+            assert!(!everything.contains(number), "{number} in {everything}");
+        }
+        assert!(everything.contains("dial 555 0100"), "typed text stays");
+        assert_eq!(accounts["accounts"][0]["name"], "Account 1");
+        assert_eq!(detail["name"], "Group", "never its members");
+        let label = page["messages"][0]["sender"]["name"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(label.starts_with("Unnamed contact "), "{label}");
+        assert_eq!(
+            detail["members"][1]["name"],
+            label.as_str(),
+            "the same label"
+        );
+        let listed = chats["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|listed| listed["chat"] == chat.as_str())
+            .unwrap();
+        assert_eq!(listed["name"], label.as_str());
+        let text = page["messages"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("ask @Unnamed contact "), "{text}");
+        assert!(
+            page["messages"][0]["id"]
+                .as_str()
+                .unwrap()
+                .starts_with("m_")
+        );
+        // A name search cannot find a chat by its number.
+        let args = ListChatsArgs {
+            query: Some("9876".into()),
+            ..ListChatsArgs::default()
+        };
+        let found = ok(run(&mut app, Call::ListChats(args)));
+        assert!(found["chats"].as_array().unwrap().is_empty());
     }
 
     #[test]
@@ -2435,17 +2701,24 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(
-            order,
-            [
-                ("1", "m5"),
-                ("2", "w1"),
-                ("1", "m4"),
-                ("1", "m3"),
-                ("1", "m2"),
-                ("1", "m1")
-            ]
-        );
+        // Each account's references are its own, even for the same chat.
+        let refs = app.mcp_refs();
+        let expected: Vec<(&str, String)> = [
+            ("1", ANA, "m5"),
+            ("2", GROUP, "w1"),
+            ("1", ANA, "m4"),
+            ("1", ANA, "m3"),
+            ("1", ANA, "m2"),
+            ("1", ANA, "m1"),
+        ]
+        .into_iter()
+        .map(|(account, chat, id)| (account, refs.message(account, chat, id)))
+        .collect();
+        let order: Vec<(&str, String)> = order
+            .into_iter()
+            .map(|(account, id)| (account, id.to_owned()))
+            .collect();
+        assert_eq!(order, expected);
         assert_eq!(hits["hits"][1]["chat_name"], "Work");
         // Each account logged its own part.
         let second = AccountId::parse("2").unwrap();

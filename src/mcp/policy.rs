@@ -161,7 +161,7 @@ pub fn new_secret() -> String {
 /// base32 characters of an HMAC-SHA256 of the account and the chat. They
 /// stay the same across runs, differ between accounts, and say nothing of
 /// the phone number in the id.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ChatRefs {
     key: Vec<u8>,
 }
@@ -174,6 +174,10 @@ impl std::fmt::Debug for ChatRefs {
 
 /// Characters of a reference after `c_`.
 const REF_LENGTH: usize = 20;
+/// Characters of a message reference after `m_`.
+const MESSAGE_LENGTH: usize = 26;
+/// Characters of the label that tells unnamed people apart.
+const PERSON_LENGTH: usize = 6;
 
 impl ChatRefs {
     /// The references made with the key the settings keep in hex.
@@ -195,6 +199,40 @@ impl ChatRefs {
         text.push_str("c_");
         text.push_str(&base32(&digest)[..REF_LENGTH]);
         text
+    }
+
+    /// The reference to message `id` of `chat` in `account`: what an
+    /// assistant knows a message by, since an id the app makes up can carry
+    /// a phone number. Stable across runs, like a chat's.
+    pub fn message(&self, account: &str, chat: &str, id: &str) -> String {
+        let digest = self.mac(b"message", &[account, chat, id]);
+        let mut text = String::with_capacity(2 + MESSAGE_LENGTH);
+        text.push_str("m_");
+        text.push_str(&base32(&digest)[..MESSAGE_LENGTH]);
+        text
+    }
+
+    /// A short label for the person `id` of `account`, the same on every
+    /// call, which tells two people with no name apart without saying who
+    /// either is.
+    pub fn person(&self, account: &str, id: &str) -> String {
+        base32(&self.mac(b"person", &[account, id]))[..PERSON_LENGTH].to_owned()
+    }
+
+    /// HMAC over `parts`, each after its length, under a `label` that keeps
+    /// these apart from each other and from chat references, which start
+    /// with an account's length, never with [`u64::MAX`].
+    fn mac(&self, label: &[u8], parts: &[&str]) -> Vec<u8> {
+        let mut mac =
+            <Hmac<Sha256> as KeyInit>::new_from_slice(&self.key).expect("HMAC takes any key");
+        mac.update(&u64::MAX.to_be_bytes());
+        mac.update(&(label.len() as u64).to_be_bytes());
+        mac.update(label);
+        for part in parts {
+            mac.update(&(part.len() as u64).to_be_bytes());
+            mac.update(part.as_bytes());
+        }
+        mac.finalize().into_bytes().to_vec()
     }
 
     /// The chat among `chats` whose reference is `reference`.
