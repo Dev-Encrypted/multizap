@@ -178,8 +178,13 @@ protocol. These notes are for coding agents and new contributors.
   read `ui::layout_width`, never the screen's, for the first pane. It needs
   `NARROW_WIDTH` plus `beside::MIN_WIDTH` and is not drawn in less; the account
   then is not on screen (`App::on_screen` is false), so it is not marked read and
-  does not appear online, and its dialogs and viewers are not drawn. The
-  keyboard follows the pointer's last press (`beside_focus`) on the panes
+  does not appear online, and its dialogs and viewers are not drawn. A chat
+  is read without the person asking only when it can be seen (`chat_seen`):
+  its pane shows it and nothing covers the window (`window_covered`: a pane's
+  viewer or image editor, the camera, the call screen). Coming back to the
+  window, or uncovering it, reads the open chats after that frame is drawn
+  (`frame_ui`), so the pane beside counts only if the frame had room for it.
+  The keyboard follows the pointer's last press (`beside_focus`) on the panes
   themselves; an overlay belongs to the pane that opened it, so a press on one
   moves nothing, and while only one account has one over the window
   (`ui::overlay_owner`) the keyboard stays with it. Files go to the pane they

@@ -514,6 +514,10 @@ pub struct App {
     /// Whether the window had room for that pane in the last frame. While it
     /// did not, its account is as hidden as any other.
     pub(crate) beside_shown: bool,
+    /// Whether something covered the whole window when the last frame was
+    /// drawn ([`App::window_covered`]), so the frame that uncovers the chats
+    /// reads them as coming back to the window does.
+    window_was_covered: bool,
     /// Whether keys, paste and shortcuts act on the pane beside: the one the
     /// pointer last pressed in, or whose field has the keyboard.
     pub(crate) beside_focus: bool,
@@ -1439,6 +1443,7 @@ impl App {
             active,
             beside,
             beside_shown: beside_on_start,
+            window_was_covered: false,
             beside_focus: false,
             beside_rect: None,
             adding_account: false,
@@ -2654,7 +2659,7 @@ impl App {
         let reading = !self.events_hidden
             && !self.window_hidden
             && self.window_focused
-            && self.chat_view()
+            && self.chat_seen()
             && self.open_chat.as_deref() == Some(chat_id);
         if reading {
             return;
@@ -3058,6 +3063,26 @@ impl App {
     /// page, and on the Calls tab beside its history.
     pub fn chat_view(&self) -> bool {
         matches!(self.page, Page::Chats | Page::Calls | Page::Communities)
+    }
+
+    /// Whether the open chat can be seen: its pane shows it and nothing
+    /// drawn over the whole window hides it. Only then is it read without
+    /// the person asking.
+    fn chat_seen(&self) -> bool {
+        self.chat_view() && !self.window_covered()
+    }
+
+    /// Whether something drawn over the whole window hides the chats of
+    /// both panes: a pane's media viewer or image editor, the camera, or
+    /// the call screen. The pane beside's count only while it is drawn, and
+    /// an account out of its pane has none open.
+    fn window_covered(&self) -> bool {
+        self.camera.is_some()
+            || self.call_surface_open()
+            || self.accounts.iter().any(|account| {
+                (account.image_preview.is_some() || account.picture_edit.is_some())
+                    && (self.beside_shown || self.beside.as_ref() != Some(&account.id))
+            })
     }
 
     /// Whether the open chat is the one picked from the Calls tab's history.
@@ -5942,7 +5967,7 @@ impl App {
         // A hidden account's remembered chat is not being read: marking it
         // read would send receipts for messages nobody has seen.
         let remembered = self.open_chat.as_deref() == Some(chat.id.as_str());
-        let is_open = live && remembered && self.chat_view();
+        let is_open = live && remembered && self.chat_seen();
         let mut chat = chat;
         if chat.unread == 0 {
             self.clear_chat_notifications(&chat.id);
@@ -13185,11 +13210,6 @@ impl App {
         // coming back to the window.
         let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true)) && !locked;
         let regained_focus = focused && !self.window_focused;
-        // Mark messages received while hidden as read on window return, in
-        // the pane beside too while it is drawn, and so on screen.
-        if regained_focus {
-            self.read_open_chats();
-        }
         // Coming back to the window (Alt+Tab, a screen reader dialog) leaves
         // the reader on whatever had focus, in any section: egui keeps it
         // while the window is away. Only with nothing focused does the
@@ -13239,6 +13259,15 @@ impl App {
         }
         self.refresh_all_unread();
         self.draw_views(|app| crate::ui::show(app, ui));
+        // Messages received while the window was away, or under something
+        // that covered it, are read once the chats show again: decided after
+        // drawing, so the pane beside counts only if this frame had room for
+        // it, at this frame's width.
+        let covered = self.window_covered();
+        if self.window_focused && !covered && (regained_focus || self.window_was_covered) {
+            self.read_open_chats();
+        }
+        self.window_was_covered = covered;
         self.apply_actions(ctx);
         // After the view and its actions, so a change this frame starts the
         // pause from now. Nobody types behind the lock screen.
@@ -13774,7 +13803,7 @@ impl App {
 
     /// Marks the open chat read when it shows unread messages.
     fn read_open_chat(&mut self) {
-        if self.chat_view()
+        if self.chat_seen()
             && let Some(open) = self.open_chat.clone()
             && self.chat(&open).is_some_and(|chat| chat.unread > 0)
         {
@@ -17382,6 +17411,84 @@ mod tests {
         app.background_frame(&ctx);
         assert!(app.recording.is_none());
         assert!(app.recording_chat.is_none());
+    }
+
+    /// One frame of the window, `width` points wide, with it in front.
+    fn focused_frame(app: &mut App, ctx: &egui::Context, width: f32) {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 780.0),
+                )),
+                ..Default::default()
+            },
+            |ui| app.frame_ui(ui),
+        );
+        output.textures_delta.clear();
+    }
+
+    /// The chats marked read through a recording backend so far.
+    fn marked_read(commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>) -> Vec<ChatId> {
+        sent(commands)
+            .into_iter()
+            .filter_map(|command| match command {
+                Command::MarkRead { chat, .. } => Some(chat),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Coming back to a window too narrow now for the pane beside marks
+    /// nothing read there: what this frame draws decides, not the room the
+    /// pane had before.
+    #[test]
+    fn coming_back_reads_the_pane_beside_only_when_it_is_drawn() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, mut beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let grace = "15550000003@s.whatsapp.net";
+        let mut chat = Chat::new(grace.into(), "Grace".into());
+        chat.unread = 2;
+        app.accounts[1].chats = vec![chat];
+        app.accounts[1].open_chat = Some(grace.into());
+        app.window_focused = false;
+        focused_frame(&mut app, &ctx, 800.0);
+        assert!(!app.beside_shown);
+        assert!(marked_read(&mut beside).is_empty(), "the pane had no room");
+        app.window_focused = false;
+        focused_frame(&mut app, &ctx, 1400.0);
+        assert!(app.beside_shown);
+        assert_eq!(marked_read(&mut beside), [grace.to_owned()]);
+    }
+
+    /// A media viewer over the whole window hides the open chat: nothing
+    /// that arrives or was waiting is marked read under it, and it is read
+    /// once the viewer closes.
+    #[test]
+    fn nothing_is_read_under_the_media_viewer() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        app.link = LinkStatus::Connected;
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let ada = "15550000001@s.whatsapp.net";
+        let mut chat = Chat::new(ada.into(), "Ada".into());
+        chat.unread = 1;
+        app.chats.push(chat.clone());
+        app.open_chat = Some(ada.into());
+        app.image_preview = Some(PreviewState::new(None, ada.into(), "m1".into()));
+        app.window_focused = false;
+        focused_frame(&mut app, &ctx, 1180.0);
+        assert!(app.window_focused);
+        chat.unread = 2;
+        app.apply_backend_event(Event::ChatUpdated(Box::new(chat)), true);
+        assert!(marked_read(&mut commands).is_empty(), "the viewer hides it");
+        app.image_preview = None;
+        focused_frame(&mut app, &ctx, 1180.0);
+        assert_eq!(marked_read(&mut commands), [ada.to_owned()]);
     }
 
     /// Swapping the panes keeps a recording in either of them: both chats
