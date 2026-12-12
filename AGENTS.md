@@ -145,15 +145,21 @@ protocol. These notes are for coding agents and new contributors.
   account the active one for the closure, gives widget ids their own salt
   (`ui::pane_id`, `ui::in_pane(BESIDE, ..)`; never `egui::Id::unique` directly,
   whose ids are global), and tags what the views queued with that account in
-  `deferred_account_actions`, which `apply_actions` applies with it active.
-  Pane-level actions (`SwitchAccount`, `OpenBeside`, `CloseBeside`) stay the
-  window's own. The pane is laid out as a narrow window (`ui::narrow` is true
-  inside it) in the width left after `ui::set_layout_width` takes its room, so
+  `deferred_account_actions`, which `apply_actions` applies with it active
+  (`App::apply_as`), together with whatever applying them queues in turn.
+  Pane-level actions (`is_pane_action`: `SwitchAccount`, `OpenBeside`,
+  `CloseBeside` and the other account switches) stay the window's own. The
+  pane is laid out as a narrow window (`ui::narrow` is true inside it) in the
+  width left after `ui::set_layout_width` takes its room, so
   read `ui::layout_width`, never the screen's, for the first pane. It needs
   `NARROW_WIDTH` plus `beside::MIN_WIDTH` and is not drawn in less; the account
   then is not on screen (`App::on_screen` is false), so it is not marked read and
-  does not appear online. The keyboard follows the pointer's last press
-  (`beside_focus`); files go to the pane they are dropped on (`drop_beside`).
+  does not appear online, and its dialogs and viewers are not drawn. The
+  keyboard follows the pointer's last press (`beside_focus`) on the panes
+  themselves; an overlay belongs to the pane that opened it, so a press on one
+  moves nothing, and while only one account has one over the window
+  (`ui::overlay_owner`) the keyboard stays with it. Files go to the pane they
+  are dropped on (`drop_beside`).
   What is single in the window (audio and video players, camera, calls, toasts,
   tray) stays in `App`; per-account clocks (typing, search debounce, link
   preview) run through `tick_pane` and `watch_link_preview` for both panes.

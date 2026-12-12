@@ -1077,11 +1077,18 @@ const ACCOUNT_WHEEL_REST: Duration = Duration::from_millis(250);
 
 /// Whether `action` is about the panes themselves (which account the window
 /// shows, and which stands beside it): the window's to apply, never one
-/// account's.
+/// account's. Applied as an account, a switch would be undone as soon as
+/// that account stopped being the active one.
 fn is_pane_action(action: &Action) -> bool {
     matches!(
         action,
-        Action::SwitchAccount(_) | Action::OpenBeside(_) | Action::CloseBeside
+        Action::SwitchAccount(_)
+            | Action::OpenBeside(_)
+            | Action::CloseBeside
+            | Action::CycleAccount(_)
+            | Action::AddAccount
+            | Action::CancelAddAccount
+            | Action::OpenUnreadIn { .. }
     )
 }
 
@@ -8024,20 +8031,12 @@ impl App {
     }
 
     fn apply_actions(&mut self, ctx: &egui::Context) {
-        let deferred = std::mem::take(&mut self.deferred_account_actions);
-        for (id, action) in deferred {
-            let Some(index) = self.accounts.iter().position(|account| account.id == id) else {
-                continue;
-            };
-            let previous = self.active;
-            let beside = index != previous && self.beside.as_ref() == Some(&id);
-            self.active = index;
-            if beside {
-                crate::ui::in_pane(crate::ui::BESIDE, || self.apply(action, ctx));
-            } else {
-                self.apply(action, ctx);
+        let mut deferred = std::mem::take(&mut self.deferred_account_actions);
+        while !deferred.is_empty() {
+            for (id, action) in deferred.drain(..) {
+                self.apply_as(&id, action, ctx);
             }
-            self.active = previous;
+            deferred = std::mem::take(&mut self.deferred_account_actions);
         }
         let mut actions = std::mem::take(&mut self.actions);
         while !actions.is_empty() {
@@ -8050,6 +8049,41 @@ impl App {
         // A frame with no queued action still fixes the opening place, so the
         // first navigation has somewhere to return to.
         self.record_location();
+    }
+
+    /// Applies `action` as the account `id`, and what applying it queues
+    /// with that account still active, until nothing more is queued: an
+    /// action the pane beside queued (its GIF tab's search, a dialog's Back)
+    /// often queues another, which is that account's too. What is about the
+    /// panes themselves goes to the window's queue.
+    fn apply_as(&mut self, id: &AccountId, action: Action, ctx: &egui::Context) {
+        let Some(index) = self.accounts.iter().position(|account| &account.id == id) else {
+            return;
+        };
+        let previous = self.active;
+        let beside = index != previous && self.beside.as_ref() == Some(id);
+        let queued = self.actions.len();
+        let mut window = Vec::new();
+        let mut pending = vec![action];
+        self.active = index;
+        while !pending.is_empty() {
+            for action in pending.drain(..) {
+                if beside {
+                    crate::ui::in_pane(crate::ui::BESIDE, || self.apply(action, ctx));
+                } else {
+                    self.apply(action, ctx);
+                }
+            }
+            for action in self.actions.drain(queued..) {
+                if is_pane_action(&action) {
+                    window.push(action);
+                } else {
+                    pending.push(action);
+                }
+            }
+        }
+        self.active = previous;
+        self.actions.extend(window);
     }
 
     /// Applies one model action after drawing the views, respecting the app lock and account state.
@@ -16899,6 +16933,101 @@ mod tests {
             "the next clip plays as the pane's account, which tells it played"
         );
         assert!(app.actions.is_empty());
+    }
+
+    /// What an action of the pane beside queues while it is applied is that
+    /// account's too: Ctrl+Shift+F in the pane focuses the pane's list, not
+    /// the first pane's.
+    #[test]
+    fn what_an_action_of_the_pane_beside_queues_stays_with_that_account() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        app.as_beside(|app| app.actions.push(Action::FocusSearch));
+        app.apply_actions(&ctx);
+        assert!(
+            app.accounts[1].focus_search,
+            "the pane's list takes the keys"
+        );
+        assert!(!app.accounts[0].focus_search, "the first pane is untouched");
+        assert_eq!(app.active, 0);
+        assert!(app.actions.is_empty() && app.deferred_account_actions.is_empty());
+    }
+
+    /// An overlay belongs to the pane that opened it: a press on it, or
+    /// anywhere while only that account has one open over the window, leaves
+    /// the keyboard with that pane, even where it lies over the other pane.
+    #[test]
+    fn the_keyboard_stays_with_the_pane_whose_overlay_is_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        assert_eq!(crate::ui::overlay_owner(&app), None);
+        app.accounts[0].dialog = Some(Dialog::Shortcuts);
+        assert_eq!(crate::ui::overlay_owner(&app), Some(false));
+        app.accounts[1].dialog = Some(Dialog::Shortcuts);
+        assert_eq!(crate::ui::overlay_owner(&app), None, "both have one");
+        app.accounts[0].dialog = None;
+        assert_eq!(crate::ui::overlay_owner(&app), Some(true));
+        app.accounts[1].dialog = None;
+        app.camera = Some(crate::camera::Viewfinder::showing(
+            crate::demo::camera_frame(),
+        ));
+        app.camera_chat = Some((second_id(), "15550000003@s.whatsapp.net".into()));
+        assert_eq!(crate::ui::overlay_owner(&app), Some(true), "the camera's");
+        app.camera = None;
+
+        use egui::Order;
+        assert_eq!(
+            crate::ui::pane_pressed(Some(Order::Background), true),
+            Some(true)
+        );
+        assert_eq!(
+            crate::ui::pane_pressed(Some(Order::Middle), false),
+            Some(false)
+        );
+        assert_eq!(crate::ui::pane_pressed(None, true), Some(true));
+        assert_eq!(crate::ui::pane_pressed(Some(Order::Foreground), true), None);
+        assert_eq!(crate::ui::pane_pressed(Some(Order::Tooltip), false), None);
+
+        // A press inside the pane's rectangle while the first pane's viewer
+        // or dialog covers the window keeps the keys with the first pane.
+        let ctx = egui::Context::default();
+        app.beside_rect = Some(egui::Rect::from_min_max(
+            egui::pos2(800.0, 0.0),
+            egui::pos2(1180.0, 780.0),
+        ));
+        let press = |app: &mut App| {
+            let position = egui::pos2(900.0, 300.0);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1180.0, 780.0),
+                    )),
+                    events: vec![
+                        egui::Event::PointerMoved(position),
+                        egui::Event::PointerButton {
+                            pos: position,
+                            button: egui::PointerButton::Primary,
+                            pressed: true,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                |ui| crate::ui::follow_pointer_between_panes(app, ui.ctx()),
+            );
+            output.textures_delta.clear();
+        };
+        app.accounts[0].dialog = Some(Dialog::Shortcuts);
+        press(&mut app);
+        assert!(!app.beside_focus, "the dialog is the first pane's");
+        app.accounts[0].dialog = None;
+        press(&mut app);
+        assert!(
+            app.beside_focus,
+            "with nothing over it, the pane takes the keys"
+        );
     }
 
     /// A chat for the unread lists, `unread` messages waiting, last active

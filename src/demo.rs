@@ -10938,6 +10938,49 @@ mod tests {
         })
     }
 
+    /// The pane beside draws its dialogs only while it is drawn itself: in a
+    /// window with no room for it, its account is not on screen.
+    #[test]
+    fn the_pane_besides_dialog_shows_only_while_the_pane_does() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("beside"));
+        let beside = app.beside_index().expect("the demo's pane beside");
+        app.accounts[beside].dialog = Some(crate::model::Dialog::Shortcuts);
+        let labels = |app: &mut App, width: f32| -> Vec<String> {
+            let size = egui::vec2(width, 780.0);
+            render_sized(app, &ctx, size);
+            ctx.enable_accesskit();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| app.frame_ui(ui),
+            );
+            output.textures_delta.clear();
+            output
+                .platform_output
+                .accesskit_update
+                .expect("accessibility tree")
+                .nodes
+                .iter()
+                .filter_map(|(_, node)| node.label().or_else(|| node.value()))
+                .map(str::to_owned)
+                .collect()
+        };
+        let shown = |labels: &[String]| labels.iter().any(|text| text == "Keyboard shortcuts");
+        assert!(shown(&labels(&mut app, 1180.0)), "the pane and its dialog");
+        assert!(!shown(&labels(&mut app, 900.0)), "no room for the pane");
+        assert!(!app.beside_shown);
+        assert_eq!(
+            app.accounts[beside].dialog,
+            Some(crate::model::Dialog::Shortcuts),
+            "it waits for the pane to fit again"
+        );
+    }
+
     /// Lays out a few frames of a window `size` points big.
     fn render_sized(app: &mut App, ctx: &egui::Context, size: egui::Vec2) {
         for _ in 0..4 {

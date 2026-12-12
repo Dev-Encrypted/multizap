@@ -159,8 +159,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         viewfinder::show(app, ctx);
     }
     // What the pane beside opened (its pickers, dialogs and viewers) is drawn
-    // by its own account, over the whole window.
+    // by its own account, over the whole window, and only while the pane is
+    // drawn: in a window with no room for it, its account is not on screen.
+    // What stays open shows again once the pane fits.
+    let beside_drawn = app.beside_shown;
     app.as_beside(|app| {
+        if !beside_drawn {
+            return;
+        }
         picker::show(app, ctx);
         dialogs::show(app, ctx);
         image_preview::show(app, ctx);
@@ -179,12 +185,20 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// Which pane the keyboard belongs to: the one the pointer last pressed in,
-/// the window's own while the pane beside is not drawn.
-fn follow_pointer_between_panes(app: &mut App, ctx: &egui::Context) {
+/// the window's own while the pane beside is not drawn. An overlay (the media
+/// viewer, a dialog, the camera, a menu, a picker) belongs to the pane that
+/// opened it, though it may lie over the other one: while only one account
+/// has an overlay open over the window the keyboard stays with it, and a
+/// press on any overlay leaves the keyboard where it was.
+pub(crate) fn follow_pointer_between_panes(app: &mut App, ctx: &egui::Context) {
     let Some(beside) = app.beside_rect.filter(|_| app.beside_shown) else {
         app.beside_focus = false;
         return;
     };
+    if let Some(owner) = overlay_owner(app) {
+        app.beside_focus = owner;
+        return;
+    }
     let pressed = ctx.input(|input| {
         input
             .pointer
@@ -193,8 +207,43 @@ fn follow_pointer_between_panes(app: &mut App, ctx: &egui::Context) {
             .flatten()
     });
     if let Some(position) = pressed {
-        app.beside_focus = beside.contains(position);
+        let layer = ctx.layer_id_at(position).map(|layer| layer.order);
+        if let Some(focus) = pane_pressed(layer, beside.contains(position)) {
+            app.beside_focus = focus;
+        }
     }
+}
+
+/// Where a press moves the keyboard: to the pane beside when it lands in its
+/// rectangle, to the window's own otherwise, but only on what the panes
+/// themselves draw (their panels and headers). A press on a layer above them
+/// is on an overlay, which belongs to whichever pane opened it, so it moves
+/// nothing.
+pub(crate) fn pane_pressed(layer: Option<egui::Order>, in_beside: bool) -> Option<bool> {
+    layer
+        .is_none_or(|order| order < egui::Order::Foreground)
+        .then_some(in_beside)
+}
+
+/// The pane with an overlay open over the whole window, the media viewer, a
+/// dialog, the camera or the cropper: `Some(true)` for the pane beside,
+/// `Some(false)` for the window's own, `None` when neither or both have one.
+pub(crate) fn overlay_owner(app: &App) -> Option<bool> {
+    let beside = app.beside_index()?;
+    let covered = |index: usize| {
+        let account = &app.accounts[index];
+        account.dialog.is_some()
+            || account.image_preview.is_some()
+            || account.sticker_view.is_some()
+            || account.picture_edit.is_some()
+            || (app.camera.is_some()
+                && app
+                    .camera_chat
+                    .as_ref()
+                    .is_some_and(|(owner, _)| *owner == account.id))
+    };
+    let (main, beside) = (covered(app.active), covered(beside));
+    (main != beside).then_some(beside)
 }
 
 /// Whether a narrow window shows the list pane: the chat list with no chat
