@@ -5093,9 +5093,9 @@ fn call_bubbles_sample(app: &mut App) {
 pub const DEMO_MCP_TOKEN: &str = "mzp_demo-token-for-the-offline-sample-only00";
 
 /// Settings > AI assistants: a token made three days ago, Claude Desktop
-/// connected, Family and Jonas shared, and a few requests in the log. With
-/// `fresh`, the token was just made: its snippets show and nobody is
-/// connected yet.
+/// connected, Family and the first sample chat shared, and a few requests in
+/// the log. With `fresh`, the token was just made: its snippets show and
+/// nobody is connected yet.
 pub fn assistants_sample(app: &mut App, fresh: bool) {
     use crate::archive::mcp_access::Access;
     use crate::mcp::channel::{Client, Status};
@@ -5108,7 +5108,7 @@ pub fn assistants_sample(app: &mut App, fresh: bool) {
     app.account_mut().settings.mcp = McpAccess {
         enabled: true,
         all_chats: false,
-        chats: vec![FAMILY.into(), JONAS.into()],
+        chats: vec![FAMILY.into(), SAMPLES[0].id.into()],
         ..McpAccess::default()
     };
     let client = "Claude Desktop";

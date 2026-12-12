@@ -95,27 +95,33 @@ fn launch() -> (String, Vec<String>) {
     (exe, vec!["mcp".to_owned()])
 }
 
-/// Claude Desktop's configuration for this server, with `token`.
+/// Claude Desktop's configuration for this server, with `token`: written
+/// out by hand to keep the order a person reads it in (`serde_json` sorts
+/// keys), each value quoted as JSON.
 pub fn desktop_config(token: &str) -> String {
     let (command, args) = launch();
-    let config = serde_json::json!({
-        "mcpServers": {
-            "multizap": {
-                "command": command,
-                "args": args,
-                "env": { crate::mcp::TOKEN_VARIABLE: token }
-            }
-        }
-    });
-    serde_json::to_string_pretty(&config).expect("a configuration serializes")
+    let quote = |text: &str| serde_json::Value::from(text).to_string();
+    let args = args
+        .iter()
+        .map(|arg| quote(arg))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "{{\n  \"mcpServers\": {{\n    \"multizap\": {{\n      \"command\": {},\n      \
+         \"args\": [{args}],\n      \"env\": {{\n        {}: {}\n      }}\n    }}\n  }}\n}}",
+        quote(&command),
+        quote(crate::mcp::TOKEN_VARIABLE),
+        quote(token),
+    )
 }
 
 /// The command that adds this server to Claude Code, for the user rather
-/// than a project, whose configuration may end up in git.
+/// than a project, whose configuration may end up in git. The name comes
+/// before `--env`, which takes every value up to `--`.
 pub fn code_command(token: &str) -> String {
     let (command, args) = launch();
     format!(
-        "claude mcp add --transport stdio --scope user --env {}={token} multizap -- \"{command}\" {}",
+        "claude mcp add multizap --transport stdio --scope user --env {}={token} -- \"{command}\" {}",
         crate::mcp::TOKEN_VARIABLE,
         args.join(" ")
     )
@@ -171,45 +177,47 @@ fn token(ui: &mut egui::Ui, app: &mut App) {
     section(ui, &palette, &gettext(locale, "Access token"), |ui| {
         let made = app.settings.mcp_token_created;
         let fresh = app.mcp.fresh_token.as_ref().map(|token| token.0.clone());
-        let description = match (&fresh, app.settings.mcp_token_hash.is_some(), made) {
-            (Some(_), _, _) => gettext(
-                locale,
-                "Copy it now: MultiZap keeps only a fingerprint of it and cannot show it again.",
-            )
-            .into_owned(),
-            (None, true, Some(at)) => {
-                gettext(locale, "Made {when}. Clients that have it can connect.")
-                    .replace("{when}", &crate::util::moment_stamp(locale, at))
-            }
-            (None, true, None) => gettext(locale, "Clients that have it can connect.").into_owned(),
-            (None, false, _) => {
-                gettext(locale, "None yet. Make one to connect an assistant.").into_owned()
-            }
-        };
         let has_token = app.settings.mcp_token_hash.is_some();
-        widgets::setting_row(
-            ui,
-            &palette,
-            &gettext(locale, "Access token"),
-            &description,
-            |ui| {
-                if has_token {
-                    if theme::pill_button(ui, &palette, &gettext(locale, "Revoke"), false).clicked()
-                    {
-                        app.actions.push(Action::Mcp(McpAction::RevokeToken));
-                    }
-                    if theme::pill_button(ui, &palette, &gettext(locale, "Make another"), false)
-                        .clicked()
-                    {
-                        app.actions.push(Action::Mcp(McpAction::NewToken));
-                    }
-                } else if theme::pill_button(ui, &palette, &gettext(locale, "Make a token"), true)
+        let (label, description) = match (&fresh, has_token, made) {
+            (Some(_), _, _) => (
+                gettext(locale, "New token").into_owned(),
+                gettext(
+                    locale,
+                    "Copy it now: MultiZap keeps only a fingerprint of it and cannot show it again.",
+                ),
+            ),
+            (None, true, at) => (
+                match at {
+                    Some(at) => gettext(locale, "Made {when}")
+                        .replace("{when}", &crate::util::moment_stamp(locale, at)),
+                    None => gettext(locale, "In use").into_owned(),
+                },
+                gettext(
+                    locale,
+                    "Assistants that have it can connect. Make another to shut them out.",
+                ),
+            ),
+            (None, false, _) => (
+                gettext(locale, "No token").into_owned(),
+                gettext(locale, "Make one to connect an assistant."),
+            ),
+        };
+        widgets::setting_row(ui, &palette, &label, &description, |ui| {
+            if has_token {
+                if theme::pill_button(ui, &palette, &gettext(locale, "Revoke"), false).clicked() {
+                    app.actions.push(Action::Mcp(McpAction::RevokeToken));
+                }
+                if theme::pill_button(ui, &palette, &gettext(locale, "Make another"), false)
                     .clicked()
                 {
                     app.actions.push(Action::Mcp(McpAction::NewToken));
                 }
-            },
-        );
+            } else if theme::pill_button(ui, &palette, &gettext(locale, "Make a token"), true)
+                .clicked()
+            {
+                app.actions.push(Action::Mcp(McpAction::NewToken));
+            }
+        });
         if let Some(token) = fresh {
             copyable(ui, app, &gettext(locale, "Token"), "", &token);
             copyable(
@@ -435,6 +443,9 @@ fn scope(ui: &mut egui::Ui, app: &mut App) {
         .max_height(LIST_HEIGHT)
         .auto_shrink([false, true])
         .show(ui, |ui| {
+            // Rows touch, so the list's height ends half way down one and
+            // shows there is more.
+            ui.spacing_mut().item_spacing.y = 0.0;
             for (id, title, chosen) in chats {
                 chat_row(app, ui, &id, &title, chosen);
             }
@@ -584,5 +595,31 @@ fn log_chat(app: &App, locale: Locale, id: &str) -> String {
         Some(chat) if chat.locked => gettext(locale, "Locked chat").into_owned(),
         Some(chat) => app.chat_title(chat),
         None => app.display_name(id),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_snippets_start_this_executable_with_the_token() {
+        let token = "mzp_a\"b";
+        let config: serde_json::Value = serde_json::from_str(&desktop_config(token)).unwrap();
+        let server = &config["mcpServers"]["multizap"];
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(server["command"], exe.display().to_string());
+        assert_eq!(server["args"], serde_json::json!(["mcp"]));
+        assert_eq!(server["env"][crate::mcp::TOKEN_VARIABLE], token);
+        let command = code_command("mzp_x");
+        assert!(
+            command.starts_with("claude mcp add multizap "),
+            "the name comes before --env: {command}"
+        );
+        assert!(
+            command.ends_with(&format!("-- \"{}\" mcp", exe.display())),
+            "{command}"
+        );
+        assert!(command.contains(" --scope user --env MULTIZAP_MCP_TOKEN=mzp_x -- "));
     }
 }
