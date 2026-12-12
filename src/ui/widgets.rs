@@ -1227,7 +1227,16 @@ pub fn credit(ui: &mut Ui, palette: &Palette, locale: crate::i18n::Locale) -> bo
     clicked
 }
 
-/// Labeled settings row.
+/// The room a settings row keeps for its control beside the label, so the
+/// labels and descriptions of a section wrap at one column.
+const SETTING_CONTROL_ROOM: f32 = 260.0;
+/// The narrowest a settings label gets beside its control.
+const SETTING_LABEL_MIN: f32 = 120.0;
+/// What a switch needs beside its label.
+pub const SETTING_SWITCH_ROOM: f32 = 56.0;
+
+/// Labeled settings row, with a control that may need the whole 260 points
+/// a row keeps for it (a menu, a group of buttons).
 pub fn setting_row(
     ui: &mut Ui,
     palette: &Palette,
@@ -1235,27 +1244,65 @@ pub fn setting_row(
     description: &str,
     control: impl FnOnce(&mut Ui),
 ) {
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.set_width((ui.available_width() - 260.0).max(120.0));
-            rich_text(ui, label, theme::medium(14.0), palette.text);
-            if !description.is_empty() {
-                let description = line(
-                    ui,
-                    description,
-                    theme::regular(12.5),
-                    palette.secondary,
-                    ui.available_width(),
-                    usize::MAX,
-                );
-                let (rect, _) = ui.allocate_exact_size(description.size(), Sense::hover());
-                if ui.is_rect_visible(rect) {
-                    description.paint(ui, rect.min, palette.secondary);
-                }
+    setting_row_needing(
+        ui,
+        palette,
+        label,
+        description,
+        SETTING_CONTROL_ROOM,
+        control,
+    );
+}
+
+/// Labeled settings row whose control needs `needs` points beside the
+/// label. Where that leaves the label too little room, in a narrow pane, the
+/// control goes under the label and its description instead of squeezing
+/// both into overlapping, cut off columns.
+pub fn setting_row_needing(
+    ui: &mut Ui,
+    palette: &Palette,
+    label: &str,
+    description: &str,
+    needs: f32,
+    control: impl FnOnce(&mut Ui),
+) {
+    let label_width = (ui.available_width() - SETTING_CONTROL_ROOM).max(SETTING_LABEL_MIN);
+    let beside = ui.available_width() - label_width >= needs;
+    let words = |ui: &mut Ui| {
+        rich_text(ui, label, theme::medium(14.0), palette.text);
+        if !description.is_empty() {
+            let description = line(
+                ui,
+                description,
+                theme::regular(12.5),
+                palette.secondary,
+                ui.available_width(),
+                usize::MAX,
+            );
+            let (rect, _) = ui.allocate_exact_size(description.size(), Sense::hover());
+            if ui.is_rect_visible(rect) {
+                description.paint(ui, rect.min, palette.secondary);
             }
+        }
+    };
+    if beside {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(label_width);
+                words(ui);
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), control);
         });
-        ui.with_layout(Layout::right_to_left(Align::Center), control);
-    });
+    } else {
+        ui.vertical(|ui| {
+            ui.set_width(ui.available_width());
+            words(ui);
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), control);
+        });
+    }
     ui.add_space(10.0);
 }
 

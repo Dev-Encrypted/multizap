@@ -2004,14 +2004,21 @@ fn toggle(
     let palette = app.palette;
     let mut value = *field(&mut app.settings);
     let mut changed = false;
-    widgets::setting_row(ui, &palette, label, description, |ui| {
-        let response = widgets::switch(ui, &mut value);
-        theme::reveal_focus(&response);
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), value, label)
-        });
-        changed = response.changed();
-    });
+    widgets::setting_row_needing(
+        ui,
+        &palette,
+        label,
+        description,
+        widgets::SETTING_SWITCH_ROOM,
+        |ui| {
+            let response = widgets::switch(ui, &mut value);
+            theme::reveal_focus(&response);
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), value, label)
+            });
+            changed = response.changed();
+        },
+    );
     if changed {
         *field(&mut app.settings) = value;
         app.actions.push(Action::SettingsChanged);
@@ -2028,14 +2035,21 @@ fn account_toggle(
     let palette = app.palette;
     let mut value = *field(&mut app.account_mut().settings);
     let mut changed = false;
-    widgets::setting_row(ui, &palette, label, description, |ui| {
-        let response = widgets::switch(ui, &mut value);
-        theme::reveal_focus(&response);
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), value, label)
-        });
-        changed = response.changed();
-    });
+    widgets::setting_row_needing(
+        ui,
+        &palette,
+        label,
+        description,
+        widgets::SETTING_SWITCH_ROOM,
+        |ui| {
+            let response = widgets::switch(ui, &mut value);
+            theme::reveal_focus(&response);
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), value, label)
+            });
+            changed = response.changed();
+        },
+    );
     if changed {
         *field(&mut app.account_mut().settings) = value;
         app.account_mut().mark_settings_dirty();
