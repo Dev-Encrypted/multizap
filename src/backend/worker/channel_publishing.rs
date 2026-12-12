@@ -23,6 +23,10 @@
 use super::*;
 use whatsapp_rust::features::{NewsletterMetadata, NewsletterRole};
 
+/// How many channels' roles one account reads from their metadata at once.
+/// A first link can file dozens of channel rows the list did not name.
+pub(super) const CHANNEL_ROLE_TURNS: usize = 2;
+
 /// Whether a role lets us post: a channel's owner and its admins may.
 fn posts(role: Option<&NewsletterRole>) -> bool {
     matches!(role, Some(NewsletterRole::Owner | NewsletterRole::Admin))
@@ -92,35 +96,55 @@ impl Worker {
 
     /// Reads our role in one channel from its metadata, answered by
     /// `Command::ChannelRole`. Without a link there is nothing to ask; the
-    /// next connection's list files it.
-    pub(super) fn ask_channel_role(&self, chat: &str) {
+    /// next connection's list files it. A channel already being read is not
+    /// asked again, and reads take `CHANNEL_ROLE_TURNS` turns at a time.
+    pub(super) fn ask_channel_role(&mut self, chat: &str) {
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(chat)) else {
             return;
         };
+        if !self.channel_role_turn(chat) {
+            return;
+        }
         let commands = self.commands.clone();
         let session = self.account_session;
+        let turns = Arc::clone(&self.channel_role_turns);
         let chat = chat.to_owned();
         tokio::spawn(async move {
-            match client.newsletter().get_metadata(&jid).await {
-                Ok(metadata) => {
-                    let _ = commands.send(Command::ChannelRole {
-                        session,
-                        chat,
-                        admin: posts(metadata.role.as_ref()),
-                    });
+            let Ok(_turn) = turns.acquire_owned().await else {
+                return;
+            };
+            let admin = match client.newsletter().get_metadata(&jid).await {
+                Ok(metadata) => Some(posts(metadata.role.as_ref())),
+                Err(error) => {
+                    log::debug!("channel role not read: {error}");
+                    None
                 }
-                Err(error) => log::debug!("channel role not read: {error}"),
-            }
+            };
+            let _ = commands.send(Command::ChannelRole {
+                session,
+                chat,
+                admin,
+            });
         });
     }
 
-    /// Files our role in one channel, read from its metadata, and keeps it
-    /// with the list's for a row filed later.
-    pub(super) fn channel_role_read(&mut self, session: u64, chat: &str, admin: bool) {
+    /// Whether `chat`'s role may be asked for now: not while a read of it is
+    /// already on its way in this account session.
+    fn channel_role_turn(&mut self, chat: &str) -> bool {
+        self.channel_roles_asked.insert(chat.to_owned())
+    }
+
+    /// Files our role in one channel, read from its metadata (`None` when it
+    /// could not be read), and keeps it with the list's for a row filed later.
+    pub(super) fn channel_role_read(&mut self, session: u64, chat: &str, admin: Option<bool>) {
         // An answer for an account since unlinked is not this one's.
         if session != self.account_session {
             return;
         }
+        self.channel_roles_asked.remove(chat);
+        let Some(admin) = admin else {
+            return;
+        };
         if let Some(listed) = self.listed_channel_roles.as_mut() {
             listed.insert(chat.to_owned(), admin);
         }
@@ -319,7 +343,7 @@ mod tests {
             .handle_command(Command::ChannelRole {
                 session: worker.account_session.wrapping_add(1),
                 chat: MADE.into(),
-                admin: true,
+                admin: Some(true),
             })
             .await;
         worker.ensure_chat(MADE, None);
@@ -329,7 +353,7 @@ mod tests {
             .handle_command(Command::ChannelRole {
                 session: worker.account_session,
                 chat: MADE.into(),
-                admin: true,
+                admin: Some(true),
             })
             .await;
         assert!(admin(&worker, MADE));
@@ -344,7 +368,7 @@ mod tests {
             .handle_command(Command::ChannelRole {
                 session: worker.account_session,
                 chat: FOLLOWED_SINCE.into(),
-                admin: true,
+                admin: Some(true),
             })
             .await;
         worker.ensure_chat(FOLLOWED_SINCE, None);
@@ -354,6 +378,47 @@ mod tests {
         worker.on_logged_out().await;
         worker.ensure_chat(CHANNEL, None);
         assert!(!admin(&worker, CHANNEL), "not the previous account's role");
+    }
+
+    /// A channel whose role is already being read is not asked again until
+    /// its answer comes, whatever it was; an unlink forgets the reads of the
+    /// account that left, and their late answers free nothing of the next's.
+    #[tokio::test]
+    async fn a_channel_role_is_read_once_at_a_time() {
+        let (mut worker, _events, _, _) = super::super::receipt_tests::worker();
+        assert!(worker.channel_role_turn(CHANNEL));
+        assert!(!worker.channel_role_turn(CHANNEL), "already on its way");
+        assert!(worker.channel_role_turn(FOLLOWED), "another channel");
+        worker
+            .handle_command(Command::ChannelRole {
+                session: worker.account_session,
+                chat: CHANNEL.into(),
+                admin: None,
+            })
+            .await;
+        assert!(worker.channel_role_turn(CHANNEL), "a failed read frees it");
+
+        let before = worker.account_session;
+        worker.on_logged_out().await;
+        assert!(
+            worker.channel_role_turn(CHANNEL),
+            "the next account asks anew"
+        );
+        worker
+            .handle_command(Command::ChannelRole {
+                session: before,
+                chat: CHANNEL.into(),
+                admin: Some(true),
+            })
+            .await;
+        assert!(
+            !worker.channel_role_turn(CHANNEL),
+            "the old account's answer is not this read's"
+        );
+        assert_eq!(
+            worker.channel_role_turns.available_permits(),
+            CHANNEL_ROLE_TURNS
+        );
     }
 
     /// A list the account read before it was unlinked answers after it: the

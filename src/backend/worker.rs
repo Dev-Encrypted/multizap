@@ -1331,6 +1331,7 @@ pub async fn run(
         archive_sequence: 0,
         account_session: 0,
         communities_refresh_generation: 0,
+        communities_refresh: None,
         early_acks: HashMap::new(),
         pin_generation: HashMap::new(),
         withheld_pages: Vec::new(),
@@ -1387,6 +1388,10 @@ pub async fn run(
         presence_generation: 0,
         channel_list_generation: 0,
         listed_channel_roles: None,
+        channel_roles_asked: HashSet::new(),
+        channel_role_turns: Arc::new(tokio::sync::Semaphore::new(
+            channel_publishing::CHANNEL_ROLE_TURNS,
+        )),
         pending_older: HashMap::new(),
         older_warned: HashSet::new(),
         pending_avatars: HashMap::new(),
@@ -1983,6 +1988,10 @@ struct Worker {
     /// Bumped on every `refresh_communities` call so older snapshots cannot
     /// overwrite a newer refresh within the same account session.
     communities_refresh_generation: u64,
+    /// The communities refresh still running, aborted when a newer one starts
+    /// or the account is unlinked, so a superseded one stops asking for
+    /// subgroups.
+    communities_refresh: Option<tokio::task::AbortHandle>,
     /// Description notices must outlive metadata requested before they arrived.
     description_generation: HashMap<String, u64>,
     /// Superseded metadata operations cannot update the archive or retry queue.
@@ -2037,6 +2046,11 @@ struct Worker {
     /// named, by chat id, kept for channel chats filed after it came;
     /// `None` until a list has come.
     listed_channel_roles: Option<HashMap<ChatId, bool>>,
+    /// Channels whose role is being read from their metadata in this
+    /// account session, so each is asked once at a time.
+    channel_roles_asked: HashSet<ChatId>,
+    /// Turns for those reads, `CHANNEL_ROLE_TURNS` at a time per account.
+    channel_role_turns: Arc<tokio::sync::Semaphore>,
     /// Pending phone-history requests by chat.
     pending_older: HashMap<ChatId, OlderRequest>,
     /// Chats already told that the phone did not answer; cleared when the
@@ -2773,6 +2787,11 @@ impl Worker {
 
     /// Fetches participating WhatsApp Communities and their linked subgroups.
     fn refresh_communities(&mut self) {
+        // A newer refresh supersedes the one still running: its answer would
+        // be discarded, so it stops asking for subgroups now.
+        if let Some(previous) = self.communities_refresh.take() {
+            previous.abort();
+        }
         let Some(client) = self.client.clone() else {
             self.emit(Event::CommunitiesRefreshFailed(
                 crate::i18n::gettext(self.locale, "Not connected to WhatsApp").into_owned(),
@@ -2783,7 +2802,7 @@ impl Worker {
         let session = self.account_session;
         self.communities_refresh_generation = self.communities_refresh_generation.wrapping_add(1);
         let generation = self.communities_refresh_generation;
-        tokio::spawn(async move {
+        let refresh = tokio::spawn(async move {
             let mut communities: Vec<(crate::model::CommunityInfo, bool)> = Vec::new();
             match client.community().fetch_participating_metadata().await {
                 Ok(map) => {
@@ -2888,6 +2907,7 @@ impl Worker {
                 communities,
             });
         });
+        self.communities_refresh = Some(refresh.abort_handle());
     }
 
     /// Joins a subgroup inside a WhatsApp Community.
@@ -5507,6 +5527,10 @@ impl Worker {
         // any list still being read: its answers carry the old generation.
         self.listed_channel_roles = None;
         self.channel_list_generation = self.channel_list_generation.wrapping_add(1);
+        self.channel_roles_asked.clear();
+        if let Some(refresh) = self.communities_refresh.take() {
+            refresh.abort();
+        }
         self.group_pictures_sent.clear();
         self.me_pn = None;
         self.me_lid = None;
@@ -19051,6 +19075,28 @@ mod tests {
         assert!(matches!(events.try_recv().unwrap(), Event::Error(_)));
     }
 
+    /// A refresh of the communities supersedes the one still running, which
+    /// stops asking for subgroups at once, and so does an unlink.
+    #[tokio::test]
+    async fn a_newer_communities_refresh_stops_the_one_running() {
+        let (mut worker, _events, _, _) = receipt_tests::worker();
+        async fn stopped(running: tokio::task::JoinHandle<()>) -> bool {
+            tokio::time::timeout(Duration::from_secs(5), running)
+                .await
+                .is_ok_and(|ended| ended.is_err_and(|error| error.is_cancelled()))
+        }
+        let running = tokio::spawn(std::future::pending::<()>());
+        worker.communities_refresh = Some(running.abort_handle());
+        worker.refresh_communities();
+        assert!(stopped(running).await);
+
+        let running = tokio::spawn(std::future::pending::<()>());
+        worker.communities_refresh = Some(running.abort_handle());
+        worker.on_logged_out().await;
+        assert!(stopped(running).await);
+        assert!(worker.communities_refresh.is_none());
+    }
+
     #[tokio::test]
     async fn channel_mutes_from_the_server_mirror_into_the_archive() {
         let (mut worker, _events, _, _) = receipt_tests::worker();
@@ -22864,6 +22910,7 @@ mod receipt_tests {
             archive_sequence: 0,
             account_session: 0,
             communities_refresh_generation: 0,
+            communities_refresh: None,
             early_acks: HashMap::new(),
             pin_generation: HashMap::new(),
             withheld_pages: Vec::new(),
@@ -22920,6 +22967,10 @@ mod receipt_tests {
             presence_generation: 0,
             channel_list_generation: 0,
             listed_channel_roles: None,
+            channel_roles_asked: HashSet::new(),
+            channel_role_turns: Arc::new(tokio::sync::Semaphore::new(
+                channel_publishing::CHANNEL_ROLE_TURNS,
+            )),
             pending_older: HashMap::new(),
             older_warned: HashSet::new(),
             pending_avatars: HashMap::new(),

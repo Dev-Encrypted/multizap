@@ -1348,11 +1348,11 @@ pub enum Command {
         roles: Vec<(ChatId, bool)>,
     },
     /// Internal: whether we may post in one channel, read from its metadata
-    /// for the account session `session`.
+    /// for the account session `session`; `None` when it could not be read.
     ChannelRole {
         session: u64,
         chat: ChatId,
-        admin: bool,
+        admin: Option<bool>,
     },
     /// Internal: the pictures of followed channels, or `None` when the list
     /// could not be read, from the query numbered `generation`. An unlink
