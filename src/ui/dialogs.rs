@@ -555,6 +555,9 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical()
         .id_salt("new-chat-contacts")
         .max_height(list_height)
+        // The dialog's area offers only last frame's height, which a list
+        // that once shrank would keep: take the rows' height regardless.
+        .min_scrolled_height(list_height)
         .auto_shrink([false, true])
         .show(ui, |ui| {
             // New group and Add contact head the list, then "Message
@@ -631,11 +634,15 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     let palette = app.palette;
     ui.spacing_mut().item_spacing.y = 4.0;
     let height = ui.ctx().content_rect().height();
-    ui.set_height(
-        (height * 0.8)
-            .clamp(300.0, 800.0)
-            .min((height - 48.0).max(1.0)),
-    );
+    let tall = (height * 0.8)
+        .clamp(300.0, 800.0)
+        .min((height - 48.0).max(1.0));
+    // The picker takes the window's room for its list; the review is as
+    // tall as its names, rather than a tall dialog left mostly empty.
+    let top = ui.cursor().top();
+    if !app.forward_reviewing {
+        ui.set_height(tall);
+    }
     let heading = if messages.len() == 1 {
         crate::i18n::gettext(app.locale, "Forward message").into_owned()
     } else {
@@ -648,6 +655,10 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
         .replace("{count}", &messages.len().to_string())
     };
     title(ui, app, &heading);
+    if app.forward_reviewing {
+        forward_review(app, ui, top + tall);
+        return;
+    }
     // Lay out the real footer first, upwards from the bottom. Wrapped notes
     // and translated buttons then leave exactly their measured room for the
     // list, rather than relying on a guessed header/footer height.
@@ -663,34 +674,6 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     ui.ctx().data_mut(|data| {
         data.insert_temp(super::pane_id(("forward-layout", "footer")), footer_rect)
     });
-    if app.forward_reviewing {
-        theme::text(
-            ui,
-            crate::i18n::gettext(app.locale, "Forward to these chats?"),
-            theme::medium(14.5),
-            palette.text,
-        );
-        ui.add_space(8.0);
-        let list = egui::ScrollArea::vertical()
-            .id_salt("forward-review")
-            .max_height((footer_rect.top() - ui.cursor().top() - 8.0).max(1.0))
-            .min_scrolled_height(0.0)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for id in &app.forward_recipients {
-                    if let Some(chat) = app.chat(id) {
-                        theme::text(ui, app.chat_title(chat), theme::regular(14.0), palette.text);
-                    }
-                }
-            });
-        #[cfg(any(test, feature = "demo"))]
-        ui.ctx().data_mut(|data| {
-            data.insert_temp(super::pane_id(("forward-layout", "list")), list.inner_rect)
-        });
-        #[cfg(not(any(test, feature = "demo")))]
-        let _ = list;
-        return;
-    }
     let width = ui.available_width();
     let locale = app.locale;
     let search = super::widgets::search_field(
@@ -820,6 +803,50 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     });
     #[cfg(not(any(test, feature = "demo")))]
     let _ = list;
+}
+
+/// The recipients picked, to confirm, and Back and Forward under them. The
+/// names scroll once they would take the dialog past `bottom`, the foot of
+/// the picker before it.
+fn forward_review(app: &mut App, ui: &mut egui::Ui, bottom: f32) {
+    let palette = app.palette;
+    theme::text(
+        ui,
+        crate::i18n::gettext(app.locale, "Forward to these chats?"),
+        theme::medium(14.5),
+        palette.text,
+    );
+    ui.add_space(8.0);
+    let font = theme::regular(14.0);
+    let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let names = app.forward_recipients.len() as f32;
+    let content = names * line + (names - 1.0).max(0.0) * ui.spacing().item_spacing.y;
+    // Room for the buttons under the list, and the gaps around them.
+    let footer = 32.0 + 2.0 * 8.0;
+    let height = content.min(bottom - ui.cursor().top() - footer).max(16.0);
+    let list = egui::ScrollArea::vertical()
+        .id_salt("forward-review")
+        .max_height(height)
+        // The dialog's area offers only last frame's height: take the
+        // names' height regardless, as New chat's list does.
+        .min_scrolled_height(height)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for id in &app.forward_recipients {
+                if let Some(chat) = app.chat(id) {
+                    theme::text(ui, app.chat_title(chat), font.clone(), palette.text);
+                }
+            }
+        });
+    ui.add_space(8.0);
+    let footer = ui.scope(|ui| forward_footer(app, ui)).response.rect;
+    #[cfg(any(test, feature = "demo"))]
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(super::pane_id(("forward-layout", "list")), list.inner_rect);
+        data.insert_temp(super::pane_id(("forward-layout", "footer")), footer);
+    });
+    #[cfg(not(any(test, feature = "demo")))]
+    let _ = (list, footer);
 }
 
 fn forward_footer(app: &mut App, ui: &mut egui::Ui) {
