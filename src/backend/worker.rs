@@ -8304,7 +8304,7 @@ impl Worker {
                     .map(|elapsed| elapsed.as_secs() as i64)
                     .unwrap_or_default();
                 if let Err(error) = self.archive.set_draft(&chat, &text, at) {
-                    eprintln!("draft not stored: {error}");
+                    log::warn!("could not store a draft: {error}");
                 }
             }
             Command::Composing { chat, composing } => {
