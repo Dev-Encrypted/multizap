@@ -6064,9 +6064,17 @@ impl App {
     /// one on screen: the window going away or the app lock leaves none of
     /// them open behind it, the pane beside's included. The code typed, its
     /// dialog and a search that matched the secret code go with it.
+    ///
+    /// Each account runs as its events would: one off screen with
+    /// `events_hidden` set, so an account in no pane, whose composer text was
+    /// parked among its drafts, keeps the open locked chat's draft, and the
+    /// window's player and camera stay with the account on screen.
     fn close_every_locked_folder(&mut self) {
+        let hidden = self.events_hidden;
         for index in 0..self.accounts.len() {
+            let off_screen = !self.on_screen(index);
             self.run_as(index, |app| {
+                app.events_hidden = off_screen;
                 app.clear_chat_lock_entry();
                 if app.dialog == Some(Dialog::UnlockLockedChats) {
                     app.dialog = None;
@@ -6078,6 +6086,7 @@ impl App {
                 }
             });
         }
+        self.events_hidden = hidden;
     }
 
     fn close_locked_folder(&mut self) {
@@ -16905,6 +16914,45 @@ mod tests {
         open(&mut app);
         app.lock_app();
         assert!(closed(&app), "locking the app");
+    }
+
+    /// An account in no pane has its composer text parked among its drafts:
+    /// closing its locked folder hides the open locked chat and keeps that
+    /// draft, here and in the archive, never taking the empty composer for
+    /// text the person deleted.
+    #[test]
+    fn closing_every_locked_folder_keeps_the_draft_of_an_account_in_no_pane() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut second) = two_accounts(directory.path());
+        app.accounts[0].link = LinkStatus::Connected;
+        app.settings.set_chat_lock_code(Some("fixture-code"));
+        let session = app.settings.chat_lock_code_hash.clone();
+        let chat = "15550002222@s.whatsapp.net";
+        let account = &mut app.accounts[1];
+        let mut locked = Chat::new(chat.into(), "Locked fixture".into());
+        locked.locked = true;
+        account.chats.push(locked);
+        account.open_chat = Some(chat.into());
+        account
+            .drafts
+            .insert(chat.into(), "Parked fixture draft".into());
+        account.locked_folder = true;
+        account.chat_lock_session = session;
+        assert!(app.beside.is_none() && !app.on_screen(1), "in no pane");
+        app.window_gone();
+        let account = &app.accounts[1];
+        assert!(!account.locked_folder);
+        assert_eq!(account.open_chat, None, "the locked chat is hidden");
+        assert_eq!(
+            account.drafts.get(chat).map(String::as_str),
+            Some("Parked fixture draft")
+        );
+        assert!(
+            !std::iter::from_fn(|| second.try_recv().ok()).any(
+                |command| matches!(command, Command::SaveDraft { text, .. } if text.is_empty())
+            ),
+            "its stored draft is not deleted"
+        );
     }
 
     /// A shortcut that switches accounts is handled before the composer in

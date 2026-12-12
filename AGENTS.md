@@ -811,7 +811,9 @@ protocol. These notes are for coding agents and new contributors.
   notifications say only "New message". Unlinking (`LoggedOut`) forgets the
   password, which is how a forgotten one is recovered. Locking, and the
   window going away, close the locked-chats folder of every account
-  (`close_every_locked_folder`), not only the one on screen.
+  (`close_every_locked_folder`), not only the one on screen; each account
+  off screen runs with `events_hidden` set, as its events do, so one in no
+  pane keeps the draft parked from its composer.
 - `multizap mcp` is the read-and-draft MCP server (`docs/specs/mcp.md`). Its
   process (`src/mcp/relay.rs`) speaks MCP over stdio through rmcp, pinned and
   without its macros, and holds no state: it reads `mcp.key` from the runtime
