@@ -429,8 +429,11 @@ fn admit(stream: &Stream, shared: &Shared) -> Option<(u64, String, BufReader<Str
             .as_bytes(),
         )
         .ok()?;
-    stream.set_read_timeout(Some(OPENING_TIME)).ok()?;
+    // The timeouts go on the reader's own handle: on Windows a cloned socket
+    // keeps its own, and one left on it would end the connection as soon as
+    // an answer took longer than the opening.
     let mut reader = BufReader::new(stream.try_clone().ok()?);
+    reader.get_ref().set_read_timeout(Some(OPENING_TIME)).ok()?;
     let hello: ClientHello = serde_json::from_str(&read_line(&mut reader, REQUEST_LIMIT)?).ok()?;
     let refusal = if hello.protocol != PROTOCOL {
         Some(Refusal::Protocol)
@@ -448,7 +451,7 @@ fn admit(stream: &Stream, shared: &Shared) -> Option<(u64, String, BufReader<Str
         let _ = writer.write_all(line(&Admission::Refused { reason }).as_bytes());
         return None;
     }
-    stream.set_read_timeout(None).ok()?;
+    reader.get_ref().set_read_timeout(None).ok()?;
     let name = client_name(&hello.client.name);
     let (replies, outgoing) = mpsc::channel::<String>();
     let id = shared.next.fetch_add(1, Ordering::Relaxed);
@@ -529,10 +532,12 @@ impl Session {
             .and_then(|text| serde_json::from_str(text.trim_end()).ok())
             .ok_or(Unreachable::NotRunning)?;
         let stream = open(dir, &key).map_err(|_| Unreachable::NotRunning)?;
-        stream
+        // On the reader's own handle, as in `admit`.
+        let mut reader = BufReader::new(stream.try_clone().map_err(|_| Unreachable::NotRunning)?);
+        reader
+            .get_ref()
             .set_read_timeout(Some(OPENING_TIME))
             .map_err(|_| Unreachable::NotRunning)?;
-        let mut reader = BufReader::new(stream.try_clone().map_err(|_| Unreachable::NotRunning)?);
         let hello: ServerHello = read_line(&mut reader, REQUEST_LIMIT)
             .and_then(|text| serde_json::from_str(&text).ok())
             .ok_or(Unreachable::Closed)?;
@@ -560,7 +565,8 @@ impl Session {
             Admission::Welcome { app_version, .. } => {
                 // From here a reply may take as long as a search does; the
                 // relay times each call out itself.
-                writer
+                reader
+                    .get_ref()
                     .set_read_timeout(None)
                     .map_err(|_| Unreachable::Closed)?;
                 Ok(Self {
@@ -679,6 +685,46 @@ mod tests {
         session.replies.wait_at_most(ANSWER_TIME);
         let reply = session.replies.receive().unwrap();
         assert_eq!(reply.id, 9);
+    }
+
+    /// Neither end gives up on a connection while an answer takes longer
+    /// than the opening may: on Windows the opening's timeout once stayed on
+    /// the readers' cloned sockets and ended both after two seconds.
+    #[test]
+    fn a_slow_answer_keeps_the_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let token = policy::new_token();
+        let channel = channel(dir.path(), &token);
+        let mut session = Session::connect(dir.path(), &token, client()).unwrap();
+        let ask = |session: &mut Session, id| {
+            session
+                .requests
+                .send(&Request {
+                    id,
+                    call: Call::ListAccounts,
+                })
+                .unwrap();
+        };
+        ask(&mut session, 1);
+        let incoming = requests(&channel, 1);
+        let answering = std::thread::spawn(move || {
+            std::thread::sleep(OPENING_TIME + Duration::from_millis(500));
+            channel.reply(
+                incoming[0].connection,
+                &Reply {
+                    id: 1,
+                    outcome: Outcome::Ok(serde_json::json!({"accounts": []})),
+                },
+            );
+            channel
+        });
+        // The relay's reader waits as it does in use, with no timeout of
+        // its own.
+        let reply = session.replies.receive().unwrap();
+        assert_eq!(reply.id, 1);
+        let channel = answering.join().unwrap();
+        ask(&mut session, 2);
+        assert_eq!(requests(&channel, 1)[0].request.id, 2, "still connected");
     }
 
     #[test]
