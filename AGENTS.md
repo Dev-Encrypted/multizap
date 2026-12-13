@@ -492,9 +492,13 @@ protocol. These notes are for coding agents and new contributors.
   existing per-user files. `reload-themes` uses the single-instance channel
   without opening a window.
 - `src/theme.rs` owns colours, fonts, and icons; `src/ui/widgets.rs` the
-  shared controls. New icons go in `assets/icons/` as 24px Lucide-style SVGs
-  and in the `fastframe_icons::icons!` table; an icon fastframe-icons already
-  ships is named there as `lucide "name"` instead of copied.
+  shared controls. Icons are Phosphor's Bold weight (MIT,
+  `assets/icons/Phosphor-LICENSE.txt`), filed in `assets/icons/` under
+  Phosphor's own names with the 256-unit viewBox and a white fill, and listed
+  in the `fastframe_icons::icons!` table; a rail destination also has the Fill
+  weight, which it shows while lit (`rail::Destination::icon`). A new icon
+  comes from the same set and weight; one Phosphor lacks is drawn to its
+  24-unit stroke, as `view-once` and `star-slash` are.
 - `src/markup.rs` turns WhatsApp's text markup, links, and mentions into an
   egui `LayoutJob`; `src/emoji.rs` hands emoji to fastframe-emoji, which
   swaps every emoji for a placeholder glyph at layout time and paints the

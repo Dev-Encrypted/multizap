@@ -202,8 +202,8 @@ libwebp-sys2 = { version = "0.2", features = ["1_2"] }
 # token sent with a notification click (#1072).
 # Bundled gettext catalogs: lookups and system language detection.
 fastframe-i18n = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
-# The icons! table, a loader that survives reduce_texture_memory, and the Lucide
-# icons shared with Spotifast.
+# The icons! table and a loader that survives reduce_texture_memory; the icons
+# themselves are Phosphor's, in assets/icons/.
 fastframe-icons = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
 # The platform's interface font (Inter where there is none), and installed
 # fonts for other scripts.

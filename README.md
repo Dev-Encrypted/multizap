@@ -142,9 +142,10 @@ is MultiZap's sibling. Both are built on
 
 MultiZap uses [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust),
 [egui](https://www.egui.rs), [fastframe](https://fastframe.dev), the
-[Inter](https://rsms.me/inter/) typeface and Noto Color Emoji (OFL), and
-[Lucide](https://lucide.dev) icons (ISC), also used for the chat wallpaper
-doodles. The notification sounds are [Pidgin](https://pidgin.im)'s, under the
+[Inter](https://rsms.me/inter/) typeface and Noto Color Emoji (OFL),
+[Phosphor](https://phosphoricons.com) icons (MIT), and
+[Lucide](https://lucide.dev) icons (ISC) for the chat wallpaper doodles. The
+notification sounds are [Pidgin](https://pidgin.im)'s, under the
 GPL-2.0 (see `assets/sounds/`).
 
 MultiZap is an unofficial client and is not affiliated with WhatsApp or Meta.

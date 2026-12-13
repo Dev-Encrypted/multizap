@@ -77,6 +77,31 @@ pub enum Destination {
 }
 
 impl Destination {
+    /// The destination's icon: Phosphor's Bold weight, or its Fill weight
+    /// while the destination is lit.
+    fn icon(self, lit: bool) -> Icon {
+        match (self, lit) {
+            (Self::Chats, false) => Icon::MessageCircle,
+            (Self::Chats, true) => Icon::MessageCircleFill,
+            (Self::Calls, false) => Icon::Phone,
+            (Self::Calls, true) => Icon::PhoneFill,
+            (Self::Updates, false) => Icon::CircleDashed,
+            (Self::Updates, true) => Icon::CircleDashedFill,
+            (Self::Communities, false) => Icon::Users,
+            (Self::Communities, true) => Icon::UsersFill,
+            (Self::AllUnread, false) => Icon::Inbox,
+            (Self::AllUnread, true) => Icon::InboxFill,
+            (Self::Starred, false) => Icon::Star,
+            (Self::Starred, true) => Icon::StarFill,
+            (Self::Archived, false) => Icon::Archive,
+            (Self::Archived, true) => Icon::ArchiveFill,
+            (Self::Locked, false) => Icon::Lock,
+            (Self::Locked, true) => Icon::LockFill,
+            (Self::Settings, false) => Icon::Settings,
+            (Self::Settings, true) => Icon::SettingsFill,
+        }
+    }
+
     /// Whether the window shows this destination now: its icon is lit.
     pub fn lit(self, app: &App) -> bool {
         let every = app.page == Page::Chats && app.show_all_unread;
@@ -349,9 +374,8 @@ fn destination_button(
 ) {
     let lit = destination.lit(app);
     let mut badge = 0;
-    let (icon, stop, label) = match destination {
+    let (stop, label) = match destination {
         Destination::Chats => (
-            Icon::MessageCircle,
             Stop::Chats,
             format!(
                 "{} ({})",
@@ -360,7 +384,6 @@ fn destination_button(
             ),
         ),
         Destination::Calls => (
-            Icon::Phone,
             Stop::Calls,
             format!(
                 "{} ({})",
@@ -369,7 +392,6 @@ fn destination_button(
             ),
         ),
         Destination::Updates => (
-            Icon::CircleDashed,
             Stop::Updates,
             format!(
                 "{} ({})",
@@ -384,7 +406,6 @@ fn destination_button(
                 .map(|c| app.community_unread(c))
                 .sum::<usize>() as u32;
             (
-                Icon::Users,
                 Stop::Communities,
                 format!(
                     "{} ({})",
@@ -397,30 +418,20 @@ fn destination_button(
             // As the app icon counts them: a muted number's chats stay out.
             badge = app.unread_chat_count_everywhere();
             (
-                Icon::Inbox,
                 Stop::AllUnread,
                 gettext(app.locale, "Unread in every account").into_owned(),
             )
         }
         Destination::Starred => (
-            Icon::Star,
             Stop::Starred,
             gettext(app.locale, "Starred messages").into_owned(),
         ),
         Destination::Archived => {
             // The count the Archived chip carried: archived chats unread.
             badge = app.archived_unread() as u32;
-            (
-                Icon::Archive,
-                Stop::Archived,
-                gettext(app.locale, "Archived").into_owned(),
-            )
+            (Stop::Archived, gettext(app.locale, "Archived").into_owned())
         }
-        Destination::Locked => (
-            Icon::Lock,
-            Stop::Locked,
-            gettext(app.locale, "Locked").into_owned(),
-        ),
+        Destination::Locked => (Stop::Locked, gettext(app.locale, "Locked").into_owned()),
         // Same as before the rail: the label says what the click does now.
         Destination::Settings => {
             let text = if lit {
@@ -428,7 +439,7 @@ fn destination_button(
             } else {
                 crate::i18n::gettext(app.locale, "Settings (Ctrl+,)")
             };
-            (Icon::Settings, Stop::Settings, super::keys::label(&text))
+            (Stop::Settings, super::keys::label(&text))
         }
     };
     let (cell, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
@@ -462,7 +473,7 @@ fn destination_button(
         } else {
             1.0
         };
-        theme::paint_icon(ui, icon, plate, ICON * scale, tint);
+        theme::paint_icon(ui, destination.icon(lit), plate, ICON * scale, tint);
         if badge > 0 {
             widgets::unread_indicator(
                 ui,
@@ -493,6 +504,35 @@ mod tests {
         )
         .0;
         (root, app)
+    }
+
+    /// A lit destination draws its icon's Fill weight, an unlit one the
+    /// base weight, and no two destinations share an icon.
+    #[test]
+    fn a_lit_destination_draws_its_filled_icon() {
+        let all = [
+            Destination::Chats,
+            Destination::Calls,
+            Destination::Updates,
+            Destination::Communities,
+            Destination::AllUnread,
+            Destination::Starred,
+            Destination::Archived,
+            Destination::Locked,
+            Destination::Settings,
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for destination in all {
+            let (plain, lit) = (destination.icon(false), destination.icon(true));
+            assert!(!plain.uri().ends_with("-fill.svg"), "{destination:?}");
+            assert!(lit.uri().ends_with("-fill.svg"), "{destination:?}");
+            assert_eq!(
+                lit.uri().trim_end_matches("-fill.svg"),
+                plain.uri().trim_end_matches(".svg"),
+                "{destination:?} fills another icon"
+            );
+            assert!(seen.insert(plain) && seen.insert(lit), "{destination:?}");
+        }
     }
 
     #[test]
