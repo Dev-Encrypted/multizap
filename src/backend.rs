@@ -1428,16 +1428,22 @@ pub enum Command {
 /// that the person shares the chats named here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum McpQuery {
-    /// Up to `limit` messages of `chat` before `before`, or its newest.
+    /// Up to `limit` messages of `chat` before `before`, or its newest. Not
+    /// read at all once `deadline`, when the app stops waiting, has passed.
     Page {
         chat: ChatId,
         before: Option<McpBefore>,
         limit: usize,
+        deadline: Instant,
     },
     /// Up to `limit` hits for `needle` in `chats`, inside the Unix-second
-    /// range `from` (inclusive) to `until` (exclusive). The search stops at
-    /// `deadline`, when the app stops waiting for it, or after the worker's
-    /// own `SEARCH_TIME`, whichever comes first, and answers `TimedOut`.
+    /// range `from` (inclusive) to `until` (exclusive), counting only rows
+    /// that match the text an assistant reads too (`mcp::search::read_text`):
+    /// never inside a mention's number or a card named by a number. The
+    /// search stops at `deadline`, when the app stops waiting for it, or
+    /// after the worker's own `SEARCH_TIME`, whichever comes first, and
+    /// answers `TimedOut`; one whose deadline passed before it started is
+    /// not run.
     Search {
         chats: Vec<ChatId>,
         needle: String,
@@ -1461,7 +1467,8 @@ pub struct McpBefore {
 
 impl McpBefore {
     /// The id of the message among `ids`, all of `chat` and its time, that
-    /// this names.
+    /// this names. The archive reads at most `IDS_AT_MOST` of them, as each
+    /// costs a reference to compute.
     pub fn find(&self, chat: &str, ids: impl IntoIterator<Item = String>) -> Option<String> {
         ids.into_iter().find(|id| {
             crate::mcp::policy::same(
@@ -1489,6 +1496,9 @@ pub enum McpAnswer {
     NotReady,
     /// The page's `before` names no message the chat still has.
     UnknownCursor,
+    /// The page's chat is not filed, or is locked, in the archive: it
+    /// answers as a chat that does not exist.
+    NoChat,
     /// The archive could not be read.
     Failed,
     /// The search ran out of time and was stopped.

@@ -271,12 +271,23 @@ cliente MCP ──stdio──> multizap mcp ──canal privado──> app (thre
    `Command::McpQuery { query, reply }`, com um `tokio::sync::oneshot::Sender`
    de resposta, como `SendTurn` e `GroupRecipients` já levam canais. Responde
    páginas e buscas lendo só o arquivo, com o mesmo `polish` que a interface
-   recebe. A página sai de `Archive::shared_messages`, a consulta da janela com
-   uma condição a mais dentro dela: o chat precisa estar registrado no arquivo
-   e destrancado, ou nada volta, mesmo que um trancamento chegue do telefone
-   entre a autorização do app e a leitura. A busca já recebe só os chats em
-   escopo e exclui os trancados na própria consulta. Não chama o `Client`, não enfileira `FetchOlder`, não assina
-   presença, não pede metadados de grupo, não baixa nada.
+   recebe. Um pedido cujo prazo (`ARCHIVE_WAIT`, levado no próprio pedido)
+   passou enquanto esperava na fila do worker não chega a consultar nada e
+   responde `TimedOut`. A página sai de `Archive::shared_messages`, a consulta
+   da janela com uma condição a mais dentro dela: o chat precisa estar
+   registrado no arquivo e destrancado, ou nada volta, mesmo que um
+   trancamento chegue do telefone entre a autorização do app e a leitura. Antes
+   de ler, com ou sem cursor, o worker confere o chat no arquivo
+   (`Archive::chat_shareable`): trancado ou ausente, responde `NoChat`, que o
+   app entrega como `not_found`. Só o worker escreve no arquivo, então nada
+   muda entre essa conferência e a leitura. A busca já recebe só os chats em
+   escopo e na própria consulta exige o chat registrado e destrancado
+   (`EXISTS`, não `NOT IN`, para que uma mensagem sem linha em `chats` também
+   fique de fora). Página e busca trazem a citação de outro chat só se esse
+   chat está registrado e destrancado no arquivo, decidido na mesma consulta
+   que lê a mensagem (`SHARED_QUOTE`). Não chama o `Client`, não enfileira
+   `FetchOlder`, não assina presença, não pede metadados de grupo, não baixa
+   nada.
 5. **Registro de acessos** (`src/archive/mcp_access.rs`). Tabela no arquivo
    cifrado de cada conta. O `App` grava por `Command::McpLogAccess`.
 6. **Configurações** (`src/mcp/policy.rs` para os tipos e regras,
@@ -378,8 +389,11 @@ a chamada seguinte abre outra.
 - **Cursor de página**: o par (instante, referência `m_` da mensagem) mais
   antiga da página, codificado em base64url. O app valida o cursor recebido
   como qualquer outra entrada, e o worker procura a mensagem entre as daquele
-  instante no chat: um cursor que não acha mais a mensagem é recusado com
-  `invalid_params`, nunca lido como outro ponto da conversa.
+  instante no chat, no máximo 1 000 delas (`IDS_AT_MOST`, na ordem da página,
+  porque cada uma custa um HMAC): um cursor que não acha mais a mensagem é
+  recusado com `invalid_params`, nunca lido como outro ponto da conversa. Um
+  cursor de um chat trancado ou ausente no arquivo responde `not_found`, como
+  um chat inexistente.
 - **Pessoa sem nome**: um rótulo curto estável, 8 caracteres base32 (40 bits)
   de um HMAC sob a mesma chave, da conta e do id da pessoa. Dois contatos sem
   nome se distinguem sem que a IA saiba quem são; com dez mil pessoas numa
@@ -408,6 +422,11 @@ os mostra, com estas regras onde o app mostraria um número:
   da última mensagem e no resumo da citação.
 - A busca de chats por nome (`list_chats` com `query`) compara com o título
   que a IA vê: um número de telefone não acha chat nenhum.
+- A busca de mensagens (`search_messages`) também só conta um resultado se o
+  termo aparece no texto que a IA recebe, com as menções já trocadas por
+  nomes e os cartões de nome numérico lidos como "Contact": os dígitos de
+  uma menção ou desse cartão nunca acham nada, nem contam para o limite ou
+  para `truncated`, senão serviriam para testar de quem é um número (4.5).
 
 Números que uma pessoa escreveu no texto de uma mensagem são conteúdo da
 conversa e vão como estão; o MultiZap não reescreve texto de mensagem. O guia
@@ -434,7 +453,9 @@ A ordem das verificações em todo pedido é:
 
 O worker repete a exclusão de chats trancados na consulta ao arquivo, como
 defesa em profundidade: a página só volta de um chat registrado e destrancado
-(`Archive::shared_messages`), e a busca recebe só os chats em escopo.
+(`Archive::shared_messages`), um chat trancado ou ausente no arquivo responde
+`not_found` com ou sem cursor, e a busca recebe só os chats em escopo e lê só
+os registrados e destrancados.
 
 **Verificação na entrega.** `read_messages` e `search_messages` esperam o
 arquivo, e o que valia ao chegar o pedido pode não valer quando a resposta
@@ -451,9 +472,13 @@ configurações vivas:
 Uma página que deixou de valer termina na hora, sem esperar o arquivo. A busca
 entrega só as contas que ainda permitem e só os chats ainda compartilhados;
 uma conta que deixou de valer entra na resposta como falha daquela conta, e as
-outras seguem. Sem isso, travar o app, desligar a leitura, tirar o chat da
-escolha, trancá-lo ou desvincular a conta enquanto o pedido esperava não
-seguraria a resposta. O atendimento roda depois dos eventos e das ações do
+outras seguem. Uma busca restrita a um chat que deixou de ser compartilhado
+responde `not_found`, como um chat inexistente, sem `truncated`. Numa busca
+geral, `truncated` conta só o que ainda é compartilhado: o aviso do arquivo de
+que havia mais só vale se todos os chats pesquisados naquela conta continuam
+compartilhados, já que o excedente podia estar num que deixou de ser. Sem
+isso, travar o app, desligar a leitura, tirar o chat da escolha, trancá-lo ou
+desvincular a conta enquanto o pedido esperava não seguraria a resposta. O atendimento roda depois dos eventos e das ações do
 quadro (3.2), para que um trancamento já recebido valha antes da resposta.
 
 **A janela inerente.** A verificação acontece quando o `App` termina a
@@ -497,7 +522,11 @@ foi desvinculada não grava registro.
 **Citação de outro chat.** Uma resposta privada a uma mensagem de grupo cita
 uma mensagem de outro chat. A citação só acompanha a mensagem se esse chat
 também está compartilhado e destrancado; senão nada dela sai, nem de quem era.
-Uma citação do próprio chat vai sempre.
+Uma citação do próprio chat vai sempre. A decisão de escopo é do app
+(`mcp_quote_shared`); o worker confere também, na mesma consulta que lê a
+mensagem, que o chat de origem está registrado e destrancado no arquivo, e
+senão a mensagem vem sem citação, para que um trancamento que o worker já
+gravou e a interface ainda não recebeu não deixe a citação passar.
 
 Chats arquivados entram, com o campo `archived`. Canais (newsletters) entram
 como leitura; rascunho neles responde `cannot_post` quando não somos
@@ -690,7 +719,8 @@ options` na pergunta), para a IA saber que viu só uma parte.
 O `id` da mensagem e o `id` da citação são referências opacas `m_` (3.4), não
 ids do WhatsApp, e `next_before` carrega o instante e a referência da mensagem
 em que a página parou. Se essa mensagem já não está no chat, `before` é
-recusado com `invalid_params`. Uma citação de outro chat só aparece se esse
+recusado com `invalid_params`; se o chat foi trancado ou saiu do arquivo, a
+resposta é `not_found`. Uma citação de outro chat só aparece se esse
 chat também está compartilhado e destrancado (3.5). Nomes de remetente, de
 autor da citação e de menção seguem as regras de 3.4: quem não tem nome é
 "Unnamed contact" e um rótulo, nunca o número. Números escritos no texto de
@@ -720,13 +750,35 @@ havia mais resultados. A consulta ao arquivo já recebe o conjunto de chats em
 escopo (lista escolhida, ou todos menos os trancados): filtrar depois de um
 `LIMIT` devolveria resultados de menos.
 
+Um resultado só conta, para o limite e para `truncated`, se o termo aparece no
+texto que a IA recebe (3.4): o arquivo guarda uma menção como `@` e o número,
+e um cartão de contato com o nome que veio, que pode ser um número, mas a IA
+lê ali o nome da pessoa, ou "Contact" no cartão (`policy::card_name`). Os
+nomes só a interface conhece, então a conferência tem duas etapas
+(`src/mcp/search.rs`). Na consulta ao arquivo, a linha precisa casar também o
+texto que a IA lê com cada pessoa mencionada mascarada (`read_text`, a função
+SQL `mcp_read_text`, com a mesma regra de `@` e 5 ou mais dígitos que troca as
+menções na resposta e o mesmo `is_number` do cartão), e só os campos que a
+resposta entrega (a legenda de um pacote de figurinhas fica de fora). Assim o
+`LIMIT` da consulta, que mantém a ordenação do SQLite presa às linhas
+guardadas, conta só resultados que a IA pode ver, e o "havia mais" do worker
+também. O app pede ao arquivo o dobro do limite e, na entrega, monta
+cada resultado como a IA vai lê-lo e confere o termo nos campos que
+correspondem aos que o arquivo busca (texto ou legenda, nome de arquivo,
+pergunta de enquete, lugar), descartando o que não aparece (`shows`), como
+marcação que o texto entregue não traz. Assim o limite se completa com os
+outros resultados, e os dígitos de uma menção ou de um cartão nunca dizem se
+um número está num chat, nem pelo `truncated`.
+
 A busca roda no worker da conta, que atende os comandos e eventos dela ao
 mesmo tempo, então tem prazo: para dentro do SQLite (o progress handler do
 rusqlite confere o prazo a cada 1 000 passos) quando o app deixa de esperar
 (`ARCHIVE_WAIT`, 25 s) ou depois de 10 s (`SEARCH_TIME`), o que vier antes, e
 responde `timeout` pedindo uma busca mais estreita. Parar uma leitura não
-desfaz nada nem fecha a conexão. Os mesmos tetos de campo da página valem para
-cada resultado.
+desfaz nada nem fecha a conexão. O prazo é posto no SQLite por um guarda
+(`Deadline`) que o tira no `Drop`, então nem um erro nem um panic no meio
+deixam o progress handler instalado para a consulta seguinte. Os mesmos tetos
+de campo da página valem para cada resultado.
 
 ### 4.6 `write_draft`
 
@@ -1096,9 +1148,19 @@ Unidade e integração, em `cargo test`:
    limpeza do chat pelo telefone não tira a marca do texto que o compositor
    ainda tem, sem prévia nem envio por um Enter segurado.
 6. Worker: página e busca com o mesmo resultado que a interface recebe, busca
-   restrita ao conjunto de chats, menções como `@Nome`, limite de 2 MiB; a
-   página de um chat trancado depois da autorização do app volta vazia, e um
-   cursor que não acha mais a mensagem é recusado.
+   restrita ao conjunto de chats, menções como `@Nome`, limite de 2 MiB;
+   `Archive::shared_messages` de um chat trancado depois da autorização do app
+   volta vazia, e um
+   cursor que não acha mais a mensagem é recusado. Um chat trancado ou ausente
+   no arquivo responde `NoChat` com ou sem cursor; o cursor lê no máximo
+   `IDS_AT_MOST` ids; um pedido vencido não consulta; uma mensagem sem chat
+   registrado não entra na busca; a citação de um chat trancado ou ausente
+   fica de fora da página e da busca; os dígitos de uma menção ou de um
+   cartão de nome numérico não acham nada, nem por `truncated`, e o limite se
+   completa com outros resultados; o prazo da busca sai da
+   conexão mesmo depois de um panic. No app, uma busca restrita a um chat que
+   deixou de ser compartilhado responde `not_found` sem `truncated`, e um
+   resultado cujo texto entregue não mostra o termo não conta.
 7. Canal: token errado recusado sem dados, pedido grande demais recusado,
    versão diferente recusada, limite de conexões admitidas, revogar derruba
    conexões, o relay não manda o token a quem não
@@ -1320,3 +1382,14 @@ item já está descrito na seção que ele muda.
     responde `refused`, e a seguinte abre de novo. Não há trancamento
     permanente, e acabar com isso exigiria um canal que só o usuário abre
     (named pipe com ACL), fora deste passo.
+11. **A busca e a página conferem no arquivo o que a interface já conferiu**
+    (3.2, 3.4, 3.5, 4.4, 4.5): a busca só conta o que a IA vê, e os dígitos
+    de uma menção ou de um cartão de nome numérico não acham nada nem contam
+    para `truncated`, já dentro do `LIMIT` da consulta; uma busca
+    restrita a um chat que deixou de ser compartilhado responde `not_found`,
+    e `truncated` só conta chats ainda compartilhados; chat trancado ou
+    ausente no arquivo responde `not_found` também pelo cursor, e a busca
+    exige o chat registrado; a citação de outro chat também é conferida no
+    arquivo, na consulta da página e da busca; o cursor lê no máximo 1 000
+    ids; o worker não consulta um pedido vencido; e o prazo da busca sai da
+    conexão por um guarda, mesmo depois de um panic.

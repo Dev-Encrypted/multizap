@@ -27,6 +27,14 @@ impl Worker {
     }
 
     fn mcp_answer(&mut self, query: McpQuery) -> McpAnswer {
+        // A query the app stopped waiting for while it queued behind other
+        // commands is not run: nobody would read its answer.
+        let deadline = match &query {
+            McpQuery::Page { deadline, .. } | McpQuery::Search { deadline, .. } => *deadline,
+        };
+        if std::time::Instant::now() >= deadline {
+            return McpAnswer::TimedOut;
+        }
         if !self.privacy_ready {
             return McpAnswer::NotReady;
         }
@@ -35,7 +43,19 @@ impl Worker {
                 chat,
                 before,
                 limit,
+                ..
             } => {
+                // A chat locked, or not filed, answers as one that does not
+                // exist, with a cursor or without. The worker alone writes
+                // the archive, so nothing lands between this and the read.
+                match self.archive.chat_shareable(&chat) {
+                    Ok(true) => {}
+                    Ok(false) => return McpAnswer::NoChat,
+                    Err(error) => {
+                        log::warn!("could not find a chat for an assistant: {error}");
+                        return McpAnswer::Failed;
+                    }
+                }
                 let before = match before {
                     None => None,
                     Some(before) => {
@@ -195,6 +215,7 @@ mod tests {
                 chat: CHAT.into(),
                 before: None,
                 limit: 3,
+                deadline: later(),
             },
         ) else {
             panic!("a page");
@@ -211,6 +232,7 @@ mod tests {
                 chat: CHAT.into(),
                 before: Some(before(&messages[0])),
                 limit: 3,
+                deadline: later(),
             },
         ) else {
             panic!("a page");
@@ -228,6 +250,7 @@ mod tests {
                     chat: CHAT.into(),
                     before: Some(stale),
                     limit: 3,
+                    deadline: later(),
                 },
             ),
             McpAnswer::UnknownCursor
@@ -240,6 +263,94 @@ mod tests {
             "an assistant's read asks for nothing more"
         );
         assert!(events.try_recv().is_err(), "nor tells the window anything");
+    }
+
+    /// A chat locked after the app allowed the read, or not filed at all,
+    /// answers as a chat that does not exist, a cursor into it included,
+    /// rather than as an unknown cursor or an empty page.
+    #[test]
+    fn a_locked_or_unfiled_chat_answers_as_none_cursor_or_not() {
+        let (mut worker, _events, _inbox, _wa) = receipt_tests::worker();
+        filed(&worker, 5);
+        let page = |before| McpQuery::Page {
+            chat: CHAT.into(),
+            before,
+            limit: 3,
+            deadline: later(),
+        };
+        let McpAnswer::Page { messages, .. } = ask(&mut worker, page(None)) else {
+            panic!("a page");
+        };
+        let cursor = before(&messages[0]);
+        worker.archive.set_locked(CHAT, true).unwrap();
+        assert_eq!(ask(&mut worker, page(Some(cursor))), McpAnswer::NoChat);
+        assert_eq!(ask(&mut worker, page(None)), McpAnswer::NoChat);
+        let unfiled = McpQuery::Page {
+            chat: "5511900000009@s.whatsapp.net".into(),
+            before: None,
+            limit: 3,
+            deadline: later(),
+        };
+        assert_eq!(ask(&mut worker, unfiled), McpAnswer::NoChat);
+    }
+
+    /// A query whose deadline passed while it waited behind other commands
+    /// is not run: the app no longer waits for its answer.
+    #[test]
+    fn a_query_past_its_deadline_is_not_run() {
+        let (mut worker, _events, _inbox, _wa) = receipt_tests::worker();
+        filed(&worker, 3);
+        let passed = std::time::Instant::now();
+        let page = McpQuery::Page {
+            chat: CHAT.into(),
+            before: None,
+            limit: 3,
+            deadline: passed,
+        };
+        assert_eq!(ask(&mut worker, page), McpAnswer::TimedOut);
+        // Not even a search that needs no reading at all.
+        let search = McpQuery::Search {
+            chats: Vec::new(),
+            needle: "hello".into(),
+            from: None,
+            until: None,
+            limit: 3,
+            deadline: passed,
+        };
+        assert_eq!(ask(&mut worker, search), McpAnswer::TimedOut);
+    }
+
+    /// Cards named by a number read as "Contact" to an assistant, so their
+    /// digits find nothing: not a hit, and no word that there were more.
+    #[test]
+    fn cards_named_by_a_number_tell_nothing_through_truncated() {
+        let (mut worker, _events, _inbox, _wa) = receipt_tests::worker();
+        worker.archive.ensure_chat(CHAT, "Fixture").unwrap();
+        for n in 0..3 {
+            let mut card = message(CHAT, &format!("card-{n}"), 1_000 + n, false);
+            card.content = crate::model::Content::Contact {
+                display_name: "+55 11 98888-7777".into(),
+                vcard: String::new(),
+            };
+            worker.archive.insert_message(&card, None).unwrap();
+        }
+        assert_eq!(
+            ask(
+                &mut worker,
+                McpQuery::Search {
+                    chats: vec![CHAT.into()],
+                    needle: "98888".into(),
+                    from: None,
+                    until: None,
+                    limit: 1,
+                    deadline: later(),
+                },
+            ),
+            McpAnswer::Hits {
+                messages: Vec::new(),
+                truncated: false
+            }
+        );
     }
 
     #[test]
@@ -296,6 +407,7 @@ mod tests {
                     chat: CHAT.into(),
                     before: None,
                     limit: 10,
+                    deadline: later(),
                 },
             ),
             McpAnswer::NotReady
@@ -334,6 +446,7 @@ mod tests {
                 chat: CHAT.into(),
                 before: None,
                 limit: 3,
+                deadline: later(),
             },
         ) else {
             panic!("a page");

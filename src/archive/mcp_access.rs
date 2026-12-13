@@ -7,8 +7,58 @@
 
 use std::time::Instant;
 
-use super::{Archive, Result, SEARCH_COLUMNS, SEARCHED_TEXT, params, search_pattern};
+use rusqlite::Connection;
+
+use super::{Archive, Result, SEARCHED_TEXT, params, search_pattern};
 use crate::model::Message;
+
+/// A message's `quoted` column as an assistant may read it: a quote from
+/// another chat (a private reply to a group's message) only while that chat
+/// is filed and not locked, decided in the query that reads the message, so
+/// a lock filed after the app allowed the read keeps the quote back too.
+/// The app still decides whether that chat is shared (`mcp_quote_shared`).
+/// A quote that is not valid JSON is never read anyway.
+pub(super) const SHARED_QUOTE: &str = "CASE
+    WHEN quoted IS NULL OR NOT json_valid(quoted) THEN NULL
+    WHEN json_extract(quoted, '$.chat') IS NULL THEN quoted
+    WHEN json_extract(quoted, '$.chat') = chat THEN quoted
+    WHEN EXISTS (SELECT 1 FROM chats WHERE id = json_extract(quoted, '$.chat') AND locked = 0)
+        THEN quoted
+END";
+
+/// The most ids [`Archive::message_ids_at`] reads for one second of one
+/// chat. A cursor's message is matched by computing each id's reference, so
+/// a second crowded past any real chat's must not make that unbounded; a
+/// cursor past it is unknown, and the assistant reads again without it.
+const IDS_AT_MOST: i64 = 1_000;
+
+/// An assistant's search's deadline, set on the worker's connection for as
+/// long as this lives: dropping it takes the deadline off again, whether
+/// the search ended, failed or panicked, so it never stops a later query.
+struct Deadline<'a>(&'a mut Connection);
+
+impl<'a> Deadline<'a> {
+    fn set(connection: &'a mut Connection, deadline: Instant) -> Result<Self> {
+        connection.progress_handler(SEARCH_STEPS, Some(move || Instant::now() >= deadline))?;
+        Ok(Self(connection))
+    }
+}
+
+impl std::ops::Deref for Deadline<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        self.0
+    }
+}
+
+impl Drop for Deadline<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = self.0.progress_handler(0, None::<fn() -> bool>) {
+            log::warn!("could not take an assistant's search deadline off the archive: {error}");
+        }
+    }
+}
 
 pub const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS mcp_access (
@@ -119,20 +169,40 @@ impl Archive {
         self.page(chat, before, limit, true)
     }
 
+    /// Whether an assistant may read `chat` as the archive has it: filed and
+    /// not locked.
+    pub fn chat_shareable(&self, chat: &str) -> Result<bool> {
+        self.connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM chats WHERE id = ?1 AND locked = 0)",
+            params![chat],
+            |row| row.get(0),
+        )
+    }
+
     /// The ids of `chat`'s messages sent at Unix second `timestamp`, where a
-    /// page's cursor looks for the message it names.
+    /// page's cursor looks for the message it names: none unless the chat is
+    /// filed and not locked, and at most `IDS_AT_MOST`, in the page's own
+    /// order.
     pub fn message_ids_at(&self, chat: &str, timestamp: i64) -> Result<Vec<String>> {
-        let mut statement = self
-            .connection
-            .prepare("SELECT id FROM messages WHERE chat = ?1 AND timestamp = ?2")?;
-        let rows = statement.query_map(params![chat, timestamp], |row| row.get(0))?;
+        let mut statement = self.connection.prepare(
+            "SELECT id FROM messages
+             WHERE chat = ?1 AND timestamp = ?2
+             AND EXISTS (SELECT 1 FROM chats WHERE id = ?1 AND locked = 0)
+             ORDER BY COALESCE(history_order, 9223372036854775807) DESC, rowid DESC
+             LIMIT ?3",
+        )?;
+        let rows = statement.query_map(params![chat, timestamp, IDS_AT_MOST], |row| row.get(0))?;
         rows.collect()
     }
 
     /// Searches only `chats`, as the global search does otherwise, inside an
     /// optional Unix-second range (`from` inclusive, `until` exclusive),
     /// newest first. The chats go into the query, so the limit counts only
-    /// hits an assistant may see; a locked chat is left out even if listed.
+    /// hits an assistant may see; a chat locked or not filed is left out
+    /// even if listed, and a quote comes along as `SHARED_QUOTE` allows.
+    /// A row matches only where the text the assistant reads holds the
+    /// needle too (`mcp::search::read_text`), never only inside a number it
+    /// does not read, and only such rows count towards the limit.
     ///
     /// SQLite stops the search once `deadline` passes, so it never holds the
     /// account's worker past it; that answers `None`. Stopping a read leaves
@@ -149,10 +219,10 @@ impl Archive {
         if chats.is_empty() {
             return Ok(Some(Vec::new()));
         }
-        self.connection
-            .progress_handler(SEARCH_STEPS, Some(move || Instant::now() >= deadline))?;
-        let found = self.search_shared(chats, needle, from, until, limit);
-        self.connection.progress_handler(0, None::<fn() -> bool>)?;
+        let found = {
+            let connection = Deadline::set(&mut self.connection, deadline)?;
+            search_shared(&connection, chats, needle, from, until, limit)
+        };
         match found {
             Err(error)
                 if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted) =>
@@ -162,41 +232,82 @@ impl Archive {
             found => found.map(Some),
         }
     }
+}
 
-    fn search_shared(
-        &self,
-        chats: &[String],
-        needle: &str,
-        from: Option<i64>,
-        until: Option<i64>,
-        limit: usize,
-    ) -> Result<Vec<Message>> {
-        let sql = format!(
-            "SELECT {SEARCH_COLUMNS}
-             FROM messages
-             WHERE chat IN (SELECT value FROM json_each(?1))
-             AND chat NOT IN (SELECT id FROM chats WHERE locked = 1)
-             AND timestamp >= ?2 AND timestamp < ?3
-             AND json_valid(content)
-             AND json_extract(content, '$.kind') != 'disappearing_timer'
-             AND {SEARCHED_TEXT} LIKE ?4 ESCAPE '\\'
-             ORDER BY timestamp DESC, COALESCE(history_order, 9223372036854775807) DESC, rowid DESC
-             LIMIT ?5"
-        );
-        let chats = serde_json::to_string(chats).expect("chat ids serialize");
-        let mut statement = self.connection.prepare(&sql)?;
-        let rows = statement.query_map(
-            params![
-                chats,
-                from.unwrap_or(i64::MIN),
-                until.unwrap_or(i64::MAX),
-                search_pattern(needle),
-                limit as i64
-            ],
-            super::searched_message,
-        )?;
-        rows.collect()
-    }
+fn search_shared(
+    connection: &Connection,
+    chats: &[String],
+    needle: &str,
+    from: Option<i64>,
+    until: Option<i64>,
+    limit: usize,
+) -> Result<Vec<Message>> {
+    let columns = shared_search_columns();
+    // Both texts must match: the archive's own, so a hit is one its search
+    // would find, and the one the assistant reads, so the `LIMIT`, which
+    // keeps SQLite's sort to the rows kept, counts only hits it may see.
+    let sql = format!(
+        "SELECT {columns}
+         FROM messages
+         WHERE chat IN (SELECT value FROM json_each(?1))
+         AND EXISTS (SELECT 1 FROM chats WHERE id = messages.chat AND locked = 0)
+         AND timestamp >= ?2 AND timestamp < ?3
+         AND json_valid(content)
+         AND json_extract(content, '$.kind') != 'disappearing_timer'
+         AND {SEARCHED_TEXT} LIKE ?4 ESCAPE '\\'
+         AND {READ_TEXT}(content) LIKE ?4 ESCAPE '\\'
+         ORDER BY timestamp DESC, COALESCE(history_order, 9223372036854775807) DESC, rowid DESC
+         LIMIT ?5"
+    );
+    let chats = serde_json::to_string(chats).expect("chat ids serialize");
+    let mut statement = connection.prepare(&sql)?;
+    let rows = statement.query_map(
+        params![
+            chats,
+            from.unwrap_or(i64::MIN),
+            until.unwrap_or(i64::MAX),
+            search_pattern(needle),
+            limit as i64
+        ],
+        super::searched_message,
+    )?;
+    rows.collect()
+}
+
+/// `SEARCH_COLUMNS` with the quote read through `SHARED_QUOTE`, in the same
+/// order, which `searched_message` reads them in. A test holds the two
+/// lists together.
+fn shared_search_columns() -> String {
+    format!(
+        "chat, id, sender, sender_name, from_me, timestamp, content, status, \
+         {SHARED_QUOTE} AS quoted, reactions, edited, thumbnail, mentions, forwarded, \
+         delivered_at, read_at, history_order"
+    )
+}
+
+/// The SQL function that gives a message's content as an assistant reads
+/// it, folded for searching (`mcp::search::read_text`).
+const READ_TEXT: &str = "mcp_read_text";
+
+/// Lets the archive's SQL call `READ_TEXT`. Content that does not read as
+/// a message's matches nothing.
+pub(super) fn register_read_text(connection: &Connection) -> Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    connection.create_scalar_function(
+        READ_TEXT,
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |context| {
+            let content = context
+                .get_raw(0)
+                .as_str_or_null()
+                .map_err(|error| rusqlite::Error::UserFunctionError(error.into()))?;
+            Ok(content
+                .and_then(|content| serde_json::from_str::<crate::model::Content>(content).ok())
+                .map(|content| crate::mcp::search::read_text(&content))
+                .unwrap_or_default())
+        },
+    )
 }
 
 #[cfg(test)]
@@ -333,6 +444,118 @@ mod tests {
         assert_eq!(archive.messages(SHARED, None, 10).unwrap().len(), 3);
     }
 
+    /// A cursor looks for its message only in a chat filed and not locked,
+    /// so one into a chat locked or gone meanwhile finds nothing, as one
+    /// into a chat that never was.
+    #[test]
+    fn a_cursor_finds_nothing_in_a_locked_or_unfiled_chat() {
+        let archive = Archive::in_memory().unwrap();
+        archive.ensure_chat(SHARED, "Fixture").unwrap();
+        for n in 0..3 {
+            let row = message(SHARED, &format!("same-{n}"), 100, false);
+            archive.insert_message(&row, None).unwrap();
+        }
+        let unfiled = message(OTHER, "unfiled", 100, false);
+        archive.insert_message(&unfiled, None).unwrap();
+        archive
+            .connection
+            .execute("DELETE FROM chats WHERE id = ?1", params![OTHER])
+            .unwrap();
+        assert!(archive.chat_shareable(SHARED).unwrap());
+        assert_eq!(archive.message_ids_at(SHARED, 100).unwrap().len(), 3);
+        assert!(!archive.chat_shareable(OTHER).unwrap());
+        assert!(archive.message_ids_at(OTHER, 100).unwrap().is_empty());
+        assert!(!archive.chat_shareable(LOCKED).unwrap(), "never filed");
+
+        archive.set_locked(SHARED, true).unwrap();
+        assert!(!archive.chat_shareable(SHARED).unwrap());
+        assert!(archive.message_ids_at(SHARED, 100).unwrap().is_empty());
+    }
+
+    /// One second crowded with messages costs a cursor at most
+    /// `IDS_AT_MOST` ids to look through.
+    #[test]
+    fn a_crowded_second_reads_at_most_its_cap_of_ids() {
+        let archive = Archive::in_memory().unwrap();
+        archive.ensure_chat(SHARED, "Fixture").unwrap();
+        archive.begin_batch().unwrap();
+        for n in 0..IDS_AT_MOST + 5 {
+            let row = message(SHARED, &format!("crowd-{n}"), 100, false);
+            archive.insert_message(&row, None).unwrap();
+        }
+        archive.end_batch().unwrap();
+        let ids = archive.message_ids_at(SHARED, 100).unwrap();
+        assert_eq!(ids.len() as i64, IDS_AT_MOST);
+        assert_eq!(
+            ids[0],
+            format!("crowd-{}", IDS_AT_MOST + 4),
+            "the page's order"
+        );
+    }
+
+    /// A quote from another chat (a private reply to a group's message)
+    /// comes along with a page or a hit only while that chat is filed and
+    /// not locked, decided in the query that reads the message, so a lock
+    /// filed after the app allowed the read keeps it back too. A quote of
+    /// the same chat always comes along.
+    #[test]
+    fn a_quote_from_a_locked_or_unfiled_chat_stays_in_the_archive() {
+        const GROUP: &str = "120363000000000001@g.us";
+        let mut archive = Archive::in_memory().unwrap();
+        archive.ensure_chat(SHARED, "Fixture").unwrap();
+        archive.ensure_chat(GROUP, "Fixture group").unwrap();
+        for (n, (id, source)) in [
+            ("own", None),
+            ("same", Some(SHARED)),
+            ("group", Some(GROUP)),
+            ("unfiled", Some("120363000000000009@g.us")),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut row = message(SHARED, id, 100 + n as i64, false);
+            row.content = Content::text("about the plan");
+            row.quoted = Some(crate::model::Quoted {
+                chat: source.map(Into::into),
+                id: "q1".into(),
+                sender: OTHER.into(),
+                sender_name: None,
+                summary: "the plan".into(),
+                labelled: None,
+                mentions: Vec::new(),
+            });
+            archive.insert_message(&row, None).unwrap();
+        }
+        let quoting = |messages: Vec<Message>| {
+            let mut ids: Vec<String> = messages
+                .into_iter()
+                .filter(|row| row.quoted.is_some())
+                .map(|row| row.id)
+                .collect();
+            ids.sort();
+            ids
+        };
+        let found = |archive: &mut Archive| {
+            let shared = vec![SHARED.to_owned()];
+            archive
+                .search_shared_messages(&shared, "plan", None, None, 10, later())
+                .unwrap()
+                .unwrap()
+        };
+        let page = archive.shared_messages(SHARED, None, 10).unwrap();
+        assert_eq!(quoting(page), ["group", "own", "same"]);
+        assert_eq!(quoting(found(&mut archive)), ["group", "own", "same"]);
+
+        archive.set_locked(GROUP, true).unwrap();
+        let page = archive.shared_messages(SHARED, None, 10).unwrap();
+        assert_eq!(page.len(), 4, "the messages themselves still come");
+        assert_eq!(quoting(page), ["own", "same"]);
+        assert_eq!(quoting(found(&mut archive)), ["own", "same"]);
+        // The window's own page is not an assistant's and keeps them all.
+        let window = archive.messages(SHARED, None, 10).unwrap();
+        assert_eq!(quoting(window).len(), 4);
+    }
+
     #[test]
     fn a_shared_search_sees_only_the_shared_unlocked_chats() {
         let mut archive = Archive::in_memory().unwrap();
@@ -393,6 +616,115 @@ mod tests {
         );
     }
 
+    /// A message whose chat is not filed is no hit, even with the chat
+    /// listed: the search reads only chats filed and not locked.
+    #[test]
+    fn a_shared_search_leaves_out_a_chat_not_filed() {
+        let mut archive = Archive::in_memory().unwrap();
+        archive.ensure_chat(SHARED, "Fixture").unwrap();
+        for (chat, id) in [(SHARED, "filed"), (OTHER, "orphan")] {
+            let mut row = message(chat, id, 100, false);
+            row.content = Content::text("Reunião amanhã");
+            archive.insert_message(&row, None).unwrap();
+        }
+        archive
+            .connection
+            .execute("DELETE FROM chats WHERE id = ?1", params![OTHER])
+            .unwrap();
+        let listed = vec![SHARED.to_owned(), OTHER.to_owned()];
+        let hits = archive
+            .search_shared_messages(&listed, "reuniao", None, None, 50, later())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            hits.iter().map(|hit| hit.id.as_str()).collect::<Vec<_>>(),
+            ["filed"]
+        );
+    }
+
+    /// An assistant reads a mention as the person's name, never the number
+    /// stored behind it, so the mention's digits find nothing; the limit
+    /// fills with hits the assistant can see, a number someone typed
+    /// included.
+    #[test]
+    fn a_mention_s_digits_are_no_hit_and_the_limit_fills_with_others() {
+        let mut archive = Archive::in_memory().unwrap();
+        archive.ensure_chat(SHARED, "Fixture").unwrap();
+        for (id, at) in [("typed-1", 100), ("typed-2", 110)] {
+            let mut row = message(SHARED, id, at, false);
+            row.content = Content::text("ligue para 5511988887777");
+            archive.insert_message(&row, None).unwrap();
+        }
+        let mut mention = message(SHARED, "mention", 120, false);
+        mention.content = Content::text("fala com @5511988887777 amanhã");
+        mention.mentions = vec![crate::model::MentionRef {
+            user: "5511988887777".into(),
+            id: "5511988887777@s.whatsapp.net".into(),
+        }];
+        archive.insert_message(&mention, None).unwrap();
+        let shared = vec![SHARED.to_owned()];
+        let search = |archive: &mut Archive, needle: &str, limit| {
+            archive
+                .search_shared_messages(&shared, needle, None, None, limit, later())
+                .unwrap()
+                .unwrap()
+                .into_iter()
+                .map(|hit| hit.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            search(&mut archive, "88887777", 2),
+            ["typed-2", "typed-1"],
+            "the newer mention is passed over, and the limit still fills"
+        );
+        assert!(search(&mut archive, "@5511988887777", 5).is_empty());
+        assert_eq!(search(&mut archive, "amanha", 5), ["mention"]);
+    }
+
+    /// Rows that match only a number the assistant does not read never
+    /// reach the query's `LIMIT`, however many and however new: the hit
+    /// behind them still comes, and the limit counts it alone.
+    #[test]
+    fn numbers_an_assistant_does_not_read_take_no_place_in_the_limit() {
+        let mut archive = Archive::in_memory().unwrap();
+        archive.ensure_chat(SHARED, "Fixture").unwrap();
+        let mut typed = message(SHARED, "typed", 100, false);
+        typed.content = Content::text("ligue para 5511988887777");
+        archive.insert_message(&typed, None).unwrap();
+        for n in 0..20 {
+            let mut row = message(SHARED, &format!("mention-{n}"), 200 + n, false);
+            row.content = Content::text("fala com @5511988887777");
+            archive.insert_message(&row, None).unwrap();
+            let mut card = message(SHARED, &format!("card-{n}"), 300 + n, false);
+            card.content = Content::Contact {
+                display_name: "+55 11 98888-7777".into(),
+                vcard: String::new(),
+            };
+            archive.insert_message(&card, None).unwrap();
+        }
+        let shared = vec![SHARED.to_owned()];
+        let hits = archive
+            .search_shared_messages(&shared, "98888", None, None, 2, later())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            hits.iter().map(|hit| hit.id.as_str()).collect::<Vec<_>>(),
+            ["typed"]
+        );
+    }
+
+    /// The assistant's search reads the same columns as the archive's, in
+    /// the same order, with only the quote read through `SHARED_QUOTE`.
+    #[test]
+    fn the_shared_columns_are_the_search_columns_with_the_quote_kept_back() {
+        let columns = shared_search_columns();
+        assert!(columns.contains(SHARED_QUOTE));
+        assert_eq!(
+            columns.replace(&format!("{SHARED_QUOTE} AS quoted"), "quoted"),
+            crate::archive::SEARCH_COLUMNS
+        );
+    }
+
     /// A search past its deadline is stopped inside SQLite and answers
     /// `None`. The connection carries on as before: the next search finds
     /// what it should, and a batch open around the stopped search keeps
@@ -428,5 +760,28 @@ mod tests {
             .expect("in time");
         assert_eq!(hits.len(), 300, "the deadline went with the search");
         assert_eq!(archive.shared_messages(SHARED, None, 10).unwrap().len(), 10);
+    }
+
+    /// The deadline comes off the connection however a search ends, a
+    /// panic midway included, so it never stops a later query.
+    #[test]
+    fn a_search_deadline_comes_off_even_after_a_panic() {
+        let mut archive = Archive::in_memory().unwrap();
+        let passed = Instant::now();
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _deadline = Deadline::set(&mut archive.connection, passed).unwrap();
+            panic!("a search that panics midway");
+        }));
+        assert!(panicked.is_err());
+        let counted: i64 = archive
+            .connection
+            .query_row(
+                "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 100000)
+                 SELECT count(*) FROM n",
+                [],
+                |row| row.get(0),
+            )
+            .expect("no deadline left behind to stop it");
+        assert_eq!(counted, 100_000);
     }
 }

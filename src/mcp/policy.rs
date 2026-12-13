@@ -274,6 +274,44 @@ fn base32(bytes: &[u8]) -> String {
     text
 }
 
+/// What a contact card whose name is a number reads as: what the worker
+/// names a card that came with no name at all.
+pub const CARD_WITHOUT_NAME: &str = "Contact";
+
+/// A contact card's name as an assistant reads it: the name the card gives,
+/// never a number.
+pub fn card_name(name: &str) -> String {
+    if is_number(name) {
+        CARD_WITHOUT_NAME.to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// The servers of the ids that carry a person's number, or a privacy id in
+/// place of it: a name that is such an id names nobody either.
+const PERSON_SERVERS: [&str; 3] = ["s.whatsapp.net", "lid", "c.us"];
+
+/// Whether `name` is a phone number, however it is written: grouped, with
+/// a plus, masked as WhatsApp masks one (`+233∙∙∙∙∙∙42`), a profile name
+/// of digits after its tilde, or a person's id (`<number>@s.whatsapp.net`,
+/// with or without its device).
+pub fn is_number(name: &str) -> bool {
+    let name = name.trim().trim_start_matches('~').trim();
+    let name = match name.rsplit_once('@') {
+        Some((user, server)) if PERSON_SERVERS.contains(&server.to_ascii_lowercase().as_str()) => {
+            // `user:device`, and an agent's `user.agent:device`.
+            user.split_once(':').map_or(user, |(user, _)| user)
+        }
+        _ => name,
+    };
+    let digits = name.chars().filter(char::is_ascii_digit).count();
+    digits >= 3
+        && name
+            .chars()
+            .all(|c| c.is_ascii_digit() || " +-().\u{2219}\u{2022}\u{00b7}".contains(c))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

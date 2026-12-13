@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use crate::archive::mcp_access::Access;
 use crate::backend::{Command, LinkStatus, McpAnswer, McpBefore, McpQuery};
 use crate::mcp::channel::{Caller, Channel, Incoming};
-use crate::mcp::policy::{self, Capability, ChatRefs};
+use crate::mcp::policy::{self, CARD_WITHOUT_NAME, Capability, ChatRefs, card_name, is_number};
 use crate::mcp::protocol::{
     AccountOut, AccountsOut, CHAT_DEFAULT, CHAT_LIMIT, Call, ChatDetailOut, ChatKindOut, ChatOut,
     ChatsOut, DRAFT_MAX, DeliveryOut, DraftOut, ErrorCode, GetChatArgs, HIT_DEFAULT, HIT_LIMIT,
@@ -146,6 +146,9 @@ enum Work {
     },
     Search {
         limit: usize,
+        /// What was searched for, which each hit must show
+        /// (`mcp::search::shows`).
+        needle: String,
         /// The chat named, which the log carries.
         chat: Option<ChatId>,
         accounts: Vec<Searched>,
@@ -157,7 +160,18 @@ struct Searched {
     account: AccountId,
     unlinks: u64,
     waiting: mpsc::Receiver<McpAnswer>,
+    /// The chats it was asked about, whose answer says whether there were
+    /// more hits among all of them.
+    chats: Vec<ChatId>,
     answer: Option<Answered>,
+}
+
+/// How many hits a search asks each account's archive for: twice the limit,
+/// so hits the app turns down on delivery (a chat no longer shared, a match
+/// the text handed over does not show) leave the limit still filled. The
+/// worker reads one more to say whether there were more.
+fn hits_asked(limit: usize) -> usize {
+    limit.saturating_mul(2)
 }
 
 enum Answered {
@@ -975,6 +989,7 @@ impl App {
                         chat: chat.clone(),
                         before,
                         limit,
+                        deadline: Instant::now() + ARCHIVE_WAIT,
                     },
                 );
                 Ok(Step::Wait(Work::Page {
@@ -1149,19 +1164,21 @@ impl App {
                 waiting: self.mcp_archive(
                     index,
                     McpQuery::Search {
-                        chats,
+                        chats: chats.clone(),
                         needle: needle.clone(),
                         from,
                         until,
-                        limit,
+                        limit: hits_asked(limit),
                         deadline,
                     },
                 ),
+                chats,
                 answer: None,
             })
             .collect();
         Ok(Step::Wait(Work::Search {
             limit,
+            needle,
             chat: chat_named,
             accounts,
         }))
@@ -1404,6 +1421,7 @@ impl App {
                         Ok(self.run_as(index, |app| app.mcp_page(&refs, messages, complete)))
                     }
                     McpAnswer::NotReady => Err(not_ready()),
+                    McpAnswer::NoChat => Err(not_found()),
                     McpAnswer::UnknownCursor => Err(invalid(
                         "before names no message this chat still has. Read again without before.",
                     )),
@@ -1419,6 +1437,7 @@ impl App {
             }
             Work::Search {
                 limit,
+                needle,
                 chat,
                 accounts,
             } => {
@@ -1440,7 +1459,7 @@ impl App {
                 }
                 let (limit, chat) = (*limit, chat.clone());
                 let searched = std::mem::take(accounts);
-                Some(self.mcp_hits(client, limit, chat.as_deref(), searched))
+                Some(self.mcp_hits(client, limit, needle, chat.as_deref(), searched))
             }
         }
     }
@@ -1495,9 +1514,12 @@ impl App {
         &mut self,
         client: &str,
         limit: usize,
+        needle: &str,
         chat: Option<&str>,
         searched: Vec<Searched>,
     ) -> Outcome {
+        let key = crate::mcp::search::key(needle);
+        let refs = self.mcp_refs();
         let mut found: Vec<(usize, Message)> = Vec::new();
         let mut truncated = false;
         let mut failure: Option<ToolError> = None;
@@ -1506,6 +1528,7 @@ impl App {
         for Searched {
             account,
             unlinks,
+            chats: asked,
             answer,
             ..
         } in searched
@@ -1520,6 +1543,13 @@ impl App {
                 answer,
             ) {
                 (Err(error), _) => Err(error),
+                // A chat named that is no longer shared answers as one that
+                // never was, whatever its archive found.
+                (Ok(_), Some(Answered::Archive(McpAnswer::Hits { .. })))
+                    if chat.is_some_and(|named| !self.mcp_still_covers(index, named)) =>
+                {
+                    Err(not_found())
+                }
                 (
                     Ok(_),
                     Some(Answered::Archive(McpAnswer::Hits {
@@ -1528,11 +1558,21 @@ impl App {
                     })),
                 ) => {
                     answered = true;
-                    truncated |= more;
+                    let held = &self.accounts[index];
+                    let shared: std::collections::HashSet<ChatId> = held
+                        .chats
+                        .iter()
+                        .filter(|held_chat| held.settings.mcp.covers(held_chat))
+                        .map(|held_chat| held_chat.id.clone())
+                        .collect();
+                    // The archive's word that there were more counts only
+                    // while every chat it searched is still shared: the
+                    // more may have been in one that is not.
+                    truncated |= more && asked.iter().all(|searched| shared.contains(searched));
                     found.extend(
                         messages
                             .into_iter()
-                            .filter(|message| self.mcp_still_covers(index, &message.chat))
+                            .filter(|message| shared.contains(&message.chat))
                             .map(|message| (index, message)),
                     );
                     Ok(())
@@ -1555,37 +1595,39 @@ impl App {
             }
         }
         found.sort_by(|(_, a), (_, b)| newest_first(a, b));
-        if found.len() > limit {
-            truncated = true;
-            found.truncate(limit);
-        }
-        let refs = self.mcp_refs();
         let mut hits = Vec::new();
+        let mut shown_from = Vec::new();
         let mut used = 0;
-        for (index, message) in &found {
-            let hit = self.run_as(*index, |app| HitOut {
+        for (index, message) in found {
+            let hit = self.run_as(index, |app| HitOut {
                 account: app.account().id.0.clone(),
                 chat: refs.of(&app.account().id.0, &message.chat),
                 chat_name: app.chat(&message.chat).map_or_else(
                     || app.mcp_person(&refs, &message.chat, None),
                     |c| app.mcp_chat_title(&refs, c),
                 ),
-                message: app.mcp_message(&refs, message),
+                message: app.mcp_message(&refs, &message),
             });
+            // A hit counts only where the text handed over shows what was
+            // searched for, never in a mention's number, and only then
+            // tells there were more than the limit.
+            if !crate::mcp::search::shows(&hit.message, &key) {
+                continue;
+            }
+            if hits.len() == limit {
+                truncated = true;
+                break;
+            }
             used += size(&hit);
             if used > REPLY_BUDGET {
                 truncated = true;
                 break;
             }
             hits.push(hit);
+            shown_from.push(index);
         }
-        let shown = hits.len();
         for (index, result) in results {
-            let items = found
-                .iter()
-                .take(shown)
-                .filter(|(hit, _)| *hit == index)
-                .count();
+            let items = shown_from.iter().filter(|&&hit| hit == index).count();
             let outcome = result.map(|()| u32::try_from(items).unwrap_or(u32::MAX));
             self.log_mcp(index, client, "search_messages", chat, outcome);
         }
@@ -1863,26 +1905,9 @@ impl App {
     /// or a message with no mention behind it, named as
     /// [`Self::mcp_mention_name`] names it.
     fn mcp_mention_tokens(&self, refs: &ChatRefs, text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut rest = text;
-        while let Some(at) = rest.find('@') {
-            out.push_str(&rest[..at]);
-            out.push('@');
-            let after = &rest[at + 1..];
-            let digits = after
-                .char_indices()
-                .find(|(_, c)| !c.is_ascii_digit())
-                .map_or(after.len(), |(index, _)| index);
-            if digits >= 5 {
-                let id = format!("{}@s.whatsapp.net", &after[..digits]);
-                out.push_str(&self.mcp_mention_name(refs, &id));
-                rest = &after[digits..];
-            } else {
-                rest = after;
-            }
-        }
-        out.push_str(rest);
-        out
+        crate::mcp::search::mention_tokens(text, |digits| {
+            self.mcp_mention_name(refs, &format!("{digits}@s.whatsapp.net"))
+        })
     }
 
     /// Whether `quoted`, quoted in `message`, may reach an assistant along
@@ -1907,6 +1932,7 @@ impl App {
                 chat,
                 before,
                 limit,
+                ..
             } => {
                 let mut messages: Vec<Message> = self
                     .conversations
@@ -2062,44 +2088,6 @@ fn mcp_account_name(account: &crate::account::Account, locale: crate::i18n::Loca
         .unwrap_or_else(|| {
             crate::i18n::gettext(locale, "Account {id}").replace("{id}", account.id.as_str())
         })
-}
-
-/// What a contact card whose name is a number reads as: what the worker
-/// names a card that came with no name at all.
-const CARD_WITHOUT_NAME: &str = "Contact";
-
-/// A contact card's name as an assistant reads it: the name the card gives,
-/// never a number.
-fn card_name(name: &str) -> String {
-    if is_number(name) {
-        CARD_WITHOUT_NAME.to_owned()
-    } else {
-        name.to_owned()
-    }
-}
-
-/// The servers of the ids that carry a person's number, or a privacy id in
-/// place of it: a name that is such an id names nobody either.
-const PERSON_SERVERS: [&str; 3] = ["s.whatsapp.net", "lid", "c.us"];
-
-/// Whether `name` is a phone number, however it is written: grouped, with
-/// a plus, masked as WhatsApp masks one (`+233∙∙∙∙∙∙42`), a profile name
-/// of digits after its tilde, or a person's id (`<number>@s.whatsapp.net`,
-/// with or without its device).
-fn is_number(name: &str) -> bool {
-    let name = name.trim().trim_start_matches('~').trim();
-    let name = match name.rsplit_once('@') {
-        Some((user, server)) if PERSON_SERVERS.contains(&server.to_ascii_lowercase().as_str()) => {
-            // `user:device`, and an agent's `user.agent:device`.
-            user.split_once(':').map_or(user, |(user, _)| user)
-        }
-        _ => name,
-    };
-    let digits = name.chars().filter(char::is_ascii_digit).count();
-    digits >= 3
-        && name
-            .chars()
-            .all(|c| c.is_ascii_digit() || " +-().\u{2219}\u{2022}\u{00b7}".contains(c))
 }
 
 /// A message's reactions, counted by emoji in the order first given; past
@@ -2800,12 +2788,13 @@ mod tests {
             account: app.account().id.clone(),
             unlinks: app.account().unlinks,
             waiting,
+            chats: vec![ANA.into()],
             answer: Some(Answered::Archive(McpAnswer::Hits {
                 messages,
                 truncated: false,
             })),
         }];
-        let found = ok(app.mcp_hits(CLIENT, 25, None, searched));
+        let found = ok(app.mcp_hits(CLIENT, 25, &worst(2), None, searched));
         let hits = found["hits"].as_array().unwrap();
         assert!(!hits.is_empty());
         assert!(hits.len() < 4, "the budget cut it");
@@ -3963,14 +3952,17 @@ mod tests {
         let Some(Command::McpQuery { query, reply }) = commands.try_recv().ok() else {
             panic!("the worker was asked");
         };
-        assert_eq!(
-            query,
-            McpQuery::Page {
-                chat: ANA.into(),
-                before: None,
-                limit: PAGE_DEFAULT as usize,
-            }
-        );
+        let McpQuery::Page {
+            chat,
+            before: None,
+            limit,
+            deadline,
+        } = query
+        else {
+            panic!("a page");
+        };
+        assert_eq!((chat.as_str(), limit), (ANA, PAGE_DEFAULT as usize));
+        assert!(deadline > Instant::now(), "the worker hears when to stop");
         assert!(
             app.settle_mcp_work(&mut work, CLIENT, false).is_none(),
             "still waiting"
@@ -4184,6 +4176,106 @@ mod tests {
             ErrorCode::Locked,
             "locking ends it before the archive answers"
         );
+    }
+
+    /// A search of one chat that stopped being shared before its archive
+    /// answered says no more than a search of a chat that never was:
+    /// `not_found`, and nothing of how many hits there were.
+    #[test]
+    fn a_named_search_of_a_chat_no_longer_shared_is_not_found() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        let (backend, mut commands) = crate::backend::Backend::recording();
+        app.account_mut().backend = backend;
+        let ctx = egui::Context::default();
+        let call = Call::SearchMessages(SearchMessagesArgs {
+            account: None,
+            query: "hello".into(),
+            chat: Some(ana),
+            from: None,
+            until: None,
+            limit: Some(1),
+        });
+        let Step::Wait(mut work) = app.answer_mcp(&ctx, CLIENT, call) else {
+            panic!("a search waits for the archive");
+        };
+        let reply = std::iter::from_fn(|| commands.try_recv().ok())
+            .find_map(|command| match command {
+                Command::McpQuery { reply, .. } => Some(reply),
+                _ => None,
+            })
+            .expect("the worker was asked");
+        app.account_mut().settings.mcp.all_chats = false;
+        reply
+            .send(McpAnswer::Hits {
+                messages: vec![
+                    message(ANA, "a2", 20, false, "hello again"),
+                    message(ANA, "a1", 10, false, "hello there"),
+                ],
+                truncated: true,
+            })
+            .unwrap();
+        let outcome = app.settle_mcp_work(&mut work, CLIENT, false).unwrap();
+        let Outcome::Error(error) = outcome else {
+            panic!("answered {outcome:?}");
+        };
+        assert_eq!(error, not_found(), "as for a chat that never was");
+    }
+
+    /// A hit counts only where the text handed over shows what was searched
+    /// for: a mention reads as the person's name, so its digits find
+    /// nothing, and the limit fills with the other hits, which say there
+    /// were more.
+    #[test]
+    fn a_hit_counts_only_where_the_text_handed_over_shows_it() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let (backend, mut commands) = crate::backend::Backend::recording();
+        app.account_mut().backend = backend;
+        let ctx = egui::Context::default();
+        let call = Call::SearchMessages(SearchMessagesArgs {
+            account: None,
+            query: "0000002".into(),
+            chat: None,
+            from: None,
+            until: None,
+            limit: Some(1),
+        });
+        let Step::Wait(mut work) = app.answer_mcp(&ctx, CLIENT, call) else {
+            panic!("a search waits for the archive");
+        };
+        let (limit, reply) = std::iter::from_fn(|| commands.try_recv().ok())
+            .find_map(|command| match command {
+                Command::McpQuery {
+                    query: McpQuery::Search { limit, .. },
+                    reply,
+                } => Some((limit, reply)),
+                _ => None,
+            })
+            .expect("the worker was asked");
+        assert!(limit > 1, "more than the limit, for those turned down");
+        let mut mention = message(GROUP, "g1", 30, false, "ask @15550000002 first");
+        mention.mentions = vec![crate::model::MentionRef {
+            user: "15550000002".into(),
+            id: ANA.into(),
+        }];
+        reply
+            .send(McpAnswer::Hits {
+                messages: vec![
+                    mention,
+                    message(ANA, "a2", 20, false, "call 15550000002"),
+                    message(ANA, "a1", 10, false, "or 15550000002"),
+                ],
+                truncated: false,
+            })
+            .unwrap();
+        let found = ok(app.settle_mcp_work(&mut work, CLIENT, false).unwrap());
+        let hits = found["hits"].as_array().unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0]["message"]["text"], "call 15550000002");
+        assert_eq!(found["truncated"], true, "a1 is left");
+        assert!(!found.to_string().contains("ask @"), "{found}");
     }
 
     /// Unlinking turns sharing off for the account and forgets its chosen

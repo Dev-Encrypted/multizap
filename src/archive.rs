@@ -709,6 +709,7 @@ impl Archive {
     fn prepare(connection: Connection) -> Result<Self> {
         connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
         register_search_key(&connection)?;
+        mcp_access::register_read_text(&connection)?;
         connection.execute_batch(SCHEMA)?;
         connection.execute_batch(labels::SCHEMA)?;
         connection.execute_batch(polls::SCHEMA)?;
@@ -2146,7 +2147,8 @@ impl Archive {
     }
 
     /// [`Self::messages`], and with `unlocked_only` nothing at all unless the
-    /// chat is filed and not locked, decided inside the same query.
+    /// chat is filed and not locked, and a quote from another chat only as
+    /// `mcp_access::SHARED_QUOTE` allows, decided inside the same query.
     fn page(
         &self,
         chat: &str,
@@ -2154,8 +2156,11 @@ impl Archive {
         limit: usize,
         unlocked_only: bool,
     ) -> Result<Vec<Message>> {
-        let mut statement = self.connection.prepare(
-            "SELECT id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, thumbnail, mentions, forwarded, delivered_at, read_at, history_order
+        let shared_quote = mcp_access::SHARED_QUOTE;
+        let mut statement = self.connection.prepare(&format!(
+            "SELECT id, sender, sender_name, from_me, timestamp, content, status,
+             CASE WHEN ?5 = 0 THEN quoted ELSE {shared_quote} END AS quoted,
+             reactions, edited, thumbnail, mentions, forwarded, delivered_at, read_at, history_order
              FROM messages
              WHERE chat = ?1
              AND (?5 = 0 OR EXISTS (SELECT 1 FROM chats WHERE id = ?1 AND locked = 0))
@@ -2164,7 +2169,7 @@ impl Archive {
                   FROM messages WHERE chat = ?1 AND id = ?3)))
              ORDER BY timestamp DESC, COALESCE(history_order, 9223372036854775807) DESC, rowid DESC
              LIMIT ?4",
-        )?;
+        ))?;
         let (before_time, before_id) = before.unwrap_or((i64::MAX, ""));
         let rows = statement.query_map(
             params![chat, before_time, before_id, limit as i64, unlocked_only],

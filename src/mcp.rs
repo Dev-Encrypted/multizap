@@ -13,6 +13,7 @@ pub mod channel;
 pub mod policy;
 pub mod protocol;
 pub mod relay;
+pub mod search;
 
 /// The environment variable `multizap mcp` reads the access token from. A
 /// command-line argument would show in the list of processes.

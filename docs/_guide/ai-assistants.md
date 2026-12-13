@@ -53,14 +53,18 @@ MultiZap, and names are replaced where MultiZap would show a number:
 - An account with no name of yours or its profile appears as "Account" and its
   number here, such as "Account 1", never its phone number.
 - Searching the chat list by name does not find a chat by its phone number.
+- Searching messages matches the text the assistant reads, so a mention's
+  number finds nothing, and neither does the number a contact card is named
+  by: the assistant reads the person's name, or "Contact", there.
 
 Numbers that someone typed inside a message are part of the conversation, and
 MultiZap passes message text on as it is. If a chat has numbers you do not want
 an assistant to see, do not share that chat.
 
 A reply that quotes a message from a different chat, such as a private reply to
-a message in a group, carries the quote only if that other chat is shared too.
-Otherwise nothing of the quote reaches the assistant, not even who wrote it.
+a message in a group, carries the quote only if that other chat is shared too,
+and not locked. Otherwise nothing of the quote reaches the assistant, not even
+who wrote it.
 
 ## Before you turn it on
 

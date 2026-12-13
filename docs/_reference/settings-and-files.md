@@ -357,9 +357,11 @@ appears as "Unnamed contact" and an eight-character label that stays the same
 for that account (in mentions too, including one MultiZap completed in an
 unsent draft), a group with no subject as "Group", a contact card named by a
 number as "Contact", and an account with no name as "Account" and its number
-here. Numbers typed inside a message's text are
-content and pass as they are. A quote of a message from another chat travels
-only if that chat is shared too.
+here. Numbers typed inside a message's text are content and pass as they are,
+but a search matches only the text an assistant reads, so the number behind a
+mention, or the number a contact card is named by, finds nothing. A quote of a
+message from another chat travels only if that chat is shared too, and not
+locked.
 
 While any token exists, MultiZap listens for `multizap mcp` only on this
 computer: a socket, `mcp.sock`, that only your user can open (mode `0600` in a
