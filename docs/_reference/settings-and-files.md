@@ -386,9 +386,14 @@ answered yet first, so connections that open and say nothing cannot keep
 port; one that keeps opening connections as fast as it can may still make a
 call fail now and then, and the next call connects again. A client may have
 eight requests waiting for answers, and MultiZap stops reading from it until
-one is written. A request may be up to 400 KiB, enough for the
+one is written. Each answer must be taken whole within 10 seconds, however
+the client reads it, or MultiZap closes the connection. A request may be up to
+400 KiB, enough for the
 longest draft, and an answer up to 4 MiB; a longer answer goes as an error.
 Changing or revoking the token closes the connections made with the old one.
+Turning off the last account that allows assistants closes every connection
+too, and drops the answers not sent yet; MultiZap goes on listening only to
+tell `multizap mcp` that no account shares its chats.
 
 The log records only that the channel opened or closed and that a client
 connected or disconnected. Connections refused or dropped, which any program

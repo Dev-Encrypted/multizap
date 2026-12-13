@@ -223,7 +223,13 @@ A request that was still waiting for the archive when you changed something is
 answered under what holds at that moment. If you lock MultiZap, turn reading
 off, take a chat off the list, lock the chat or unlink the account while a
 read or search is under way, the assistant gets an error, or a search leaves
-out what no longer applies.
+out what no longer applies. An answer MultiZap had already finished before the
+change may still reach the assistant, along with any others it finished for
+that client and has not sent yet.
+
+Turning off **Allow AI assistants** for the last account that had it on
+disconnects every client at once, and answers not sent yet are dropped. Until
+an account is turned on again, assistants get `refused`.
 
 ## The token
 

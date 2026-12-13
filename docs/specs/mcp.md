@@ -138,9 +138,15 @@ fixa, igual em toda conexão, poderia ser ouvida uma vez e reapresentada. Um
 programa que não sabe o segredo não prova nada, e o relay encerra a conexão
 sem lhe mandar o token (a ferramenta responde `not_running`).
 
-O canal só existe enquanto houver token gerado e pelo menos uma conta com o MCP
-ligado. Desligar a última conta, revogar o token ou sair do app fecha o canal,
-derruba as conexões abertas e apaga `mcp.sock` e `mcp.key`.
+O canal existe enquanto houver token gerado. Revogar o token ou sair do app
+fecha o canal, derruba as conexões abertas e apaga `mcp.sock` e `mcp.key`.
+Sem nenhuma conta com o MCP ligado, o canal continua escutando só para
+responder `refused` com motivo `disabled` (o relay explica ao cliente que
+nenhuma conta compartilha), e não admite ninguém. Desligar a última conta
+derruba na hora as conexões já admitidas, como uma troca de token: os pedidos
+que deixaram na fila do canal somem, as respostas ainda não escritas são
+descartadas, e as chamadas que o `App` segurava são largadas sem resposta
+(3.2).
 
 ### 3.2 Peças
 
@@ -208,8 +214,24 @@ cliente MCP ──stdio──> multizap mcp ──canal privado──> app (thre
      escrita** na conexão, não até o app responder; com 8, o app para de ler
      aquela conexão. A fila de respostas de cada conexão é limitada a esse
      mesmo número, então um cliente que não lê não faz o app acumular
-     respostas; uma resposta que o app não consegue escrever em 10 s fecha a
-     conexão.
+     respostas.
+   - `WRITE_TIME` = 10 s, prazo **absoluto** por resposta, contado de quando
+     o escritor a pega: como na abertura, o que sobra é recalculado antes de
+     cada `write`, então um cliente que lê aos poucos não o estica. Uma
+     resposta que não sai inteira no prazo derruba a conexão na hora, pelo
+     próprio escritor: a vaga entre as `CONNECTIONS` volta e o leitor termina.
+     O leitor de uma conexão admitida não bloqueia: lê sem bloquear e
+     consulta a marca de fechamento da conexão entre as tentativas, de 1 ms
+     dobrando até 100 ms (`POLL_IDLE`), porque no Windows um `shutdown` feito
+     por outro handle não acorda um `recv` bloqueado e o leitor ficaria preso,
+     com a thread, até o cliente fechar. Um cliente parado custa dez
+     despertares por segundo, e um pedido depois de uma pausa espera no máximo
+     100 ms para ser lido. O escritor escreve com `write_by` mesmo num socket
+     sem bloqueio (no Linux e no macOS o modo do leitor vale para todos os
+     handles do socket), esperando entre tentativas de 1 ms dobrando até
+     10 ms. Fechar a conexão, por qualquer caminho (troca ou revogação do
+     token, desligar a última conta, saída do app, falha do escritor ou fim
+     da leitura), é idempotente.
    - `REQUEST_LIMIT` = `DRAFT_MAX * 6 + 16 KiB` (409 600 bytes) por pedido:
      cabe o rascunho mais longo (65 536 caracteres) com cada caractere
      escapado em seis bytes (`\uXXXX`). O relay recusa um pedido maior antes
@@ -224,7 +246,16 @@ cliente MCP ──stdio──> multizap mcp ──canal privado──> app (thre
    negociações em andamento, a fila de pedidos e a última recusa, que a página
    de Configurações lê (3.3 diz por que um só). Uma conexão que fecha leva
    embora os pedidos que deixou na fila, e nenhum pedido de uma conexão
-   fechada chega à interface.
+   fechada chega à interface. Cada pedido entregue leva um `Caller`, que diz
+   se a conexão dele já fechou: o `App` larga, sem resposta e sem registro,
+   a chamada cuja conexão fechou, antes de pedir o arquivo ao worker
+   (`Command::McpQuery`) e, se já esperava o arquivo, no primeiro quadro
+   depois do fechamento, sem esperar a resposta do worker. Assim as chamadas
+   que o `App` segura nunca passam de `IN_FLIGHT` por conexão aberta, no
+   máximo 32: cada uma segura a vaga dela até a resposta ser escrita, e as de
+   conexões fechadas somem no quadro seguinte, que o fechamento acorda. Uma
+   consulta que já chegou ao worker não é cancelada: ele a calcula e a
+   resposta não tem quem a leia.
 3. **`App`** (`src/app/mcp.rs`, submódulo como `src/app/calls.rs`). Atende a
    fila em `background_frame`, no máximo quatro chamadas por quadro
    (`CALLS_PER_FRAME`, tiradas com `Channel::take_at_most`; o canal guarda o
@@ -291,7 +322,10 @@ caracteres e sem caracteres de controle, tanto o nome quanto a versão. O app
 decide a admissão com o verificador do token, as contas ligadas e a versão do
 protocolo, tudo sob o mesmo `Mutex` que uma troca ou revogação do token usa
 para fechar as conexões antigas: um cliente que apresentou o token antigo ou
-foi fechado com a troca, ou é recusado, e nenhum fica aberto depois dela.
+foi fechado com a troca, ou é recusado, e nenhum fica aberto depois dela. O
+mesmo vale para desligar a última conta: a mudança é feita sob esse `Mutex`,
+e uma abertura ou a vê e é recusada com `disabled`, ou foi admitida antes e
+é fechada com as outras.
 Respostas do app (`Admission`):
 
 ```json
@@ -421,6 +455,18 @@ outras seguem. Sem isso, travar o app, desligar a leitura, tirar o chat da
 escolha, trancá-lo ou desvincular a conta enquanto o pedido esperava não
 seguraria a resposta. O atendimento roda depois dos eventos e das ações do
 quadro (3.2), para que um trancamento já recebido valha antes da resposta.
+
+**A janela inerente.** A verificação acontece quando o `App` termina a
+chamada e entrega a resposta ao canal; dali ela vai para a fila de respostas
+da conexão, e o escritor a transmite sem consultar a autorização de novo. A
+resposta que o escritor já começou a transmitir quando a autorização muda, e o
+que dela já está nos buffers do sistema, pode chegar inteira ou cortada: essa
+é a janela inerente. Revogar ou trocar o token e desligar a última conta
+derrubam a conexão e descartam as respostas que ainda esperavam na fila, então
+ali a janela não passa da resposta em transmissão. As outras mudanças de
+escopo (travar o app, desligar a leitura, tirar um chat da escolha) valem para
+as respostas que o `App` ainda não entregou, não para as que já estão na fila
+da conexão, até `IN_FLIGHT` por conexão.
 
 **Desvínculo.** Quando o desvínculo de uma conta é confirmado, o acesso dela
 volta ao padrão (`McpAccess::default()`: desligado, nenhum chat escolhido, as
@@ -1061,7 +1107,14 @@ Unidade e integração, em `cargo test`:
    cliente que não lê não leva o app a acumular mais respostas que
    `IN_FLIGHT`; os pedidos de uma conexão fechada não chegam à interface; uma
    resposta acima de 4 MiB vai como erro `internal`; o log de conexão nunca
-   nomeia o cliente.
+   nomeia o cliente. E, da revisão do escritor: uma resposta lida aos poucos
+   é cortada no prazo absoluto dela, e a conexão sai com a vaga e o leitor
+   liberados; um escritor que desiste de um cliente que não lê libera a vaga
+   e a thread do leitor, mesmo com o leitor esperando o próximo pedido e o
+   cliente com a conexão aberta; desligar a última conta derruba as conexões
+   admitidas, descarta os pedidos e as respostas na fila e passa a recusar
+   com `disabled`; uma chamada cuja conexão fechou não vira `McpQuery`, e
+   uma que já esperava o arquivo é largada sem resposta e sem registro.
 8. Registro: grava sem conteúdo, poda por idade e quantidade, limpa; ler o
    registro solta antes as entradas de mais de 30 dias; o desvínculo o apaga.
 9. Relay: teste de integração que lança o binário (`CARGO_BIN_EXE_multizap mcp`)

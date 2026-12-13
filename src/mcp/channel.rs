@@ -82,8 +82,9 @@ pub const OPENINGS: usize = 16;
 /// refused, which any program on this computer can cause at will.
 const LOG_EVERY: Duration = Duration::from_secs(60);
 
-/// How long the app waits for a client to take a reply before letting the
-/// connection go.
+/// How long the app waits for a client to take a reply, all of it, before
+/// letting the connection go: one deadline for the whole reply, so a client
+/// that takes a few bytes at a time cannot stretch it.
 const WRITE_TIME: Duration = Duration::from_secs(10);
 
 /// Bytes of the run's secret and of a challenge's nonce.
@@ -185,6 +186,20 @@ pub struct Incoming {
     pub connection: u64,
     pub client: String,
     pub request: Request,
+    pub caller: Caller,
+}
+
+/// Whether the connection a call came on has closed. The interface thread
+/// holds a call while it waits for an archive, and drops one whose
+/// connection closed rather than ask the archive for it or answer it:
+/// nobody would take the answer.
+#[derive(Clone, Debug)]
+pub struct Caller(Arc<AtomicBool>);
+
+impl Caller {
+    pub fn gone(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
 }
 
 /// One connected client, as the settings page shows it.
@@ -211,6 +226,10 @@ struct Connection {
     /// wait here, since each holds a place in `gate` until it is written.
     replies: mpsc::SyncSender<String>,
     gate: Arc<Gate>,
+    /// Set when the connection closes: its reader polls it, since on
+    /// Windows a shutdown from another handle does not wake a read that
+    /// blocks, and its calls' [`Caller`]s read it.
+    closed: Arc<AtomicBool>,
 }
 
 /// Holds a connection's reader while [`IN_FLIGHT`] of its requests have
@@ -255,6 +274,7 @@ impl Gate {
 
 impl Connection {
     fn close(&self) {
+        self.closed.store(true, Ordering::Relaxed);
         self.gate.close();
         let _ = self.stream.shutdown(Shutdown::Both);
     }
@@ -337,9 +357,14 @@ struct Shared {
     stopping: AtomicBool,
     next: AtomicU64,
     wake: Box<dyn Fn() + Send + Sync>,
+    /// How long a reply may take to write: [`WRITE_TIME`], shorter in tests.
+    write_time: Duration,
     /// Holds openings at a moment a test chooses.
     #[cfg(test)]
     hook: Mutex<Option<(Moment, Hook)>>,
+    /// Readers of admitted connections still running, for tests.
+    #[cfg(test)]
+    readers: std::sync::atomic::AtomicUsize,
 }
 
 /// What a test runs where it holds openings.
@@ -491,6 +516,17 @@ impl Channel {
         enabled: bool,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
+        Self::start_with(dir, verifier, enabled, WRITE_TIME, wake)
+    }
+
+    /// [`Channel::start`], giving each reply `write_time` to be written.
+    fn start_with(
+        dir: &Path,
+        verifier: String,
+        enabled: bool,
+        write_time: Duration,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> std::io::Result<Self> {
         private_folder(dir)?;
         let (listener, port) = bind(dir)?;
         let secret = policy::new_secret();
@@ -509,8 +545,11 @@ impl Channel {
             stopping: AtomicBool::new(false),
             next: AtomicU64::new(1),
             wake: Box::new(wake),
+            write_time,
             #[cfg(test)]
             hook: Mutex::new(None),
+            #[cfg(test)]
+            readers: std::sync::atomic::AtomicUsize::new(0),
         });
         write_key(dir, &Key { secret, port })?;
         let accepting = Arc::clone(&shared);
@@ -538,8 +577,26 @@ impl Channel {
         (self.shared.wake)();
     }
 
+    /// Says whether any account shares its chats. While none does, openings
+    /// are refused as `disabled`, and turning the last one off closes every
+    /// connection admitted, along with the requests they left and the
+    /// replies not yet written, as a new token does.
     pub fn set_enabled(&self, enabled: bool) {
-        self.shared.enabled.store(enabled, Ordering::Relaxed);
+        // Called every frame: the lock is taken only for a change.
+        if self.shared.enabled.load(Ordering::Relaxed) == enabled {
+            return;
+        }
+        {
+            // Under the lock admission decides by, so an opening either sees
+            // the change or is admitted before it and closed here.
+            let mut state = lock(&self.shared.state);
+            let was = self.shared.enabled.swap(enabled, Ordering::Relaxed);
+            if !was || enabled {
+                return;
+            }
+            state.close_every();
+        }
+        (self.shared.wake)();
     }
 
     /// The requests that arrived since the last call, oldest first.
@@ -615,6 +672,12 @@ impl Channel {
     fn openings(&self) -> (usize, usize) {
         let state = lock(&self.shared.state);
         (state.opening_threads, state.openings.len())
+    }
+
+    /// How many readers of admitted connections are still running.
+    #[cfg(test)]
+    fn readers(&self) -> usize {
+        self.shared.readers.load(Ordering::Relaxed)
     }
 
     /// Has every opening run `hook` at `moment`.
@@ -740,9 +803,10 @@ fn accept(listener: Listener, shared: Arc<Shared>) {
 struct Timed {
     stream: Stream,
     deadline: Option<Instant>,
-    /// On the app's end of an opening, which this lets go: the stream does
-    /// not block, and reads poll it and this. On Windows a shutdown from
-    /// another handle does not wake a read that blocks.
+    /// On the app's end, which this lets go, from the opening on: the stream
+    /// does not block, and reads poll it and this. On Windows a shutdown
+    /// from another handle does not wake a read that blocks, and a reader
+    /// that blocked would hold its thread until the peer let go.
     let_go: Option<Arc<AtomicBool>>,
 }
 
@@ -750,6 +814,11 @@ struct Timed {
 /// [`POLL_MOST`]: the relay's next line comes within a millisecond or two.
 const POLL_FIRST: Duration = Duration::from_millis(1);
 const POLL_MOST: Duration = Duration::from_millis(10);
+/// The longest an admitted connection's reader waits between polls. A
+/// request after a pause waits at most this long to be read, and a
+/// connection closed from here frees its reader as soon; an idle client
+/// costs ten wakes a second.
+const POLL_IDLE: Duration = Duration::from_millis(100);
 
 impl Timed {
     /// The relay's end of an opening: reads block, until the deadline.
@@ -772,11 +841,12 @@ impl Timed {
     }
 
     /// Lifts the deadline: from here an answer may take as long as a search
-    /// does, and reads block.
+    /// does. The relay's end blocks on reads from here; the app's end goes on
+    /// polling, so closing the connection still ends its reader.
     fn settle(&mut self) -> std::io::Result<()> {
         self.deadline = None;
-        if self.let_go.take().is_some() {
-            self.stream.set_nonblocking(false)?;
+        if self.let_go.is_some() {
+            return Ok(());
         }
         self.stream.set_read_timeout(None)
     }
@@ -784,15 +854,27 @@ impl Timed {
 
 impl Read for Timed {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let Some(deadline) = self.deadline else {
+        // The relay's end, once settled: a read that blocks.
+        if self.deadline.is_none() && self.let_go.is_none() {
             return self.stream.read(buf);
+        }
+        let most = if self.deadline.is_some() {
+            POLL_MOST
+        } else {
+            POLL_IDLE
         };
         let mut pause = POLL_FIRST;
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(std::io::ErrorKind::TimedOut.into());
-            }
+            let left = match self.deadline {
+                Some(deadline) => {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err(std::io::ErrorKind::TimedOut.into());
+                    }
+                    left
+                }
+                None => most,
+            };
             let Some(let_go) = &self.let_go else {
                 self.stream.set_read_timeout(Some(left))?;
                 return self.stream.read(buf);
@@ -803,7 +885,7 @@ impl Read for Timed {
             match self.stream.read(buf) {
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(pause.min(left));
-                    pause = (pause * 2).min(POLL_MOST);
+                    pause = (pause * 2).min(most);
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                 read => return read,
@@ -828,6 +910,7 @@ impl WriteTimeout for Stream {
 /// write past it, as one timeout set for the whole text let it.
 fn write_by(stream: &mut impl WriteTimeout, text: &str, deadline: Instant) -> std::io::Result<()> {
     let mut rest = text.as_bytes();
+    let mut pause = POLL_FIRST;
     while !rest.is_empty() {
         let left = deadline.saturating_duration_since(Instant::now());
         // A zero timeout is an error to set, and none at all is no deadline.
@@ -837,13 +920,18 @@ fn write_by(stream: &mut impl WriteTimeout, text: &str, deadline: Instant) -> st
         stream.set_write_timeout(Some(left))?;
         match stream.write(rest) {
             Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
-            Ok(written) => rest = &rest[written..],
+            Ok(written) => {
+                rest = &rest[written..];
+                pause = POLL_FIRST;
+            }
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            // A stream that does not block, as an opening's may be, has no
-            // room yet; one that blocks gave up waiting. Either way the next
-            // round tries again with what is left, or times out.
+            // A stream that does not block has no room yet: the app's end
+            // may not, since on Linux and macOS its reader's mode reaches
+            // every handle. One that blocks gave up waiting. Either way the
+            // next round tries again with what is left, or times out.
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(POLL_FIRST.min(left));
+                std::thread::sleep(pause.min(left));
+                pause = (pause * 2).min(POLL_MOST);
             }
             Err(error) => return Err(error),
         }
@@ -866,11 +954,20 @@ fn read_line(reader: &mut impl BufRead, limit: usize) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-fn serve(stream: Stream, shared: &Shared, place: Place, deadline: Instant) {
-    let Some((id, client, gate, mut reader)) = admit(&stream, shared, place, deadline) else {
+fn serve(stream: Stream, shared: &Arc<Shared>, place: Place, deadline: Instant) {
+    let Some(Admitted {
+        id,
+        client,
+        gate,
+        caller,
+        mut reader,
+    }) = admit(&stream, shared, place, deadline)
+    else {
         let _ = stream.shutdown(Shutdown::Both);
         return;
     };
+    #[cfg(test)]
+    shared.readers.fetch_add(1, Ordering::Relaxed);
     // The client names itself, so its name stays out of the log, which goes
     // with bug reports.
     log::info!("assistant connected");
@@ -892,16 +989,20 @@ fn serve(stream: Stream, shared: &Shared, place: Place, deadline: Instant) {
             connection: id,
             client: client.clone(),
             request,
+            caller: caller.clone(),
         });
         drop(state);
         (shared.wake)();
     }
     forget(shared, id);
+    #[cfg(test)]
+    shared.readers.fetch_sub(1, Ordering::Relaxed);
     log::info!("assistant disconnected");
     (shared.wake)();
 }
 
-/// Lets connection `id` go: closes it and drops the requests it left.
+/// Lets connection `id` go: closes it and drops the requests it left. The
+/// reader and the writer may both call it, and the second finds nothing.
 fn forget(shared: &Shared, id: u64) {
     let mut state = lock(&shared.state);
     if let Some(connection) = state.connections.remove(&id) {
@@ -928,14 +1029,14 @@ enum Verdict {
 /// its reader; otherwise the thread is given back.
 fn admit(
     stream: &Stream,
-    shared: &Shared,
+    shared: &Arc<Shared>,
     place: Place,
     deadline: Instant,
-) -> Option<(u64, String, Arc<Gate>, BufReader<Timed>)> {
+) -> Option<Admitted> {
     let mut writer = stream.try_clone().ok()?;
-    // The opening's mode goes on the reader's own handle, and settling it
-    // there lifts it: on Windows a cloned socket keeps its own timeouts, and
-    // one left on it would end the connection as soon as an answer took
+    // The opening's deadline goes on the reader's own handle, and settling
+    // it there lifts it: on Windows a cloned socket keeps its own timeouts,
+    // and one left on it would end the connection as soon as an answer took
     // longer than the opening.
     let mut reader = BufReader::new(
         Timed::polled(
@@ -967,7 +1068,11 @@ fn admit(
         stream: stream.try_clone().ok()?,
         replies,
         gate: Arc::clone(&gate),
+        // The flag the opening's reads already poll: closing the connection
+        // ends its reader the same way from here on.
+        closed: Arc::clone(&place.let_go),
     };
+    let caller = Caller(Arc::clone(&place.let_go));
     #[cfg(test)]
     reached(shared, Moment::BeforeDecision);
     // The settings page shows the second of the last refusal, so a program
@@ -1024,36 +1129,62 @@ fn admit(
         protocol: PROTOCOL,
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
     });
-    // Whether a handle's blocking mode reaches its clones differs between
-    // platforms; the replies' thread needs a writer that blocks either way.
+    // The reader goes on polling, and the writer may not block: on Linux and
+    // macOS a handle's blocking mode reaches its clones, and making the
+    // writer block would make the reader block too, which closing the
+    // connection could then not end on Windows, where the mode may be
+    // shared as well. `write_by` writes either way.
     let started = write_by(&mut writer, &welcome, deadline).is_ok()
         && reader.get_mut().settle().is_ok()
-        && writer.set_nonblocking(false).is_ok()
-        && writer.set_write_timeout(Some(WRITE_TIME)).is_ok()
-        && write_replies(writer, outgoing, Arc::clone(&gate)).is_ok();
+        && write_replies(writer, outgoing, Arc::clone(&gate), Arc::clone(shared), id).is_ok();
     if !started {
         forget(shared, id);
         return None;
     }
     (shared.wake)();
-    Some((id, name, gate, reader))
+    Some(Admitted {
+        id,
+        client: name,
+        gate,
+        caller,
+        reader,
+    })
+}
+
+/// What the reader of an admitted connection goes on with.
+struct Admitted {
+    id: u64,
+    client: String,
+    gate: Arc<Gate>,
+    caller: Caller,
+    reader: BufReader<Timed>,
 }
 
 /// Writes a connection's replies as the interface thread queues them, and
-/// gives each request's place back once its reply is on the connection. A
-/// reply it cannot write closes the connection, its reader included.
+/// gives each request's place back once its reply is on the connection.
+/// Each reply has [`Shared::write_time`] from when the writer takes it up,
+/// however slowly the client reads. A reply it cannot write in that time
+/// lets the connection go at once: its place among [`CONNECTIONS`] comes
+/// back, and its reader ends at its next poll. Once the connection is
+/// closed, the replies still queued are dropped unwritten.
 fn write_replies(
     mut writer: Stream,
     outgoing: mpsc::Receiver<String>,
     gate: Arc<Gate>,
+    shared: Arc<Shared>,
+    id: u64,
 ) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("mcp-replies".to_owned())
         .spawn(move || {
             for reply in outgoing {
-                if writer.write_all(reply.as_bytes()).is_err() {
-                    gate.close();
-                    let _ = writer.shutdown(Shutdown::Both);
+                if gate.closed.load(Ordering::Relaxed) {
+                    break;
+                }
+                let deadline = Instant::now() + shared.write_time;
+                if write_by(&mut writer, &reply, deadline).is_err() {
+                    forget(&shared, id);
+                    (shared.wake)();
                     break;
                 }
                 gate.leave();
@@ -1480,6 +1611,51 @@ mod tests {
         assert!(Session::connect(dir.path(), &token, client()).is_ok());
     }
 
+    /// Turning the last account off closes every connection admitted, as a
+    /// new token does: the requests they left go, the replies not yet
+    /// written are dropped, and the channel goes on listening only to turn
+    /// clients away. It used to turn new clients away and leave those
+    /// connected reading.
+    #[test]
+    fn turning_the_last_account_off_closes_every_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let token = policy::new_token();
+        let channel = channel(dir.path(), &token);
+        let mut deaf = Session::connect(dir.path(), &token, client()).unwrap();
+        let mut waiting = Session::connect(dir.path(), &token, client()).unwrap();
+        // Answers far longer than the connection's buffers hold, which a
+        // client that does not read leaves queued.
+        for id in 0..IN_FLIGHT as u64 {
+            ask(&mut deaf, id);
+        }
+        let big = Outcome::Ok(serde_json::json!({"text": "x".repeat(REPLY_LIMIT - 1024)}));
+        for incoming in requests(&channel, IN_FLIGHT) {
+            answer(&channel, &incoming, big.clone());
+        }
+        ask(&mut waiting, 1);
+        let taken = requests(&channel, 1);
+        ask(&mut waiting, 2);
+        assert!(eventually(|| channel.queued() == 1));
+
+        channel.set_enabled(false);
+        assert!(channel.status().clients.is_empty());
+        assert!(taken[0].caller.gone(), "a call taken knows");
+        assert!(channel.take().is_empty(), "the requests left go too");
+        answer(&channel, &taken[0], no_accounts());
+        assert!(closed(&mut waiting), "nothing more is written");
+        // What was already on its way may still arrive, but not the rest.
+        deaf.replies.wait_at_most(PATIENCE);
+        let written = std::iter::from_fn(|| deaf.replies.receive().ok()).count();
+        assert!(written < IN_FLIGHT, "{written} queued replies written");
+        assert_eq!(
+            Session::connect(dir.path(), &token, client()).err(),
+            Some(Unreachable::Refused(Refusal::Disabled))
+        );
+        assert!(eventually(|| channel.readers() == 0), "their readers end");
+        channel.set_enabled(true);
+        assert!(Session::connect(dir.path(), &token, client()).is_ok());
+    }
+
     #[test]
     fn another_token_closes_the_connections_made_with_the_old_one() {
         let dir = tempfile::tempdir().unwrap();
@@ -1725,6 +1901,95 @@ mod tests {
             std::io::ErrorKind::TimedOut
         );
         assert_eq!(trickle.took, before);
+    }
+
+    /// A channel whose replies have `write_time` each to be written.
+    fn channel_writing_within(dir: &Path, token: &str, write_time: Duration) -> Channel {
+        Channel::start_with(dir, policy::verifier(token), true, write_time, || {}).unwrap()
+    }
+
+    /// A client that takes its answer a little at a time is cut off once
+    /// the answer's own time is up, and its place and its reader come back.
+    /// Each write used to have the whole time again, so such a client kept
+    /// its answer, and its place, for as long as it went on reading; and a
+    /// writer that gave up left the reader blocked, which on Windows nothing
+    /// but the client woke, holding the place and the thread.
+    #[test]
+    fn a_reply_that_trickles_out_ends_by_its_deadline_and_frees_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let token = policy::new_token();
+        let channel = channel_writing_within(dir.path(), &token, Duration::from_secs(1));
+        let mut session = Session::connect(dir.path(), &token, client()).unwrap();
+        for id in 0..IN_FLIGHT as u64 {
+            ask(&mut session, id);
+        }
+        // More than the system's buffers hold, which on Windows take a whole
+        // answer at once while they have room for it.
+        let text = "x".repeat(REPLY_LIMIT - 1024);
+        let big = Outcome::Ok(serde_json::json!({ "text": text }));
+        for incoming in requests(&channel, IN_FLIGHT) {
+            answer(&channel, &incoming, big.clone());
+        }
+        // A kibibyte every 10 ms: the answers would take minutes.
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = Arc::clone(&stop);
+        let reading = std::thread::spawn(move || {
+            session.replies.wait_at_most(PATIENCE);
+            let mut got = 0;
+            let mut chunk = [0u8; 1024];
+            while !stopping.load(Ordering::Relaxed) {
+                match session.replies.reader.read(&mut chunk) {
+                    Ok(read @ 1..) => got += read,
+                    _ => break,
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            (session, got)
+        });
+        assert!(
+            eventually(|| channel.status().clients.is_empty()),
+            "its place came back while the client was still reading"
+        );
+        assert!(
+            eventually(|| channel.readers() == 0),
+            "and its reader ended"
+        );
+        stop.store(true, Ordering::Relaxed);
+        let (mut session, mut got) = reading.join().unwrap();
+        // What the system had already taken still arrives, but not all.
+        let mut rest = Vec::new();
+        let _ = session.replies.reader.read_to_end(&mut rest);
+        got += rest.len();
+        assert!(got < IN_FLIGHT * text.len(), "every answer went out");
+    }
+
+    /// A writer that gives up on a client that reads nothing lets the
+    /// connection go at once, though the client keeps it open and its reader
+    /// is waiting for the next request: on Windows the reader used to stay
+    /// blocked, and the place with it, until the client closed.
+    #[test]
+    fn a_writer_that_gives_up_frees_the_place_and_the_reader() {
+        let dir = tempfile::tempdir().unwrap();
+        let token = policy::new_token();
+        let channel = channel_writing_within(dir.path(), &token, Duration::from_secs(1));
+        let mut session = Session::connect(dir.path(), &token, client()).unwrap();
+        for id in 0..IN_FLIGHT as u64 {
+            ask(&mut session, id);
+        }
+        let big = Outcome::Ok(serde_json::json!({"text": "x".repeat(REPLY_LIMIT - 1024)}));
+        for incoming in requests(&channel, IN_FLIGHT) {
+            answer(&channel, &incoming, big.clone());
+        }
+        assert_eq!(channel.readers(), 1);
+        assert!(
+            eventually(|| channel.status().clients.is_empty()),
+            "its place came back"
+        );
+        assert!(
+            eventually(|| channel.readers() == 0),
+            "and its reader ended"
+        );
+        drop(session);
     }
 
     /// Answers wait for a client that does not read them, and while they

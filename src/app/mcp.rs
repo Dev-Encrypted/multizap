@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use crate::archive::mcp_access::Access;
 use crate::backend::{Command, LinkStatus, McpAnswer, McpBefore, McpQuery};
-use crate::mcp::channel::{Channel, Incoming};
+use crate::mcp::channel::{Caller, Channel, Incoming};
 use crate::mcp::policy::{self, Capability, ChatRefs};
 use crate::mcp::protocol::{
     AccountOut, AccountsOut, CHAT_DEFAULT, CHAT_LIMIT, Call, ChatDetailOut, ChatKindOut, ChatOut,
@@ -127,6 +127,8 @@ impl std::fmt::Debug for FreshToken {
 /// A call waiting for an archive.
 struct Pending {
     connection: u64,
+    /// Says when the connection closed, which drops the call unanswered.
+    caller: Caller,
     id: u64,
     client: String,
     deadline: Instant,
@@ -396,7 +398,9 @@ impl App {
     }
 
     /// Opens the channel while there is a token and closes it when there is
-    /// none; it turns clients away while no account shares its chats.
+    /// none. While no account shares its chats it turns clients away, and
+    /// the last account turned off closes those connected; their calls still
+    /// here are dropped as their connections close (`Caller`).
     fn settle_mcp_channel(&mut self) {
         let Some(verifier) = self.settings.mcp_token_hash.clone() else {
             // Dropping the channel closes it, and it says so in the log.
@@ -435,11 +439,18 @@ impl App {
             connection,
             client,
             request,
+            caller,
         } = incoming;
+        // Its connection closed since it was taken: nobody would read the
+        // answer, so the archive is not asked and no draft is written.
+        if caller.gone() {
+            return;
+        }
         match self.answer_mcp(ctx, &client, request.call) {
             Step::Done(outcome) => self.reply_mcp(connection, request.id, outcome),
             Step::Wait(work) => self.mcp.pending.push(Pending {
                 connection,
+                caller,
                 id: request.id,
                 client,
                 deadline: Instant::now() + ARCHIVE_WAIT,
@@ -1319,12 +1330,18 @@ impl App {
         self.mention_start = None;
     }
 
-    /// Finishes the calls whose archive answered, or whose time ran out.
+    /// Finishes the calls whose archive answered, or whose time ran out, and
+    /// drops those whose connection closed: they are neither answered nor
+    /// logged, and none outlives its connection by more than a frame, so no
+    /// more wait here than the open connections' places (`IN_FLIGHT` each).
     fn finish_mcp_calls(&mut self, now: Instant) {
         if self.mcp.pending.is_empty() {
             return;
         }
         for mut call in std::mem::take(&mut self.mcp.pending) {
+            if call.caller.gone() {
+                continue;
+            }
             let late = now >= call.deadline;
             match self.settle_mcp_work(&mut call.work, &call.client, late) {
                 Some(outcome) => self.reply_mcp(call.connection, call.id, outcome),
@@ -2518,6 +2535,94 @@ mod tests {
                 crate::mcp::protocol::Outcome::Ok(_)
             ));
         }
+    }
+
+    /// A call whose connection closed goes no further: one taken from the
+    /// channel never asks the archive, and one already waiting for it is
+    /// dropped, unanswered and unlogged, without waiting for the archive.
+    /// Both used to go on, and a client that asked and left, again and
+    /// again, piled work up for the account's worker.
+    #[test]
+    fn a_call_whose_connection_closed_reaches_no_archive() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        let (backend, mut commands) = crate::backend::Backend::recording();
+        app.account_mut().backend = backend;
+        let token = crate::mcp::policy::new_token();
+        app.settings.mcp_token_hash = Some(crate::mcp::policy::verifier(&token));
+        let ctx = egui::Context::default();
+        app.serve_mcp(&ctx);
+        let connect = |app: &App, id: u64| {
+            let client = crate::mcp::protocol::ClientInfo {
+                name: CLIENT.into(),
+                version: "1".into(),
+            };
+            let mut session =
+                crate::mcp::channel::Session::connect(&app.dirs.runtime, &token, client).unwrap();
+            let request = crate::mcp::protocol::Request {
+                id,
+                call: read(&ana, None, None),
+            };
+            session
+                .requests
+                .send(&request, Instant::now() + Duration::from_secs(5))
+                .unwrap();
+            let channel = app.mcp.channel.as_ref().unwrap();
+            let until = Instant::now() + Duration::from_secs(30);
+            while channel.queued() < 1 {
+                assert!(Instant::now() < until, "the request reached the channel");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            session
+        };
+        let gone = |app: &App| {
+            let channel = app.mcp.channel.as_ref().unwrap();
+            let until = Instant::now() + Duration::from_secs(30);
+            while !channel.status().clients.is_empty() {
+                assert!(Instant::now() < until, "the connection closed");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        // Kept, so the archive asked is still there and never answers.
+        let queries = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .filter(|command| {
+                    matches!(
+                        command,
+                        Command::McpQuery { .. } | Command::McpLogAccess { .. }
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+
+        // Taken, and its connection closes before the frame gets to it.
+        let session = connect(&app, 1);
+        let mut taken = app.mcp.channel.as_ref().unwrap().take();
+        drop(session);
+        gone(&app);
+        app.take_mcp_call(&ctx, taken.remove(0));
+        assert!(app.mcp.pending.is_empty());
+        assert!(
+            queries(&mut commands).is_empty(),
+            "the archive was not asked"
+        );
+
+        // Waiting for its archive when its connection closes.
+        let session = connect(&app, 2);
+        app.serve_mcp(&ctx);
+        assert_eq!(app.mcp.pending.len(), 1);
+        let asked = queries(&mut commands);
+        assert!(
+            matches!(asked.as_slice(), [Command::McpQuery { .. }]),
+            "the archive was asked"
+        );
+        drop(session);
+        gone(&app);
+        app.serve_mcp(&ctx);
+        assert!(app.mcp.pending.is_empty(), "dropped without its archive");
+        assert!(queries(&mut commands).is_empty(), "nothing was logged");
+        drop(asked);
     }
 
     /// `chars` characters JSON writes at its longest, six bytes each.
