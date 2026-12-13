@@ -350,9 +350,11 @@ token and turn an account on.
 What assistants see of people and messages is not what `archive.db` holds: no
 phone number or WhatsApp id reaches them. Chats and messages go out as opaque
 references (`c_` and `m_`, made with `mcp_ref_key`), someone with no name
-appears as "Unnamed contact" and a short label that stays the same for that
-account, a group with no subject as "Group", and an account with no name as
-"Account" and its number here. Numbers typed inside a message's text are
+appears as "Unnamed contact" and an eight-character label that stays the same
+for that account (in mentions too, including one MultiZap completed in an
+unsent draft), a group with no subject as "Group", a contact card named by a
+number as "Contact", and an account with no name as "Account" and its number
+here. Numbers typed inside a message's text are
 content and pass as they are. A quote of a message from another chat travels
 only if that chat is shared too.
 

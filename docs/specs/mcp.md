@@ -346,25 +346,32 @@ a chamada seguinte abre outra.
   como qualquer outra entrada, e o worker procura a mensagem entre as daquele
   instante no chat: um cursor que não acha mais a mensagem é recusado com
   `invalid_params`, nunca lido como outro ponto da conversa.
-- **Pessoa sem nome**: um rótulo curto estável, 6 caracteres base32 de um
-  HMAC sob a mesma chave, da conta e do id da pessoa. Dois contatos sem nome
-  se distinguem sem que a IA saiba quem são.
+- **Pessoa sem nome**: um rótulo curto estável, 8 caracteres base32 (40 bits)
+  de um HMAC sob a mesma chave, da conta e do id da pessoa. Dois contatos sem
+  nome se distinguem sem que a IA saiba quem são; com dez mil pessoas numa
+  conta, dois rótulos iguais aparecem em cerca de uma conta a cada 22 mil (com
+  6 caracteres eram uma a cada 22).
 
 Nenhum número de telefone nem id com JID chega à IA. Nomes chegam como o app
 os mostra, com estas regras onde o app mostraria um número:
 
-- Contato sem nome salvo (o app mostraria o número, mascarado ou não, ou
+- Contato sem nome salvo (o app mostraria o número, mascarado ou não, um id
+  com servidor como `<número>@s.whatsapp.net`, `@lid` ou `@c.us`, ou
   "Unknown"): "Unnamed contact" seguido do rótulo, por exemplo "Unnamed
-  contact q4tz7k". Vale para o título de um chat direto, remetente, autor de
+  contact q4tz7kd2". Vale para o título de um chat direto, remetente, autor de
   citação, membro de grupo e menção.
+- O próprio chat é "Nome (You)", com o sufixo na língua do app; um nome de
+  perfil que é o nosso número é conferido antes do sufixo e deixa só "You".
 - Grupo sem assunto: "Group", nunca a lista de participantes que a lista de
   chats mostraria, mesmo com a leitura desligada.
 - A conta sem apelido nem nome de perfil: "Account" e o id local dela, como
   "Account 1". O número da conta nunca vai.
 - Menções no texto (`@<número>` no protocolo) chegam como `@Nome`, ou como
   `@Unnamed contact <rótulo>` se a pessoa não tem nome, e o mesmo vale para a
-  prévia da última mensagem e da citação. Cartões de contato aparecem só pelo
-  nome do cartão, sem o número.
+  prévia da última mensagem e da citação e para o rascunho de `get_chat`
+  (4.3). Cartões de contato aparecem só pelo nome do cartão, sem o número; um
+  cartão cujo nome é um número aparece como "Contact", na mensagem, na prévia
+  da última mensagem e no resumo da citação.
 - A busca de chats por nome (`list_chats` com `query`) compara com o título
   que a IA vê: um número de telefone não acha chat nenhum.
 
@@ -495,8 +502,9 @@ Entrada:
 | `limit` | inteiro | `50` | 1 a 200 |
 
 Saída: chats em escopo, na ordem da lista de chats do app (fixados primeiro,
-o fixado por último antes; depois a atividade mais recente), com `next_offset`
-quando há mais:
+o fixado por último antes; depois a atividade mais recente; no empate, pela
+referência `c_`, nunca pelo id interno, cuja ordem diria como os números se
+comparam), com `next_offset` quando há mais:
 
 ```json
 {
@@ -521,7 +529,9 @@ quando há mais:
 
 `kind` é `direct`, `group` ou `channel`. `last_message` só vem com a capacidade
 de leitura ligada; seu instante é o `last_activity` do chat, então não se
-repete nele.
+repete nele. `summary` é uma linha, como a lista de chats mostra, cortada em
+1 024 caracteres com o aviso de corte de 4.4; com nome e remetente também no
+teto de 256, os 200 chats de uma lista cheia cabem no orçamento de 2 MiB.
 
 ### 4.3 `get_chat`
 
@@ -546,6 +556,16 @@ Entrada: `account`, `chat` (obrigatório). Saída:
 ```
 
 `description`, `members` e `draft` só vêm com a capacidade de leitura ligada.
+`description` e `draft` têm o teto de texto de 4.4 (65 536 caracteres), e
+nomes o de 256. `draft` traz as menções como `@Nome`, igual às mensagens: uma
+menção que o compositor completou guarda o nome que a janela ofereceu, que
+para quem não tem nome é o número, escrito pelo app e não pela pessoa, então
+vai como `@Unnamed contact <rótulo>`. Isso vale para o compositor aberto, para
+o rascunho de outro chat e para um rascunho de uma execução anterior, que já
+não sabe quais menções tinha: nele, um membro ainda sem nome é achado pelo
+nome que a janela oferece agora. Durante a edição de uma mensagem, o
+compositor tem o texto com os `@<número>` do protocolo, nomeados pelas
+menções da própria mensagem editada, como `read_messages` a mostra.
 `members` vem vazio enquanto o app não conhece os membros (não há pedido de
 metadados por causa do MCP). `can_post` é falso em grupo de anúncios sem
 permissão, grupo que deixamos ou canal que não administramos.
@@ -599,8 +619,8 @@ Cada campo de texto tem um teto, para que uma mensagem sempre caiba sozinha no
 orçamento e uma página nunca volte vazia com o mesmo cursor enquanto o chat
 tiver mensagens: 65 536 caracteres para texto, legenda, cartão de contato,
 pergunta de enquete e resumo da citação (o limite do próprio WhatsApp); 1 024
-para nome de arquivo, lugar e opção de enquete; 256 para nomes de pessoa e de
-chat; até 64 opções de enquete e 64 reações diferentes. O que passa do teto é
+para nome de arquivo, lugar e opção de enquete; 256 para nomes de pessoa, de
+chat e de conta; até 64 opções de enquete e 64 reações diferentes. O que passa do teto é
 cortado e termina com `[cut by MultiZap: N more characters]` (ou `N more
 options` na pergunta), para a IA saber que viu só uma parte.
 
@@ -1146,6 +1166,13 @@ item já está descrito na seção que ele muda.
    contact" com um rótulo estável, grupo sem assunto é "Group", conta sem nome
    é "Account" e o id local; ids de mensagem e cursor são referências opacas.
    Números escritos no texto das mensagens ficam, por serem conteúdo (3.4).
+   Depois de uma segunda revisão, o mesmo vale para o que o app escreve e
+   não a pessoa: a menção que o compositor completou com um número no
+   rascunho de `get_chat`, o próprio chat com um nome de perfil que é o
+   número, um cartão cujo nome é um número (na mensagem e nos resumos) e um
+   nome que é um id com servidor. O rótulo de pessoa sem nome passou de 6
+   para 8 caracteres, e o empate da ordem de `list_chats` vai pela referência
+   (3.4, 4.2, 4.3).
 6. **O rascunho de um assistente não envia nem busca link sozinho**: um Enter
    ou clique de enviar do mesmo quadro não envia, e o texto não dispara prévia
    de link até a pessoa tocar nele, marca que fica no rascunho guardado (4.6,
@@ -1168,7 +1195,10 @@ item já está descrito na seção que ele muda.
 9. **O que uma chamada custa ao app tem teto**: no máximo quatro chamadas por
    quadro, a busca para no prazo dentro do SQLite e responde `timeout`, e cada
    campo de texto tem um teto com aviso de corte, de modo que o orçamento de
-   2 MiB vale também para o primeiro item (3.2, 4.4, 4.5).
+   2 MiB vale também para o primeiro item (3.2, 4.4, 4.5). Isso inclui o
+   resumo de cada chat de `list_chats` (1 024 caracteres, e uma lista cheia
+   cabe no orçamento), a descrição e o rascunho de `get_chat` e o nome de
+   conta de `list_accounts` (4.1 a 4.3).
 10. **Aberturas não tomam vaga de cliente, e o log não enche** (3.1, 7.4,
     7.7): as negociações têm teto próprio (16 threads) e, cheio, derrubam a
     mais antiga em vez de recusar a nova; a escrita com prazo recalcula o que

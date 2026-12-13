@@ -176,8 +176,11 @@ impl std::fmt::Debug for ChatRefs {
 const REF_LENGTH: usize = 20;
 /// Characters of a message reference after `m_`.
 const MESSAGE_LENGTH: usize = 26;
-/// Characters of the label that tells unnamed people apart.
-const PERSON_LENGTH: usize = 6;
+/// Characters of the label that tells unnamed people apart: 40 bits, so
+/// that among ten thousand people of one account two share a label about
+/// once in twenty-two thousand accounts, where 30 bits made it one in
+/// twenty-two.
+const PERSON_LENGTH: usize = 8;
 
 impl ChatRefs {
     /// The references made with the key the settings keep in hex.
@@ -381,6 +384,22 @@ mod tests {
         );
         assert!(refs.find("1", "c_short", &chats).is_none());
         assert!(ChatRefs::new("abcd").is_none(), "a short key is refused");
+    }
+
+    #[test]
+    fn person_labels_are_eight_base32_characters_stable_and_per_account() {
+        let refs = ChatRefs::new(&new_secret()).unwrap();
+        let id = "5511987654321@s.whatsapp.net";
+        let label = refs.person("1", id);
+        assert_eq!(label.len(), 8, "40 bits: {label}");
+        assert!(
+            label
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || ('2'..='7').contains(&c))
+        );
+        assert_eq!(label, refs.person("1", id));
+        assert_ne!(label, refs.person("2", id));
+        assert_ne!(label, refs.person("1", "5511987654322@s.whatsapp.net"));
     }
 
     #[test]

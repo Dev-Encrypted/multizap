@@ -42,10 +42,13 @@ and messages reach it under opaque references that mean nothing outside
 MultiZap, and names are replaced where MultiZap would show a number:
 
 - Someone you have not saved appears as "Unnamed contact" and a short label,
-  such as "Unnamed contact q4tz7k". The label stays the same for that person in
-  that account, so the assistant can tell two of them apart without learning
+  such as "Unnamed contact q4tz7kd2". The label stays the same for that person
+  in that account, so the assistant can tell two of them apart without learning
   who they are. The same goes for senders, quoted authors, group members and
-  mentions.
+  mentions, including a mention MultiZap completed in your unsent text.
+- Your chat with yourself appears as your profile name and "(You)", or just
+  "You" when that name is your number.
+- A contact card whose name is a number appears as "Contact".
 - A group with no subject appears as "Group", never as the list of its members.
 - An account with no name of yours or its profile appears as "Account" and its
   number here, such as "Account 1", never its phone number.

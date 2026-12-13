@@ -46,6 +46,10 @@ const TEXT_MAX: usize = 65_536;
 const DETAIL_MAX: usize = 1_024;
 /// The most characters of a person's or a chat's name.
 const NAME_MAX: usize = 256;
+/// The most characters of a chat's last message as `list_chats` gives it, a
+/// line as the chat list shows one: with its name and its sender's at their
+/// limits too, [`CHAT_LIMIT`] chats always fit in a reply (`REPLY_BUDGET`).
+const SUMMARY_MAX: usize = 1_024;
 /// The most characters of a reaction's emoji.
 const EMOJI_MAX: usize = 32;
 /// The most poll options, and distinct reactions, one message shows.
@@ -662,8 +666,9 @@ impl App {
         limit: usize,
     ) -> (serde_json::Value, u32) {
         let access = &self.account().settings.mcp;
+        let account = &self.account().id.0;
         let needle = crate::util::search_key(args.query.as_deref().unwrap_or("").trim());
-        let mut chats: Vec<&Chat> = self
+        let mut chats: Vec<(&Chat, String)> = self
             .chats
             .iter()
             .filter(|chat| access.covers(chat))
@@ -672,15 +677,19 @@ impl App {
             .filter(|chat| {
                 needle.is_empty() || self.name_matches(&self.mcp_chat_title(refs, chat), &needle)
             })
+            .map(|chat| (chat, refs.of(account, &chat.id)))
             .collect();
-        chats.sort_by(|a, b| {
+        // Ties go by the opaque reference, never by the chat's id: the order
+        // of the ids would tell an assistant how the numbers behind them
+        // compare.
+        chats.sort_by(|(a, a_ref), (b, b_ref)| {
             b.pinned.cmp(&a.pinned).then_with(|| {
                 if a.pinned && b.pinned {
                     b.pinned_at.cmp(&a.pinned_at)
                 } else {
                     b.last_activity.cmp(&a.last_activity)
                 }
-                .then_with(|| a.id.cmp(&b.id))
+                .then_with(|| a_ref.cmp(b_ref))
             })
         });
         let offset = args.offset.unwrap_or(0) as usize;
@@ -691,8 +700,8 @@ impl App {
             .into_iter()
             .skip(offset)
             .take(limit)
-            .map(|chat| ChatOut {
-                chat: refs.of(&self.account().id.0, &chat.id),
+            .map(|(chat, reference)| ChatOut {
+                chat: reference,
                 name: self.mcp_chat_title(refs, chat),
                 kind: kind_of(chat),
                 unread: chat.unread,
@@ -722,7 +731,10 @@ impl App {
             from_me: last.from_me,
             sender: (chat.is_group() && !last.from_me)
                 .then(|| self.mcp_person(refs, &last.sender, last.sender_name.as_deref())),
-            summary: self.mcp_mention_tokens(refs, &last.summary),
+            summary: clipped(
+                self.mcp_summary(refs, &last.summary, last.labelled),
+                SUMMARY_MAX,
+            ),
         }
     }
 
@@ -776,11 +788,123 @@ impl App {
             description: chat
                 .group_description
                 .clone()
-                .filter(|text| read && !text.trim().is_empty()),
+                .filter(|text| read && !text.trim().is_empty())
+                .map(|text| clipped(text, TEXT_MAX)),
             members,
             member_count: u32::try_from(chat.participants.len()).unwrap_or(u32::MAX),
-            draft: self.draft_text(&chat.id).filter(|_| read),
+            draft: read.then(|| self.mcp_draft_shown(refs, chat)).flatten(),
         }
+    }
+
+    /// The chat's unsent text as an assistant reads it, as the active
+    /// account, with its mentions named as a message's are. A mention the
+    /// composer completed holds the name the window offered, which for
+    /// someone without one is their number: it is the app's writing, not the
+    /// person's, so it goes as their label. A draft kept from an earlier run
+    /// has lost which mentions it held, so a member still known by no name
+    /// is found by the name the window offers them now. While a message is
+    /// being edited, the composer holds its text with the `@` tokens the
+    /// protocol carries, named by the edited message's own mentions; any
+    /// token left over is named as [`Self::mcp_mention_tokens`] names it.
+    fn mcp_draft_shown(&self, refs: &ChatRefs, chat: &Chat) -> Option<String> {
+        let text = self.draft_text(&chat.id)?;
+        let open = self.open_chat.as_deref() == Some(chat.id.as_str());
+        let picked = if open {
+            self.composer_mentions.as_slice()
+        } else {
+            self.draft_mentions
+                .get(&chat.id)
+                .map_or(&[][..], Vec::as_slice)
+        };
+        let mut named: Vec<(String, String)> = picked
+            .iter()
+            .map(|mention| (mention.name.clone(), mention.id.clone()))
+            .collect();
+        if chat.is_group() {
+            let members: Vec<(String, String)> = self
+                .participant_list(chat)
+                .into_iter()
+                .filter(|(_, name)| self.mcp_nameless(name))
+                .collect();
+            let mut uses = std::collections::HashMap::new();
+            for (_, name) in &members {
+                *uses.entry(name.as_str()).or_insert(0) += 1;
+            }
+            // "Unknown" names several people: such a name stays as it is,
+            // as it names no one in particular and carries no number.
+            named.extend(
+                members
+                    .iter()
+                    .filter(|(_, name)| uses[name.as_str()] == 1)
+                    .map(|(id, name)| (name.clone(), id.clone())),
+            );
+        }
+        let mut text = self.mcp_named_mentions(refs, &text, &named);
+        if open && let Some(message) = self.mcp_editing() {
+            text = crate::markup::name_mentions(&text, &self.mcp_mention_list(refs, message));
+        }
+        Some(clipped(self.mcp_mention_tokens(refs, &text), TEXT_MAX))
+    }
+
+    /// `text` with each `@name` among `named`, as the composer wrote it,
+    /// naming its person as [`Self::mcp_mention_name`] names them: the
+    /// longest name that ends where a word does, as the composer itself
+    /// finds the mentions it completed when it sends.
+    fn mcp_named_mentions(
+        &self,
+        refs: &ChatRefs,
+        text: &str,
+        named: &[(String, String)],
+    ) -> String {
+        if named.is_empty() {
+            return text.to_owned();
+        }
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(at) = rest.find('@') {
+            out.push_str(&rest[..at]);
+            out.push('@');
+            let after = &rest[at + 1..];
+            // The first of equally long names wins, so a mention the
+            // composer completed comes before a member found by name.
+            let found = named
+                .iter()
+                .rev()
+                .filter(|(name, _)| !name.is_empty())
+                .filter(|(name, _)| {
+                    after.strip_prefix(name.as_str()).is_some_and(|tail| {
+                        tail.chars()
+                            .next()
+                            .is_none_or(|character| !character.is_alphanumeric())
+                    })
+                })
+                .max_by_key(|(name, _)| name.len());
+            match found {
+                Some((name, id)) => {
+                    out.push_str(&self.mcp_mention_name(refs, id));
+                    rest = &after[name.len()..];
+                }
+                None => rest = after,
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// The message the open chat's composer is editing, as the window found
+    /// it to edit: in the conversation, else among the starred.
+    fn mcp_editing(&self) -> Option<&Message> {
+        let chat = self.open_chat.as_deref()?;
+        let id = self.editing.as_deref()?;
+        self.conversations
+            .get(chat)
+            .and_then(|conversation| conversation.message(id))
+            .or_else(|| {
+                self.starred
+                    .iter()
+                    .find(|entry| entry.message.chat == chat && entry.message.id == id)
+                    .map(|entry| &entry.message)
+            })
     }
 
     /// The chat's unsent text: the composer's while it is open there, else
@@ -1481,7 +1605,10 @@ impl App {
                         &quoted.id,
                     ),
                     sender: self.mcp_person(refs, &quoted.sender, quoted.sender_name.as_deref()),
-                    summary: clipped(self.mcp_mention_tokens(refs, &quoted.summary), TEXT_MAX),
+                    summary: clipped(
+                        self.mcp_summary(refs, &quoted.summary, quoted.labelled != Some(false)),
+                        TEXT_MAX,
+                    ),
                 }),
             reactions: reactions(message),
             edited: message.edited,
@@ -1543,7 +1670,7 @@ impl App {
             Content::Contact { display_name, .. } => {
                 // The card's name, never its number.
                 out.kind = MessageKind::Contact;
-                out.text = Some(clipped(display_name.clone(), TEXT_MAX));
+                out.text = Some(clipped(card_name(display_name), TEXT_MAX));
             }
             Content::Poll {
                 question,
@@ -1626,11 +1753,42 @@ impl App {
         {
             return crate::i18n::gettext(self.locale, "Group").into_owned();
         }
+        if self.me.as_deref() == Some(chat.id.as_str()) {
+            // Our own chat is "Name (You)", and the name is checked before
+            // the suffix goes on: with it, a profile name that is our
+            // number would no longer read as one.
+            return match self
+                .me_name
+                .as_deref()
+                .filter(|name| !name.trim().is_empty() && !is_number(name))
+            {
+                Some(name) => clipped(
+                    crate::i18n::gettext(self.locale, "{name} (You)").replace("{name}", name),
+                    NAME_MAX,
+                ),
+                None => crate::i18n::gettext(self.locale, "You").into_owned(),
+            };
+        }
         let title = self.chat_title(chat);
         if !chat.is_group() && self.mcp_nameless(&title) {
             return self.mcp_unnamed(refs, &chat.id);
         }
         clipped(title, NAME_MAX)
+    }
+
+    /// A summary of a message, a chat's last one or a quote's, as an
+    /// assistant reads it: mentions named as [`Self::mcp_mention_tokens`]
+    /// names them, and a contact card's name as [`card_name`] gives it.
+    /// `labelled` says the summary starts with a content label, as a card's
+    /// "Contact: " does, rather than with a message's own text.
+    fn mcp_summary(&self, refs: &ChatRefs, summary: &str, labelled: bool) -> String {
+        if labelled
+            && let Some(name) = summary.strip_prefix("Contact: ")
+            && is_number(name)
+        {
+            return CARD_WITHOUT_NAME.to_owned();
+        }
+        self.mcp_mention_tokens(refs, summary)
     }
 
     /// `message`'s mentions, named for an assistant.
@@ -1857,7 +2015,7 @@ fn mcp_account_name(account: &crate::account::Account, locale: crate::i18n::Loca
     let named = |name: Option<&str>| {
         name.map(str::trim)
             .filter(|name| !name.is_empty() && !is_number(name))
-            .map(str::to_owned)
+            .map(|name| clipped(name.to_owned(), NAME_MAX))
     };
     named(account.nickname())
         .or_else(|| named(account.me_name.as_deref()))
@@ -1866,11 +2024,37 @@ fn mcp_account_name(account: &crate::account::Account, locale: crate::i18n::Loca
         })
 }
 
+/// What a contact card whose name is a number reads as: what the worker
+/// names a card that came with no name at all.
+const CARD_WITHOUT_NAME: &str = "Contact";
+
+/// A contact card's name as an assistant reads it: the name the card gives,
+/// never a number.
+fn card_name(name: &str) -> String {
+    if is_number(name) {
+        CARD_WITHOUT_NAME.to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// The servers of the ids that carry a person's number, or a privacy id in
+/// place of it: a name that is such an id names nobody either.
+const PERSON_SERVERS: [&str; 3] = ["s.whatsapp.net", "lid", "c.us"];
+
 /// Whether `name` is a phone number, however it is written: grouped, with
-/// a plus, masked as WhatsApp masks one (`+233∙∙∙∙∙∙42`), or a profile name
-/// of digits after its tilde.
+/// a plus, masked as WhatsApp masks one (`+233∙∙∙∙∙∙42`), a profile name
+/// of digits after its tilde, or a person's id (`<number>@s.whatsapp.net`,
+/// with or without its device).
 fn is_number(name: &str) -> bool {
     let name = name.trim().trim_start_matches('~').trim();
+    let name = match name.rsplit_once('@') {
+        Some((user, server)) if PERSON_SERVERS.contains(&server.to_ascii_lowercase().as_str()) => {
+            // `user:device`, and an agent's `user.agent:device`.
+            user.split_once(':').map_or(user, |(user, _)| user)
+        }
+        _ => name,
+    };
     let digits = name.chars().filter(char::is_ascii_digit).count();
     digits >= 3
         && name
@@ -2496,6 +2680,73 @@ mod tests {
         assert!(hits.len() < 4, "the budget cut it");
         assert_eq!(found["truncated"], true);
         assert!(size(&found["hits"]) <= REPLY_BUDGET);
+    }
+
+    /// A chat's last message is cut to a line's limit, saying so, and the
+    /// most chats a list returns, each with its name, its last sender and
+    /// that line as long as anyone could make them, fit in one reply.
+    #[test]
+    fn the_longest_list_of_chats_fits_the_reply_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.chats = (0..CHAT_LIMIT)
+            .map(|n| {
+                let id = format!("1203630000{n:08}@g.us");
+                let mut chat = Chat::new(id, format!("{n}{}", worst(4 * NAME_MAX)));
+                chat.group_subject_known = true;
+                chat.last_activity = i64::from(n) + 1;
+                chat.unread = u32::MAX;
+                chat.last = Some(LastMessage {
+                    from_me: false,
+                    sender: format!("1555{n:07}@s.whatsapp.net"),
+                    sender_name: Some(worst(4 * NAME_MAX)),
+                    summary: worst(64 * SUMMARY_MAX),
+                    full: String::new(),
+                    labelled: false,
+                    status: Delivery::None,
+                });
+                chat
+            })
+            .collect();
+        let args = ListChatsArgs {
+            limit: Some(CHAT_LIMIT),
+            ..ListChatsArgs::default()
+        };
+        let listed = ok(run(&mut app, Call::ListChats(args)));
+        let chats = listed["chats"].as_array().unwrap();
+        assert_eq!(chats.len(), CHAT_LIMIT as usize);
+        for chat in chats {
+            let summary = chat["last_message"]["summary"].as_str().unwrap();
+            assert!(summary.contains("[cut by MultiZap: "), "the cut says so");
+            assert!(summary.chars().count() < SUMMARY_MAX + 64);
+        }
+        assert!(size(&listed) <= REPLY_BUDGET, "{} bytes", size(&listed));
+    }
+
+    /// Chats as recent as each other go by their references, so the order
+    /// says nothing of how the numbers in their ids compare.
+    #[test]
+    fn chats_as_recent_as_each_other_go_by_their_reference() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.chats = (1..=8)
+            .map(|n| {
+                let mut chat = Chat::new(format!("1555000100{n}@s.whatsapp.net"), format!("P{n}"));
+                chat.last_activity = 700;
+                chat
+            })
+            .collect();
+        let listed = ok(run(&mut app, Call::ListChats(ListChatsArgs::default())));
+        let order: Vec<String> = listed["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|chat| chat["chat"].as_str().unwrap().to_owned())
+            .collect();
+        let mut by_reference = order.clone();
+        by_reference.sort();
+        assert_eq!(order.len(), 8);
+        assert_eq!(order, by_reference);
     }
 
     #[test]
@@ -3502,6 +3753,225 @@ mod tests {
         };
         let found = ok(run(&mut app, Call::ListChats(args)));
         assert!(found["chats"].as_array().unwrap().is_empty());
+    }
+
+    /// A mention the composer completed for someone known by no name holds
+    /// their number, which the app wrote, not the person: the draft names
+    /// them by their label instead, open in the composer, kept for a closed
+    /// chat, kept from an earlier run (with no mentions remembered), and
+    /// while a message that mentions them is being edited. A name learned
+    /// since names them by it.
+    #[test]
+    fn a_draft_names_a_completed_mention_without_its_number() {
+        use crate::app::ComposerMention;
+        const NAMELESS: &str = "15550009876@s.whatsapp.net";
+        const PRIVATE: &str = "123456789012345@lid";
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.chats
+            .iter_mut()
+            .find(|chat| chat.id == GROUP)
+            .unwrap()
+            .participants
+            .extend([NAMELESS.into(), PRIVATE.into()]);
+        let shown = app.display_name(NAMELESS);
+        assert!(is_number(&shown), "the window offers the number: {shown}");
+        let group = reference(&mut app, GROUP);
+        let (label, private) = {
+            let refs = app.mcp_refs();
+            (
+                app.mcp_unnamed(&refs, NAMELESS),
+                app.mcp_unnamed(&refs, PRIVATE),
+            )
+        };
+        let typed = format!("ask @{shown} and @~Ana, or dial 555 0100");
+        let draft = |app: &mut App| {
+            ok(run(app, get(&group)))["draft"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let named = format!("ask @{label} and @~Ana, or dial 555 0100");
+
+        // Open in the composer.
+        app.open_chat = Some(GROUP.into());
+        app.composer = typed.clone();
+        app.composer_mentions.push(ComposerMention {
+            id: NAMELESS.into(),
+            name: shown.clone(),
+        });
+        assert_eq!(draft(&mut app), named);
+
+        // A name learned since the mention was completed: the mention still
+        // names them, now by that name.
+        app.contacts.insert(
+            NAMELESS.into(),
+            crate::model::Contact {
+                id: NAMELESS.into(),
+                push_name: Some("Nine".into()),
+                ..crate::model::Contact::default()
+            },
+        );
+        assert_eq!(
+            draft(&mut app),
+            "ask @~Nine and @~Ana, or dial 555 0100".to_owned()
+        );
+        app.contacts.remove(NAMELESS);
+
+        // Kept for the chat while another is open.
+        app.open_chat = Some(ANA.into());
+        app.composer.clear();
+        let picked = std::mem::take(&mut app.composer_mentions);
+        app.drafts.insert(GROUP.into(), typed.clone());
+        app.draft_mentions.insert(GROUP.into(), picked);
+        assert_eq!(draft(&mut app), named);
+
+        // Kept from an earlier run, which remembers no mentions.
+        app.draft_mentions.clear();
+        assert_eq!(draft(&mut app), named);
+
+        // Editing a message that mentions them by the protocol's tokens, one
+        // of them a privacy id's, which only the message's own mentions name
+        // as the person they are.
+        let mut sent = message(GROUP, "e1", 800, true, "");
+        sent.content = Content::text("ask @15550009876 and @123456789012345");
+        sent.mentions = vec![
+            crate::model::MentionRef {
+                user: "15550009876".into(),
+                id: NAMELESS.into(),
+            },
+            crate::model::MentionRef {
+                user: "123456789012345".into(),
+                id: PRIVATE.into(),
+            },
+        ];
+        app.conversations
+            .insert(GROUP.into(), conversation(vec![sent]));
+        app.drafts.clear();
+        app.open_chat = Some(GROUP.into());
+        app.editing = Some("e1".into());
+        app.composer = "ask @15550009876 and @123456789012345".into();
+        assert_eq!(draft(&mut app), format!("ask @{label} and @{private}"));
+
+        let detail = ok(run(&mut app, get(&group))).to_string();
+        for number in ["9876", "123456789012345"] {
+            assert!(!detail.contains(number), "{detail}");
+        }
+    }
+
+    /// Our own chat's title is our name and "(You)", but a profile name that
+    /// is our number is checked before the suffix goes on, and leaves "You".
+    #[test]
+    fn our_own_chat_named_by_our_number_reads_as_you() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let mut own = Chat::new(ME.into(), String::new());
+        own.last_activity = 950;
+        app.chats.push(own);
+        let me = reference(&mut app, ME);
+        for (profile, title) in [
+            ("+1 555-000-0001", "You"),
+            ("15550000001", "You"),
+            ("~15550000001", "You"),
+            ("Mira", "Mira (You)"),
+        ] {
+            app.me_name = Some(profile.into());
+            let detail = ok(run(&mut app, get(&me)));
+            assert_eq!(detail["name"], title, "{profile}");
+            let listed = ok(run(&mut app, Call::ListChats(ListChatsArgs::default())));
+            let listed = listed.to_string();
+            for number in ["0000001", "000-0001"] {
+                assert!(!listed.contains(number), "{profile}: {listed}");
+            }
+        }
+    }
+
+    /// A contact card whose name is a number reads as "Contact": as its own
+    /// message, as a chat's last message and as a quote's summary.
+    #[test]
+    fn a_contact_card_named_by_a_number_reads_as_contact() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let card = Content::Contact {
+            display_name: "+1 555-000-4321".into(),
+            vcard: String::new(),
+        };
+        let mut sent = message(ANA, "c1", 1_000, false, "");
+        sent.content = card.clone();
+        assert_eq!(shown(&mut app, &sent).text.as_deref(), Some("Contact"));
+        let mut named = sent.clone();
+        named.content = Content::Contact {
+            display_name: "Ana Maria".into(),
+            vcard: String::new(),
+        };
+        assert_eq!(shown(&mut app, &named).text.as_deref(), Some("Ana Maria"));
+
+        let mut reply = message(ANA, "r1", 1_010, false, "this one");
+        reply.quoted = Some(crate::model::Quoted {
+            chat: None,
+            id: "c1".into(),
+            sender: ANA.into(),
+            sender_name: None,
+            summary: card.summary(),
+            labelled: Some(true),
+            mentions: Vec::new(),
+        });
+        assert_eq!(shown(&mut app, &reply).quoted.unwrap().summary, "Contact");
+
+        let chat = app.chats.iter_mut().find(|chat| chat.id == ANA).unwrap();
+        chat.last = Some(LastMessage {
+            from_me: false,
+            sender: ANA.into(),
+            sender_name: None,
+            summary: card.summary(),
+            full: card.full_summary(),
+            labelled: card.labelled(),
+            status: Delivery::None,
+        });
+        let ana = reference(&mut app, ANA);
+        let listed = ok(run(&mut app, Call::ListChats(ListChatsArgs::default())));
+        let row = listed["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["chat"] == ana.as_str())
+            .unwrap();
+        assert_eq!(row["last_message"]["summary"], "Contact");
+        assert!(!listed.to_string().contains("000-4321"), "{listed}");
+    }
+
+    /// A name that is a person's id, with its server and perhaps its device,
+    /// names nobody, as a number does.
+    #[test]
+    fn a_name_that_is_a_person_s_id_reads_as_unnamed() {
+        for id in [
+            "15550004444@s.whatsapp.net",
+            "15550004444:12@s.whatsapp.net",
+            "~15550004444@s.whatsapp.net",
+            "15550004444@c.us",
+            "123456789012345@lid",
+            "123456789012345@LID",
+        ] {
+            assert!(is_number(id), "{id}");
+        }
+        for name in ["Ana", "ana@example.com", "120363000000000001@g.us", "12"] {
+            assert!(!is_number(name), "{name}");
+        }
+
+        const PRIVATE: &str = "123456789012345@lid";
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let mut chat = Chat::new(PRIVATE.into(), "15550004444@s.whatsapp.net".into());
+        chat.last_activity = 950;
+        app.chats.push(chat);
+        let mut said = message(ANA, "j1", 1_000, false, "hi");
+        said.chat = GROUP.into();
+        said.sender = "15550005555@s.whatsapp.net".into();
+        said.sender_name = Some("15550005555@s.whatsapp.net".into());
+        let sender = shown(&mut app, &said).sender.name;
+        assert!(sender.starts_with("Unnamed contact "), "{sender}");
+        let listed = ok(run(&mut app, Call::ListChats(ListChatsArgs::default())));
+        assert!(!listed.to_string().contains("0004444"), "{listed}");
     }
 
     #[test]
