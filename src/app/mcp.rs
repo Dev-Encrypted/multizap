@@ -1292,9 +1292,9 @@ impl App {
     /// Replaces the active account's composer text, without taking the
     /// keyboard or sending a typing notice. With the window open the change
     /// goes into the composer's undo history, so Ctrl+Z brings the earlier
-    /// text back. Until the composer has been drawn with the new text, no
-    /// send from it goes out: a key or click already on its way was meant
-    /// for what it held before.
+    /// text back. Only a gesture begun after the composer has drawn the new
+    /// text sends it (`ui::send_gate`): a key or click already on its way
+    /// was meant for what it held before.
     fn put_in_composer(&mut self, ctx: &egui::Context, text: String, undoable: bool) {
         if undoable {
             // The history belongs to this composer's owner (account, chat,
@@ -1321,7 +1321,6 @@ impl App {
             egui::TextEdit::store_state(ctx, id, state);
         }
         self.composer = text;
-        self.assistant_text_unseen = true;
         // What an assistant wrote counts as the person's draft, never as a
         // link's text, and carries no mentions of its own.
         self.prefilled = None;
@@ -3101,6 +3100,69 @@ mod tests {
         vec![enter(), enter_up()]
     }
 
+    fn released(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// The primary button going down, or up, at `pos`.
+    fn pointer(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    }
+
+    /// The first frames of a window, from egui time 0, until its layout has
+    /// settled and a button stays where the pointer will find it.
+    fn settle(app: &mut App, ctx: &egui::Context, beside: bool) {
+        for time in [0.0, 0.01, 0.02] {
+            window_frame(app, ctx, time, beside, vec![]);
+        }
+    }
+
+    /// The icon button last drawn with `tooltip`, and its centre.
+    fn icon_button(ctx: &egui::Context, tooltip: &str) -> (egui::Id, egui::Pos2) {
+        let id = crate::ui::focus::named_button(ctx, tooltip).expect("the button is drawn");
+        let rect = ctx.read_response(id).expect("the button is drawn").rect;
+        (id, rect.center())
+    }
+
+    /// One frame as `window_frame` draws it, with the keyboard on the
+    /// control `focus` instead of the composer's field.
+    fn focused_frame(
+        app: &mut App,
+        ctx: &egui::Context,
+        time: f64,
+        focus: egui::Id,
+        events: Vec<egui::Event>,
+    ) {
+        ctx.memory_mut(|memory| memory.request_focus(focus));
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1180.0, 780.0),
+                )),
+                ..Default::default()
+            },
+            |ui| app.frame_ui(ui),
+        );
+        output.textures_delta.clear();
+    }
+
     fn undo_key() -> egui::Event {
         pressed(egui::Key::Z, egui::Modifiers::COMMAND)
     }
@@ -3346,6 +3408,297 @@ mod tests {
         assert!(sent_texts(&app.backend.take_demo_commands()).is_empty());
     }
 
+    /// Enter or Space on the focused Send button clicks it, a held key on
+    /// every repeat, past the field's own Enter: no press made before an
+    /// assistant's draft was drawn sends it, a fresh press does, and the
+    /// person's own text still goes on a repeat.
+    #[test]
+    fn a_key_held_on_the_send_button_never_sends_an_assistant_s_draft() {
+        for key in [egui::Key::Enter, egui::Key::Space] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            app.open_chat(ANA.into());
+            app.composer = "Hi".into();
+            window_frame(&mut app, &ctx, 0.0, false, vec![]);
+            let (send, _) = icon_button(&ctx, "Send");
+            let call = draft_in(&mut app, "1", ANA, "See you at 8", true);
+            answer_now(&mut app, &ctx, call);
+            app.backend.take_demo_commands();
+            let down = pressed(key, egui::Modifiers::NONE);
+            // The key goes down as the draft arrives, and stays down.
+            for time in [0.1, 0.2, 0.3] {
+                focused_frame(&mut app, &ctx, time, send, vec![down.clone()]);
+                let commands = app.backend.take_demo_commands();
+                assert!(
+                    sent_texts(&commands).is_empty(),
+                    "{key:?} at {time}: {commands:?}"
+                );
+                assert_eq!(app.composer, "See you at 8", "{key:?} at {time}");
+            }
+            focused_frame(&mut app, &ctx, 0.4, send, vec![down.clone(), released(key)]);
+            assert!(
+                sent_texts(&app.backend.take_demo_commands()).is_empty(),
+                "{key:?} let go"
+            );
+            focused_frame(&mut app, &ctx, 0.5, send, vec![down.clone()]);
+            assert_eq!(
+                sent_texts(&app.backend.take_demo_commands()),
+                ["See you at 8"],
+                "{key:?}: a fresh press sends it"
+            );
+            // The person's own text: with the key still down on the button,
+            // a repeat sends it, as before.
+            app.composer = "My own words".into();
+            app.focus_composer = false;
+            focused_frame(&mut app, &ctx, 0.6, send, vec![down]);
+            assert_eq!(
+                sent_texts(&app.backend.take_demo_commands()),
+                ["My own words"],
+                "{key:?}"
+            );
+        }
+    }
+
+    /// Files staged under an assistant's draft take it as their caption,
+    /// and the review's own Send button sends both. A key held on it since
+    /// before the chat came back with them sends nothing, a fresh press does.
+    #[test]
+    fn a_key_held_on_the_review_s_send_never_sends_an_assistant_s_caption() {
+        const TEXT: &str = "See you at 8";
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        app.open_chat(GROUP.into());
+        let call = draft_in(&mut app, "1", ANA, TEXT, false);
+        answer_now(&mut app, &ctx, call);
+        app.open_chat(ANA.into());
+        app.pending.push(crate::app::Staged {
+            id: 1,
+            item: crate::app::Pending::Document("notes.txt".into()),
+            preview: None,
+        });
+        settle(&mut app, &ctx, false);
+        // The composer's own Send gives way to the review's.
+        let (send, _) = icon_button(&ctx, "Send");
+        app.open_chat(GROUP.into());
+        window_frame(&mut app, &ctx, 0.1, false, vec![]);
+        app.open_chat(ANA.into());
+        app.focus_composer = false;
+        assert_eq!((app.composer.as_str(), app.pending.len()), (TEXT, 1));
+        app.backend.take_demo_commands();
+        let sent_files = |commands: &[Command]| {
+            commands
+                .iter()
+                .filter_map(|command| match command {
+                    Command::SendFiles { caption, .. } => Some(caption.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        // Enter goes down as the chat comes back, and stays down.
+        for time in [0.2, 0.3, 0.4] {
+            focused_frame(&mut app, &ctx, time, send, vec![enter()]);
+            let commands = app.backend.take_demo_commands();
+            assert!(sent_files(&commands).is_empty(), "at {time}: {commands:?}");
+            assert_eq!((app.composer.as_str(), app.pending.len()), (TEXT, 1));
+        }
+        focused_frame(&mut app, &ctx, 0.5, send, tap_enter());
+        assert!(sent_files(&app.backend.take_demo_commands()).is_empty());
+        focused_frame(&mut app, &ctx, 0.6, send, vec![enter()]);
+        assert_eq!(
+            sent_files(&app.backend.take_demo_commands()),
+            [Some(TEXT.to_owned())],
+            "a fresh press sends the files and their caption"
+        );
+    }
+
+    /// A click is decided when the button is let go: one pressed on Send
+    /// before an assistant's draft replaced the text sends nothing when let
+    /// go after, in either pane, and a click pressed afresh sends the draft.
+    #[test]
+    fn a_click_pressed_before_an_assistant_s_draft_never_sends_it() {
+        for beside in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let mut second = add_second_account(&mut app, root.path());
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            app.open_chat(GROUP.into());
+            let account = if beside {
+                app.apply(
+                    crate::model::Action::OpenBeside(AccountId::parse("2").unwrap()),
+                    &ctx,
+                );
+                app.as_beside(|app| {
+                    app.open_chat(ANA.into());
+                    app.composer = "Hi".into();
+                });
+                "2"
+            } else {
+                app.open_chat(ANA.into());
+                app.composer = "Hi".into();
+                "1"
+            };
+            settle(&mut app, &ctx, beside);
+            // The window's pane, beside the other, has nothing to send.
+            let (_, send) = icon_button(&ctx, "Send");
+            window_frame(&mut app, &ctx, 0.1, beside, pointer(send, true));
+            let call = draft_in(&mut app, account, ANA, "See you at 8", true);
+            answer_now(&mut app, &ctx, call);
+            app.backend.take_demo_commands();
+            commands_of(&mut second);
+            // The draft is drawn, and only then is the button let go.
+            for time in [0.2, 0.3, 0.4] {
+                let events = if time == 0.3 {
+                    pointer(send, false)
+                } else {
+                    vec![]
+                };
+                window_frame(&mut app, &ctx, time, beside, events);
+                assert!(
+                    sent_texts(&app.backend.take_demo_commands()).is_empty(),
+                    "beside {beside} at {time}"
+                );
+                assert!(
+                    sent_texts(&commands_of(&mut second)).is_empty(),
+                    "beside {beside} at {time}"
+                );
+            }
+            let index = usize::from(beside);
+            assert_eq!(app.accounts[index].composer, "See you at 8");
+            // Later than a double click would be.
+            window_frame(&mut app, &ctx, 1.0, beside, pointer(send, true));
+            window_frame(&mut app, &ctx, 1.1, beside, pointer(send, false));
+            let (window, pane) = (app.backend.take_demo_commands(), commands_of(&mut second));
+            let (sent, other) = if beside {
+                (pane, window)
+            } else {
+                (window, pane)
+            };
+            assert_eq!(sent_texts(&sent), ["See you at 8"], "beside {beside}");
+            assert!(sent_texts(&other).is_empty(), "beside {beside}");
+        }
+    }
+
+    /// A draft an assistant wrote for a chat not on screen comes back into
+    /// a composer later: with its chat, with its account, in either pane, or
+    /// from the archive after a restart. A key that arrives with it, or a
+    /// click pressed before it, was meant for what the composer showed then
+    /// and sends nothing; a fresh key sends it.
+    #[test]
+    fn an_assistant_s_draft_brought_back_never_leaves_by_an_old_gesture() {
+        const TEXT: &str = "See you at 8";
+        for case in [
+            "chat",
+            "account",
+            "restart",
+            "beside chat",
+            "beside account",
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let mut second = add_second_account(&mut app, root.path());
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            let beside = case.starts_with("beside");
+            app.open_chat(GROUP.into());
+            // Where the draft will come back, and the button under the
+            // pointer before it does.
+            let tooltip = match case {
+                "chat" | "account" => {
+                    app.composer = "Hi".into();
+                    if case == "account" {
+                        app.accounts[1].open_chat = Some(ANA.into());
+                    }
+                    Some("Send")
+                }
+                "restart" => {
+                    app.open_chat(ANA.into());
+                    Some("Record a voice message")
+                }
+                "beside chat" => {
+                    app.apply(
+                        crate::model::Action::OpenBeside(AccountId::parse("2").unwrap()),
+                        &ctx,
+                    );
+                    app.as_beside(|app| {
+                        app.open_chat(GROUP.into());
+                        app.composer = "Hi".into();
+                    });
+                    Some("Send")
+                }
+                _ => {
+                    app.accounts[1].open_chat = Some(ANA.into());
+                    None
+                }
+            };
+            let account = if case == "chat" || case == "restart" {
+                "1"
+            } else {
+                "2"
+            };
+            if case != "restart" {
+                let call = draft_in(&mut app, account, ANA, TEXT, false);
+                let out = answer_now(&mut app, &ctx, call);
+                assert_eq!(out["shown_in_composer"], false, "{case}");
+            }
+            settle(&mut app, &ctx, beside);
+            let held = tooltip.map(|tooltip| icon_button(&ctx, tooltip).1);
+            if let Some(pos) = held {
+                window_frame(&mut app, &ctx, 0.1, beside, pointer(pos, true));
+            }
+            match case {
+                "chat" => app.open_chat(ANA.into()),
+                "account" => app.switch_account(&AccountId::parse("2").unwrap()),
+                "restart" => {
+                    app.apply_backend_event(
+                        crate::backend::Event::AssistantDrafts(vec![(ANA.into(), TEXT.into())]),
+                        true,
+                    );
+                    app.apply_backend_event(
+                        crate::backend::Event::Drafts(vec![(ANA.into(), TEXT.into())]),
+                        true,
+                    );
+                }
+                "beside chat" => app
+                    .as_beside(|app| app.open_chat(ANA.into()))
+                    .expect("the pane beside is open"),
+                _ => app.apply(
+                    crate::model::Action::OpenBeside(AccountId::parse("2").unwrap()),
+                    &ctx,
+                ),
+            }
+            let index = usize::from(account == "2");
+            assert_eq!(app.accounts[index].composer, TEXT, "{case}");
+            app.accounts[0].backend.take_demo_commands();
+            commands_of(&mut second);
+            let mut events = held.map(|pos| pointer(pos, false)).unwrap_or_default();
+            events.extend(tap_enter());
+            window_frame(&mut app, &ctx, 0.2, beside, events);
+            assert!(
+                sent_texts(&app.accounts[0].backend.take_demo_commands()).is_empty(),
+                "{case}"
+            );
+            assert!(sent_texts(&commands_of(&mut second)).is_empty(), "{case}");
+            assert_eq!(app.accounts[index].composer, TEXT, "{case}");
+            window_frame(&mut app, &ctx, 0.3, beside, tap_enter());
+            let (first, other) = (
+                app.accounts[0].backend.take_demo_commands(),
+                commands_of(&mut second),
+            );
+            let (sent, other) = if index == 1 {
+                (other, first)
+            } else {
+                (first, other)
+            };
+            assert_eq!(sent_texts(&sent), [TEXT], "{case}");
+            assert!(sent_texts(&other).is_empty(), "{case}");
+        }
+    }
+
     /// A draft written while the window is away holds back only the first
     /// send of the window that shows it again, never every one after.
     #[test]
@@ -3466,7 +3819,7 @@ mod tests {
             Some("See you at 8")
         );
         assert_eq!(app.composer, "typed in the first");
-        assert!(!app.assistant_text_unseen);
+        assert!(!app.assistant_text_untouched(GROUP));
         // Stored once, the text with its mark, and stamped with the link.
         let commands = commands_of(&mut second);
         assert!(

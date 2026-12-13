@@ -34,6 +34,7 @@ pub mod pane;
 pub mod picker;
 pub mod polls;
 pub mod rail;
+mod send_gate;
 pub mod settings;
 pub mod update;
 pub mod updates;

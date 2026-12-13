@@ -784,14 +784,22 @@ por chat:
     origem do item 6 vale para o compositor e para o rascunho guardado, então
     reabrir o chat ou reiniciar o app não a perde: um link escrito por uma
     mensagem maliciosa não faz o app ir buscá-lo sem a pessoa tocar no texto.
-11. Quando um assistente troca o texto de um compositor, um Enter ou um
-    clique em enviar produzido no mesmo quadro, ou antes de a pessoa ver o
-    texto novo, não envia nada. Vale também para o compositor do painel ao
-    lado. Sem isso, um Enter já digitado ou um clique já em curso mandaria um
-    texto que a pessoa nunca leu. Pelo mesmo motivo, enquanto o compositor
-    tem o texto do assistente intocado, as repetições de um Enter segurado
-    (que vêm de um aperto anterior ao texto) são consumidas sem enviar: só um
-    aperto novo envia.
+11. Enquanto um compositor tem o texto de um assistente intocado, só envia
+    um gesto começado depois de esse texto ser desenhado nele: um aperto novo
+    de tecla, não a repetição de uma tecla segurada, ou um clique cuja pressão
+    veio depois. Sem isso, um Enter já digitado, uma tecla segurada ou um
+    clique já em curso mandaria um texto que a pessoa nunca leu. Uma só
+    autorização (`ui::send_gate`) vale para todo caminho que envia o
+    compositor: Enter no campo; Enter, Espaço ou clique no botão Enviar (o
+    egui transforma Enter e Espaço no botão com foco num clique, também nas
+    repetições); e o Enviar da revisão de anexos, em que o texto é a legenda.
+    O texto conta como desenhado pela primeira vez a cada vez que volta à
+    tela: quando o assistente o escreve no compositor aberto, ao abrir o chat
+    que o guarda, quando a conta volta por troca de conta ou pelo painel ao
+    lado, quando o painel ao lado volta a ter espaço, numa janela nova, e
+    quando o rascunho marcado no arquivo chega depois de reiniciar. Vale nos
+    dois painéis. O texto que a pessoa escreveu ou editou envia como sempre,
+    inclusive pela repetição de uma tecla.
 
 Saída:
 
@@ -934,9 +942,9 @@ não deixa ninguém ver a página.
    está fora do controle do MultiZap; as mitigações são o escopo por chat, a
    descrição das ferramentas que marca o texto como dado, e o aviso no guia
    para não combinar este servidor com ferramentas que publicam ou enviam sem
-   confirmação. O próprio rascunho também é um canal: por isso um Enter ou
-   clique de enviar que já estava em curso quando o texto mudou não envia o
-   texto novo, e um link escrito por um assistente não gera prévia (uma
+   confirmação. O próprio rascunho também é um canal: por isso um Enter,
+   uma tecla segurada ou um clique de enviar que já estava em curso quando o
+   texto apareceu não envia o texto novo, e um link escrito por um assistente não gera prévia (uma
    requisição de rede do MultiZap) até a pessoa tocar no texto (4.6, itens 10
    e 11).
 3. **Token**: só o hash fica guardado; o token não vai a log, a stdout, a
@@ -1075,8 +1083,13 @@ Unidade e integração, em `cargo test`:
 5. Rascunho: compositor vazio recebe; rascunho existente pede `replace`;
    edição, gravação e anexos recusam; chat sem postagem recusa; nunca
    `Composing`; sempre `AssistantDraft`, texto e marca juntos; Ctrl+Z desfaz
-   no compositor; painel do lado recebe na conta certa; um Enter ou clique de enviar do mesmo quadro (ou de
-   antes de a pessoa ver o texto novo) não envia, também no painel ao lado;
+   no compositor; painel do lado recebe na conta certa; um gesto de enviar
+   começado antes de o texto novo ser desenhado não envia (Enter no campo;
+   Enter ou Espaço, novos ou repetidos, no Enviar com foco; clique
+   pressionado antes; o Enviar da revisão de anexos), também depois de o
+   rascunho voltar com o chat, com a conta ou do arquivo, e também no painel
+   ao lado; um gesto novo envia, e o texto da própria pessoa sai até por
+   repetição;
    texto de assistente não dispara a prévia de link até a pessoa editar ou
    clicar no compositor, e a marca de origem sobrevive no rascunho guardado;
    uma leitura que não acha as marcas não manda rascunho nenhum à janela; a
@@ -1200,7 +1213,8 @@ estiverem com mudanças de outra sessão, conferindo `git status` antes.
    guia avisa e aponta o arquivo de configuração do cliente como caminho
    melhor (7.3). A página não muda por isso.
 9. **Rascunho como canal**: um texto que um assistente põe no compositor pode
-   ser enviado por um Enter ou clique que já estava a caminho, ou carregar um
+   ser enviado por um Enter, uma tecla segurada ou um clique que já estava a
+   caminho, também quando o rascunho volta à tela depois, ou carregar um
    link que o app buscaria sozinho. Mitigação em 4.6, itens 10 e 11; a pessoa
    continua sendo quem decide enviar.
 
@@ -1266,8 +1280,9 @@ item já está descrito na seção que ele muda.
    nome que é um id com servidor. O rótulo de pessoa sem nome passou de 6
    para 8 caracteres, e o empate da ordem de `list_chats` vai pela referência
    (3.4, 4.2, 4.3).
-6. **O rascunho de um assistente não envia nem busca link sozinho**: um Enter
-   ou clique de enviar do mesmo quadro não envia, e o texto não dispara prévia
+6. **O rascunho de um assistente não envia nem busca link sozinho**: só um
+   gesto começado depois de o texto ser desenhado envia, por qualquer caminho
+   de envio do compositor, e o texto não dispara prévia
    de link até a pessoa tocar nele, marca que fica no rascunho guardado (4.6,
    itens 10 e 11). Texto e marca são gravados e lidos juntos, uma leitura que
    falha não solta o texto sem a marca, e a limpeza do chat pelo telefone não

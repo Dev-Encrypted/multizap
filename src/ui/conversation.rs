@@ -92,8 +92,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             })
             .inner;
         let review = attachment_review(app, ui, &chat);
+        let reviewing = review.is_some();
         composer(app, ui, &chat, review);
-        if review.is_some() {
+        if reviewing {
             super::attachment_preview::show(app, ui);
             return;
         }
@@ -109,8 +110,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     super::voice_bar::show(app, ui);
     pin_banner(app, ui, &chat);
     let review = attachment_review(app, ui, &chat);
+    let reviewing = review.is_some();
     composer(app, ui, &chat, review);
-    if review.is_some() {
+    if reviewing {
         super::attachment_preview::show(app, ui);
     } else {
         messages(app, ui, &chat, 0.0);
@@ -1545,12 +1547,14 @@ fn reviewing_attachments(app: &App, chat: &Chat) -> bool {
         && !app.recording_here()
 }
 
-fn attachment_review(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Option<bool> {
+fn attachment_review(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Option<egui::Response> {
     reviewing_attachments(app, chat).then(|| super::attachment_preview::bar(app, ui))
 }
 
-/// Draws the composer and queues sends with the originating account and selected mentions.
-fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<bool>) {
+/// Draws the composer and queues sends with the originating account and
+/// selected mentions. `review_send` is the attachment review's send button,
+/// whose click the composer weighs as it does its own.
+fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<egui::Response>) {
     let palette = app.palette;
     let shown = egui::Panel::bottom("composer")
         .show_separator_line(false)
@@ -1735,11 +1739,10 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             // `consume_key(NONE, Enter)` also matches Shift+Enter. Check the
             // event modifiers directly. An active suggestion list consumes
             // plain Enter first when it has a selection.
-            // A held Enter's repeats come from a key pressed before an
-            // assistant's text appeared: while the composer holds that text
-            // untouched, they are taken without sending it, and only a fresh
-            // press does.
-            let assistant_untouched = app.assistant_text_untouched(&chat.id);
+            // While the composer holds an assistant's text untouched, only a
+            // gesture begun after it was drawn sends (`send_gate`): a held
+            // Enter's repeats are taken without sending it or adding a line.
+            let gate = super::send_gate::SendGate::new(app, ui.ctx(), id, &chat.id);
             let send_key = has_focus
                 && ui.input_mut(|input| {
                     let mut sent = false;
@@ -1767,12 +1770,12 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         if !is_send {
                             return true;
                         }
-                        sent = !(*repeat && assistant_untouched);
+                        sent = gate.key(*repeat);
                         false
                     });
                     sent
                 });
-            let mut send_click = review_send.unwrap_or(false);
+            let mut send_click = review_send.as_ref().is_some_and(|send| gate.button(send));
             let line_height = ui
                 .painter()
                 .layout_no_wrap("x".to_owned(), theme::regular(BODY_SIZE), palette.text)
@@ -2242,7 +2245,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                     } else {
                         Icon::Send
                     };
-                    if theme::circle_button(
+                    let button = theme::circle_button(
                         ui,
                         icon_kind,
                         button_width,
@@ -2251,9 +2254,8 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         icon,
                         crate::i18n::gettext(app.locale, "Send").as_ref(),
                     )
-                        .tab_stop(Stop::Send)
-                        .clicked()
-                    {
+                        .tab_stop(Stop::Send);
+                    if gate.button(&button) {
                         send_click = true;
                     }
                 });
@@ -2264,12 +2266,8 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             theme::focus_outline(ui, id, pill.response.rect, f32::from(COMPOSER_RADIUS));
             ui.ctx()
                 .data_mut(|data| data.insert_temp(composer_pill_id(), pill.response.rect));
-            // Text an assistant put in the composer since it was last drawn is
-            // on screen only from this frame: a key or click that arrived
-            // with it was meant for what the composer showed before, so it
-            // sends nothing, the text or a refused voice message alike.
-            let unseen = std::mem::take(&mut app.assistant_text_unseen);
-            let send = (send_key || send_click) && !unseen;
+            // Each way of sending has been through `gate`.
+            let send = send_key || send_click;
             if send && (!app.composer.trim().is_empty() || !app.pending.is_empty()) {
                 let text = std::mem::take(&mut app.composer);
                 if app.pending.is_empty() {

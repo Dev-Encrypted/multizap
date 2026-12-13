@@ -231,14 +231,12 @@ pub struct Account {
     /// Whether attachments were staged when the watch last saw a change, so
     /// staging or removing them makes it look again.
     pub(crate) preview_staged: bool,
-    /// Whether an assistant wrote the composer's text since the composer was
-    /// last drawn. A send in the frame that first shows that text answers
-    /// what the composer held before, so it does not go.
-    pub(crate) assistant_text_unseen: bool,
     /// The text an assistant wrote into each chat's composer or draft, by
     /// chat. While the text there is still exactly this, no link in it is
     /// previewed, since a preview fetches the page: the person has not looked
-    /// at it yet. Editing the text or clicking the composer ends that.
+    /// at it yet. Editing the text or clicking the composer ends that. Until
+    /// then only a gesture begun after the composer drew it sends it
+    /// (`ui::send_gate`).
     pub(crate) assistant_drafts: HashMap<ChatId, String>,
     /// Byte offset of the `:` starting the active emoji query.
     pub(crate) emoji_start: Option<usize>,
@@ -716,7 +714,6 @@ impl Account {
             preview_typed_at: None,
             preview_seen: None,
             preview_staged: false,
-            assistant_text_unseen: false,
             assistant_drafts: HashMap::new(),
             emoji_start: None,
             emoji_selected: 0,

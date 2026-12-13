@@ -179,11 +179,15 @@ message box with a notice naming the assistant, and undoing there (`Ctrl+Z`,
 Command+Z on macOS) brings back what was there. For any other chat it is kept as that chat's draft, as if you had
 typed it. MultiZap tells nobody that you are typing.
 
-When an assistant changes the text in a message box, an Enter or a click on
-Send made in the same moment, or before you could see the new text, sends
-nothing. That also holds for the message box in the pane beside, and for a
-held Enter: while the draft is as the assistant wrote it, only a fresh press
-sends it. Press Send again once you have read the draft.
+While a message box holds a draft exactly as the assistant wrote it, only a
+key press or click you start after the draft appeared sends it. An Enter or a
+click on Send already on its way, a key held down from before (in the box or
+on the Send button), or a mouse button pressed before the draft appeared sends
+nothing. The same holds when the draft comes back later: when you open its
+chat, switch back to its account, or after a restart, in the message box of
+either pane, and for files sent with the draft as their caption. Press Send
+again once you have read the draft. Text you typed or edited yourself sends
+as always.
 
 Text an assistant wrote does not get an automatic link preview until you edit
 it or click in the message box, so a link in it is not fetched before you have

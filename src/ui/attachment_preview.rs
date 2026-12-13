@@ -86,16 +86,16 @@ fn image(ui: &egui::Ui, staged: &mut Staged) -> Option<egui::Image<'static>> {
     }
 }
 
-/// Bottom file strip and Send. The composer consumes the click through its normal send path.
-pub fn bar(app: &mut App, ui: &mut egui::Ui) -> bool {
+/// Bottom file strip and Send. Returns the Send button, whose click the
+/// composer weighs and sends through its normal send path.
+pub fn bar(app: &mut App, ui: &mut egui::Ui) -> egui::Response {
     let palette = app.palette;
     let selection_key = selection_key(app);
     let selected = selected(app, ui.ctx());
     let locale = app.locale;
-    let mut send = false;
     let mut remove = None;
     let mut add = false;
-    egui::Panel::bottom("attachment-review-strip")
+    let send = egui::Panel::bottom("attachment-review-strip")
         .show_separator_line(false)
         .resizable(false)
         .exact_size(TILE + 12.0)
@@ -161,7 +161,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui) -> bool {
                             });
                     },
                 );
-                send = theme::circle_button(
+                theme::circle_button(
                     ui,
                     Icon::Send,
                     44.0,
@@ -171,9 +171,10 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui) -> bool {
                     crate::i18n::gettext(app.locale, "Send").as_ref(),
                 )
                 .tab_stop(Stop::Send)
-                .clicked();
-            });
-        });
+            })
+            .inner
+        })
+        .inner;
     if let Some(index) = remove {
         app.actions.push(Action::RemovePending(index));
     }
