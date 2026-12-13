@@ -268,8 +268,9 @@ cliente MCP ──stdio──> multizap mcp ──canal privado──> app (thre
    o quadro acabou de mudar (um chat trancado, a trava do app, uma conta
    desvinculada).
 4. **Worker** (`src/backend/worker/mcp.rs`). Novo
-   `Command::McpQuery { query, reply }`, com um `tokio::sync::oneshot::Sender`
-   de resposta, como `SendTurn` e `GroupRecipients` já levam canais. Responde
+   `Command::McpQuery { query, reply }`, com um `std::sync::mpsc::Sender` de
+   resposta, que o `App` consulta sem bloquear a cada quadro, como
+   `SendTurn` e `GroupRecipients` já levam canais. Responde
    páginas e buscas lendo só o arquivo, com o mesmo `polish` que a interface
    recebe. Um pedido cujo prazo (`ARCHIVE_WAIT`, levado no próprio pedido)
    passou enquanto esperava na fila do worker não chega a consultar nada e
@@ -1328,7 +1329,9 @@ item já está descrito na seção que ele muda.
    (3.5, 6). O acesso volta ao padrão também quando a conta passa a esperar
    vínculo, para uma queda antes de gravar as configurações não o passar ao
    próximo número, e o worker descarta rascunho e linha de registro
-   carimbados com o vínculo anterior (3.5).
+   carimbados com o vínculo anterior (3.5). Uma chamada recusada porque o
+   vínculo acabou não é registrada, e a página Assistentes não mostra linha
+   com mais de 30 dias, mesmo aberta por dias (6).
 3. **Citação de outro chat só com esse chat compartilhado** (3.5).
 4. **A busca exige a leitura**, porque devolve mensagens (2.1, 4.5, 5.1).
 5. **Nenhum número de telefone chega à IA**: pessoa sem nome é "Unnamed
@@ -1344,8 +1347,8 @@ item já está descrito na seção que ele muda.
    (3.4, 4.2, 4.3).
 6. **O rascunho de um assistente não envia nem busca link sozinho**: só um
    gesto começado depois de o texto ser desenhado envia, por qualquer caminho
-   de envio do compositor, e o texto não dispara prévia
-   de link até a pessoa tocar nele, marca que fica no rascunho guardado (4.6,
+   de envio do compositor (`ui::send_gate`), e o texto não dispara prévia de
+   link até a pessoa tocar nele, marca que fica no rascunho guardado (4.6,
    itens 10 e 11). Texto e marca são gravados e lidos juntos, uma leitura que
    falha não solta o texto sem a marca, e a limpeza do chat pelo telefone não
    tira a marca do texto que continua no compositor (4.6, item 6).
@@ -1393,3 +1396,14 @@ item já está descrito na seção que ele muda.
     arquivo, na consulta da página e da busca; o cursor lê no máximo 1 000
     ids; o worker não consulta um pedido vencido; e o prazo da busca sai da
     conexão por um guarda, mesmo depois de um panic.
+12. **Cada resposta tem prazo absoluto, e desligar a última conta fecha as
+    conexões** (3.1 a 3.3, 3.5): o escritor escreve cada resposta com
+    `write_by` e 10 s contados de quando a pega, e quando desiste tira a
+    conexão na hora, devolvendo a vaga; o leitor de uma conexão admitida não
+    bloqueia, para que no Windows a vaga e a thread voltem mesmo com o
+    cliente parado; desligar a última conta derruba as conexões admitidas e
+    descarta as filas, sob o mesmo `Mutex` da admissão, e o canal passa a
+    recusar com `disabled`; e o `App` larga, sem resposta e sem registro, a
+    chamada cuja conexão fechou, antes de pedir o arquivo e enquanto espera
+    por ele. A resposta que já está sendo transmitida quando a autorização
+    muda é a janela inerente, descrita em 3.5.

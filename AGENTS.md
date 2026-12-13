@@ -832,9 +832,19 @@ protocol. These notes are for coding agents and new contributors.
   go (unanswered first) and waits for its thread. The app's end of an opening
   reads without blocking and polls a let-go flag, since on Windows a shutdown
   from another handle does not wake a blocked read. A connection has
-  `IN_FLIGHT` (8) requests until their replies are
-  written, with a bounded reply queue; the token check, a token change and
-  admission share one lock, so no client of an old token stays admitted. Logs
+  `IN_FLIGHT` (8) requests until their replies are written, with a bounded
+  reply queue. Each reply has one deadline, `WRITE_TIME` (10 s), however
+  slowly the client reads (`write_by`), and a writer that gives up lets the
+  connection go at once (`forget`, idempotent). An admitted connection's
+  reader never blocks either: it polls its closed flag (up to `POLL_IDLE`,
+  100 ms), and the writer writes whether or not the socket blocks. The token
+  check, a token change and admission share one lock, so no client of an old
+  token stays admitted; turning the last account off
+  (`Channel::set_enabled(false)`) takes the same lock and closes every
+  admitted connection with its queued requests and replies, and the channel
+  then listens only to refuse as `disabled`. Each `Incoming` carries a
+  `Caller`: `App::serve_mcp` drops a call whose connection closed, before it
+  asks the worker and while it waits, unanswered and unlogged. Logs
   never name the client, and what a program without the token can cause in a
   loop (refusals, connections turned away) ships at most once a minute
   (`Tally`). The channel exists only while a token does; its threads queue calls for the
@@ -842,43 +852,88 @@ protocol. These notes are for coding agents and new contributors.
   (`src/app/mcp.rs`) answers them from `background_frame`, at most
   `CALLS_PER_FRAME` (4) a frame through `Channel::take_at_most`, so a hidden
   window or a headless run answers too. A search stops inside SQLite (a
-  progress handler) when the app stops waiting or after `SEARCH_TIME` (10 s),
-  and every text field has a ceiling with a cut notice, so one message always
-  fits `REPLY_BUDGET`. The `App` decides everything: the app lock,
+  progress handler, set and taken off by a `Deadline` guard, so a panic
+  leaves none behind) when the app stops waiting or after `SEARCH_TIME`
+  (10 s), and the worker runs no query whose deadline passed while it
+  queued. Every text field has a ceiling with a cut notice, so one message
+  always fits `REPLY_BUDGET`. The `App` decides everything: the app lock,
   the account's `McpAccess` (off by default; all chats or chosen ones; read,
   search, draft) and locked chats come first. What the window holds (chats,
   names, drafts) answers from the `Account`; messages and search go to the
   account's worker as `Command::McpQuery`, which reads the archive only (a
   page comes from `Archive::shared_messages`, which returns nothing unless the
-  chat is filed and unlocked, decided inside the query). A call that waits for
+  chat is filed and unlocked, decided inside the query; a chat locked or not
+  filed answers `NoChat`, which the app hands over as `not_found`, cursor or
+  not, and a cursor looks through at most `IDS_AT_MOST` (1000) ids of its
+  second). A search reads only chats filed and unlocked (`EXISTS`, so a
+  message with no `chats` row stays out), and also matches the text the
+  assistant reads (`mcp_read_text`, `src/mcp/search.rs`: mentions masked, a
+  card named by a number as `policy::card_name` gives it), so its `LIMIT`
+  counts only hits the assistant may see; the app asks for twice the limit
+  and counts a hit only where the text it hands over shows the query
+  (`search::shows`). A call that waits for
   the archive is checked again on delivery under what holds then: the app lock,
   the account (shared, linked, same `Account::unlinks`), the capability and the
   chat; a page that no longer holds ends at once, a search delivers only the
-  accounts and chats that still qualify, and `serve_mcp` runs after the
-  frame's events and actions. Confirmed unlinking resets the account's
-  `McpAccess` to its default (off, nothing chosen) and `Archive::clear` drops
-  `mcp_access`; the token is app-wide and does not reach a number linked
-  later until the person turns it on. Search counts only while reading is on
-  (`McpAccess::allows`), as it returns messages. A quote from another chat
-  travels only if that chat is shared and unlocked.
+  accounts and chats that still qualify (a search of one chat no longer
+  shared answers `not_found`, and the archive's word that there were more
+  counts only while every chat it searched is still shared), and
+  `serve_mcp` runs after the frame's events and actions. Confirmed unlinking
+  resets the account's `McpAccess` to its default (off, nothing chosen) and
+  `Archive::clear` drops `mcp_access`; so does the account starting to wait
+  for a link (`LinkStatus::Unlinked` after any other state), saved, so a
+  choice an unlink left unsaved never reaches the next number. What the
+  window has the worker file for an account (`AssistantDraft`,
+  `McpLogAccess`) carries `Account::unlinks`, and the worker drops it unless
+  it equals its own count of the logouts it announced (`Worker::same_link`,
+  counted where `Event::Link(LoggedOut)` is emitted), since it clears the
+  archive before the window hears of the logout; a call refused because its
+  link ended is not logged, and the Assistants page shows no log row past
+  30 days (`Server::log_shown`). The token is app-wide and does not reach a
+  number linked later until the person turns it on. Search counts only while
+  reading is on (`McpAccess::allows`), as it returns messages. A quote from
+  another chat travels only if that chat is shared and unlocked, checked
+  again inside the archive's query (`SHARED_QUOTE`).
   Nothing on this path sends to WhatsApp, marks read, asks the phone for
   history, fetches group metadata or downloads, and
   `reading_sends_nothing_to_whatsapp_and_marks_nothing_read` and
   `no_tool_reaches_whatsapp` check every tool. `write_draft` fills the open
   chat's composer (with an undo notice) or the stored draft, never sends a
   typing notice, never replaces a draft unless asked to, and refuses while the
-  composer is recording, editing or holding attachments. A send (Enter or
-  click) made in the same frame as an assistant's text, or before the person
-  saw it, sends nothing, in either pane, and assistant text starts no link
-  preview until the person edits or clicks the composer; that origin is kept
-  with the stored draft. No phone number or JID reaches assistants: chats and
-  messages are opaque `c_` and `m_` references (`policy::ChatRefs`, an HMAC
-  under `Settings::mcp_ref_key`), the `next_before` cursor holds the time and
+  composer is recording, editing or holding attachments. While the composer
+  holds an assistant's text untouched (`App::assistant_text_untouched`),
+  every way it sends (Enter in the field; Enter, Space or a click on Send,
+  which egui turns into a click on every repeat; the attachment review's
+  Send) asks `ui::send_gate`: only a gesture begun after the composer first
+  drew that text sends, a fresh key press or a click pressed after it, never
+  a held key's repeat or a press from before. The text counts as first drawn
+  again whenever it comes back (its chat opened, its account switched to or
+  shown beside, the pane beside regaining room, a new window, the archive's
+  mark after a restart), in either pane, and the person's own text sends as
+  always. Assistant text starts no link preview until the person edits or
+  clicks the composer; that origin is kept with the stored draft: text and
+  mark go to the archive as one `Command::AssistantDraft` and one statement,
+  are read back together (`Archive::drafts`), a failed read sends the window
+  no draft at all, and a clear from the phone keeps the mark while the
+  composer still holds that text. No phone number or JID reaches
+  assistants: chats and messages are opaque `c_` and `m_` references
+  (`policy::ChatRefs`, an HMAC under `Settings::mcp_ref_key`), the `next_before` cursor holds the time and
   the `m_` reference (the worker refuses one it cannot find), people with no
-  name are "Unnamed contact" plus a stable per-account label, a group with no
-  subject is "Group", an account with no name is "Account" and its local id,
-  and chat search by name does not match numbers. Numbers inside message text
-  are content and pass unchanged. Each call is logged in the archive's
+  name are "Unnamed contact" plus a stable per-account label of eight base32
+  characters (a name that is a person's id, `@s.whatsapp.net`, `@lid` or
+  `@c.us`, counts as a number, `policy::is_number`), our own chat is "You"
+  when our profile name is our number (checked before the "(You)" suffix), a
+  contact card named by a number reads "Contact" in the message and in
+  summaries (`policy::card_name`), a group with no subject is "Group", an
+  account with no name is "Account" and its local id, and chat search by name
+  does not match numbers. `get_chat`'s draft names the mentions the composer
+  completed (`composer_mentions`, `draft_mentions`, else members still known
+  by no name; while editing, the edited message's own mentions) as messages
+  name theirs, since a completed mention holds the number the window
+  offered. `list_chats` breaks ties by the `c_` reference, never the chat
+  id, and cuts each last-message summary at `SUMMARY_MAX`, so `CHAT_LIMIT`
+  chats always fit `REPLY_BUDGET`. Numbers inside message text are content
+  and pass unchanged. Each call is logged in the archive's
   `mcp_access` table (`Command::McpLogAccess`): tool, chat, client, outcome and
   count, never content or the search text. Tool descriptions and errors are
   read by the model, so they stay English and untranslated. The demo
