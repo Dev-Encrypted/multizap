@@ -18,6 +18,7 @@ mod calls;
 pub mod chat_export;
 pub use calls::CALL_LOG_LIMIT;
 mod drafts;
+pub use drafts::Draft;
 mod encryption;
 pub use encryption::{archive_key_identity, copy_archive_key, forget_archive_key};
 mod favorites;
@@ -6057,8 +6058,7 @@ pub(crate) mod tests {
         archive
             .set_chat_labels(lid, std::slice::from_ref(&label.id))
             .unwrap();
-        archive.set_draft(lid, "unsent", 100).unwrap();
-        archive.mark_assistant_draft(lid, "unsent").unwrap();
+        archive.set_assistant_draft(lid, "unsent", 100).unwrap();
 
         assert!(archive.put_lid("9", "1").unwrap());
 
@@ -6078,10 +6078,13 @@ pub(crate) mod tests {
         assert!(archive.chat(lid).unwrap().is_none());
         assert!(archive.messages(lid, None, 50).unwrap().is_empty());
         assert_eq!(archive.chat_labels(phone).unwrap(), [label.id]);
-        assert_eq!(archive.drafts().unwrap(), [(phone.into(), "unsent".into())]);
         assert_eq!(
-            archive.assistant_drafts().unwrap(),
-            [(phone.into(), "unsent".into())],
+            archive.drafts().unwrap(),
+            [Draft {
+                chat: phone.into(),
+                text: "unsent".into(),
+                assistant: true,
+            }],
             "an assistant's draft keeps its mark under the phone number"
         );
         assert_eq!(archive.read_through(phone).unwrap(), None);

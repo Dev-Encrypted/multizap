@@ -100,6 +100,19 @@ impl Server {
         let coming = self.log_wait.as_ref().is_some_and(|(id, _)| id == account);
         !coming && (!shown || self.log_stale)
     }
+
+    /// The rows of `account`'s log the page shows at Unix second `now`:
+    /// none past [`ACCESS_KEPT`](crate::archive::mcp_access::ACCESS_KEPT),
+    /// the period the archive keeps, as a page left open for days is read
+    /// again only when a call is logged.
+    pub(crate) fn log_shown(&self, account: &AccountId, now: i64) -> Vec<&Access> {
+        let oldest = now - crate::archive::mcp_access::ACCESS_KEPT;
+        self.log
+            .iter()
+            .filter(|(id, _)| id == account)
+            .flat_map(|(_, rows)| rows.iter().filter(|row| row.at >= oldest))
+            .collect()
+    }
 }
 
 /// A token just made: shown once, kept nowhere else, never logged.
@@ -589,7 +602,10 @@ impl App {
             log.insert(0, access.clone());
             log.truncate(crate::archive::mcp_access::LOG_SHOWN);
         }
-        account.backend.send(Command::McpLogAccess(access));
+        account.backend.send(Command::McpLogAccess {
+            access,
+            unlinks: account.unlinks,
+        });
         if self.mcp.log.as_ref().is_some_and(|(shown, _)| shown == &id) {
             self.mcp.log_stale = true;
         }
@@ -1235,19 +1251,19 @@ impl App {
         self.run_as(index, |app| {
             if open {
                 app.put_in_composer(ctx, text.clone(), undoable);
-                app.store_draft(&chat.id, &app.composer);
             } else {
                 app.draft_mentions.remove(&chat.id);
-                app.store_draft(&chat.id, &text);
                 app.drafts.insert(chat.id.clone(), text.clone());
             }
             // Nobody has looked at it yet: no link in it is previewed, here
             // or after a restart, until the person edits it or clicks the
-            // composer. The worker reads this after the draft just stored.
+            // composer. The archive stores the text and this mark together,
+            // for this link only.
             app.assistant_drafts.insert(chat.id.clone(), text.clone());
             app.backend.send(Command::AssistantDraft {
                 chat: chat.id.clone(),
                 text,
+                unlinks: app.unlinks,
             });
         });
         if open && undoable {
@@ -1341,7 +1357,12 @@ impl App {
                 let index = match allowed {
                     Ok(index) => index,
                     Err(error) => {
-                        if let Some(index) = self.accounts.iter().position(|a| &a.id == account) {
+                        // A call asked under a link that has since ended is
+                        // not logged: unlinking cleared that link's log, and
+                        // the next link's must not name its chats.
+                        if let Some(index) = self.accounts.iter().position(|a| &a.id == account)
+                            && self.accounts[index].unlinks == *unlinks
+                        {
                             let chat = chat.clone();
                             self.log_mcp(
                                 index,
@@ -1512,7 +1533,10 @@ impl App {
             {
                 failure = Some(error.clone());
             }
-            results.push((index, result.map_err(|error| error.code)));
+            // Nor is a search logged in an account whose link it outlived.
+            if self.accounts[index].unlinks == unlinks {
+                results.push((index, result.map_err(|error| error.code)));
+            }
         }
         found.sort_by(|(_, a), (_, b)| newest_first(a, b));
         if found.len() > limit {
@@ -2296,7 +2320,10 @@ mod tests {
         assert_eq!(hits[0]["message"]["id"], newest.as_str(), "newest first");
         for command in app.backend.take_demo_commands() {
             assert!(
-                matches!(command, Command::McpQuery { .. } | Command::McpLogAccess(_)),
+                matches!(
+                    command,
+                    Command::McpQuery { .. } | Command::McpLogAccess { .. }
+                ),
                 "reading sent {command:?}"
             );
         }
@@ -2318,7 +2345,7 @@ mod tests {
             assert!(
                 matches!(
                     command,
-                    Command::McpLogAccess(_)
+                    Command::McpLogAccess { .. }
                         | Command::SaveDraft { .. }
                         | Command::AssistantDraft { .. }
                         | Command::McpQuery { .. }
@@ -2851,7 +2878,7 @@ mod tests {
         let commands = app.backend.take_demo_commands();
         assert!(commands.iter().any(|command| matches!(
             command,
-            Command::SaveDraft { chat, text } if chat == ANA && text == "See you at 8"
+            Command::AssistantDraft { chat, text, .. } if chat == ANA && text == "See you at 8"
         )));
         assert!(
             !commands
@@ -3132,6 +3159,55 @@ mod tests {
         );
     }
 
+    /// The phone clearing the chat leaves the composer's text, and with it
+    /// the mark on what an assistant wrote there: its link is not previewed
+    /// and a held Enter does not send it. The archive, which the clear
+    /// emptied, gets the text and the mark back together. Text the person
+    /// has changed keeps no mark.
+    #[test]
+    fn clearing_the_chat_keeps_the_mark_while_the_composer_holds_the_text() {
+        const TEXT: &str = "Menu at https://example.com/menu";
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        app.open_chat(ANA.into());
+        // Enter goes down on an empty composer, and stays down.
+        window_frame(&mut app, &ctx, 0.0, false, vec![enter()]);
+        let call = draft_in(&mut app, "1", ANA, TEXT, true);
+        answer_now(&mut app, &ctx, call);
+        window_frame(&mut app, &ctx, 0.1, false, vec![enter()]);
+        app.backend.take_demo_commands();
+        let cleared = || crate::backend::Event::ChatCleared {
+            chat: ANA.into(),
+            through: 1_000,
+        };
+        app.apply_backend_event(cleared(), true);
+        assert_eq!(app.composer, TEXT, "the composer keeps its text");
+        assert!(app.assistant_text_untouched(ANA), "and its mark");
+        assert!(app.backend.take_demo_commands().iter().any(|command| matches!(
+            command,
+            Command::AssistantDraft { chat, text, unlinks: 0 } if chat == ANA && text == TEXT
+        )));
+        for time in [0.2, 0.3, 1.5, 3.0] {
+            window_frame(&mut app, &ctx, time, false, vec![enter()]);
+        }
+        let commands = app.backend.take_demo_commands();
+        assert!(sent_texts(&commands).is_empty(), "{commands:?}");
+        assert!(fetched(&commands).is_empty(), "{commands:?}");
+        assert_eq!(app.composer, TEXT);
+        // Changed by the person, it is theirs, and a clear marks nothing.
+        app.composer = "My own words".into();
+        app.apply_backend_event(cleared(), true);
+        assert!(!app.assistant_drafts.contains_key(ANA));
+        assert!(
+            !app.backend
+                .take_demo_commands()
+                .iter()
+                .any(|command| matches!(command, Command::AssistantDraft { .. }))
+        );
+    }
+
     /// The same holds in the pane beside: its composer's Enter that arrived
     /// with the draft sends nothing from either account.
     #[test]
@@ -3286,14 +3362,17 @@ mod tests {
         );
         assert_eq!(app.composer, "typed in the first");
         assert!(!app.assistant_text_unseen);
+        // Stored once, the text with its mark, and stamped with the link.
         let commands = commands_of(&mut second);
+        assert!(
+            !commands
+                .iter()
+                .any(|command| matches!(command, Command::SaveDraft { .. }))
+        );
         assert!(commands.iter().any(|command| matches!(
             command,
-            Command::SaveDraft { chat, text } if chat == ANA && text == "See you at 8"
-        )));
-        assert!(commands.iter().any(|command| matches!(
-            command,
-            Command::AssistantDraft { chat, text } if chat == ANA && text == "See you at 8"
+            Command::AssistantDraft { chat, text, unlinks: 0 }
+                if chat == ANA && text == "See you at 8"
         )));
         app.switch_account(&AccountId::parse("2").unwrap());
         assert_eq!(app.composer, "See you at 8");
@@ -3524,6 +3603,68 @@ mod tests {
         }
     }
 
+    /// A call that waited past an unlink ends without a line in the access
+    /// log: unlinking cleared that link's log, and the next link's must not
+    /// name the old link's chats or client. A refusal for any other reason
+    /// is logged as before.
+    #[test]
+    fn a_call_that_outlived_its_link_is_not_logged() {
+        let ctx = egui::Context::default();
+        let logs = |commands: Vec<Command>| -> Vec<u64> {
+            commands
+                .into_iter()
+                .filter_map(|command| match command {
+                    Command::McpLogAccess { unlinks, .. } => Some(unlinks),
+                    _ => None,
+                })
+                .collect()
+        };
+        for searching in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ana = reference(&mut app, ANA);
+            let (backend, mut commands) = crate::backend::Backend::recording();
+            app.account_mut().backend = backend;
+            let call = if searching {
+                search("hello")
+            } else {
+                read(&ana, None, None)
+            };
+            let Step::Wait(mut work) = app.answer_mcp(&ctx, CLIENT, call) else {
+                panic!("the call waits for the archive");
+            };
+            // The archive's answer is lost with the logout.
+            drop(commands_of(&mut commands));
+            app.handle_link(LinkStatus::LoggedOut, true);
+            let settled = app.settle_mcp_work(&mut work, CLIENT, false);
+            assert!(
+                matches!(settled, Some(Outcome::Error(_))),
+                "searching {searching}: refused"
+            );
+            assert_eq!(
+                logs(commands_of(&mut commands)),
+                [] as [u64; 0],
+                "searching {searching}: nothing logged"
+            );
+        }
+        // Reading turned off meanwhile is still logged, under the same link.
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        let (backend, mut commands) = crate::backend::Backend::recording();
+        app.account_mut().backend = backend;
+        let Step::Wait(mut work) = app.answer_mcp(&ctx, CLIENT, read(&ana, None, None)) else {
+            panic!("a page waits for the archive");
+        };
+        drop(commands_of(&mut commands));
+        app.account_mut().settings.mcp.read = false;
+        assert_eq!(
+            app.settle_mcp_work(&mut work, CLIENT, false).map(code),
+            Some(ErrorCode::CapabilityOff)
+        );
+        assert_eq!(logs(commands_of(&mut commands)), [0]);
+    }
+
     /// A search's hits go out only from accounts that still let assistants
     /// search and chats they still share, and not at all once MultiZap
     /// locks.
@@ -3611,6 +3752,80 @@ mod tests {
         assert_eq!(
             code(run(&mut app, Call::ListChats(ListChatsArgs::default()))),
             ErrorCode::AccountNotFound
+        );
+    }
+
+    /// A process that ended before an unlink's settings reached the disk
+    /// starts again with the old choice on file. Every new link begins
+    /// waiting for a QR or pairing code, and there the choice goes back to
+    /// nothing shared, saved so, before another number can link. What the
+    /// person turns on while the codes come and go stands.
+    #[test]
+    fn an_account_waiting_to_link_shares_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        // The settings on file still share every chat.
+        let path = app.account().dirs.settings_file();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            serde_json::to_string(&app.account().settings).unwrap(),
+        )
+        .unwrap();
+        app.account_mut().settings = crate::settings::AccountSettings::load(&path);
+        assert!(app.account().settings.mcp.enabled);
+        app.account_mut().settings_dirty = false;
+        app.link = LinkStatus::Starting;
+        let waiting = |qr: Option<&str>, pair_code: Option<&str>| LinkStatus::Unlinked {
+            qr: qr.map(str::to_owned),
+            pair_code: pair_code.map(str::to_owned),
+            pairing_phone: None,
+        };
+        app.handle_link(waiting(Some("first"), None), true);
+        assert_eq!(app.account().settings.mcp, McpAccess::default());
+        assert!(app.account().settings_dirty);
+        let index = app.active;
+        app.accounts[index].save_settings(&app.files);
+        assert!(app.files.flush(std::time::Duration::from_secs(10)));
+        assert_eq!(
+            crate::settings::AccountSettings::load(&path).mcp,
+            McpAccess::default(),
+            "saved so"
+        );
+        app.account_mut().settings.mcp.enabled = true;
+        app.handle_link(waiting(Some("second"), None), true);
+        app.handle_link(waiting(None, Some("ABCD-EFGH")), true);
+        assert!(app.account().settings.mcp.enabled, "the person's choice");
+    }
+
+    /// The page shows no row of the access log past the 30 days the archive
+    /// keeps, even while nothing logged since has had it read again.
+    #[test]
+    fn the_log_shown_keeps_to_the_period_kept() {
+        let mut server = Server::default();
+        let account = AccountId::parse("1").unwrap();
+        let now = 10 * crate::archive::mcp_access::ACCESS_KEPT;
+        let row = |at| Access {
+            at,
+            client: CLIENT.into(),
+            tool: "list_chats".into(),
+            chat: None,
+            outcome: "ok".into(),
+            items: 1,
+        };
+        let kept = now - crate::archive::mcp_access::ACCESS_KEPT;
+        server.log = Some((account.clone(), vec![row(now), row(kept), row(kept - 1)]));
+        let shown: Vec<i64> = server
+            .log_shown(&account, now)
+            .into_iter()
+            .map(|row| row.at)
+            .collect();
+        assert_eq!(shown, [now, kept]);
+        assert!(
+            server
+                .log_shown(&AccountId::parse("2").unwrap(), now)
+                .is_empty(),
+            "another account's log is not this one's"
         );
     }
 

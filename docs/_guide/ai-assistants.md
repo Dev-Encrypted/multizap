@@ -188,7 +188,8 @@ sends it. Press Send again once you have read the draft.
 Text an assistant wrote does not get an automatic link preview until you edit
 it or click in the message box, so a link in it is not fetched before you have
 seen it. MultiZap remembers where the text came from, also in a draft it has
-stored for a closed chat.
+stored for a closed chat, and when your phone clears that chat while the text
+is still in the message box.
 
 An assistant never replaces a draft you started unless it asks to replace it,
 and its instructions tell it to show you the draft and ask you first. It
@@ -202,14 +203,17 @@ screen in the last 30 days: when, which client, which tool, which chat and how
 it went, with the number of messages or chats returned. It never records what was read, or the
 text searched for. The log is kept in the account's encrypted archive, and
 **Clear log** empties it. Entries older than 30 days are dropped whenever the
-log is read.
+log is read, and the page stops showing them even when left open for days.
 
 ## Unlinking an account
 
 When you unlink an account, what it shared is forgotten. **Allow AI
 assistants** goes back to off with no chats chosen, and the access log is
 deleted with the archive. If you link a number there again, it shares nothing
-until you turn it on again.
+until you turn it on again. This also holds whenever the account shows the QR
+code or a pairing code to link, so a number linked after MultiZap was closed
+in the middle of an unlink shares nothing either. A request still waiting when
+the account was unlinked leaves no entry in the log.
 
 The token belongs to the whole app, so it keeps working for your other
 accounts. It gives no access to the unlinked account, or to a number linked

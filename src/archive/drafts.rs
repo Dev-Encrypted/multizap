@@ -16,11 +16,29 @@ CREATE TABLE IF NOT EXISTS drafts (
 );
 ";
 
+/// One stored draft, read with its mark so the two never part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Draft {
+    pub chat: String,
+    pub text: String,
+    /// Still exactly as an assistant wrote it.
+    pub assistant: bool,
+}
+
 impl Archive {
-    /// Every stored draft, so the composer can restore them at startup.
-    pub fn drafts(&self) -> Result<Vec<(String, String)>> {
-        let mut statement = self.connection.prepare("SELECT chat, text FROM drafts")?;
-        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    /// Every stored draft with its mark, so the composer can restore them
+    /// at startup.
+    pub fn drafts(&self) -> Result<Vec<Draft>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT chat, text, assistant <> 0 FROM drafts")?;
+        let rows = statement.query_map([], |row| {
+            Ok(Draft {
+                chat: row.get(0)?,
+                text: row.get(1)?,
+                assistant: row.get(2)?,
+            })
+        })?;
         rows.collect()
     }
 
@@ -43,12 +61,21 @@ impl Archive {
         Ok(())
     }
 
-    /// Marks the chat's draft as an assistant's, while it still holds exactly
-    /// `text`: one changed since is the person's.
-    pub fn mark_assistant_draft(&self, chat: &str, text: &str) -> Result<()> {
+    /// Stores a draft an assistant wrote, text and mark in one statement:
+    /// stored apart, a draft could rest in the archive without its mark and
+    /// pass for the person's. An empty or blank text clears the row, as in
+    /// [`Archive::set_draft`].
+    pub fn set_assistant_draft(&self, chat: &str, text: &str, at: i64) -> Result<()> {
+        if text.trim().is_empty() {
+            return self.clear_draft(chat);
+        }
         self.connection.execute(
-            "UPDATE drafts SET assistant = 1 WHERE chat = ?1 AND text = ?2",
-            params![chat, text],
+            "INSERT INTO drafts (chat, text, updated_at, assistant) VALUES (?1, ?2, ?3, 1)
+             ON CONFLICT(chat) DO UPDATE SET
+                text = excluded.text,
+                updated_at = excluded.updated_at,
+                assistant = 1",
+            params![chat, text, at],
         )?;
         Ok(())
     }
@@ -63,15 +90,6 @@ impl Archive {
         Ok(())
     }
 
-    /// The drafts still marked as an assistant's, with their text.
-    pub fn assistant_drafts(&self) -> Result<Vec<(String, String)>> {
-        let mut statement = self
-            .connection
-            .prepare("SELECT chat, text FROM drafts WHERE assistant <> 0")?;
-        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        rows.collect()
-    }
-
     /// Drops the draft for a chat, for example once its text is sent.
     pub fn clear_draft(&self, chat: &str) -> Result<()> {
         self.connection
@@ -83,6 +101,29 @@ impl Archive {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The stored drafts as chat and text, in chat order.
+    fn texts(archive: &Archive) -> Vec<(String, String)> {
+        let mut drafts: Vec<_> = archive
+            .drafts()
+            .unwrap()
+            .into_iter()
+            .map(|draft| (draft.chat, draft.text))
+            .collect();
+        drafts.sort();
+        drafts
+    }
+
+    /// The drafts still marked as an assistant's, as chat and text.
+    fn marked(archive: &Archive) -> Vec<(String, String)> {
+        archive
+            .drafts()
+            .unwrap()
+            .into_iter()
+            .filter(|draft| draft.assistant)
+            .map(|draft| (draft.chat, draft.text))
+            .collect()
+    }
 
     #[test]
     fn drafts_round_trip_survive_a_restart_and_clear() {
@@ -101,10 +142,8 @@ mod tests {
                 .unwrap();
         }
         let archive = Archive::open_with_key(&path, &key).unwrap();
-        let mut drafts = archive.drafts().unwrap();
-        drafts.sort();
         assert_eq!(
-            drafts,
+            texts(&archive),
             vec![
                 ("1@s.whatsapp.net".to_owned(), "unsent again".to_owned()),
                 ("2@s.whatsapp.net".to_owned(), "other".to_owned()),
@@ -114,7 +153,7 @@ mod tests {
         // A blank composer is not a draft.
         archive.set_draft("1@s.whatsapp.net", "   ", 13).unwrap();
         assert_eq!(
-            archive.drafts().unwrap(),
+            texts(&archive),
             vec![("2@s.whatsapp.net".to_owned(), "other".to_owned())]
         );
 
@@ -139,33 +178,52 @@ mod tests {
         {
             let archive = Archive::open_with_key(&path, &key).unwrap();
             archive.ensure_chat(chat, "A").unwrap();
-            archive.set_draft(chat, written, 10).unwrap();
-            // A mark for text the draft no longer holds marks nothing.
-            archive.mark_assistant_draft(chat, "older text").unwrap();
-            assert!(archive.assistant_drafts().unwrap().is_empty());
-            archive.mark_assistant_draft(chat, written).unwrap();
+            archive.set_assistant_draft(chat, written, 10).unwrap();
         }
         let archive = Archive::open_with_key(&path, &key).unwrap();
-        let marked = vec![(chat.to_owned(), written.to_owned())];
-        assert_eq!(archive.assistant_drafts().unwrap(), marked);
+        let marked_now = vec![(chat.to_owned(), written.to_owned())];
+        assert_eq!(marked(&archive), marked_now);
         // Stored again unchanged, as leaving the chat stores it.
         archive.set_draft(chat, written, 11).unwrap();
-        assert_eq!(archive.assistant_drafts().unwrap(), marked);
+        assert_eq!(marked(&archive), marked_now);
         archive.unmark_assistant_draft(chat).unwrap();
-        assert!(archive.assistant_drafts().unwrap().is_empty());
-        archive.mark_assistant_draft(chat, written).unwrap();
-        archive.set_draft(chat, "Read it later", 12).unwrap();
-        assert!(
-            archive.assistant_drafts().unwrap().is_empty(),
-            "edited, it is the person's"
-        );
-        archive.mark_assistant_draft(chat, "Read it later").unwrap();
-        archive.clear_draft(chat).unwrap();
+        assert!(marked(&archive).is_empty());
+        archive.set_assistant_draft(chat, written, 12).unwrap();
         archive.set_draft(chat, "Read it later", 13).unwrap();
-        assert!(
-            archive.assistant_drafts().unwrap().is_empty(),
-            "a new draft starts unmarked"
+        assert!(marked(&archive).is_empty(), "edited, it is the person's");
+        archive
+            .set_assistant_draft(chat, "Read it later", 14)
+            .unwrap();
+        archive.clear_draft(chat).unwrap();
+        archive.set_draft(chat, "Read it later", 15).unwrap();
+        assert!(marked(&archive).is_empty(), "a new draft starts unmarked");
+        // A blank one is no draft, marked or not.
+        archive.set_assistant_draft(chat, "  ", 16).unwrap();
+        assert!(archive.drafts().unwrap().is_empty());
+    }
+
+    /// An assistant's draft goes in with its mark in one write, over the
+    /// person's draft too: no read ever finds its text unmarked.
+    #[test]
+    fn an_assistant_s_draft_is_stored_with_its_mark() {
+        let root = tempfile::tempdir().unwrap();
+        let archive = Archive::open_with_key(&root.path().join("fixture.db"), &[31; 32]).unwrap();
+        let chat = "1@s.whatsapp.net";
+        let written = "Read https://example.com/fixture";
+        archive.ensure_chat(chat, "A").unwrap();
+        archive.set_assistant_draft(chat, written, 10).unwrap();
+        assert_eq!(
+            archive.drafts().unwrap(),
+            [Draft {
+                chat: chat.to_owned(),
+                text: written.to_owned(),
+                assistant: true,
+            }]
         );
+        archive.set_draft(chat, "typed by the person", 11).unwrap();
+        archive.set_assistant_draft(chat, written, 12).unwrap();
+        assert_eq!(marked(&archive), [(chat.to_owned(), written.to_owned())]);
+        assert_eq!(texts(&archive), marked(&archive));
     }
 
     /// An archive made before the mark existed gains the column, its drafts
@@ -196,11 +254,11 @@ mod tests {
         }
         let archive = Archive::open_with_key(&path, &key).unwrap();
         assert_eq!(
-            archive.drafts().unwrap(),
+            texts(&archive),
             [(chat.to_owned(), "typed before".to_owned())]
         );
-        assert!(archive.assistant_drafts().unwrap().is_empty());
-        archive.mark_assistant_draft(chat, "typed before").unwrap();
-        assert_eq!(archive.assistant_drafts().unwrap().len(), 1);
+        assert!(marked(&archive).is_empty());
+        archive.set_assistant_draft(chat, "written", 11).unwrap();
+        assert_eq!(marked(&archive).len(), 1);
     }
 }

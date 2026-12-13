@@ -524,33 +524,28 @@ fn access_log(ui: &mut egui::Ui, app: &mut App) {
     }
     let rows: Vec<(String, String)> = app
         .mcp
-        .log
-        .as_ref()
-        .filter(|(id, _)| id == &account)
-        .map(|(_, rows)| {
-            rows.iter()
-                .map(|row| {
-                    let chat = row.chat.as_deref().map(|id| log_chat(app, locale, id));
-                    let head = format!(
-                        "{}  {}",
-                        crate::util::moment_stamp(locale, row.at),
-                        row.client
-                    );
-                    let mut detail = row.tool.clone();
-                    if let Some(chat) = chat {
-                        detail.push_str(": ");
-                        detail.push_str(&chat);
-                    }
-                    if row.outcome != "ok" {
-                        detail.push_str(&format!(" ({})", row.outcome));
-                    } else if row.items > 0 {
-                        detail.push_str(&format!(" ({})", row.items));
-                    }
-                    (head, detail)
-                })
-                .collect()
+        .log_shown(&account, crate::util::now())
+        .into_iter()
+        .map(|row| {
+            let chat = row.chat.as_deref().map(|id| log_chat(app, locale, id));
+            let head = format!(
+                "{}  {}",
+                crate::util::moment_stamp(locale, row.at),
+                row.client
+            );
+            let mut detail = row.tool.clone();
+            if let Some(chat) = chat {
+                detail.push_str(": ");
+                detail.push_str(&chat);
+            }
+            if row.outcome != "ok" {
+                detail.push_str(&format!(" ({})", row.outcome));
+            } else if row.items > 0 {
+                detail.push_str(&format!(" ({})", row.items));
+            }
+            (head, detail)
         })
-        .unwrap_or_default();
+        .collect();
     section(ui, &palette, &gettext(locale, "Access log"), |ui| {
         widgets::setting_row(
             ui,

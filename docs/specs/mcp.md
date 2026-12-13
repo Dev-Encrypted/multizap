@@ -431,6 +431,23 @@ passa a ser visto quando a pessoa ligar de novo. O token é do app inteiro e
 continua valendo para as outras contas, mas não dá acesso à conta desvinculada
 nem ao número vinculado depois, enquanto a pessoa não ligar.
 
+As configurações da conta são gravadas depois do desvínculo, e o processo pode
+terminar antes. Por isso o acesso volta ao padrão também quando a conta passa a
+esperar vínculo (`LinkStatus::Unlinked`, o QR ou o código de pareamento), e é
+gravado assim. Todo vínculo novo passa por esse estado antes de existir, então
+uma escolha antiga que ficou no disco não chega ao próximo número. Vale só na
+entrada nesse estado: o que a pessoa ligar enquanto os códigos se renovam é a
+escolha dela para o vínculo que está fazendo.
+
+O `App` também carimba com `Account::unlinks` o que manda gravar no arquivo da
+conta (`AssistantDraft`, `McpLogAccess`). O worker conta os logouts que anuncia
+(`Event::Link(LinkStatus::LoggedOut)`, o mesmo evento que a interface conta) e
+descarta um comando com outra contagem. Ele limpa o arquivo antes de a
+interface saber do logout, e comandos já na fila chegam depois da limpeza: sem
+o carimbo, um rascunho ou uma linha do registro do vínculo anterior voltaria
+ao arquivo do seguinte. Um pedido que esperava e foi recusado porque a conta
+foi desvinculada não grava registro.
+
 **Citação de outro chat.** Uma resposta privada a uma mensagem de grupo cita
 uma mensagem de outro chat. A citação só acompanha a mensagem se esse chat
 também está compartilhado e destrancado; senão nada dela sai, nem de quem era.
@@ -696,11 +713,18 @@ por chat:
    ficaria o que a pessoa digitou.
 5. Chat fechado: o rascunho vai para `Account::drafts`, e a linha do chat na
    lista já mostra a prévia do rascunho como hoje (`draft_preview`).
-6. Em todos os casos o rascunho é guardado no arquivo por `Command::SaveDraft`,
-   como um rascunho digitado, e sobrevive a reiniciar o app. Diferente do texto
-   pré-preenchido por um link, ele conta como rascunho da pessoa, mas leva a
-   marca de que um assistente o escreveu, e essa marca fica guardada no arquivo
-   junto do rascunho (ver 10).
+6. Em todos os casos o rascunho é guardado no arquivo e sobrevive a reiniciar
+   o app. Diferente do texto pré-preenchido por um link, ele conta como
+   rascunho da pessoa, mas leva a marca de que um assistente o escreveu (ver
+   10). Texto e marca vão num só comando (`Command::AssistantDraft`) e numa só
+   instrução SQL (`Archive::set_assistant_draft`), e são lidos juntos
+   (`Archive::drafts`): o arquivo nunca guarda o texto sem a marca. Se a leitura
+   falha, o worker não manda nenhum rascunho à janela, já que um sem a marca
+   passaria por texto da pessoa. Um arquivo antigo, sem a coluna, a ganha na
+   migração, com os rascunhos sem marca. Quando o telefone limpa o chat
+   (`Event::ChatCleared`), o compositor que ainda tem o texto intocado do
+   assistente mantém a marca, e o arquivo, que a limpeza esvaziou, recebe de
+   novo texto e marca juntos.
 7. Menções vão como texto simples; as menções guardadas do rascunho anterior
    (`draft_mentions`) são limpas. A pessoa marca alguém pelo compositor se
    quiser.
@@ -835,10 +859,15 @@ em várias contas grava uma linha em cada conta pesquisada; `list_accounts`
 grava uma linha em cada conta que listou. Guarda 30 dias e no máximo 5 000
 linhas por conta, podado ao gravar, e ler o registro solta antes as entradas
 de mais de 30 dias, então o prazo vale mesmo para uma conta que não grava
-nada novo. Fica no arquivo cifrado porque nomeia chats; some com a conta, e
-`Archive::clear` o apaga no desvínculo, de modo que o número vinculado depois
-não vê o registro do anterior. A página mostra o nome atual do chat a partir
-do id.
+nada novo. A página também deixa de mostrar, na cópia que guarda, as linhas de
+mais de 30 dias (`Server::log_shown`), mesmo aberta por dias sem nada novo que
+a faça ler o registro de novo. Fica no arquivo cifrado porque nomeia chats;
+some com a conta, e `Archive::clear` o apaga no desvínculo, de modo que o
+número vinculado depois não vê o registro do anterior. Pelo mesmo motivo, um
+pedido recusado porque a conta foi desvinculada enquanto esperava não grava
+linha, e o worker descarta uma linha carimbada com o vínculo anterior (3.5). A
+página mostra o nome atual do chat a partir do id; de um chat que já não
+existe, mostra o nome do contato ou, sem ele, o número, como o resto do app.
 
 Pedidos recusados antes de chegar a uma conta (token errado, trava do app) não
 vão a esta tabela: a recusa de token aparece no estado da conexão, e a trava
@@ -966,7 +995,8 @@ Unidade e integração, em `cargo test`:
 1. **Nenhuma ferramenta envia**: o conjunto de ferramentas do relay é
    exatamente as seis; e, para cada ferramenta tratada pelo `App` contra um
    backend destacado (`Backend::detached`), os comandos enviados ao worker
-   ficam dentro de `McpQuery`, `SaveDraft` e `McpLogAccess`. Nunca `SendText`,
+   ficam dentro de `McpQuery`, `AssistantDraft` e `McpLogAccess`. Nunca
+   `SendText`,
    `MarkRead`, `MarkUnread`, `Composing`, `React`, `LoadChat`, `FetchOlder`,
    `Download`, `FetchAvatar` ou outro.
 2. **Ler não manda recibo**: ler e buscar num chat com não lidas deixa `unread`
@@ -983,7 +1013,11 @@ Unidade e integração, em `cargo test`:
    o vínculo da conta termina na hora e não entrega nada; uma busca entrega só
    as contas que ainda permitem e os chats ainda compartilhados.
    Desvínculo: o acesso da conta volta ao padrão e o registro some, e um
-   pedido que esperava durante o desvínculo não chega à conta seguinte.
+   pedido que esperava durante o desvínculo não chega à conta seguinte nem
+   grava registro. Configurações antigas carregadas numa conta que volta a
+   esperar vínculo voltam ao padrão e são gravadas assim. O worker descarta
+   `AssistantDraft` e `McpLogAccess` carimbados com o vínculo anterior, também
+   quando já processou o logout e a interface ainda não.
    Citação de outro chat: sai só se esse chat está compartilhado e destrancado.
 4. Referências opacas: estáveis, distintas entre contas, resolvíveis, e sem o
    número do JID; as de mensagem (`m_`) e o rótulo de pessoa sem nome também.
@@ -994,11 +1028,14 @@ Unidade e integração, em `cargo test`:
    como está.
 5. Rascunho: compositor vazio recebe; rascunho existente pede `replace`;
    edição, gravação e anexos recusam; chat sem postagem recusa; nunca
-   `Composing`; sempre `SaveDraft`; Ctrl+Z desfaz no compositor; painel do lado
-   recebe na conta certa; um Enter ou clique de enviar do mesmo quadro (ou de
+   `Composing`; sempre `AssistantDraft`, texto e marca juntos; Ctrl+Z desfaz
+   no compositor; painel do lado recebe na conta certa; um Enter ou clique de enviar do mesmo quadro (ou de
    antes de a pessoa ver o texto novo) não envia, também no painel ao lado;
    texto de assistente não dispara a prévia de link até a pessoa editar ou
-   clicar no compositor, e a marca de origem sobrevive no rascunho guardado.
+   clicar no compositor, e a marca de origem sobrevive no rascunho guardado;
+   uma leitura que não acha as marcas não manda rascunho nenhum à janela; a
+   limpeza do chat pelo telefone não tira a marca do texto que o compositor
+   ainda tem, sem prévia nem envio por um Enter segurado.
 6. Worker: página e busca com o mesmo resultado que a interface recebe, busca
    restrita ao conjunto de chats, menções como `@Nome`, limite de 2 MiB; a
    página de um chat trancado depois da autorização do app volta vazia, e um
@@ -1159,7 +1196,10 @@ item já está descrito na seção que ele muda.
 2. **O desvínculo esquece o compartilhamento**: o acesso volta ao padrão, o
    registro some com o arquivo, e o token, que é do app, não dá acesso à conta
    desvinculada nem ao número vinculado depois enquanto a pessoa não ligar
-   (3.5, 6).
+   (3.5, 6). O acesso volta ao padrão também quando a conta passa a esperar
+   vínculo, para uma queda antes de gravar as configurações não o passar ao
+   próximo número, e o worker descarta rascunho e linha de registro
+   carimbados com o vínculo anterior (3.5).
 3. **Citação de outro chat só com esse chat compartilhado** (3.5).
 4. **A busca exige a leitura**, porque devolve mensagens (2.1, 4.5, 5.1).
 5. **Nenhum número de telefone chega à IA**: pessoa sem nome é "Unnamed
@@ -1176,7 +1216,9 @@ item já está descrito na seção que ele muda.
 6. **O rascunho de um assistente não envia nem busca link sozinho**: um Enter
    ou clique de enviar do mesmo quadro não envia, e o texto não dispara prévia
    de link até a pessoa tocar nele, marca que fica no rascunho guardado (4.6,
-   itens 10 e 11).
+   itens 10 e 11). Texto e marca são gravados e lidos juntos, uma leitura que
+   falha não solta o texto sem a marca, e a limpeza do chat pelo telefone não
+   tira a marca do texto que continua no compositor (4.6, item 6).
 7. **O comando copiável do Claude Code deixa o token no histórico do
    terminal**: só documentação, com o caminho pelo arquivo de configuração do
    cliente (7.3, 11.8).

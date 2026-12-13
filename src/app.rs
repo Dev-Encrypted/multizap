@@ -5985,6 +5985,17 @@ impl App {
                 ));
                 return;
             }
+            // Every new link starts here, at the QR code or the pairing code:
+            // what was shared with assistants was the person's choice for a
+            // link that has ended, so it goes back to nothing shared, and is
+            // saved so. An unlink whose settings never reached the disk (the
+            // process ended first) leaves that choice on file, and this is
+            // where it stops, before another number can link. Only on the
+            // way in: what the person turns on while the codes come and go
+            // is their choice for the link they are making.
+            LinkStatus::Unlinked { .. } if !matches!(self.link, LinkStatus::Unlinked { .. }) => {
+                self.forget_mcp_sharing();
+            }
             LinkStatus::Failed(message) => self.toast_error(message.clone()),
             _ => {}
         }
@@ -6162,7 +6173,23 @@ impl App {
         self.drafts.remove(id);
         self.draft_mentions.remove(id);
         self.attachment_drafts.remove(id);
-        self.assistant_drafts.remove(id);
+        // Text the composer still holds stays, and so does the mark on what
+        // an assistant wrote there: without it, its link would be previewed
+        // and a held Enter would send it before the person had looked. The
+        // archive, which a full clear empties of both, gets them back
+        // together.
+        if self.composer_loaded()
+            && self.open_chat.as_deref() == Some(id)
+            && self.assistant_text_untouched(id)
+        {
+            self.backend.send(Command::AssistantDraft {
+                chat: id.to_owned(),
+                text: self.composer.clone(),
+                unlinks: self.unlinks,
+            });
+        } else {
+            self.assistant_drafts.remove(id);
+        }
         self.search_hits
             .retain(|message| message.chat != id || message.timestamp > through);
         // Nothing earlier is left here, and the phone no longer has it either.

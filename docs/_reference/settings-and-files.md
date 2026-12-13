@@ -333,7 +333,9 @@ token and turn an account on.
   `settings.json`): off by default. With it on, the chats shared are either
   **All** (`all_chats`) or **Chosen**, the ones ticked in the list (`chats`),
   which starts empty. Locked chats are never shared. Unlinking the account
-  puts all of `mcp` back to these defaults: off, nothing chosen.
+  puts all of `mcp` back to these defaults: off, nothing chosen. So does the
+  account starting to wait for a link (the QR or pairing code), and the file
+  is saved so, in case MultiZap closed before an unlink's settings were saved.
 - **Read messages**, **Search messages**, **Write drafts** (`read`, `search`,
   `draft`): on by default once the account is allowed. Search counts only
   while reading is on, since it returns messages: the page offers its switch
@@ -344,8 +346,9 @@ token and turn an account on.
   tool, chat and result, never what was read or searched for. It lives in the
   account's encrypted `archive.db` and is kept for 30 days, at most 5,000
   entries: older entries are dropped when one is added and whenever the log is
-  read. **Clear log** empties it, and unlinking the account deletes it with the
-  archive.
+  read; the page leaves them out even while it stays open. **Clear log**
+  empties it, and unlinking the account deletes it with the archive. A request
+  that outlived the link it was made under is not logged.
 
 What assistants see of people and messages is not what `archive.db` holds: no
 phone number or WhatsApp id reaches them. Chats and messages go out as opaque

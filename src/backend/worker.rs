@@ -1331,6 +1331,7 @@ pub async fn run(
         archive_sequence: 0,
         account_session: 0,
         unlinks: 0,
+        logged_out: 0,
         communities_refresh_generation: 0,
         communities_refresh: None,
         early_acks: HashMap::new(),
@@ -1991,6 +1992,13 @@ struct Worker {
     /// so one for a command queued before an unlink restores nothing into the
     /// next link.
     unlinks: u64,
+    /// How many times this worker has told the interface the account logged
+    /// out (`Event::Link(LinkStatus::LoggedOut)`), the event the interface
+    /// counts in `Account::unlinks`. It moves as the archive is cleared, not
+    /// when the interface answers with [`Command::Unlinked`], so a command the
+    /// interface stamped before it heard of a logout is told apart even when
+    /// it was queued behind that logout (`same_link`).
+    logged_out: u64,
     /// Bumped on every `refresh_communities` call so older snapshots cannot
     /// overwrite a newer refresh within the same account session.
     communities_refresh_generation: u64,
@@ -2781,12 +2789,27 @@ impl Worker {
                 });
                 self.emit_labels();
                 self.emit_communities();
-                // The marks go first, so no draft is ever in the window
-                // without its mark.
-                self.emit(Event::AssistantDrafts(
-                    self.archive.assistant_drafts().unwrap_or_default(),
-                ));
-                self.emit(Event::Drafts(self.archive.drafts().unwrap_or_default()));
+                // The drafts and their marks come from one read, the marks
+                // first, so no draft is ever in the window without its mark.
+                // A read that fails sends neither: a draft without its mark
+                // would pass for the person's.
+                match self.archive.drafts() {
+                    Ok(drafts) => {
+                        let marked = drafts
+                            .iter()
+                            .filter(|draft| draft.assistant)
+                            .map(|draft| (draft.chat.clone(), draft.text.clone()))
+                            .collect();
+                        self.emit(Event::AssistantDrafts(marked));
+                        self.emit(Event::Drafts(
+                            drafts
+                                .into_iter()
+                                .map(|draft| (draft.chat, draft.text))
+                                .collect(),
+                        ));
+                    }
+                    Err(error) => log::warn!("could not read the drafts: {error}"),
+                }
             }
             Err(error) => log::warn!("could not list chats: {error}"),
         }
@@ -3116,12 +3139,26 @@ impl Worker {
                     blocks_changed |= self.blocklist.ids.take().is_some();
                 }
             }
+            // Counted where it is announced, so this count and the
+            // interface's stay one and the same.
+            if matches!(status, LinkStatus::LoggedOut) {
+                self.logged_out += 1;
+            }
             self.status = status.clone();
             self.emit(Event::Link(status));
             if blocks_changed {
                 self.publish_blocklist(None);
             }
         }
+    }
+
+    /// Whether a command the interface stamped with `unlinks`
+    /// (`Account::unlinks`) belongs to the link this worker serves now. The
+    /// interface counts the logouts this worker announces, so a lower stamp
+    /// was made before a logout that has since cleared the archive, even one
+    /// the interface has not heard of yet.
+    fn same_link(&self, unlinks: u64) -> bool {
+        unlinks == self.logged_out
     }
 
     /// Reconnects a connected link after the machine woke up, as the system
@@ -8355,11 +8392,22 @@ impl Worker {
                     log::warn!("could not store a draft: {error}");
                 }
             }
-            Command::AssistantDraft { chat, text } => {
-                if let Err(error) = self.archive.mark_assistant_draft(&chat, &text) {
-                    log::warn!("could not mark an assistant's draft: {error}");
+            // One written for a link that has since ended would bring its
+            // text into the next link's archive.
+            Command::AssistantDraft {
+                chat,
+                text,
+                unlinks,
+            } if self.same_link(unlinks) => {
+                let at = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|elapsed| elapsed.as_secs() as i64)
+                    .unwrap_or_default();
+                if let Err(error) = self.archive.set_assistant_draft(&chat, &text, at) {
+                    log::warn!("could not store an assistant's draft: {error}");
                 }
             }
+            Command::AssistantDraft { .. } => {}
             Command::DraftReviewed { chat } => {
                 if let Err(error) = self.archive.unmark_assistant_draft(&chat) {
                     log::warn!("could not mark a draft reviewed: {error}");
@@ -9648,7 +9696,13 @@ impl Worker {
                 });
             }
             Command::McpQuery { query, reply } => self.mcp_query(query, &reply),
-            Command::McpLogAccess(access) => self.mcp_log_access(&access),
+            // A call made under a link that has since ended is not filed in
+            // the archive its unlink cleared.
+            Command::McpLogAccess { access, unlinks } => {
+                if self.same_link(unlinks) {
+                    self.mcp_log_access(&access);
+                }
+            }
             Command::McpReadLog { clear, reply } => self.mcp_read_log(clear, &reply),
             Command::InstallUpdate {
                 prepared,
@@ -20810,27 +20864,42 @@ mod tests {
         assert!(worker.preview_fetch.is_none());
     }
 
-    /// A draft an assistant wrote is marked in the archive after it is
-    /// stored, and its mark reaches the window just before the drafts, so
-    /// no draft is ever there without it. Edited, it is the person's.
+    /// The drafts the archive marks as an assistant's, as chat and text.
+    fn marked_drafts(worker: &Worker) -> Vec<(String, String)> {
+        worker
+            .archive
+            .drafts()
+            .unwrap()
+            .into_iter()
+            .filter(|draft| draft.assistant)
+            .map(|draft| (draft.chat, draft.text))
+            .collect()
+    }
+
+    /// A draft an assistant wrote is stored with its mark by one command,
+    /// and its mark reaches the window just before the drafts, so no draft
+    /// is ever there without it. Edited, it is the person's.
     #[tokio::test]
     async fn an_assistant_s_draft_reaches_the_window_marked_before_the_drafts() {
         let (mut worker, events, _, _) = receipt_tests::worker();
         let chat = "15550000002@s.whatsapp.net";
         let written = "Read https://example.com/fixture";
         worker.archive.ensure_chat(chat, "Ana").unwrap();
-        for command in [
-            Command::SaveDraft {
+        worker
+            .handle_command(Command::AssistantDraft {
                 chat: chat.into(),
                 text: written.into(),
-            },
-            Command::AssistantDraft {
-                chat: chat.into(),
-                text: written.into(),
-            },
-        ] {
-            worker.handle_command(command).await;
-        }
+                unlinks: 0,
+            })
+            .await;
+        assert_eq!(
+            worker.archive.drafts().unwrap(),
+            [crate::archive::Draft {
+                chat: chat.to_owned(),
+                text: written.to_owned(),
+                assistant: true,
+            }]
+        );
         worker.emit_chats();
         let emitted: Vec<Event> = events.try_iter().collect();
         let marks = emitted
@@ -20849,11 +20918,12 @@ mod tests {
         worker
             .handle_command(Command::DraftReviewed { chat: chat.into() })
             .await;
-        assert!(worker.archive.assistant_drafts().unwrap().is_empty());
+        assert!(marked_drafts(&worker).is_empty());
         worker
             .handle_command(Command::AssistantDraft {
                 chat: chat.into(),
                 text: written.into(),
+                unlinks: 0,
             })
             .await;
         worker
@@ -20862,7 +20932,93 @@ mod tests {
                 text: "Read it later".into(),
             })
             .await;
-        assert!(worker.archive.assistant_drafts().unwrap().is_empty());
+        assert!(marked_drafts(&worker).is_empty());
+    }
+
+    /// Drafts whose marks cannot be read are not sent to the window at all:
+    /// sent alone, an assistant's would pass for the person's, and its link
+    /// would be previewed and a held Enter would send it.
+    #[tokio::test]
+    async fn drafts_whose_marks_cannot_be_read_stay_out_of_the_window() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        let chat = "15550000002@s.whatsapp.net";
+        worker.archive.ensure_chat(chat, "Ana").unwrap();
+        worker
+            .handle_command(Command::AssistantDraft {
+                chat: chat.into(),
+                text: "Read https://example.com/fixture".into(),
+                unlinks: 0,
+            })
+            .await;
+        // The marks' column is gone, so reading them fails.
+        worker
+            .archive
+            .execute_for_tests("ALTER TABLE drafts DROP COLUMN assistant");
+        worker.emit_chats();
+        let emitted: Vec<Event> = events.try_iter().collect();
+        assert!(
+            emitted.iter().any(|event| matches!(event, Event::Chats(_))),
+            "the chats still go"
+        );
+        assert!(
+            !emitted.iter().any(|event| matches!(
+                event,
+                Event::Drafts(drafts) | Event::AssistantDrafts(drafts) if !drafts.is_empty()
+            )),
+            "no draft goes without its mark: {emitted:?}"
+        );
+    }
+
+    /// What the window stamped under a link that has since ended is dropped:
+    /// an assistant's draft and an access log entry never reach the archive
+    /// the logout cleared, even when they were queued behind the logout and
+    /// the window has not heard of it yet. Under the link they name, both are
+    /// filed.
+    #[tokio::test]
+    async fn what_was_stamped_before_a_logout_never_reaches_the_next_link() {
+        let (mut worker, _events, _, _) = receipt_tests::worker();
+        let chat = "15550000002@s.whatsapp.net";
+        let draft = |unlinks| Command::AssistantDraft {
+            chat: chat.into(),
+            text: "See you at 8".into(),
+            unlinks,
+        };
+        let log = |unlinks| Command::McpLogAccess {
+            access: crate::archive::mcp_access::Access {
+                at: crate::util::now(),
+                client: "Test client".into(),
+                tool: "read_messages".into(),
+                chat: Some(chat.into()),
+                outcome: "ok".into(),
+                items: 1,
+            },
+            unlinks,
+        };
+        let logged = |worker: &Worker| {
+            worker
+                .archive
+                .access_log(10, crate::util::now())
+                .unwrap()
+                .len()
+        };
+        worker.archive.ensure_chat(chat, "Ana").unwrap();
+        // The window stamps both with the link it knows, 0, and the worker
+        // reads them only after the phone has logged the device out.
+        worker.on_logged_out().await;
+        worker.archive.ensure_chat(chat, "Ana").unwrap();
+        worker.handle_command(draft(0)).await;
+        worker.handle_command(log(0)).await;
+        assert!(worker.archive.drafts().unwrap().is_empty(), "no draft");
+        assert_eq!(logged(&worker), 0, "nothing logged");
+        // Once the window has applied the logout, it stamps with 1, before
+        // and after its `Unlinked` reaches the worker.
+        worker.handle_command(draft(1)).await;
+        worker.handle_command(log(1)).await;
+        assert_eq!(marked_drafts(&worker).len(), 1);
+        assert_eq!(logged(&worker), 1);
+        worker.handle_command(Command::Unlinked).await;
+        worker.handle_command(log(1)).await;
+        assert_eq!(logged(&worker), 2);
     }
 
     #[test]
@@ -23063,6 +23219,7 @@ mod receipt_tests {
             archive_sequence: 0,
             account_session: 0,
             unlinks: 0,
+            logged_out: 0,
             communities_refresh_generation: 0,
             communities_refresh: None,
             early_acks: HashMap::new(),

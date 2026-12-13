@@ -285,11 +285,15 @@ pub enum Command {
         chat: ChatId,
         text: String,
     },
-    /// Marks the chat's stored draft as an assistant's, while it still holds
-    /// exactly `text`: its link waits for the person, after a restart too.
+    /// Stores the chat's draft as an assistant wrote it: the text and its
+    /// mark go in together, so the archive never holds the text without the
+    /// mark and its link waits for the person, after a restart too.
+    /// `unlinks` is `Account::unlinks` when it was written: the worker drops
+    /// one from a link that has since ended (`Worker::same_link`).
     AssistantDraft {
         chat: ChatId,
         text: String,
+        unlinks: u64,
     },
     /// The person looked at the chat's draft: its mark as an assistant's goes.
     DraftReviewed {
@@ -1405,8 +1409,13 @@ pub enum Command {
         query: McpQuery,
         reply: std::sync::mpsc::Sender<McpAnswer>,
     },
-    /// Files one tool call in the account's access log.
-    McpLogAccess(crate::archive::mcp_access::Access),
+    /// Files one tool call in the account's access log. `unlinks` is
+    /// `Account::unlinks` when the call was made: one from a link that has
+    /// since ended is dropped, since unlinking cleared that link's log.
+    McpLogAccess {
+        access: crate::archive::mcp_access::Access,
+        unlinks: u64,
+    },
     /// Hands the newest entries of the access log to the sender, after
     /// emptying the log first when `clear` is set.
     McpReadLog {
