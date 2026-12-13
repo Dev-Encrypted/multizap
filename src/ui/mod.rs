@@ -36,6 +36,7 @@ pub mod polls;
 pub mod rail;
 mod send_gate;
 pub mod settings;
+pub mod theme_editor;
 pub mod update;
 pub mod updates;
 mod viewfinder;
@@ -260,7 +261,7 @@ fn list_pane_only(app: &App) -> bool {
         Page::Calls => app.current_chat().is_none() || !app.call_picked(),
         Page::Updates => app.status_viewer.is_none() && !app.status_composing,
         Page::Communities => app.current_chat().is_none() && app.selected_community.is_none(),
-        Page::Settings | Page::Wallpaper | Page::Assistants => false,
+        Page::Settings | Page::Wallpaper | Page::ThemeEditor | Page::Assistants => false,
     }
 }
 
@@ -338,6 +339,7 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
                     communities::show(app, ui);
                 }
                 Page::Wallpaper => settings::wallpaper_show(app, ui),
+                Page::ThemeEditor => theme_editor::show(app, ui),
                 Page::Assistants => assistants::show(app, ui),
             }
         });
@@ -543,7 +545,7 @@ fn central_background(app: &App) -> egui::Color32 {
 }
 
 fn central_frame(app: &App) -> Frame {
-    let stroke = if app.page == Page::Wallpaper {
+    let stroke = if matches!(app.page, Page::Wallpaper | Page::ThemeEditor) {
         let color = if app.palette.dark {
             egui::Color32::from_rgba_unmultiplied(233, 237, 239, 32)
         } else {

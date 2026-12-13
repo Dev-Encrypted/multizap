@@ -430,6 +430,35 @@ impl Palette {
         }
     }
 
+    /// The colour a palette file calls `name`, the mirror of
+    /// [`fastframe_theme::Palette::set`]: `None` for a name it does not have.
+    pub fn get(&self, name: &str) -> Option<Color32> {
+        Some(match name {
+            "window" => self.window,
+            "panel" => self.panel,
+            "surface" => self.surface,
+            "surface_hover" => self.surface_hover,
+            "surface_active" => self.surface_active,
+            "outline" => self.outline,
+            "text" => self.text,
+            "secondary" => self.secondary,
+            "dim" => self.dim,
+            "accent" => self.accent,
+            "accent_hover" => self.accent_hover,
+            "on_accent" => self.on_accent,
+            "danger" => self.danger,
+            "warning" => self.warning,
+            "overlay" => self.overlay,
+            "shadow" => self.shadow,
+            "chat" => self.chat,
+            "bubble_in" => self.bubble_in,
+            "bubble_out" => self.bubble_out,
+            "link" => self.link,
+            "read" => self.read,
+            _ => return None,
+        })
+    }
+
     /// Group-sender color derived from the avatar hue.
     pub fn sender(&self, hue: f32) -> Color32 {
         if self.dark {
@@ -448,6 +477,12 @@ impl Palette {
             (0.45, 0.40)
         };
         hsl(hue, saturation, lightness)
+    }
+}
+
+impl fastframe_theme::PaletteBase for Palette {
+    fn palette_base(&self) -> fastframe_theme::Base {
+        fastframe_theme::Base::from_dark(self.dark)
     }
 }
 
@@ -487,10 +522,60 @@ impl fastframe_theme::Palette for Palette {
         true
     }
 
-    /// Spotifast palettes share the sixteen interface colours. Derive the
-    /// chat-only colours when importing one, while keeping explicit MultiZap
-    /// overrides.
+    /// Fills what a palette file left out from what it gave, so a file can be
+    /// as short as one accent colour: first the interface colours that
+    /// follow another one (hover and selection, outline, the softer texts,
+    /// the accent's hover and the colour on it), then the chat colours,
+    /// which Spotifast's palettes lack and which follow the surface, the
+    /// text and the accent. Explicit colours always win.
     fn derive(&mut self, given: &std::collections::BTreeSet<&str>) {
+        let missing = |name: &str| !given.contains(name);
+        if given.contains("accent") {
+            if missing("accent_hover") {
+                self.accent_hover = self.accent.lerp_to_gamma(self.text, ACCENT_HOVER_MIX);
+            }
+            if missing("on_accent") {
+                self.on_accent =
+                    if contrast(self.window, self.accent) >= contrast(self.text, self.accent) {
+                        self.window
+                    } else {
+                        self.text
+                    };
+            }
+        }
+        if given.contains("surface") {
+            if missing("surface_hover") {
+                self.surface_hover = self.surface.lerp_to_gamma(self.text, SURFACE_HOVER_MIX);
+            }
+            if missing("surface_active") {
+                self.surface_active = self.surface.lerp_to_gamma(self.text, SURFACE_ACTIVE_MIX);
+            }
+        }
+        if given.contains("panel") && missing("outline") {
+            self.outline = self.panel.lerp_to_gamma(self.text, OUTLINE_MIX);
+        }
+        if ["text", "panel", "window"]
+            .iter()
+            .any(|name| given.contains(name))
+        {
+            let backgrounds = [self.panel, self.window, self.surface];
+            if missing("secondary") {
+                self.secondary = readable_on_all(
+                    &backgrounds,
+                    self.text.lerp_to_gamma(self.panel, SECONDARY_MIX),
+                    self.text,
+                    4.5,
+                );
+            }
+            if missing("dim") {
+                self.dim = readable_on_all(
+                    &backgrounds,
+                    self.text.lerp_to_gamma(self.panel, DIM_MIX),
+                    self.text,
+                    4.5,
+                );
+            }
+        }
         if given.contains("window") && !given.contains("chat") {
             self.chat = self.window;
         }
@@ -522,6 +607,24 @@ impl fastframe_theme::Palette for Palette {
         }
     }
 }
+
+/// How far a palette file's accent moves toward its text for the accent under
+/// the pointer, when the file gives no `accent_hover`.
+const ACCENT_HOVER_MIX: f32 = 0.2;
+/// How far a palette file's surface moves toward its text for a surface under
+/// the pointer, when the file gives no `surface_hover`.
+const SURFACE_HOVER_MIX: f32 = 0.06;
+/// The same for a selected surface, when the file gives no `surface_active`.
+const SURFACE_ACTIVE_MIX: f32 = 0.12;
+/// How far a palette file's panel moves toward its text for the outlines,
+/// when the file gives no `outline`.
+const OUTLINE_MIX: f32 = 0.1;
+/// How far a palette file's text starts toward its panel for secondary text,
+/// when the file gives no `secondary`; it then moves back toward the text as
+/// far as it must to stay readable.
+const SECONDARY_MIX: f32 = 0.35;
+/// The same for dim text, when the file gives no `dim`.
+const DIM_MIX: f32 = 0.45;
 
 /// How strong the tint of a field over a vibrant window is, and of a row
 /// under the pointer and a selected one.
@@ -1451,6 +1554,28 @@ pub fn readable_on(background: Color32, color: Color32, toward: Color32, target:
     }
 }
 
+/// `color`, blended toward `toward` only as far as needed to reach `target`
+/// contrast on every one of `backgrounds`.
+pub fn readable_on_all(
+    backgrounds: &[Color32],
+    color: Color32,
+    toward: Color32,
+    target: f32,
+) -> Color32 {
+    let mut step = 0.0;
+    loop {
+        let candidate = blend(color, toward, step);
+        if step >= 1.0
+            || backgrounds
+                .iter()
+                .all(|background| contrast(candidate, *background) >= target)
+        {
+            return candidate;
+        }
+        step = (step + 0.05_f32).min(1.0);
+    }
+}
+
 /// Native macOS layout, also selectable in offline layout previews.
 pub fn macos_chrome(ctx: &egui::Context) -> bool {
     #[cfg(any(test, feature = "demo"))]
@@ -2032,6 +2157,164 @@ mod tests {
             include_str!("../contrib/omarchy/multizap-theme").replace("\r\n", "\n"),
             fastframe_theme::omarchy::hook_script("multizap")
         );
+    }
+
+    /// The colours `derive` completes, and the colours they follow.
+    const DERIVED_INTERFACE: [&str; 7] = [
+        "accent_hover",
+        "on_accent",
+        "surface_hover",
+        "surface_active",
+        "outline",
+        "secondary",
+        "dim",
+    ];
+
+    /// A file that is only an accent colour gets a hover of that accent and
+    /// a colour on it that reads, not Indigo's violet and its ink.
+    #[test]
+    fn a_file_with_only_an_accent_derives_its_hover_and_the_colour_on_it() {
+        for (base, accent) in [
+            ("dark", "#ffd166"),
+            ("dark", "#1d3f8f"),
+            ("light", "#0a7d3b"),
+            ("light", "#ffe08a"),
+        ] {
+            let palette: Palette = fastframe_theme::parse_palette(&format!(
+                r#"{{"base":"{base}","colors":{{"accent":"{accent}"}}}}"#
+            ))
+            .unwrap();
+            let start = if base == "dark" {
+                Palette::dark()
+            } else {
+                Palette::light()
+            };
+            assert_eq!(
+                palette.accent_hover,
+                palette.accent.lerp_to_gamma(palette.text, ACCENT_HOVER_MIX)
+            );
+            assert_ne!(palette.accent_hover, start.accent_hover);
+            // The window or the text, whichever reads better on the accent.
+            assert!(palette.on_accent == palette.window || palette.on_accent == palette.text);
+            let ratio = super::contrast(palette.on_accent, palette.accent);
+            assert!(
+                ratio >= super::contrast(palette.window, palette.accent)
+                    && ratio >= super::contrast(palette.text, palette.accent),
+                "{base} {accent}"
+            );
+            assert!(ratio >= 4.5, "{base} {accent}: {ratio:.2}:1");
+            // Nothing else moves: the rest is the base's.
+            assert_eq!(palette.surface_hover, start.surface_hover);
+            assert_eq!(palette.secondary, start.secondary);
+        }
+    }
+
+    /// A file with a surface and no hover or selection gets both from it.
+    #[test]
+    fn a_file_with_only_a_surface_derives_hover_and_selection() {
+        let palette: Palette =
+            fastframe_theme::parse_palette(r##"{"colors":{"surface":"#203a2c"}}"##).unwrap();
+        assert_eq!(
+            palette.surface_hover,
+            palette
+                .surface
+                .lerp_to_gamma(palette.text, SURFACE_HOVER_MIX)
+        );
+        assert_eq!(
+            palette.surface_active,
+            palette
+                .surface
+                .lerp_to_gamma(palette.text, SURFACE_ACTIVE_MIX)
+        );
+        assert_ne!(palette.surface_hover, Palette::dark().surface_hover);
+        // Lighter step by step toward the light text.
+        let lift = |color| super::contrast(color, Color32::BLACK);
+        assert!(lift(palette.surface) < lift(palette.surface_hover));
+        assert!(lift(palette.surface_hover) < lift(palette.surface_active));
+        // Given ones are kept.
+        let given: Palette = fastframe_theme::parse_palette(
+            r##"{"colors":{"surface":"#203a2c","surface_hover":"#010101"}}"##,
+        )
+        .unwrap();
+        assert_eq!(given.surface_hover, Color32::from_rgb(1, 1, 1));
+        assert_eq!(given.surface_active, palette.surface_active);
+    }
+
+    /// A new panel brings its own outline.
+    #[test]
+    fn a_file_with_a_panel_derives_its_outline() {
+        let palette: Palette =
+            fastframe_theme::parse_palette(r##"{"base":"light","colors":{"panel":"#fdf6e3"}}"##)
+                .unwrap();
+        assert_eq!(
+            palette.outline,
+            palette.panel.lerp_to_gamma(palette.text, OUTLINE_MIX)
+        );
+    }
+
+    /// Secondary and dim text that follow a new text, panel or window colour
+    /// read at 4.5:1 on the panel, the window and the surface, however close
+    /// the colours given are.
+    #[test]
+    fn derived_secondary_and_dim_text_stay_readable() {
+        for colors in [
+            r##""text":"#c0c0c0""##,
+            r##""panel":"#3a3f4b""##,
+            r##""window":"#4a4f5b""##,
+            r##""text":"#9aa0a6","panel":"#2b2b2b","window":"#202020""##,
+        ]
+        .into_iter()
+        .flat_map(|colors| [("dark", colors), ("light", colors)])
+        {
+            let (base, colors) = colors;
+            let palette: Palette = fastframe_theme::parse_palette(&format!(
+                r#"{{"base":"{base}","colors":{{{colors}}}}}"#
+            ))
+            .unwrap();
+            for (what, color) in [("secondary", palette.secondary), ("dim", palette.dim)] {
+                for background in [palette.panel, palette.window, palette.surface] {
+                    let ratio = super::contrast(color, background);
+                    // Only the text itself may fall short, when even it does.
+                    assert!(
+                        ratio >= 4.5 || color == palette.text,
+                        "{base} {colors}: {what} is {ratio:.2}:1 on {background:?}"
+                    );
+                }
+            }
+        }
+        // Softer than the text where the colours allow it.
+        let palette: Palette =
+            fastframe_theme::parse_palette(r##"{"colors":{"text":"#f0f0f0"}}"##).unwrap();
+        assert_ne!(palette.secondary, palette.text);
+        assert_ne!(palette.dim, palette.secondary);
+    }
+
+    /// The shared palettes and MultiZap's Omarchy template give every colour
+    /// `derive` would otherwise complete, so they look as they always did.
+    #[test]
+    fn shared_palettes_and_the_omarchy_template_give_every_derived_colour() {
+        let names = |json: &str| -> Vec<String> {
+            let value: serde_json::Value = serde_json::from_str(json).unwrap();
+            value["colors"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect()
+        };
+        let files = fastframe_theme::presets::FILES
+            .iter()
+            .map(|(name, json)| (*name, *json))
+            .chain([(
+                "omarchy template",
+                include_str!("../contrib/omarchy/multizap.json.tpl"),
+            )]);
+        for (file, json) in files {
+            let given = names(json);
+            for name in DERIVED_INTERFACE {
+                assert!(given.iter().any(|g| g == name), "{file} lacks {name}");
+            }
+        }
     }
 
     #[test]

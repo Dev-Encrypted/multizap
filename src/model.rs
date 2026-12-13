@@ -2247,6 +2247,9 @@ pub enum Page {
     Communities,
     Settings,
     Wallpaper,
+    /// Settings > Appearance > Customize: the theme editor, its draft
+    /// painting the window while it is on screen.
+    ThemeEditor,
     /// Settings > AI assistants: the MCP server's token, its connections,
     /// what the account on screen shares, and its access log.
     Assistants,
@@ -2822,6 +2825,11 @@ pub enum Dialog {
     JoinGroup,
     /// Confirms setting aside an archive whose key is gone.
     ConfirmStartOver,
+    /// Confirms saving the theme editor's draft over another theme file of
+    /// its name.
+    ConfirmReplaceTheme(String),
+    /// Confirms deleting the theme file the editor's draft came from.
+    ConfirmDeleteTheme(String),
     /// The stickers of a pack shared in a chat, with a button to add it.
     StickerPack,
     /// Crops a picture into a sticker.
@@ -3716,6 +3724,14 @@ pub enum Action {
     SetCustomTitlebar(bool),
     SetInterfaceLanguage(Option<crate::i18n::Locale>),
     SetCustomTheme(String),
+    /// Fills the light or dark slot of Follow system with a theme from the
+    /// themes folder, or empties it with `None` for MultiZap's own. A theme
+    /// the catalogue does not list, or one built on the other base, changes
+    /// nothing.
+    SetPairTheme {
+        base: fastframe_theme::Base,
+        filename: Option<String>,
+    },
     SetWallpaperColor(crate::settings::WallpaperColor),
     SetWallpaperDoodles(bool),
     /// Asks for an image to use as the chat wallpaper.
@@ -3724,6 +3740,19 @@ pub enum Action {
     RemoveWallpaperImage,
     ReloadThemes,
     OpenThemesFolder,
+    /// Changes the theme editor's draft.
+    EditTheme(crate::theme_editor::Edit),
+    /// Writes the theme editor's draft into the themes folder, over another
+    /// file of its name only when the person agreed to replace that one.
+    SaveTheme {
+        replace: Option<String>,
+    },
+    /// Drops the theme editor's draft and goes back to Settings.
+    DiscardThemeDraft,
+    /// Copies the theme editor's draft as its palette file.
+    CopyThemeJson,
+    /// Deletes the theme file the editor's draft came from, after asking.
+    DeleteTheme(String),
     SettingsChanged,
     /// Writes one WhatsApp account privacy category on the phone.
     SetAccountPrivacy {

@@ -62,3 +62,5 @@ src/backend/worker/channel_publishing.rs
 src/ui/account_column.rs
 src/ui/assistants.rs
 src/app/mcp.rs
+src/theme_editor.rs
+src/ui/theme_editor.rs

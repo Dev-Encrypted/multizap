@@ -23,6 +23,26 @@ picker) are there too, as ordinary files written the first time MultiZap
 starts: read them, change them, or start from one. They are yours after that:
 MultiZap never rewrites them, and one you delete stays deleted.
 
+## Making one in MultiZap
+
+**Settings → Appearance → Customize…** opens the theme editor, starting from
+the theme you use now. Change the name, the base (dark or light), or start
+again from MultiZap's own palettes or any theme in the picker. Each colour has
+a swatch that opens a colour picker and a field for its hex value; colours
+MultiZap can work out for you say **Automatic** until you set them, and a
+button sets them back. The whole window shows your changes as you make them,
+and a preview beside the controls shows a chat, two messages, a button and a
+warning in them. A pair of colours that is hard to read (text on a panel, the
+colour on a button, a link in a message) is marked, with its contrast and the
+least it needs.
+
+**Save** writes the theme into the themes folder under its name, as an
+ordinary file you can share or change by hand, and selects it. Saving over
+another theme of that name asks first. **Copy JSON** copies the file instead,
+and **Delete theme…** removes the file the editor started from. Leaving the
+editor keeps what you changed for the next time you open it, marked as
+unsaved; **Discard** drops it.
+
 ## A first theme
 
 Save this as `themes/gruvbox.json`:
@@ -70,10 +90,37 @@ from that base, so a theme can be as short as one accent colour. Colours are
 | `link` | Links in messages |
 | `read` | The ticks of read messages |
 
-When a theme sets some colours but not the chat ones, MultiZap works them out:
-`chat` follows `window`, `bubble_in` follows `surface`, `bubble_out` is
-`surface` tinted with `accent`, `link` and `read` follow `accent`, and
-`overlay` follows `panel`. That is why Spotifast palettes work as they are.
+## Colours MultiZap works out
+
+A colour a theme leaves out is worked out from the ones it sets, so a short
+theme stays consistent:
+
+| Colour | Worked out from |
+| --- | --- |
+| `accent_hover` | `accent`, a little toward `text` |
+| `on_accent` | `window` or `text`, whichever reads better on `accent` |
+| `surface_hover` and `surface_active` | `surface`, a little and a little more toward `text` |
+| `outline` | `panel`, a little toward `text` |
+| `secondary` and `dim` | `text`, toward `panel`, kept at 4.5:1 or more on `panel`, `window` and `surface` |
+| `chat` | `window` |
+| `bubble_in` | `surface`, a touch toward `text` |
+| `bubble_out` | `surface` tinted with `accent`, keeping `text` readable on it |
+| `link` and `read` | `accent` |
+| `overlay` | `panel` |
+
+A colour is only worked out when the theme does not set it and sets what it
+comes from; the rest come from the base. That is why Spotifast palettes,
+which set the sixteen interface colours, work as they are, and why a theme
+can be a single accent colour.
+
+## A theme for light mode and one for dark
+
+With **Theme** set to **Follow system**, two more rows appear: **Light
+theme** and **Dark theme**. Each offers MultiZap's own palette and the themes
+built on that base, so MultiZap switches between your two as the system
+changes between light and dark. Choosing another theme in **Theme** keeps the
+pair for when you come back to **Follow system**. On Omarchy, Follow system
+uses the desktop's colours instead, and the two rows are not shown.
 
 ## Trying it out
 

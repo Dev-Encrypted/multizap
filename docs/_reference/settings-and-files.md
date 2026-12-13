@@ -124,7 +124,12 @@ name or description, in the interface language or in English.
 **Appearance**
 
 - **Theme**: dark, light, follow the system, Messages, or a local JSON
-  palette from the themes folder. See [Making a theme]({{ '/themes/' | relative_url }}).
+  palette from the themes folder, each shown with a few of its colours. See
+  [Making a theme]({{ '/themes/' | relative_url }}).
+  With **Follow system**, **Light theme** and **Dark theme** choose the
+  palette for each of the system's modes (MultiZap's own by default); they
+  are kept in `settings.json` as `theme_pair`, with each theme's last colours,
+  so a file that goes missing keeps its look.
   **Messages** follows the system's light or dark appearance in macOS's
   greys, with bubbles shaped, spaced and coloured as Messages on the Mac
   draws them (yours in iMessage blue, shading deeper down the window), the
@@ -138,6 +143,9 @@ name or description, in the interface language or in English.
   the window is opaque in the theme's colours; it turns translucent from
   the next window. On macOS, changing between an opaque and translucent
   theme replaces the window while keeping the current chat and connection.
+  **Customize…** opens the theme editor, which saves a theme as a palette
+  file in the themes folder and selects it; see
+  [Making one in MultiZap]({{ '/themes/' | relative_url }}#making-one-in-multizap).
 - **Font**: **Inter** (the default), bundled with MultiZap and the same on
   every computer, or **System**, the platform's own interface font. Settings
   that still had the platform's font as the former default move to Inter

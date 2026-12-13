@@ -80,6 +80,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::NewCommunity => {
                     420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
                 }
+                Dialog::ConfirmReplaceTheme(_) | Dialog::ConfirmDeleteTheme(_) => 380.0,
                 Dialog::ConfirmResetInviteLink(_)
                 | Dialog::ConfirmRemoveMember { .. }
                 | Dialog::ConfirmJoinCallLink { .. }
@@ -138,6 +139,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::Forward { messages, .. } => forward(app, ui, &messages),
                 Dialog::JoinGroup => join_group(app, ui),
                 Dialog::ConfirmStartOver => confirm_start_over(app, ui),
+                Dialog::ConfirmReplaceTheme(filename) => confirm_replace_theme(app, ui, filename),
+                Dialog::ConfirmDeleteTheme(filename) => confirm_delete_theme(app, ui, filename),
                 Dialog::StickerPack => sticker_pack(app, ui),
                 Dialog::StickerMaker => sticker_maker(app, ui),
                 Dialog::MessageInfo { chat, message } => {
@@ -1644,6 +1647,44 @@ fn confirm_remove_sticker_pack(
         &[&body],
         &crate::i18n::gettext(locale, "Remove"),
         [Action::DeleteStickerPack(dir)],
+    );
+}
+
+/// Asks before the theme editor's draft replaces another theme file of its
+/// name.
+fn confirm_replace_theme(app: &mut App, ui: &mut egui::Ui, filename: String) {
+    let locale = app.locale;
+    let name = fastframe_theme::display_name(&filename).to_owned();
+    confirm_destructive(
+        app,
+        ui,
+        &crate::i18n::gettext(locale, "Replace {name}?").replace("{name}", &name),
+        &[&crate::i18n::gettext(
+            locale,
+            "A theme called {name} is already in the themes folder. Saving replaces it.",
+        )
+        .replace("{name}", &name)],
+        &crate::i18n::gettext(locale, "Replace"),
+        [Action::SaveTheme {
+            replace: Some(filename),
+        }],
+    );
+}
+
+/// Asks before deleting the theme file the editor's draft came from.
+fn confirm_delete_theme(app: &mut App, ui: &mut egui::Ui, filename: String) {
+    let locale = app.locale;
+    let name = fastframe_theme::display_name(&filename).to_owned();
+    confirm_destructive(
+        app,
+        ui,
+        &crate::i18n::gettext(locale, "Delete {name}?").replace("{name}", &name),
+        &[&crate::i18n::gettext(
+            locale,
+            "The file is deleted from the themes folder.",
+        )],
+        &crate::i18n::gettext(locale, "Delete"),
+        [Action::DeleteTheme(filename)],
     );
 }
 

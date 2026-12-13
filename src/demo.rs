@@ -2246,6 +2246,41 @@ fn app_lock_sample(app: &mut App) {
     app.lock_app();
 }
 
+/// The theme editor on a draft of the shared palette `filename`, selected
+/// and listed, with its accent changed; `unreadable` also brings its panel
+/// close to its text, so the contrast warnings show.
+fn theme_editor_sample(app: &mut App, filename: &str, unreadable: bool) {
+    use crate::theme_editor::{Draft, Editor};
+    let themes: Vec<_> = crate::theme::presets().collect();
+    let theme = themes
+        .iter()
+        .find(|theme| theme.filename == filename)
+        .expect("a shared palette")
+        .clone();
+    app.custom_themes = crate::theme::Catalog::preview(themes, false);
+    app.settings.custom_theme = Some(theme.filename.clone());
+    app.settings.custom_theme_cache = Some(theme.clone());
+    let mut editor = Editor::new(Draft::from_palette(
+        &theme.palette,
+        fastframe_theme::display_name(&theme.filename).to_owned(),
+        Some(theme.filename.clone()),
+    ));
+    editor
+        .draft
+        .given
+        .insert("accent", egui::Color32::from_rgb(0xe0, 0x8f, 0x5a));
+    if unreadable {
+        editor.draft.given.insert(
+            "panel",
+            theme.palette.text.lerp_to_gamma(theme.palette.panel, 0.4),
+        );
+        // Typed and not a colour: the field is marked.
+        editor.fields.insert("warning", "#ffd2".into());
+    }
+    app.theme_editor = Some(editor);
+    app.page = Page::ThemeEditor;
+}
+
 fn wallpaper_image_sample(app: &mut App) {
     let (width, height) = (1600usize, 1000usize);
     let pixels = (0..height)
@@ -2955,6 +2990,11 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.settings_search = choice["settings-search=".len()..].to_owned();
             }
             "wallpaper" => app.page = Page::Wallpaper,
+            // Settings > Appearance > Customize, editing a shared palette: in
+            // the dark, in the light, and with colours too close to read.
+            "theme-editor" => theme_editor_sample(app, "Nord.json", false),
+            "theme-editor-light" => theme_editor_sample(app, "Catppuccin Latte.json", false),
+            "theme-editor-contrast" => theme_editor_sample(app, "Nord.json", true),
             // Settings > AI assistants with an assistant connected, and with a token just made.
             "assistants" => assistants_sample(app, false),
             "assistants-token" => assistants_sample(app, true),
@@ -3250,6 +3290,21 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 {
                     app.settings.custom_theme = Some(theme.filename.clone());
                     app.settings.custom_theme_cache = Some(theme.clone());
+                }
+                app.custom_themes = crate::theme::Catalog::preview(themes, false);
+            }
+            // Follow system with a theme chosen for light and one for dark.
+            "theme-pair" => {
+                use fastframe_theme::Base;
+                let themes: Vec<_> = crate::theme::presets().collect();
+                app.settings.theme = crate::settings::ThemeChoice::System;
+                app.settings.custom_theme = None;
+                for (base, filename) in [
+                    (Base::Light, "Catppuccin Latte.json"),
+                    (Base::Dark, "Catppuccin.json"),
+                ] {
+                    let theme = themes.iter().find(|t| t.filename == filename);
+                    assert!(app.settings.theme_pair.set(base, theme));
                 }
                 app.custom_themes = crate::theme::Catalog::preview(themes, false);
             }
@@ -10712,6 +10767,10 @@ mod tests {
             "wallpaper,wallpaper-image,light",
             "wallpaper,theme=Nord.json",
             "wallpaper-image",
+            "theme-editor",
+            "theme-editor-light",
+            "theme-editor-contrast",
+            "theme-editor,nosidebar",
             "assistants",
             "assistants,light",
             "assistants-token",
@@ -10723,6 +10782,7 @@ mod tests {
             "themes",
             "settings,omarchy",
             "settings,omarchy-light",
+            "settings,theme-pair",
             "poll",
             "poll-create",
             "theme=Catppuccin.json",
@@ -26510,6 +26570,153 @@ mod tests {
         assert_eq!(opened, ["https://dev-encrypted.github.io/multizap/themes/"]);
     }
 
+    /// Follow system offers a light theme and a dark theme while nothing
+    /// else decides the colours: not with a fixed choice, a chosen local
+    /// theme or the desktop's own palette.
+    #[test]
+    fn the_theme_pair_rows_show_only_while_follow_system_applies() {
+        let rows = |flags: &str| {
+            let mut app = app();
+            apply_flags(&mut app, Some(flags));
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            app.attach(&ctx);
+            render(&mut app, &ctx);
+            let mut rows = accessible_nodes(&mut app, &ctx, Vec::new())
+                .into_iter()
+                .filter(|(_, role, _)| *role == egui::accesskit::Role::ComboBox)
+                .map(|(label, _, _)| label)
+                .filter(|label| label.ends_with(" theme") || label == "Theme")
+                .collect::<Vec<_>>();
+            // The accessibility tree has no order of its own.
+            rows.sort();
+            rows
+        };
+        assert_eq!(
+            rows("settings,theme-pair"),
+            ["Dark theme", "Light theme", "Theme"]
+        );
+        assert_eq!(rows("settings"), ["Dark theme", "Light theme", "Theme"]);
+        assert_eq!(rows("settings,light"), ["Theme"]);
+        assert_eq!(rows("settings,theme=Nord.json"), ["Theme"]);
+        assert_eq!(rows("settings,omarchy"), ["Theme"]);
+    }
+
+    /// The Theme menu shows each choice in its own colours: the window, a
+    /// surface, the accent and the sent bubble beside its name. Follow
+    /// system shows the theme the pair gives the system's mode.
+    #[test]
+    fn the_theme_menu_shows_each_choice_in_its_colours() {
+        let mut app = app();
+        apply_flags(&mut app, Some("settings,theme-pair"));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        let menu = accessible_nodes(&mut app, &ctx, Vec::new())
+            .into_iter()
+            .find(|(label, role, _)| label == "Theme" && *role == egui::accesskit::Role::ComboBox)
+            .expect("the Theme menu")
+            .2;
+        press_at(&mut app, &ctx, menu);
+        render(&mut app, &ctx);
+
+        // Every swatch the next frame paints, its centre and colour, and
+        // where each label landed; egui holds a pass's shapes only until
+        // it ends.
+        let first = app
+            .custom_themes
+            .picker_themes()
+            .next()
+            .expect("a shared palette")
+            .clone();
+        let first_name = fastframe_theme::display_name(&first.filename).to_owned();
+        let labels = ["Follow system", "Light", "Dark", first_name.as_str()];
+        let mut swatches = Vec::new();
+        let mut centres = Vec::new();
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1180.0, 780.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                let ctx = ui.ctx().clone();
+                app.background_frame(&ctx);
+                app.frame_ui(ui);
+                let layers: Vec<_> = ctx.memory(|memory| memory.layer_ids().collect());
+                for layer in layers {
+                    let transform = ctx.layer_transform_to_global(layer).unwrap_or_default();
+                    ctx.graphics(|graphics| {
+                        if let Some(list) = graphics.get(layer) {
+                            for clipped in list.all_entries() {
+                                if let egui::Shape::Rect(rect) = &clipped.shape
+                                    && rect.rect.size() == egui::Vec2::splat(12.0)
+                                {
+                                    swatches.push((transform * rect.rect.center(), rect.fill));
+                                }
+                            }
+                        }
+                    });
+                }
+                for label in labels {
+                    centres.push((label, painted_label_centers(&ctx, label)));
+                }
+            },
+        );
+        output.textures_delta.clear();
+        // The swatches beside a label's copy in the menu, left to right;
+        // the closed menu's own copy of the chosen name has none.
+        let row = |label: &str| {
+            let (_, at) = centres
+                .iter()
+                .find(|(name, _)| *name == label)
+                .expect("a label looked for");
+            let rows: Vec<Vec<egui::Color32>> = at
+                .iter()
+                .map(|centre| {
+                    let mut row: Vec<_> = swatches
+                        .iter()
+                        .filter(|(swatch, _)| (swatch.y - centre.y).abs() < 1.0)
+                        .collect();
+                    row.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+                    row.into_iter().map(|(_, fill)| *fill).collect()
+                })
+                .filter(|row: &Vec<_>| !row.is_empty())
+                .collect();
+            assert_eq!(rows.len(), 1, "{label} once in the menu, with swatches");
+            rows.into_iter().next().unwrap()
+        };
+        let colours = |palette: &crate::theme::Palette| {
+            vec![
+                palette.window,
+                palette.surface,
+                palette.accent,
+                palette.bubble_out,
+            ]
+        };
+
+        let dark = ctx
+            .system_theme()
+            .unwrap_or_else(|| ctx.options(|options| options.fallback_theme))
+            == egui::Theme::Dark;
+        let pair = app
+            .settings
+            .theme_pair
+            .palette(fastframe_theme::Base::from_dark(dark));
+        assert_eq!(row("Follow system"), colours(&pair));
+        assert_ne!(
+            pair,
+            crate::theme::Palette::dark(),
+            "the pair's theme, not MultiZap's own"
+        );
+        assert_eq!(row("Light"), colours(&crate::theme::Palette::light()));
+        assert_eq!(row("Dark"), colours(&crate::theme::Palette::dark()));
+        assert_eq!(row(&first_name), colours(&first.palette));
+    }
+
     /// The chat list is one clickable surface: each row starts where the one
     /// above ends, with no gap or rule between them.
     #[test]
@@ -31487,5 +31694,208 @@ mod rail_tests {
                 "{expected:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod theme_editor_tests {
+    use super::tests::{app, press_key};
+    use super::*;
+    use crate::theme_editor::COLORS;
+    use egui::epaint::{ClippedShape, Shape};
+
+    /// A few frames of a window `size` points big, and the shapes of the last.
+    fn frames(app: &mut App, ctx: &egui::Context, size: egui::Vec2) -> Vec<Shape> {
+        let mut flat = Vec::new();
+        for _ in 0..4 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    let ctx = ui.ctx().clone();
+                    app.background_frame(&ctx);
+                    app.frame_ui(ui);
+                },
+            );
+            output.textures_delta.clear();
+            fn flatten(shape: Shape, into: &mut Vec<Shape>) {
+                match shape {
+                    Shape::Vec(shapes) => shapes.into_iter().for_each(|shape| flatten(shape, into)),
+                    shape => into.push(shape),
+                }
+            }
+            flat.clear();
+            for ClippedShape { shape, .. } in output.shapes {
+                flatten(shape, &mut flat);
+            }
+        }
+        flat
+    }
+
+    /// Where rectangles of this colour were filled.
+    fn filled(shapes: &[Shape], color: egui::Color32) -> Vec<egui::Rect> {
+        shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Rect(rect) if rect.fill == color => Some(rect.rect),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Where each colour's hex field was laid out.
+    fn hex_fields(ctx: &egui::Context) -> Vec<egui::Rect> {
+        COLORS
+            .iter()
+            .map(|color| {
+                let id = crate::ui::pane_id(("theme-editor-hex", color.name));
+                ctx.read_response(id)
+                    .unwrap_or_else(|| panic!("{} has no hex field", color.name))
+                    .rect
+            })
+            .collect()
+    }
+
+    /// In a wide window the preview stands beside the controls, in the
+    /// draft's colours, and the window is painted with the draft too; in a
+    /// narrow one the preview goes and every row still fits.
+    #[test]
+    fn the_editor_previews_the_draft_beside_its_controls_and_alone_when_narrow() {
+        let mut app = app();
+        apply_flags(&mut app, Some("theme-editor"));
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let wide = egui::vec2(1180.0, 780.0);
+        let shapes = frames(&mut app, &ctx, wide);
+        let draft = app.theme_editor.as_ref().unwrap().draft.palette();
+        assert_eq!(app.palette, draft, "the window wears the draft");
+        let fields = hex_fields(&ctx);
+        let controls_right = fields
+            .iter()
+            .map(|rect| rect.right())
+            .fold(0.0_f32, f32::max);
+        let incoming = filled(&shapes, draft.bubble_in);
+        assert!(
+            incoming
+                .iter()
+                .any(|rect| rect.left() > controls_right && rect.width() > 150.0),
+            "the preview has a message received: {incoming:?}"
+        );
+        let outgoing = filled(&shapes, draft.bubble_out);
+        assert!(
+            outgoing.iter().any(|rect| rect.left() > controls_right),
+            "and one sent: {outgoing:?}"
+        );
+        // The rows stack without overlapping, their fields in one column.
+        for (pair, colors) in fields.windows(2).zip(COLORS.windows(2)) {
+            let names = (colors[0].name, colors[1].name);
+            assert!(pair[0].bottom() <= pair[1].top(), "{names:?}: {pair:?}");
+            assert!(
+                (pair[0].right() - pair[1].right()).abs() < 0.5,
+                "{names:?}: {pair:?}"
+            );
+        }
+
+        let narrow = egui::vec2(560.0, 780.0);
+        let shapes = frames(&mut app, &ctx, narrow);
+        assert!(
+            !filled(&shapes, draft.bubble_in)
+                .iter()
+                .any(|rect| rect.width() > 150.0),
+            "no preview in a narrow window"
+        );
+        for rect in hex_fields(&ctx) {
+            assert!(rect.right() <= narrow.x && rect.left() > 0.0, "{rect:?}");
+        }
+    }
+
+    /// Beside the preview in a window the demo's size, every colour's name
+    /// and the words on what it paints show whole, and its hex field stays
+    /// one line tall.
+    #[test]
+    fn every_colour_reads_whole_beside_the_preview() {
+        let mut app = app();
+        apply_flags(&mut app, Some("theme-editor"));
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let shapes = frames(&mut app, &ctx, egui::vec2(900.0, 680.0));
+        let texts: Vec<_> = shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text(text) => Some(text.galley.clone()),
+                _ => None,
+            })
+            .collect();
+        let shown = |wanted: &str| {
+            texts
+                .iter()
+                .find(|galley| galley.text() == wanted)
+                .unwrap_or_else(|| panic!("{wanted} is drawn"))
+                .elided
+        };
+        let draft = app.theme_editor.as_ref().unwrap().draft.clone();
+        let locale = app.locale;
+        for color in &COLORS {
+            assert!(!shown(&color.label(locale)), "{} is cut", color.name);
+            let words = color.description(locale).into_owned();
+            let words = if color.derived && !draft.given.contains_key(color.name) {
+                format!("Automatic. {words}")
+            } else {
+                words
+            };
+            assert!(!shown(&words), "{}'s words are cut", color.name);
+        }
+        for rect in hex_fields(&ctx) {
+            assert!(rect.height() < 24.0, "a hex field one line tall: {rect:?}");
+        }
+    }
+
+    /// The warnings show where colours do not read, and a field typed with
+    /// what is not a colour leaves the draft alone.
+    #[test]
+    fn unreadable_colours_are_flagged_and_bad_hex_is_ignored() {
+        let mut app = app();
+        apply_flags(&mut app, Some("theme-editor-contrast"));
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        frames(&mut app, &ctx, egui::vec2(1180.0, 780.0));
+        let editor = app.theme_editor.as_ref().unwrap();
+        let painted = editor.draft.palette();
+        assert!(
+            crate::theme_editor::checks(&painted)
+                .iter()
+                .any(|check| !check.passes())
+        );
+        let nord = crate::theme::presets()
+            .find(|theme| theme.filename == "Nord.json")
+            .unwrap()
+            .palette;
+        assert_eq!(painted.warning, nord.warning);
+        assert_eq!(
+            editor.fields.get("warning").map(String::as_str),
+            Some("#ffd2")
+        );
+    }
+
+    /// Escape and Back leave the editor for Settings, as they leave the
+    /// wallpaper page, and the draft waits.
+    #[test]
+    fn escape_leaves_the_editor_for_settings_and_keeps_the_draft() {
+        let mut app = app();
+        apply_flags(&mut app, Some("theme-editor"));
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        frames(&mut app, &ctx, egui::vec2(1180.0, 780.0));
+        press_key(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!(app.page, Page::Settings);
+        assert!(
+            app.theme_editor
+                .as_ref()
+                .is_some_and(|editor| editor.changed())
+        );
+        let saved = app.settings.custom_theme_cache.as_ref().unwrap().palette;
+        assert_eq!(app.palette, saved, "Settings wear the saved theme");
     }
 }

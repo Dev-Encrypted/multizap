@@ -117,7 +117,7 @@ impl Destination {
             Self::Locked => chats && app.locked_folder_open(),
             Self::Settings => matches!(
                 app.page,
-                Page::Settings | Page::Wallpaper | Page::Assistants
+                Page::Settings | Page::Wallpaper | Page::ThemeEditor | Page::Assistants
             ),
         }
     }

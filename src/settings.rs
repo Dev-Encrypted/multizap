@@ -452,6 +452,10 @@ pub struct Settings {
         skip_serializing_if = "Option::is_none"
     )]
     pub system_theme_cache: Option<crate::theme::CustomTheme>,
+    /// The palettes Follow system shows in light and in dark mode. An empty
+    /// slot is MultiZap's own palette for that mode.
+    #[serde(default, skip_serializing_if = "fastframe_theme::Pair::is_default")]
+    pub theme_pair: fastframe_theme::Pair<crate::theme::Palette>,
     /// egui zoom factor.
     pub zoom: f32,
     pub sidebar_width: f32,
@@ -590,6 +594,7 @@ impl Default for Settings {
             custom_theme: None,
             custom_theme_cache: None,
             system_theme_cache: None,
+            theme_pair: fastframe_theme::Pair::default(),
             zoom: 1.0,
             sidebar_width: 300.0,
             search_pane_width: 380.0,
@@ -669,6 +674,9 @@ impl Settings {
         self.wallpaper_color_for(palette.dark).color32(palette)
     }
 
+    /// The palette a theme file or the desktop fixes, whatever the system's
+    /// appearance: the chosen local theme, or the live Omarchy palette while
+    /// Follow system is on. Its base decides light or dark.
     pub(crate) fn cached_palette(&self) -> Option<crate::theme::Palette> {
         let theme = if self.custom_theme.is_some() {
             self.custom_theme_cache.as_ref()
@@ -678,6 +686,58 @@ impl Settings {
             None
         };
         theme.map(|theme| theme.palette)
+    }
+
+    /// Whether the window is light or dark: the fixed palette's base, else
+    /// the theme choice, else the system's own appearance.
+    pub(crate) fn theme_preference(&self) -> egui::ThemePreference {
+        match self.cached_palette() {
+            Some(palette) if palette.dark => egui::ThemePreference::Dark,
+            Some(_) => egui::ThemePreference::Light,
+            None => match self.theme {
+                ThemeChoice::Dark => egui::ThemePreference::Dark,
+                ThemeChoice::Light => egui::ThemePreference::Light,
+                // Messages follows the system's appearance, as Messages does.
+                ThemeChoice::System | ThemeChoice::Messages => egui::ThemePreference::System,
+            },
+        }
+    }
+
+    /// The palette to draw once the appearance is resolved to `dark`. A
+    /// fixed palette wins; a chosen local theme whose colours are not cached
+    /// yet keeps MultiZap's own palette rather than flashing the pair's.
+    pub(crate) fn palette_for(&self, dark: bool) -> crate::theme::Palette {
+        use crate::theme::Palette;
+        if let Some(palette) = self.cached_palette() {
+            return palette;
+        }
+        match self.theme {
+            ThemeChoice::System if self.custom_theme.is_some() && dark => Palette::dark(),
+            ThemeChoice::System if self.custom_theme.is_some() => Palette::light(),
+            choice => self.choice_palette(choice, dark),
+        }
+    }
+
+    /// The palette `choice` shows while the system's appearance is `dark`,
+    /// whatever is chosen now: what its swatches in the theme menu paint.
+    /// Messages, Light and Dark are their own; Follow system is the desktop's
+    /// palette while Omarchy is followed, else the pair's slot for that mode,
+    /// which is MultiZap's own palette while it is empty.
+    pub(crate) fn choice_palette(&self, choice: ThemeChoice, dark: bool) -> crate::theme::Palette {
+        use crate::theme::Palette;
+        match choice {
+            ThemeChoice::Messages if dark => Palette::messages(),
+            ThemeChoice::Messages => Palette::messages_light(),
+            ThemeChoice::Dark => Palette::dark(),
+            ThemeChoice::Light => Palette::light(),
+            ThemeChoice::System => self.system_theme_cache.as_ref().map_or_else(
+                || {
+                    self.theme_pair
+                        .palette(fastframe_theme::Base::from_dark(dark))
+                },
+                |theme| theme.palette,
+            ),
+        }
     }
 
     /// Returns the user key, built-in key, or `None`.
@@ -1303,6 +1363,113 @@ mod tests {
         assert!(!settings.enter_sends);
         assert!(settings.custom_theme_cache.is_none());
         assert_eq!(settings.custom_theme.as_deref(), Some("mine.json"));
+    }
+
+    fn pair_theme(filename: &str, base: fastframe_theme::Base) -> crate::theme::CustomTheme {
+        let mut palette = <crate::theme::Palette as fastframe_theme::Palette>::base(base);
+        palette.accent = egui::Color32::from_rgb(1, 2, 3);
+        crate::theme::CustomTheme {
+            filename: filename.into(),
+            palette,
+        }
+    }
+
+    #[test]
+    fn an_empty_theme_pair_is_left_out_and_the_pair_round_trips() {
+        use fastframe_theme::Base;
+        let mut settings = Settings::default();
+        let value = serde_json::to_value(&settings).unwrap();
+        assert!(value.get("theme_pair").is_none(), "empty pairs are omitted");
+
+        let dusk = pair_theme("Dusk.json", Base::Dark);
+        assert!(settings.theme_pair.set(Base::Dark, Some(&dusk)));
+        let text = serde_json::to_string(&settings).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(value["theme_pair"].get("light").is_none());
+        let back: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.theme_pair, settings.theme_pair);
+        assert_eq!(back.theme_pair.filename(Base::Dark), Some("Dusk.json"));
+    }
+
+    #[test]
+    fn a_damaged_theme_pair_slot_does_not_discard_other_settings() {
+        use fastframe_theme::Base;
+        let settings: Settings = serde_json::from_str(
+            r#"{"theme_pair":{"light":{"filename":"Dawn.json","palette":{"damaged":true}},"dark":{"palette":{}}},"enter_sends":false}"#,
+        )
+        .unwrap();
+        assert!(!settings.enter_sends, "the rest of the file still loads");
+        assert_eq!(settings.theme_pair.filename(Base::Light), Some("Dawn.json"));
+        assert_eq!(settings.theme_pair.slot(Base::Light).unwrap().palette, None);
+        assert_eq!(settings.theme_pair.filename(Base::Dark), None);
+        // A slot whose colours are unreadable is MultiZap's own until the
+        // file is read again.
+        assert_eq!(settings.palette_for(false), crate::theme::Palette::light());
+    }
+
+    #[test]
+    fn follow_system_takes_the_pairs_slot_for_the_systems_mode() {
+        use crate::theme::Palette;
+        use fastframe_theme::Base;
+        let mut settings = Settings::default();
+        // An empty pair is the Indigo it always was.
+        assert_eq!(settings.palette_for(true), Palette::dark());
+        assert_eq!(settings.palette_for(false), Palette::light());
+        assert_eq!(settings.theme_preference(), egui::ThemePreference::System);
+
+        let dawn = pair_theme("Dawn.json", Base::Light);
+        let dusk = pair_theme("Dusk.json", Base::Dark);
+        settings.theme_pair.set(Base::Light, Some(&dawn));
+        settings.theme_pair.set(Base::Dark, Some(&dusk));
+        assert_eq!(settings.palette_for(false), dawn.palette);
+        assert_eq!(settings.palette_for(true), dusk.palette);
+        assert_eq!(settings.theme_preference(), egui::ThemePreference::System);
+
+        // The pair belongs to Follow system alone; it stays for later.
+        settings.theme = ThemeChoice::Light;
+        assert_eq!(settings.palette_for(true), Palette::light());
+        settings.theme = ThemeChoice::Dark;
+        assert_eq!(settings.palette_for(false), Palette::dark());
+        settings.theme = ThemeChoice::Messages;
+        assert_eq!(settings.palette_for(true), Palette::messages());
+        assert_eq!(settings.palette_for(false), Palette::messages_light());
+        assert!(!settings.theme_pair.is_default());
+    }
+
+    #[test]
+    fn a_fixed_palette_beats_the_pair_and_decides_light_or_dark() {
+        use crate::theme::Palette;
+        use fastframe_theme::Base;
+        let mut settings = Settings::default();
+        settings
+            .theme_pair
+            .set(Base::Dark, Some(&pair_theme("Dusk.json", Base::Dark)));
+        let dawn = pair_theme("Dawn.json", Base::Light);
+        settings.custom_theme = Some(dawn.filename.clone());
+        settings.custom_theme_cache = Some(dawn.clone());
+        assert_eq!(settings.palette_for(true), dawn.palette);
+        assert_eq!(settings.theme_preference(), egui::ThemePreference::Light);
+
+        // Its colours not read yet: MultiZap's own, never the pair's.
+        settings.custom_theme_cache = None;
+        assert_eq!(settings.palette_for(true), Palette::dark());
+        assert_eq!(settings.palette_for(false), Palette::light());
+
+        // The desktop's palette, while Follow system follows it.
+        settings.custom_theme = None;
+        let mut desktop = pair_theme("omarchy.json", Base::Dark);
+        desktop.palette.accent = egui::Color32::GREEN;
+        settings.system_theme_cache = Some(desktop.clone());
+        assert_eq!(settings.palette_for(false), desktop.palette);
+        assert_eq!(settings.theme_preference(), egui::ThemePreference::Dark);
+        assert_eq!(
+            settings.choice_palette(ThemeChoice::System, false),
+            desktop.palette
+        );
+        assert_eq!(
+            settings.choice_palette(ThemeChoice::Light, false),
+            Palette::light()
+        );
     }
 
     #[test]

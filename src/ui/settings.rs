@@ -410,6 +410,29 @@ fn sections(app: &App) -> Vec<Section> {
         Text::default()
     };
     appearance.row(translated(locale, "Theme"), detail, theme_picker);
+    if pair_rows_shown(app) {
+        // Literal calls, so the titles reach the translation template.
+        for (base, title) in [
+            (
+                fastframe_theme::Base::Light,
+                translated(locale, "Light theme"),
+            ),
+            (
+                fastframe_theme::Base::Dark,
+                translated(locale, "Dark theme"),
+            ),
+        ] {
+            let detail = app
+                .settings
+                .theme_pair
+                .status(base, &app.custom_themes)
+                .map_or_else(Text::default, |status| theme_status(locale, status));
+            let label = title.shown.clone().into_owned();
+            appearance.row(title, detail, move |ui, app| {
+                pair_picker(ui, app, base, &label);
+            });
+        }
+    }
     appearance.row(
         translated(locale, "Font"),
         translated(
@@ -1182,12 +1205,14 @@ fn theme_picker(ui: &mut egui::Ui, app: &mut App) {
             .width(200.0_f32.min(ui.available_width()))
             .height(320.0)
             .show_ui(ui, |ui| {
+                let dark = system_dark(ui.ctx());
                 for &choice in ThemeChoice::ALL {
-                    if theme_option(
+                    if swatch_option(
                         ui,
                         &palette,
                         &choice.said(app.locale),
                         app.settings.custom_theme.is_none() && app.settings.theme == choice,
+                        &app.settings.choice_palette(choice, dark),
                     ) {
                         app.actions.push(Action::SetTheme(choice));
                     }
@@ -1196,11 +1221,12 @@ fn theme_picker(ui: &mut egui::Ui, app: &mut App) {
                     ui.separator();
                 }
                 for custom in app.custom_themes.picker_themes() {
-                    if theme_option(
+                    if swatch_option(
                         ui,
                         &palette,
                         fastframe_theme::display_name(&custom.filename),
                         app.settings.custom_theme.as_deref() == Some(custom.filename.as_str()),
+                        &custom.palette,
                     ) {
                         app.actions
                             .push(Action::SetCustomTheme(custom.filename.clone()));
@@ -1234,6 +1260,17 @@ fn theme_picker(ui: &mut egui::Ui, app: &mut App) {
         if theme::soft_button(
             ui,
             &palette,
+            Some(Icon::Pencil),
+            &crate::i18n::gettext(app.locale, "Customize…"),
+            false,
+        )
+        .clicked()
+        {
+            app.actions.push(Action::Open(Page::ThemeEditor));
+        }
+        if theme::soft_button(
+            ui,
+            &palette,
             Some(Icon::ExternalLink),
             &crate::i18n::gettext(app.locale, "Open themes folder"),
             false,
@@ -1253,6 +1290,87 @@ fn theme_picker(ui: &mut egui::Ui, app: &mut App) {
         {
             app.actions.push(Action::OpenUrl(THEMES_GUIDE.to_owned()));
         }
+    });
+}
+
+/// Whether the appearance is dark while the choice is Follow system: what
+/// `App::apply_theme` resolves it to, whatever palette is drawn now.
+fn system_dark(ctx: &egui::Context) -> bool {
+    ctx.system_theme()
+        .unwrap_or_else(|| ctx.options(|options| options.fallback_theme))
+        == egui::Theme::Dark
+}
+
+/// Whether Follow system has a light and a dark theme to choose: only while
+/// it is the choice, no local theme is chosen and the desktop's own palette
+/// (Omarchy) is not what it follows.
+fn pair_rows_shown(app: &App) -> bool {
+    app.settings.theme == ThemeChoice::System
+        && app.settings.custom_theme.is_none()
+        && !app.custom_themes.follows_omarchy()
+}
+
+/// The menu for one slot of Follow system's pair: MultiZap's own palette and
+/// the themes folder's palettes built on that base.
+fn pair_picker(ui: &mut egui::Ui, app: &mut App, base: fastframe_theme::Base, label: &str) {
+    let palette = app.palette;
+    let own_palette = <theme::Palette as fastframe_theme::Palette>::base(base);
+    let chosen = app.settings.theme_pair.filename(base).map(str::to_owned);
+    let selected = chosen.as_deref().map_or_else(
+        || "MultiZap".to_owned(),
+        |name| fastframe_theme::display_name(name).to_owned(),
+    );
+    ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+        let salt = match base {
+            fastframe_theme::Base::Light => "appearance_light_theme",
+            fastframe_theme::Base::Dark => "appearance_dark_theme",
+        };
+        let response = egui::ComboBox::from_id_salt(salt)
+            .selected_text(" ")
+            .width(200.0_f32.min(ui.available_width()))
+            .height(320.0)
+            .show_ui(ui, |ui| {
+                if swatch_option(ui, &palette, "MultiZap", chosen.is_none(), &own_palette) {
+                    app.actions.push(Action::SetPairTheme {
+                        base,
+                        filename: None,
+                    });
+                }
+                for custom in app.custom_themes.pair_themes(base) {
+                    if swatch_option(
+                        ui,
+                        &palette,
+                        fastframe_theme::display_name(&custom.filename),
+                        chosen.as_deref() == Some(custom.filename.as_str()),
+                        &custom.palette,
+                    ) {
+                        app.actions.push(Action::SetPairTheme {
+                            base,
+                            filename: Some(custom.filename.clone()),
+                        });
+                    }
+                }
+            });
+        theme::reveal_focus(&response.response);
+        let rect = response.response.rect;
+        let text = widgets::line(
+            ui,
+            &selected,
+            theme::regular(14.0),
+            palette.text,
+            rect.width() - 36.0,
+            1,
+        );
+        text.paint(
+            ui,
+            egui::pos2(rect.left() + 8.0, rect.center().y - text.size().y / 2.0),
+            palette.text,
+        );
+        response.response.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), label);
+            info.current_text_value = Some(selected.clone());
+            info
+        });
     });
 }
 
@@ -2230,18 +2348,82 @@ fn privacy_control(ui: &mut egui::Ui, app: &mut App, kind: PrivacyKind) {
     });
 }
 
-/// Theme filenames can contain emoji, so paint them through the shared line renderer.
+/// The side of one swatch in a theme menu, and the gap between swatches.
+const SWATCH: f32 = 12.0;
+const SWATCH_GAP: f32 = 3.0;
+
+/// The room `swatches` takes: four squares in a row.
+fn swatches_width() -> f32 {
+    4.0 * SWATCH + 3.0 * SWATCH_GAP
+}
+
+/// Four small rounded squares with an outline: the window, a surface, the
+/// accent and the sent bubble of `colors`, ending at `right` and centred on
+/// `y`.
+fn paint_swatches(
+    painter: &egui::Painter,
+    ui_palette: &theme::Palette,
+    colors: &theme::Palette,
+    right: f32,
+    y: f32,
+) {
+    let left = right - swatches_width();
+    for (index, color) in [
+        colors.window,
+        colors.surface,
+        colors.accent,
+        colors.bubble_out,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let x = left + index as f32 * (SWATCH + SWATCH_GAP);
+        painter.rect(
+            egui::Rect::from_min_size(egui::pos2(x, y - SWATCH / 2.0), egui::Vec2::splat(SWATCH)),
+            egui::CornerRadius::same(3),
+            color,
+            egui::Stroke::new(1.0, ui_palette.outline),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+/// One option of a menu. Theme filenames can contain emoji, so their names
+/// are painted through the shared line renderer.
 fn theme_option(ui: &mut egui::Ui, palette: &theme::Palette, text: &str, selected: bool) -> bool {
+    option(ui, palette, text, selected, None)
+}
+
+/// One option of a theme menu, with the swatches of the palette it shows at
+/// its right. The text stays the option's label.
+fn swatch_option(
+    ui: &mut egui::Ui,
+    palette: &theme::Palette,
+    text: &str,
+    selected: bool,
+    swatches: &theme::Palette,
+) -> bool {
+    option(ui, palette, text, selected, Some(swatches))
+}
+
+fn option(
+    ui: &mut egui::Ui,
+    palette: &theme::Palette,
+    text: &str,
+    selected: bool,
+    swatches: Option<&theme::Palette>,
+) -> bool {
     let response = ui.add(
         egui::Button::selectable(selected, " ").min_size(egui::vec2(ui.available_width(), 28.0)),
     );
     let rect = response.rect;
+    let room = swatches.map_or(0.0, |_| swatches_width() + 8.0);
     let line = widgets::line(
         ui,
         text,
         theme::regular(14.0),
         palette.text,
-        rect.width() - 16.0,
+        rect.width() - 16.0 - room,
         1,
     );
     if ui.is_rect_visible(rect) {
@@ -2250,6 +2432,15 @@ fn theme_option(ui: &mut egui::Ui, palette: &theme::Palette, text: &str, selecte
             egui::pos2(rect.left() + 8.0, rect.center().y - line.size().y / 2.0),
             palette.text,
         );
+        if let Some(colors) = swatches {
+            paint_swatches(
+                ui.painter(),
+                palette,
+                colors,
+                rect.right() - 8.0,
+                rect.center().y,
+            );
+        }
     }
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, text)
