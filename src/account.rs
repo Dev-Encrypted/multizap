@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::app::{
-    AttachmentDraft, AttachmentId, ComposerMention, ComposerPreview, Conversation, InfoFocus,
-    JumpHighlight, PendingFollow, Staged, Sweep, UnreadDivider,
+    AttachmentDraft, AttachmentId, ComposerMention, ComposerPreview, Conversation, InfoExpanded,
+    InfoFocus, JumpHighlight, PendingFollow, Staged, Sweep, UnreadDivider,
 };
 use crate::backend::{Backend, LinkStatus, Waker};
 use crate::image_preview::PreviewState;
@@ -308,6 +308,12 @@ pub struct Account {
     /// The shown group's members in display order, sorted once per change
     /// rather than every frame.
     pub(crate) info_members: Option<(ChatId, Vec<(String, String)>)>,
+    /// What the Members page's search holds. It starts empty each time the
+    /// page opens.
+    pub(crate) info_member_search: String,
+    /// The overview's sections opened in full for the chat shown, until the
+    /// panel shows another chat or closes.
+    pub(crate) info_expanded: InfoExpanded,
     /// The shown group's invite link, asked for when its row is drawn and
     /// dropped with the panel: it is a secret, never kept longer.
     pub(crate) info_invite: Option<(ChatId, crate::group_admin::LinkState)>,
@@ -745,6 +751,8 @@ impl Account {
             info_media_request: 0,
             info_media_failed: false,
             info_members: None,
+            info_member_search: String::new(),
+            info_expanded: InfoExpanded::default(),
             info_invite: None,
             info_focus: None,
             locked_folder: false,
