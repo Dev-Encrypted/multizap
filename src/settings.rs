@@ -70,9 +70,9 @@ impl ThemeChoice {
 #[serde(rename_all = "lowercase")]
 pub enum FontChoice {
     /// The platform's own interface font.
-    #[default]
     System,
     /// The bundled Inter, the same on every machine.
+    #[default]
     Inter,
 }
 
@@ -584,7 +584,7 @@ impl Default for Settings {
             version: SETTINGS_VERSION,
             theme: ThemeChoice::System,
             messages_theme: false,
-            font: FontChoice::System,
+            font: FontChoice::Inter,
             custom_titlebar: cfg!(windows),
             interface_language: None,
             custom_theme: None,
@@ -647,7 +647,8 @@ impl Default for Settings {
 ///
 /// 1. The wallpaper colours that were the defaults (Beige, and Black in dark
 ///    mode) become [`WallpaperColor::Theme`], the new default.
-pub const SETTINGS_VERSION: u32 = 1;
+/// 2. The platform's font, the former default, becomes Inter, the new one.
+pub const SETTINGS_VERSION: u32 = 2;
 
 /// Optional build-time GIPHY key from `MULTIZAP_GIPHY_KEY`. A build without
 /// the secret sets it empty, which [`Settings::effective_giphy_key`] reads
@@ -784,6 +785,10 @@ impl Settings {
             if self.dark_wallpaper_color == WallpaperColor::Black {
                 self.dark_wallpaper_color = WallpaperColor::Theme;
             }
+        }
+        if self.version < 2 && self.font == FontChoice::System {
+            // As with the colours: the old default moves to the new one.
+            self.font = FontChoice::Inter;
         }
         self.version = self.version.max(SETTINGS_VERSION);
     }
@@ -1100,12 +1105,12 @@ mod tests {
         assert!(settings.group_sounds);
     }
 
-    /// Settings written before the font could be chosen draw with the
-    /// platform's; the choice is saved by name.
+    /// Settings written before the font could be chosen draw with Inter,
+    /// the default; the choice is saved by name.
     #[test]
-    fn the_font_defaults_to_the_platform_and_is_saved_by_name() {
+    fn the_font_defaults_to_inter_and_is_saved_by_name() {
         let older: Settings = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
-        assert_eq!(older.font, FontChoice::System);
+        assert_eq!(older.font, FontChoice::Inter);
         let chosen: Settings = serde_json::from_str(r#"{"font":"inter"}"#).unwrap();
         assert_eq!(chosen.font, FontChoice::Inter);
         let saved = serde_json::to_value(&chosen).unwrap();
@@ -1426,6 +1431,22 @@ mod tests {
         assert_eq!(AccountRoster::load(&roster_path).unwrap(), roster);
     }
 
+    /// Files that stored the platform's font, the former default, move to
+    /// Inter once; the platform's chosen afterwards sticks.
+    #[test]
+    fn the_old_default_font_becomes_inter_once() {
+        let (settings, stored) = load_from(r#"{"version":1,"font":"system"}"#);
+        assert_eq!(settings.font, FontChoice::Inter);
+        assert_eq!(stored["version"], SETTINGS_VERSION);
+        assert_eq!(stored["font"], "inter");
+        let (settings, _) = load_from(r#"{"font":"system"}"#);
+        assert_eq!(settings.font, FontChoice::Inter);
+
+        let (settings, stored) = load_from(r#"{"version":2,"font":"system"}"#);
+        assert_eq!(settings.font, FontChoice::System);
+        assert_eq!(stored["font"], "system");
+    }
+
     #[test]
     fn the_old_default_wallpaper_colours_become_the_theme_once() {
         let (settings, stored) =
@@ -1447,7 +1468,7 @@ mod tests {
 
         // Once migrated, choosing Beige or Black again sticks.
         let (settings, _) =
-            load_from(r#"{"version":1,"wallpaper_color":"beige","dark_wallpaper_color":"black"}"#);
+            load_from(r#"{"version":2,"wallpaper_color":"beige","dark_wallpaper_color":"black"}"#);
         assert_eq!(settings.wallpaper_color, WallpaperColor::Beige);
         assert_eq!(settings.dark_wallpaper_color, WallpaperColor::Black);
 

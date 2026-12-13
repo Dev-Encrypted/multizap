@@ -511,8 +511,10 @@ protocol. These notes are for coding agents and new contributors.
   never offers an emoji no font draws; when updating
   `assets/fonts/NotoColorEmoji.ttf` (the CBDT build from googlefonts/noto-emoji,
   not COLRv1), raise it, and a test checks the font draws every offered emoji.
-  The interface font is the
-  platform's own (`fastframe_fonts::Primary::System`), and Inter in tests.
+  The interface font is Inter (`fastframe_fonts::Primary::Inter`), bundled
+  and the same everywhere, unless Settings chooses the platform's own
+  (`FontChoice::System`); settings version 2 moved the old default to Inter
+  once. Tests always use Inter.
   fastframe-emoji's `EmojiPlugin` (added in `App::attach`) colours the
   emoji in every other egui text: labels, menus, tooltips, text fields. It
   leaves placeholders and `editor_job` glyphs alone, so the two never paint

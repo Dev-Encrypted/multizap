@@ -138,6 +138,10 @@ name or description, in the interface language or in English.
   the window is opaque in the theme's colours; it turns translucent from
   the next window. On macOS, changing between an opaque and translucent
   theme replaces the window while keeping the current chat and connection.
+- **Font**: **Inter** (the default), bundled with MultiZap and the same on
+  every computer, or **System**, the platform's own interface font. Settings
+  that still had the platform's font as the former default move to Inter
+  once; choosing System afterwards sticks.
 - **Wallpaper**: WhatsApp's light and dark chat wallpaper colours, with or
   without doodles.
 - **Zoom**: interface scale, also `Ctrl+Plus`, `Ctrl+Minus` and `Ctrl+0`.
