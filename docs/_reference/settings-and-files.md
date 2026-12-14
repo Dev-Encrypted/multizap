@@ -122,8 +122,9 @@ Changes on the Settings page are saved to `settings.json` immediately. The
 search field at the top (`Ctrl+F`, Command+F on macOS) finds a setting by its
 name or description, in the interface language or in English.
 Settings show one page at a time: **Account**, **Appearance**, **Text and
-zoom**, **Layout**, **Chats**, **Notifications**, **Privacy**, **System**,
-**Files** and **About**, each in cards of related settings. In a wide window
+zoom**, **Layout**, **Chats**, **Notifications**, **Audio and video**,
+**Privacy**, **System**, **Files** and **About**, each in cards of related
+settings. In a wide window
 the pages stand in a menu at the left, each with its icon, the one on screen
 highlighted. In a narrower one the list of pages comes first and each opens
 in its place; Back or Escape returns to the list. The search looks through
@@ -280,6 +281,30 @@ Settings open on **Account** at first, and afterwards on the page you left.
   regardless.
 - **Play sounds for group messages**: when off, only mentions and replies to
   you make a sound in groups.
+
+**Audio and video**
+
+- **Microphone**: what voice messages record from and calls send. **System
+  default** follows the system's own default microphone as it changes.
+- **Speaker**: what voice messages, videos, calls, their ringing, and the
+  notification sounds MultiZap plays itself play through (the system sound,
+  and on macOS every sound that plays with a notification, follow the
+  system). The change waits until nothing plays: a sound already playing,
+  or a video left paused, keeps the previous speaker until it ends or is
+  closed, and the sounds after it use the new one. The next call starts on it.
+- **Camera**: what video calls send. **First camera** is the first camera the
+  machine reports, since cameras have no system default.
+
+Each is kept in `settings.json` by the system's own id for the device, which
+is what finds it again, so a renamed device keeps its place, together with the
+name it was listed under. One that is unplugged stays picked and is shown by
+that name as not connected (a choice saved by an older version shows its id
+until the device is seen again, and a device seen under a new name takes it);
+until it comes back the default stands in for it, and a call says so, by name.
+The menus on the arrows of the call screen's mute, camera and speaker buttons
+change only the call that is running, and the speaker button silences that
+call here without changing anything saved. The lists are read again each time
+Settings opens.
 
 **Privacy** has three cards: **Messages**, what this computer tells your
 contacts; **WhatsApp account**, kept on WhatsApp's servers; and **This

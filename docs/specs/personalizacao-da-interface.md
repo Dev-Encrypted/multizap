@@ -133,8 +133,8 @@ quando muda.
   lista de conversas). O idioma fica em Aparência, onde já estava e dentro da
   primeira tela; a barra de título é aparência da janela.
 - As Configurações mostram uma seção por vez, nesta ordem: Conta, Aparência,
-  Texto e zoom, Layout, Conversas, Notificações, Privacidade, Sistema,
-  Arquivos e Sobre. Cada seção agrupa as opções em cartões, com linhas
+  Texto e zoom, Layout, Conversas, Notificações, Áudio e vídeo (trazida do
+  ZapFast em 14/12/2026), Privacidade, Sistema, Arquivos e Sobre. Cada seção agrupa as opções em cartões, com linhas
   divisórias entre elas e um rótulo quando o cartão precisa de um (Cores,
   Interface, Sons, Mensagens, Conta do WhatsApp, Este computador). Em janela
   larga, um menu com o ícone de cada seção fica à esquerda da coluna; em
