@@ -545,7 +545,9 @@ protocol. These notes are for coding agents and new contributors.
   go to the system player. Playback reads a downloaded local file; the 64 MiB
   attachment limit applies only to automatic downloads (`manual: false` on
   `Action::Download`/`Command::Download`), never to a click or a play, and
-  not to the video decoder. Every download's deadline grows with its size
+  not to the video decoder. A view asks for an automatic one only while the
+  link is up (`View::downloads_by_itself`): asked for while it connects, it
+  fails at once and nothing asks again. Every download's deadline grows with its size
   (`attachment_deadline`). `Action::PlayVideo/SeekVideo/ToggleVideoSound` drive
   it; leaving the chat stops it and an unseen video pauses. Round video
   messages (PTV) are `Content::Video { note: true }` and draw as circles.

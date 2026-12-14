@@ -389,7 +389,8 @@ second line; point at the document to see it whole.
 
 Incoming attachments up to 64 MiB download when they enter view if automatic
 downloads are on, or on click. Visible stickers download automatically even
-when that setting is off. Larger attachments never download on their own:
+when that setting is off. While MultiZap is still connecting, these wait and
+start as soon as it is connected. Larger attachments never download on their own:
 click one, or choose **Download** in its right-click menu, and it downloads
 whatever its size. While it downloads, the ring over it fills as the file
 arrives. A download may take longer the larger the file is, at

@@ -2890,6 +2890,14 @@ struct View<'a> {
 }
 
 impl View<'_> {
+    /// Whether `media` in sight downloads by itself now: under the setting
+    /// (stickers always) and the size limit, once the link is up. One asked
+    /// for while it connects fails at once and stays failed, so it waits
+    /// idle, and the frame the link comes up in asks for it.
+    fn downloads_by_itself(&self, media: &Media, sticker: bool) -> bool {
+        self.connected && auto_download_allowed(media, sticker, self.auto_download)
+    }
+
     /// The voice player's state for this chat's `message`: idle for the
     /// same message of another account's copy of the chat, which the other
     /// pane may show.
@@ -10040,7 +10048,7 @@ fn album_tile(
     } else if media.path.is_none()
         && matches!(media.state, MediaState::Idle)
         && ui.is_rect_visible(rect)
-        && auto_download_allowed(media, false, view.auto_download)
+        && view.downloads_by_itself(media, false)
     {
         // A member comes into view as a single photo or video would, and
         // downloads by itself under the same setting and size limit.
@@ -10209,7 +10217,7 @@ fn carousel_picture(
     } else if !matches!(media.state, MediaState::Downloading)
         && (clicked
             || (visible
-                && auto_download_allowed(media, false, view.auto_download)
+                && view.downloads_by_itself(media, false)
                 && matches!(media.state, MediaState::Idle)))
     {
         actions.push(Action::Download {
@@ -11364,7 +11372,7 @@ fn picture(
         && !matches!(media.state, MediaState::Downloading);
     let auto = ui.is_rect_visible(rect)
         && matches!(media.state, MediaState::Idle)
-        && auto_download_allowed(media, sticker.is_some(), view.auto_download);
+        && view.downloads_by_itself(media, sticker.is_some());
     if wants || auto {
         actions.push(Action::Download {
             manual: wants,
@@ -11787,8 +11795,7 @@ fn video(
     let auto = ui.is_rect_visible(rect)
         && media.path.is_none()
         && matches!(media.state, MediaState::Idle)
-        && view.auto_download
-        && media.is_within_download_limit();
+        && view.downloads_by_itself(media, false);
     if auto {
         actions.push(Action::Download {
             manual: false,
@@ -12189,8 +12196,7 @@ fn video_note(
     let auto = ui.is_rect_visible(rect)
         && media.path.is_none()
         && matches!(media.state, MediaState::Idle)
-        && view.auto_download
-        && media.is_within_download_limit();
+        && view.downloads_by_itself(media, false);
     if auto {
         actions.push(Action::Download {
             manual: false,
@@ -12326,7 +12332,7 @@ fn attachment(
     let auto = ui.is_rect_visible(response.rect)
         && media.path.is_none()
         && matches!(media.state, MediaState::Idle)
-        && auto_download_allowed(media, false, view.auto_download);
+        && view.downloads_by_itself(media, false);
     if auto {
         actions.push(Action::Download {
             manual: false,
@@ -12694,8 +12700,7 @@ fn voice_player(
     });
     let auto = media.path.is_none()
         && matches!(media.state, MediaState::Idle)
-        && view.auto_download
-        && media.is_within_download_limit();
+        && view.downloads_by_itself(media, false);
     if auto {
         actions.push(Action::Download {
             manual: false,

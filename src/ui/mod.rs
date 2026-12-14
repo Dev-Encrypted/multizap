@@ -1553,6 +1553,100 @@ mod idle_tests {
         );
     }
 
+    /// A picture in sight downloads by itself only once the link is up: one
+    /// asked for while the account still connects failed at once and stayed
+    /// failed, so the start of every run left the open chat's missing
+    /// pictures, stickers and videos waiting for a click. The frame the link
+    /// comes up in asks for it.
+    #[test]
+    fn a_picture_in_sight_downloads_by_itself_once_the_link_is_up() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::headless(
+            crate::paths::AppDirs::under(root.path()),
+            crate::settings::Settings::default(),
+        )
+        .0;
+        assert!(app.account().settings.auto_download);
+        let chat = crate::model::Chat::new("123@s.whatsapp.net".into(), "Alice".into());
+        app.chats.push(chat.clone());
+        app.open_chat = Some(chat.id.clone());
+        app.scroll_to_bottom = true;
+        let mut conversation = crate::app::Conversation::default();
+        conversation.messages.push(crate::model::Message {
+            id: "picture".into(),
+            chat: chat.id.clone(),
+            sender: chat.id.clone(),
+            sender_name: None,
+            from_me: false,
+            timestamp: 1000,
+            content: crate::model::Content::Image {
+                motion: None,
+                caption: None,
+                media: crate::model::Media {
+                    mime: "image/jpeg".into(),
+                    size: 48_000,
+                    width: Some(640),
+                    height: Some(480),
+                    album: None,
+                    path: None,
+                    state: crate::model::MediaState::Idle,
+                },
+            },
+            status: crate::model::Delivery::None,
+            delivered_at: None,
+            read_at: None,
+            quoted: None,
+            reactions: Vec::new(),
+            history_order: None,
+            edited: false,
+            mentions: Vec::new(),
+            forwarded: false,
+            thumbnail: None,
+        });
+        conversation.complete = true;
+        app.conversations.insert(chat.id.clone(), conversation);
+
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let frame = |app: &mut App| {
+            app.actions.clear();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1180.0, 780.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| conversation::show(app, ui),
+            );
+            output.textures_delta.clear();
+            app.actions
+                .iter()
+                .filter(|action| {
+                    matches!(
+                        action,
+                        Action::Download { manual: false, message, .. } if message == "picture"
+                    )
+                })
+                .count()
+        };
+        for status in [
+            LinkStatus::Starting,
+            LinkStatus::Connecting,
+            LinkStatus::Disconnected {
+                reason: "connection reset".into(),
+            },
+        ] {
+            app.link = status.clone();
+            for _ in 0..3 {
+                assert_eq!(frame(&mut app), 0, "asked for while {status:?}");
+            }
+        }
+        app.link = LinkStatus::Connected;
+        assert_eq!(frame(&mut app), 1, "the link is up");
+    }
+
     #[test]
     fn conversation_at_bottom_does_not_request_continuous_repaints() {
         let root = tempfile::tempdir().unwrap();
