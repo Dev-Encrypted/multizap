@@ -2255,6 +2255,296 @@ pub enum Page {
     Assistants,
 }
 
+/// A page the window can open on: the rail's top destinations, which
+/// Settings offers as the start page and remembers as the last one used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HomePage {
+    #[default]
+    Chats,
+    Calls,
+    Updates,
+    Communities,
+}
+
+impl HomePage {
+    pub const ALL: [Self; 4] = [Self::Chats, Self::Calls, Self::Updates, Self::Communities];
+
+    pub fn page(self) -> Page {
+        match self {
+            Self::Chats => Page::Chats,
+            Self::Calls => Page::Calls,
+            Self::Updates => Page::Updates,
+            Self::Communities => Page::Communities,
+        }
+    }
+
+    /// The home page `page` is, if it is one: Settings and its sub-pages are
+    /// not.
+    pub fn of(page: &Page) -> Option<Self> {
+        Self::ALL.into_iter().find(|home| home.page() == *page)
+    }
+}
+
+/// A destination of the navigation rail that the person may move within its
+/// group and, but for Archived, hide. Chats, Locked, Settings and our own
+/// avatar stay where they are. Archived stays shown: nothing else in the
+/// window leads to the archived chats.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RailItem {
+    Calls,
+    Updates,
+    Communities,
+    /// The unread chats of every account, offered with a second account.
+    AllUnread,
+    Starred,
+    Archived,
+}
+
+impl RailItem {
+    /// Every movable destination, in the rail's default order.
+    pub const ALL: [Self; 6] = [
+        Self::Calls,
+        Self::Updates,
+        Self::Communities,
+        Self::AllUnread,
+        Self::Starred,
+        Self::Archived,
+    ];
+
+    /// Whether it belongs to the rail's top group, under Chats; the rest
+    /// stand in the bottom group, above Locked and Settings.
+    pub fn top(self) -> bool {
+        matches!(self, Self::Calls | Self::Updates | Self::Communities)
+    }
+
+    /// Whether the person may hide it.
+    pub fn hideable(self) -> bool {
+        self != Self::Archived
+    }
+}
+
+/// The order of the rail's movable destinations and those hidden, as the
+/// settings file keeps them. Always whole: every destination appears once in
+/// `order`, and `hidden` holds only destinations that may be hidden. A file
+/// from a later release naming a destination this one lacks loses that name
+/// and keeps the rest.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "RailFile")]
+pub struct RailLayout {
+    order: Vec<RailItem>,
+    hidden: Vec<RailItem>,
+}
+
+/// [`RailLayout`] as read, before it is made whole.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct RailFile {
+    order: Vec<RailEntry>,
+    hidden: Vec<RailEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RailEntry {
+    Item(RailItem),
+    Unknown(serde::de::IgnoredAny),
+}
+
+impl RailEntry {
+    fn item(self) -> Option<RailItem> {
+        match self {
+            Self::Item(item) => Some(item),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+
+impl From<RailFile> for RailLayout {
+    fn from(file: RailFile) -> Self {
+        let mut order: Vec<RailItem> = Vec::new();
+        for item in file.order.into_iter().filter_map(RailEntry::item) {
+            if !order.contains(&item) {
+                order.push(item);
+            }
+        }
+        for item in RailItem::ALL {
+            if !order.contains(&item) {
+                order.push(item);
+            }
+        }
+        let mut hidden: Vec<RailItem> = Vec::new();
+        for item in file.hidden.into_iter().filter_map(RailEntry::item) {
+            if item.hideable() && !hidden.contains(&item) {
+                hidden.push(item);
+            }
+        }
+        Self { order, hidden }
+    }
+}
+
+impl Default for RailLayout {
+    fn default() -> Self {
+        Self {
+            order: RailItem::ALL.to_vec(),
+            hidden: Vec::new(),
+        }
+    }
+}
+
+impl RailLayout {
+    /// The destinations of one group in the person's order, hidden or not:
+    /// what Settings lists.
+    pub fn group(&self, top: bool) -> Vec<RailItem> {
+        self.order
+            .iter()
+            .copied()
+            .filter(|item| item.top() == top)
+            .collect()
+    }
+
+    /// The destinations of one group the rail draws, in order.
+    pub fn shown(&self, top: bool) -> Vec<RailItem> {
+        self.group(top)
+            .into_iter()
+            .filter(|item| !self.is_hidden(*item))
+            .collect()
+    }
+
+    pub fn is_hidden(&self, item: RailItem) -> bool {
+        self.hidden.contains(&item)
+    }
+
+    /// Where `item` stands in its group, hidden destinations counted: what
+    /// keeps Tab walking the rail in the order it is drawn.
+    pub fn place(&self, item: RailItem) -> usize {
+        self.group(item.top())
+            .iter()
+            .position(|known| *known == item)
+            .unwrap_or_default()
+    }
+
+    /// The layout with `item` shown or hidden. Archived stays shown.
+    #[must_use]
+    pub fn with_shown(&self, item: RailItem, shown: bool) -> Self {
+        let mut layout = self.clone();
+        layout.hidden.retain(|known| *known != item);
+        if !shown && item.hideable() {
+            layout.hidden.push(item);
+        }
+        layout
+    }
+
+    /// Whether `item` can move one place up (`up`) or down in its group.
+    pub fn can_move(&self, item: RailItem, up: bool) -> bool {
+        self.neighbour(item, up).is_some()
+    }
+
+    /// The layout with `item` swapped with its neighbour above (`up`) or
+    /// below in its own group; unchanged at the group's end.
+    #[must_use]
+    pub fn moved(&self, item: RailItem, up: bool) -> Self {
+        let mut layout = self.clone();
+        if let Some(other) = self.neighbour(item, up) {
+            let at = |wanted: RailItem| layout.order.iter().position(|known| *known == wanted);
+            if let (Some(from), Some(to)) = (at(item), at(other)) {
+                layout.order.swap(from, to);
+            }
+        }
+        layout
+    }
+
+    fn neighbour(&self, item: RailItem, up: bool) -> Option<RailItem> {
+        let group = self.group(item.top());
+        let index = group.iter().position(|known| *known == item)?;
+        if up {
+            index.checked_sub(1).map(|above| group[above])
+        } else {
+            group.get(index + 1).copied()
+        }
+    }
+}
+
+#[cfg(test)]
+mod rail_layout_tests {
+    use super::{HomePage, Page, RailItem, RailLayout};
+
+    #[test]
+    fn the_default_rail_keeps_the_order_it_always_had() {
+        let layout = RailLayout::default();
+        assert_eq!(
+            layout.shown(true),
+            [RailItem::Calls, RailItem::Updates, RailItem::Communities]
+        );
+        assert_eq!(
+            layout.shown(false),
+            [RailItem::AllUnread, RailItem::Starred, RailItem::Archived]
+        );
+    }
+
+    /// A destination moves only within its group, and stops at its ends.
+    #[test]
+    fn destinations_move_within_their_group() {
+        let layout = RailLayout::default();
+        assert!(!layout.can_move(RailItem::Calls, true));
+        assert!(!layout.can_move(RailItem::Communities, false));
+        assert!(
+            !layout.can_move(RailItem::AllUnread, true),
+            "not into the top"
+        );
+        assert_eq!(layout.moved(RailItem::Calls, true), layout);
+        let moved = layout.moved(RailItem::Communities, true);
+        assert_eq!(
+            moved.shown(true),
+            [RailItem::Calls, RailItem::Communities, RailItem::Updates]
+        );
+        assert_eq!(moved.shown(false), layout.shown(false));
+        let moved = moved
+            .moved(RailItem::Archived, true)
+            .moved(RailItem::Archived, true);
+        assert_eq!(
+            moved.shown(false),
+            [RailItem::Archived, RailItem::AllUnread, RailItem::Starred]
+        );
+        assert_eq!(moved.place(RailItem::Archived), 0);
+        assert_eq!(moved.place(RailItem::Starred), 2);
+        assert_eq!(
+            moved
+                .moved(RailItem::Archived, false)
+                .place(RailItem::Archived),
+            1
+        );
+    }
+
+    /// Hidden destinations leave the rail but keep their place, so showing
+    /// one again puts it back where it was; Archived cannot be hidden.
+    #[test]
+    fn hidden_destinations_keep_their_place() {
+        let layout = RailLayout::default()
+            .with_shown(RailItem::Updates, false)
+            .with_shown(RailItem::Archived, false);
+        assert_eq!(layout.shown(true), [RailItem::Calls, RailItem::Communities]);
+        assert_eq!(layout.group(true).len(), 3, "still listed in Settings");
+        assert!(layout.is_hidden(RailItem::Updates));
+        assert!(!layout.is_hidden(RailItem::Archived));
+        assert_eq!(layout.place(RailItem::Communities), 2);
+        assert_eq!(
+            layout.with_shown(RailItem::Updates, true),
+            RailLayout::default()
+        );
+    }
+
+    #[test]
+    fn home_pages_are_the_rails_top_pages() {
+        for home in HomePage::ALL {
+            assert_eq!(HomePage::of(&home.page()), Some(home));
+        }
+        assert_eq!(HomePage::of(&Page::Settings), None);
+        assert_eq!(HomePage::of(&Page::Wallpaper), None);
+    }
+}
+
 /// One status update in the account's status feed. Statuses live for 24
 /// hours after they are posted; the worker prunes the ones past that.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2859,6 +3149,9 @@ pub enum Dialog {
     CreateCallLink(crate::calls::CallLinkDraft),
     /// Names a new community, then picks groups we run to join it.
     NewCommunity,
+    /// The font families installed on this computer, to draw the interface
+    /// with one.
+    InstalledFonts,
 }
 
 /// One recipient's receipts for one of our group messages.
@@ -3716,8 +4009,14 @@ pub enum Action {
     DownloadUpdate,
     InstallUpdate,
     SetTheme(crate::settings::ThemeChoice),
-    /// Draws the interface in the platform's font or in the bundled Inter.
+    /// Draws the interface in the platform's font, the bundled Inter or a
+    /// face of one's own.
     SetFont(crate::settings::FontChoice),
+    /// Asks for a font file and draws the interface in MultiZap's copy of it.
+    PickFontFile,
+    /// Draws messages' text, their quotes' and the composer's at this size,
+    /// in points.
+    SetMessageTextSize(f32),
     /// Windows and Linux: draws MultiZap's own title bar and window buttons
     /// (`true`) or the desktop's. Decorations are fixed when a window is
     /// made, so the window is replaced.
@@ -3732,6 +4031,14 @@ pub enum Action {
         base: fastframe_theme::Base,
         filename: Option<String>,
     },
+    /// Sets one of the colours chosen over the theme, in the appearance on
+    /// screen; `None` goes back to the theme's own.
+    SetQuickColor {
+        color: crate::settings::QuickColor,
+        value: Option<crate::settings::Rgb>,
+    },
+    /// Sets the conversation's background in the appearance on screen: a
+    /// named colour, one of the reader's own, or a gradient.
     SetWallpaperColor(crate::settings::WallpaperColor),
     SetWallpaperDoodles(bool),
     /// Asks for an image to use as the chat wallpaper.
@@ -3830,6 +4137,8 @@ pub enum Action {
     /// Plays a notification sound once, as a preview.
     PreviewSound(crate::settings::NotificationSound),
     ZoomBy(f32),
+    /// Sets the interface's zoom factor, as the Zoom menu offers it.
+    SetZoom(f32),
     ResetZoom,
     /// Requests a pairing code for a phone number.
     PairWithPhone(String),
@@ -3883,8 +4192,15 @@ pub enum Action {
     /// Names an account on this computer only; an empty name goes back to
     /// the profile's. Never sent to WhatsApp.
     SetAccountNickname(AccountId, String),
-    /// Shows or collapses the column of accounts at the window's left.
-    ShowAccountColumn(bool),
+    /// Shows the column of accounts at the window's left, full or compact,
+    /// or hides it.
+    SetAccountColumn(crate::settings::AccountColumn),
+    /// Puts the rail's movable destinations in this order, these hidden.
+    SetRailLayout(RailLayout),
+    /// The page every account opens on at start.
+    SetStartPage(crate::settings::StartPage),
+    /// How tall the chat list's rows are.
+    SetChatDensity(crate::settings::ChatDensity),
     /// Mutes until Unix time, indefinitely with `Some(0)`, or unmutes with `None`.
     SetMuted(ChatId, Option<i64>),
     /// Moves a chat into or out of the locked folder.

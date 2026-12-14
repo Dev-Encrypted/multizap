@@ -25,7 +25,17 @@ use super::widgets;
 
 /// Group-message avatar size.
 const SENDER_AVATAR: f32 = 28.0;
-const BODY_SIZE: f32 = widgets::MESSAGE_TEXT_SIZE;
+/// The size of a message's text, and of the composer's: Settings,
+/// Appearance, Message text size.
+fn body_size() -> f32 {
+    theme::message_text_size()
+}
+
+/// `size`, a size set beside a message's text at its default size, grown or
+/// shrunk with the text as Settings size it.
+fn with_body(size: f32) -> f32 {
+    size * body_size() / theme::MESSAGE_TEXT_SIZE
+}
 /// Extra space above the first message of a run from one side. With the
 /// list's 3 points between rows, runs stand 8 points apart and a run's
 /// bubbles 3, Messages' own spacing on the Mac
@@ -1778,7 +1788,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<e
             let mut send_click = review_send.as_ref().is_some_and(|send| gate.button(send));
             let line_height = ui
                 .painter()
-                .layout_no_wrap("x".to_owned(), theme::regular(BODY_SIZE), palette.text)
+                .layout_no_wrap("x".to_owned(), theme::regular(body_size()), palette.text)
                 .size()
                 .y;
             // Every control sits in a band as tall as a one-line field at the
@@ -1798,7 +1808,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<e
             // fraction above the galley's rounded line. Measured in those rows,
             // the scroll area shows its bar only past six lines.
             let min_text_height =
-                ui.fonts_mut(|fonts| fonts.row_height(&theme::regular(BODY_SIZE))).max(line_height);
+                ui.fonts_mut(|fonts| fonts.row_height(&theme::regular(body_size()))).max(line_height);
             // Measure this frame's draft at the text column's width, so the
             // field and the panel holding it grow on the keystroke that wraps
             // a line rather than a frame later, which made them jump.
@@ -1808,7 +1818,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<e
                 .data(|data| data.get_temp::<f32>(wrap_id))
                 .map(|wrap| {
                     let format =
-                        egui::TextFormat::simple(theme::regular(BODY_SIZE), palette.text);
+                        egui::TextFormat::simple(theme::regular(body_size()), palette.text);
                     crate::bidi::layout_editor(ui, &app.composer, &format, wrap, true)
                         .0
                         .size()
@@ -1929,7 +1939,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<e
                                 // paint their color bitmaps over the transparent glyphs.
                                 let mut clusters: Vec<(usize, usize, String)> = Vec::new();
                                 let format = egui::TextFormat::simple(
-                                    theme::regular(BODY_SIZE),
+                                    theme::regular(body_size()),
                                     palette.text,
                                 );
                                 let composer_rtl = crate::bidi::base_rtl(&app.composer);
@@ -1963,9 +1973,9 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<e
                                     .hint_text(
                                         egui::RichText::new(hint)
                                         .color(palette.dim)
-                                        .font(theme::regular(BODY_SIZE)),
+                                        .font(theme::regular(body_size())),
                                     )
-                                    .font(theme::regular(BODY_SIZE))
+                                    .font(theme::regular(body_size()))
                                     .text_color(palette.text)
                                     .desired_rows(1)
                                     .desired_width(f32::INFINITY)
@@ -2416,7 +2426,7 @@ fn whole_points(points: f32) -> i8 {
 /// How far below the top of a composer text row the middle of its ink sits,
 /// at this scale: halfway from a capital's top to a descender's bottom.
 fn ink_middle(ui: &egui::Ui, line_height: f32) -> f32 {
-    let format = egui::TextFormat::simple(theme::regular(BODY_SIZE), Color32::WHITE);
+    let format = egui::TextFormat::simple(theme::regular(body_size()), Color32::WHITE);
     let (galley, _) = crate::bidi::layout_editor(ui, "Hy", &format, f32::INFINITY, true);
     widgets::ink_middle(&galley).unwrap_or(line_height / 2.0)
 }
@@ -3058,20 +3068,22 @@ fn album_run(messages: &[Message], start: usize) -> Option<&[Message]> {
 fn estimated_height(message: &Message, width: f32, new_day: bool, notices: usize) -> f32 {
     // Bubbles take at most 72% of the transcript, and 560 points.
     let bubble = ((width * 0.72).min(560.0) - 20.0).max(40.0);
+    // A character's width and a line's height at the text's size.
+    let (letter, line) = (with_body(7.5), with_body(19.0));
     let text_rows = |text: &str| {
-        let per_row = bubble / 7.5;
+        let per_row = bubble / letter;
         (text.chars().count() as f32 / per_row).ceil().max(1.0)
     };
     let caption_rows = |caption: &Option<String>| {
         caption
             .as_deref()
-            .map_or(0.0, |caption| text_rows(caption) * 19.0)
+            .map_or(0.0, |caption| text_rows(caption) * line)
     };
     let body = match &message.content {
         Content::Text { text, preview } => {
-            text_rows(text) * 19.0 + if preview.is_some() { 60.0 } else { 0.0 }
+            text_rows(text) * line + if preview.is_some() { 60.0 } else { 0.0 }
         }
-        Content::Interactive { text, .. } => text_rows(text) * 19.0 + 60.0,
+        Content::Interactive { text, .. } => text_rows(text) * line + 60.0,
         Content::Image { caption, .. } | Content::Video { caption, .. } => {
             200.0 + caption_rows(caption)
         }
@@ -4976,7 +4988,7 @@ fn typing_bubble(ui: &mut egui::Ui, view: &View<'_>, typers: &[(String, String, 
         }
         let backdrop = ui.painter().add(egui::Shape::Noop);
         // A one-line message's size: its margins around a line of its text.
-        let line = ui.fonts_mut(|fonts| fonts.row_height(&theme::regular(BODY_SIZE)));
+        let line = ui.fonts_mut(|fonts| fonts.row_height(&theme::regular(body_size())));
         let rect = Frame::new()
             .inner_margin(text_margin(&palette))
             .show(ui, |ui| {
@@ -6716,7 +6728,7 @@ fn natural_text_width(ui: &egui::Ui, view: &View<'_>, message: &Message, cap: f3
         _ => return None,
     };
     let style = markup::Style {
-        size: BODY_SIZE,
+        size: body_size(),
         color: palette.text,
         secondary: palette.secondary,
         link: palette.link,
@@ -6767,7 +6779,7 @@ fn quote_colours(
     bubble: Color32,
     tint: impl FnOnce() -> Color32,
 ) -> QuoteColours {
-    if own && palette.bubbles == theme::BubbleStyle::Messages {
+    if own && palette.white_on_own_bubbles() {
         return QuoteColours {
             fill: Color32::WHITE.gamma_multiply(0.15),
             bar: Color32::WHITE.gamma_multiply(0.6),
@@ -6862,8 +6874,8 @@ fn quote_block(
                 |ui| {
                     ui.set_width(inner_width);
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    widgets::rich_text(ui, &who, theme::semibold(12.5), colours.name);
-                    widgets::rich_text(ui, &summary, theme::regular(12.5), colours.text);
+                    widgets::rich_text(ui, &who, theme::semibold(with_body(12.5)), colours.name);
+                    widgets::rich_text(ui, &summary, theme::regular(with_body(12.5)), colours.text);
                 },
             );
         })
@@ -7211,7 +7223,7 @@ fn bare_picture(palette: &Palette, message: &Message) -> bool {
 /// How round a picture's corners are: a bubble's, when it has none.
 fn picture_radius(palette: &Palette, message: &Message) -> f32 {
     if bare_picture(palette, message) {
-        f32::from(widgets::MESSAGES_BUBBLE_RADIUS)
+        f32::from(widgets::messages_bubble_radius())
     } else {
         6.0
     }
@@ -10546,7 +10558,7 @@ fn rich_body(
     let palette = view.palette;
     let mentions = mentions_of(view, message);
     let style = markup::Style {
-        size: BODY_SIZE,
+        size: body_size(),
         color: palette.text,
         secondary: palette.secondary,
         link: palette.link,
@@ -12733,7 +12745,7 @@ fn recording_strip(app: &mut App, ui: &mut egui::Ui) {
     // height while recording.
     let line_height = ui
         .painter()
-        .layout_no_wrap("x".to_owned(), theme::regular(BODY_SIZE), palette.text)
+        .layout_no_wrap("x".to_owned(), theme::regular(body_size()), palette.text)
         .size()
         .y;
     let row_height = (line_height + COMPOSER_PADDING)
@@ -13545,7 +13557,7 @@ END:VCARD"
         job.append(
             "H",
             0.0,
-            egui::TextFormat::simple(theme::regular(BODY_SIZE), Color32::WHITE),
+            egui::TextFormat::simple(theme::regular(body_size()), Color32::WHITE),
         );
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let galley = ui.painter().layout_job(job.clone());
@@ -14188,7 +14200,7 @@ END:VCARD"
                 },
                 |ui| {
                     let style = markup::Style {
-                        size: BODY_SIZE,
+                        size: body_size(),
                         color: Color32::WHITE,
                         secondary: Color32::GRAY,
                         link: Color32::LIGHT_BLUE,
@@ -14363,7 +14375,7 @@ END:VCARD"
                 },
                 |ui| {
                     let style = markup::Style {
-                        size: BODY_SIZE,
+                        size: body_size(),
                         color: Color32::WHITE,
                         secondary: Color32::GRAY,
                         link: Color32::LIGHT_BLUE,
@@ -14796,6 +14808,27 @@ END:VCARD"
         assert_eq!(height(&start.repeat(20)), long);
     }
 
+    /// The guess at a text message's height follows the size Settings give
+    /// messages' text: a larger size fits fewer letters on a line and makes
+    /// each line taller.
+    #[test]
+    fn a_text_message_is_guessed_taller_in_larger_text() {
+        let text = message(Content::Text {
+            text: "The ferry leaves at nine, so meet at the pier. ".repeat(6),
+            preview: None,
+        });
+        let height = || estimated_height(&text, 900.0, false, 0);
+        let default = height();
+        theme::set_message_text_size(20.0);
+        let larger = height();
+        theme::set_message_text_size(12.0);
+        let smaller = height();
+        theme::set_message_text_size(theme::MESSAGE_TEXT_SIZE);
+        assert_eq!(height(), default);
+        assert!(larger > default, "{larger} > {default}");
+        assert!(smaller < default, "{smaller} < {default}");
+    }
+
     #[test]
     fn documents_without_pages_show_no_page_count() {
         let locale = crate::i18n::Locale::English;
@@ -15174,7 +15207,7 @@ mod reaction_tests {
         assert!(bare_picture(&messages, &photo(None)));
         assert_eq!(
             picture_radius(&messages, &photo(None)),
-            f32::from(widgets::MESSAGES_BUBBLE_RADIUS)
+            f32::from(widgets::messages_bubble_radius())
         );
         assert!(bare_picture(&Palette::messages_light(), &photo(None)));
         // MultiZap's bubbles keep their frame around every picture.

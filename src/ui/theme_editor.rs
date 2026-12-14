@@ -25,7 +25,9 @@ const MIN_PREVIEW_WIDTH: f32 = 260.0;
 /// marks. The words on what it paints follow under it.
 const TOP_HEIGHT: f32 = 30.0;
 /// The width of a colour's swatch, which opens the colour picker.
-const SWATCH_WIDTH: f32 = 32.0;
+pub(super) const SWATCH_WIDTH: f32 = 32.0;
+/// Its height.
+pub(super) const SWATCH_HEIGHT: f32 = 26.0;
 /// The least room a colour's name has beside its hex field; with less, the
 /// field moves under the name.
 const NAME_MIN_WIDTH: f32 = 120.0;
@@ -436,18 +438,7 @@ impl View {
                     } else {
                         egui::color_picker::Alpha::Opaque
                     };
-                    // The swatch's size alone: the hex field beside it keeps
-                    // the height of its one line.
-                    let swatch = ui
-                        .scope(|ui| {
-                            ui.spacing_mut().interact_size = vec2(SWATCH_WIDTH, 26.0);
-                            egui::color_picker::color_edit_button_srgba(ui, &mut picked, alpha)
-                        })
-                        .inner
-                        .on_hover_text(name.as_ref());
-                    swatch.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, name.as_ref())
-                    });
+                    let swatch = color_swatch(ui, &mut picked, alpha, &name);
                     if swatch.changed() && picked != value {
                         self.actions
                             .push(Action::EditTheme(Edit::Color(color.name, picked)));
@@ -607,6 +598,27 @@ impl View {
             editor.fields.remove(color.name);
         }
     }
+}
+
+/// The swatch that shows `value` and opens egui's colour picker on it,
+/// named `label`: the editor's colour rows have it, and so do Settings'
+/// quick colours and the wallpaper's own colours. Its size alone: a hex
+/// field beside it keeps the height of its one line.
+pub(super) fn color_swatch(
+    ui: &mut egui::Ui,
+    value: &mut egui::Color32,
+    alpha: egui::color_picker::Alpha,
+    label: &str,
+) -> egui::Response {
+    let swatch = ui
+        .scope(|ui| {
+            ui.spacing_mut().interact_size = vec2(SWATCH_WIDTH, SWATCH_HEIGHT);
+            egui::color_picker::color_edit_button_srgba(ui, value, alpha)
+        })
+        .inner
+        .on_hover_text(label);
+    swatch.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    swatch
 }
 
 /// One of the fixed cells at a row's end, `MARK_WIDTH` wide whether or not

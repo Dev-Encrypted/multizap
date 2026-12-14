@@ -1,7 +1,8 @@
 //! The column of accounts at the window's left, beside the navigation rail,
 //! while two or more numbers are linked: each account's picture, name,
 //! connection and unread chats, the one on screen lit, so every number is in
-//! view and one click away. Collapsed from its header, it leaves the window
+//! view and one click away. Compact, it keeps the pictures alone, ringed in
+//! their connection's colour. Hidden from its header, it leaves the window
 //! as it is with one account; the account switcher under our avatar in the
 //! rail shows it again. With one account there is no column.
 
@@ -13,6 +14,7 @@ use crate::app::App;
 use crate::backend::LinkStatus;
 use crate::i18n::{Locale, gettext};
 use crate::model::{AccountId, Action, Dialog};
+use crate::settings::AccountColumn;
 use crate::theme::{self, Icon, Palette};
 
 use super::focus::{Stop, TabStop};
@@ -22,6 +24,13 @@ use super::widgets;
 /// a status line beside the unread count, and on macOS for the traffic
 /// lights beside its title.
 pub const WIDTH: f32 = 232.0;
+/// Width of the compact column: a picture, its ring and badges, with the
+/// inset the full rows leave around their card.
+pub const COMPACT_WIDTH: f32 = 64.0;
+/// The ring round a picture in the compact column, in its connection's
+/// colour, and the room between the two.
+const RING: f32 = 2.0;
+const RING_GAP: f32 = 2.0;
 /// The square button at the right of an account's row that opens it beside
 /// the account on screen.
 const BESIDE_BUTTON: f32 = 28.0;
@@ -37,9 +46,14 @@ const INSET: f32 = 8.0;
 const BAR: f32 = 3.0;
 /// Height of Add account at the column's foot.
 const FOOT_ROW: f32 = 40.0;
-/// What the header needs beside the caption buttons MultiZap draws: the title
-/// and Hide accounts.
-const HEADER_MIN_CONTENT: f32 = 120.0;
+/// What the header needs beside the caption buttons MultiZap draws: the title,
+/// Show pictures only and Hide accounts.
+const HEADER_MIN_CONTENT: f32 = 148.0;
+/// What the compact header needs: its two buttons.
+const COMPACT_HEADER_MIN_CONTENT: f32 = COMPACT_WIDTH - 2.0 * INSET;
+/// The row the compact header's buttons take under the macOS traffic
+/// lights, which are wider than the compact column.
+const COMPACT_BUTTON_ROW: f32 = 36.0;
 /// The label colours' green (`labels::PRESET_COLORS`), for a connected
 /// account's dot.
 const CONNECTED_GREEN: &str = "#22c55e";
@@ -68,33 +82,45 @@ fn width_id() -> egui::Id {
     super::pane_id("account-column-width")
 }
 
+/// How wide the column stands in `mode`; nothing while hidden.
+pub fn width(mode: AccountColumn) -> f32 {
+    match mode {
+        AccountColumn::Full => WIDTH,
+        AccountColumn::Compact => COMPACT_WIDTH,
+        AccountColumn::Hidden => 0.0,
+    }
+}
+
 /// Whether the column stands at the window's left: two or more accounts,
-/// not collapsed, and a window wide enough that what is beside it would not
-/// be narrow without it. It steps aside before the rail and the list do,
-/// when the info panel or the search pane needs the room.
+/// not hidden, and a window wide enough that what is beside it would not
+/// be narrow without it, at the width of its mode. It steps aside before the
+/// rail and the list do, when the info panel or the search pane needs the
+/// room.
 pub fn shown(app: &App, ctx: &egui::Context) -> bool {
-    if !app.has_several_accounts()
-        || !app.settings.show_account_column
-        || !app.is_linked()
-        || app.app_lock.is_locked()
+    let column = width(app.settings.account_column);
+    if !app.has_several_accounts() || column == 0.0 || !app.is_linked() || app.app_lock.is_locked()
     {
         return false;
     }
     let width = super::layout_width(ctx);
-    if width - WIDTH < super::NARROW_WIDTH {
+    if width - column < super::NARROW_WIDTH {
         return false;
     }
     let mut list = super::chats::compact_width(ctx);
     if super::full_list(app) {
         list += app.settings.sidebar_width;
     }
-    !super::pane::crowds(app, width - WIDTH - list)
+    !super::pane::crowds(app, width - column - list)
 }
 
 /// Notes, before anything is laid out, how wide the column stands at the
 /// left this frame, for the headers beside it ([`drawn_width`]).
 pub(crate) fn begin(app: &App, ctx: &egui::Context) {
-    let width = if shown(app, ctx) { WIDTH } else { 0.0 };
+    let width = if shown(app, ctx) {
+        width(app.settings.account_column)
+    } else {
+        0.0
+    };
     ctx.data_mut(|data| data.insert_temp(width_id(), width));
 }
 
@@ -206,9 +232,10 @@ fn entries(app: &mut App, room: bool) -> Vec<Entry> {
 /// The rail beside it, a shade darker, parts the two without a line.
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
+    let compact = app.settings.account_column == AccountColumn::Compact;
     let panel = egui::Panel::left("account-column")
         .resizable(false)
-        .exact_size(WIDTH)
+        .exact_size(if compact { COMPACT_WIDTH } else { WIDTH })
         .show_separator_line(false)
         .frame(
             Frame::new()
@@ -217,7 +244,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         );
     let response = panel.show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        header(app, ui);
+        if compact {
+            compact_header(app, ui);
+        } else {
+            header(app, ui);
+        }
         let entries = entries(app, super::beside::fits(ui.ctx()));
         let rows = (ui.available_height() - FOOT_ROW - 2.0 * INSET).max(0.0);
         ui.allocate_ui_with_layout(
@@ -231,21 +262,25 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         for (index, entry) in entries.iter().enumerate() {
-                            row(app, ui, index, entry);
+                            if compact {
+                                compact_row(app, ui, index, entry);
+                            } else {
+                                row(app, ui, index, entry);
+                            }
                         }
                     });
             },
         );
         ui.add_space(INSET);
-        add_account(app, ui);
+        add_account(app, ui, compact);
     });
     let rect = response.response.rect;
     ui.ctx().data_mut(|data| data.insert_temp(rect_id(), rect));
 }
 
-/// The title and Hide accounts, on the row the headers beside it have
-/// theirs, clear of the traffic lights or the caption buttons MultiZap draws
-/// over the corner. It drags the window.
+/// The title, Show pictures only and Hide accounts, on the row the headers
+/// beside it have theirs, clear of the traffic lights or the caption buttons
+/// MultiZap draws over the corner. It drags the window.
 fn header(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let ctx = ui.ctx().clone();
@@ -285,18 +320,9 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
             .max_rect(row)
             .layout(Layout::right_to_left(Align::Center)),
     );
-    let hide = theme::icon_button(
-        &mut child,
-        Icon::PanelLeft,
-        18.0,
-        palette.secondary,
-        palette.text,
-        &gettext(app.locale, "Hide accounts"),
-    )
-    .tab_stop(Stop::HideAccounts);
-    if hide.clicked() {
-        app.actions.push(Action::ShowAccountColumn(false));
-    }
+    // Right to left: Hide accounts at the edge, Show pictures only beside it.
+    hide_button(app, &mut child);
+    mode_button(app, &mut child, false);
     let room = (child.min_rect().left() - row.left() - 8.0).max(0.0);
     let title = widgets::line(
         &child,
@@ -311,6 +337,113 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
         pos2(row.left(), row.center().y - title.size().y / 2.0),
         palette.text,
     );
+}
+
+/// The compact column's header: Show names and Hide accounts side by side,
+/// on the row the headers beside it have theirs. On macOS the traffic
+/// lights, wider than the column, take that row and reach over the rail
+/// (which starts under them, as it does with no column), and the buttons
+/// stand in a row of their own under them. It drags the window.
+fn compact_header(app: &mut App, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    let top = ui.max_rect();
+    let macos = theme::macos_chrome(&ctx);
+    let lights = macos && theme::traffic_light_inset(&ctx) > 0.0;
+    let room = super::caption_room(
+        &ctx,
+        Rect::from_min_size(top.min, vec2(top.width(), theme::TOP_BAR_HEIGHT)),
+        COMPACT_HEADER_MIN_CONTENT,
+    );
+    let below = if lights { COMPACT_BUTTON_ROW } else { 0.0 };
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(top.width(), theme::TOP_BAR_HEIGHT + room.top + below),
+        Sense::hover(),
+    );
+    if macos {
+        super::titlebar_drag(ui, rect);
+    } else {
+        super::caption_drag(ui, rect);
+    }
+    let row = if lights {
+        Rect::from_min_max(
+            pos2(
+                rect.left() + INSET / 2.0,
+                rect.bottom() - COMPACT_BUTTON_ROW,
+            ),
+            pos2(rect.right() - INSET / 2.0, rect.bottom()),
+        )
+    } else {
+        let left = rect.left() + INSET / 2.0 + room.left;
+        let right = (rect.right() - INSET / 2.0 - room.right).max(left);
+        Rect::from_min_max(
+            pos2(left, rect.top() + 8.0 + room.top),
+            pos2(
+                right,
+                rect.top() + 8.0 + room.top + super::conversation::HEADER_ROW,
+            ),
+        )
+    };
+    // One cell each, in reading order: Show names, then Hide accounts.
+    let half = row.width() / 2.0;
+    for (index, cell) in [
+        Rect::from_min_size(row.min, vec2(half, row.height())),
+        Rect::from_min_size(row.min + vec2(half, 0.0), vec2(half, row.height())),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(cell)
+                .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
+        );
+        if index == 0 {
+            mode_button(app, &mut child, true);
+        } else {
+            hide_button(app, &mut child);
+        }
+    }
+}
+
+/// Hide accounts: the column goes, and the switcher brings it back.
+fn hide_button(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let hide = theme::icon_button(
+        ui,
+        Icon::PanelLeft,
+        18.0,
+        palette.secondary,
+        palette.text,
+        &gettext(app.locale, "Hide accounts"),
+    )
+    .tab_stop(Stop::HideAccounts);
+    if hide.clicked() {
+        app.actions
+            .push(Action::SetAccountColumn(AccountColumn::Hidden));
+    }
+}
+
+/// Show pictures only in the full column, Show names in the compact one.
+fn mode_button(app: &mut App, ui: &mut egui::Ui, compact: bool) {
+    let palette = app.palette;
+    let (icon, label, mode) = if compact {
+        (
+            Icon::ChevronRight,
+            gettext(app.locale, "Show names"),
+            AccountColumn::Full,
+        )
+    } else {
+        (
+            Icon::ChevronLeft,
+            gettext(app.locale, "Show pictures only"),
+            AccountColumn::Compact,
+        )
+    };
+    let button = theme::icon_button(ui, icon, 18.0, palette.secondary, palette.text, &label)
+        .tab_stop(Stop::AccountColumnMode);
+    if button.clicked() {
+        app.actions.push(Action::SetAccountColumn(mode));
+    }
 }
 
 /// One account: its picture, its name with its connection under it, and its
@@ -335,20 +468,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, index: usize, entry: &Entry) {
         let hovered = response.hovered() || response.has_focus();
         if entry.current {
             widgets::highlight_card(ui, &palette, card, palette.surface_active);
-            let bar = Rect::from_min_size(
-                pos2(cell.left(), card.top() + 12.0),
-                vec2(BAR, card.height() - 24.0),
-            );
-            ui.painter().rect_filled(
-                bar,
-                CornerRadius {
-                    nw: 0,
-                    sw: 0,
-                    ne: 2,
-                    se: 2,
-                },
-                palette.accent,
-            );
+            current_bar(ui, &palette, cell, card);
         } else if hovered {
             widgets::highlight_card(ui, &palette, card, palette.surface_hover);
         }
@@ -483,6 +603,111 @@ fn row(app: &mut App, ui: &mut egui::Ui, index: usize, entry: &Entry) {
         .show_context(&response, |menu| context_menu(app, menu, entry));
 }
 
+/// One account in the compact column: its picture ringed in its
+/// connection's colour, its unread chats on the picture's corner and the
+/// crossed-out bell under them while muted; the one on screen lit, with the
+/// accent's bar at the column's edge. Its name and connection are in the
+/// tooltip; a click and a right-click do what they do on a full row.
+fn compact_row(app: &mut App, ui: &mut egui::Ui, index: usize, entry: &Entry) {
+    let palette = app.palette;
+    let (cell, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+    let card = cell.shrink2(vec2(INSET, 0.0));
+    let response = ui.interact(card, row_id(&entry.id), Sense::click());
+    theme::reveal_focus_in(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::RadioButton,
+            ui.is_enabled(),
+            entry.current,
+            row_label(app.locale, entry),
+        )
+    });
+    if ui.is_rect_visible(cell) {
+        let hovered = response.hovered() || response.has_focus();
+        let fill = if entry.current {
+            palette.surface_active
+        } else if hovered {
+            palette.surface_hover
+        } else {
+            palette.sidebar()
+        };
+        if entry.current {
+            widgets::highlight_card(ui, &palette, card, palette.surface_active);
+            current_bar(ui, &palette, cell, card);
+        } else if hovered {
+            widgets::highlight_card(ui, &palette, card, palette.surface_hover);
+        }
+        let avatar = Rect::from_center_size(card.center(), Vec2::splat(AVATAR));
+        ui.painter().circle_stroke(
+            avatar.center(),
+            AVATAR / 2.0 + RING_GAP + RING / 2.0,
+            egui::Stroke::new(RING, tone_color(entry.tone, &palette)),
+        );
+        widgets::paint_avatar(
+            ui,
+            &palette,
+            avatar,
+            &entry.name,
+            if entry.me.is_empty() {
+                entry.id.as_str()
+            } else {
+                &entry.me
+            },
+            entry.picture.as_deref(),
+        );
+        if entry.unread > 0 {
+            widgets::badge(
+                ui,
+                &palette,
+                pos2(avatar.right() - 2.0, avatar.top() + 4.0),
+                entry.unread,
+                entry.muted,
+            );
+        }
+        if entry.muted {
+            // On a disc of the row's own colour, so it reads over the picture.
+            let at = pos2(avatar.right() - 2.0, avatar.bottom() - 4.0);
+            ui.painter().circle_filled(at, 8.0, fill);
+            Icon::BellOff
+                .image(palette.dim, 11.0)
+                .paint_at(ui, Rect::from_center_size(at, Vec2::splat(11.0)));
+        }
+    }
+    let response = response
+        .tab_stop(Stop::Account(u8::try_from(index).unwrap_or(u8::MAX)))
+        .on_hover_text(format!("{}\n{}", entry.name, entry.status));
+    if response.clicked() && !entry.current {
+        app.actions.push(Action::SwitchAccount(entry.id.clone()));
+    }
+    let response = if entry.current {
+        response
+    } else {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    };
+    fastframe_ui::Menu::new()
+        .id(response.id.with("popup"))
+        .min_width(190.0)
+        .show_context(&response, |menu| context_menu(app, menu, entry));
+}
+
+/// The accent's bar at the column's left edge beside the account on screen.
+fn current_bar(ui: &egui::Ui, palette: &Palette, cell: Rect, card: Rect) {
+    let bar = Rect::from_min_size(
+        pos2(cell.left(), card.top() + 12.0),
+        vec2(BAR, card.height() - 24.0),
+    );
+    ui.painter().rect_filled(
+        bar,
+        CornerRadius {
+            nw: 0,
+            sw: 0,
+            ne: 2,
+            se: 2,
+        },
+        palette.accent,
+    );
+}
+
 /// What a right-click on an account offers: its notifications, as the
 /// switcher's bell, and a name of its own on this computer.
 fn context_menu(app: &mut App, menu: &mut fastframe_ui::MenuUi<'_>, entry: &Entry) {
@@ -517,8 +742,9 @@ fn context_menu(app: &mut App, menu: &mut fastframe_ui::MenuUi<'_>, entry: &Entr
     }
 }
 
-/// Add account at the column's foot, as the switcher offers it.
-fn add_account(app: &mut App, ui: &mut egui::Ui) {
+/// Add account at the column's foot, as the switcher offers it: its plus
+/// alone in the compact column, named by its tooltip.
+fn add_account(app: &mut App, ui: &mut egui::Ui, compact: bool) {
     let palette = app.palette;
     let label = gettext(app.locale, "Add account");
     let (cell, _) = ui.allocate_exact_size(vec2(ui.available_width(), FOOT_ROW), Sense::hover());
@@ -537,27 +763,38 @@ fn add_account(app: &mut App, ui: &mut egui::Ui) {
         } else {
             palette.secondary
         };
-        // The plus in a circle as wide as the rows' pictures, so the label
-        // lines up with their names.
-        let icon = Rect::from_center_size(
-            pos2(card.left() + 10.0 + AVATAR / 2.0, card.center().y),
-            Vec2::splat(18.0),
-        );
-        Icon::Plus.image(tint, 18.0).paint_at(ui, icon);
-        let x = card.left() + 10.0 + AVATAR + 10.0;
-        let text = widgets::line(
-            ui,
-            &label,
-            theme::medium(13.5),
-            tint,
-            (card.right() - 10.0 - x).max(0.0),
-            1,
-        );
-        text.paint(ui, pos2(x, card.center().y - text.size().y / 2.0), tint);
+        if compact {
+            Icon::Plus
+                .image(tint, 18.0)
+                .paint_at(ui, Rect::from_center_size(card.center(), Vec2::splat(18.0)));
+        } else {
+            // The plus in a circle as wide as the rows' pictures, so the
+            // label lines up with their names.
+            let icon = Rect::from_center_size(
+                pos2(card.left() + 10.0 + AVATAR / 2.0, card.center().y),
+                Vec2::splat(18.0),
+            );
+            Icon::Plus.image(tint, 18.0).paint_at(ui, icon);
+            let x = card.left() + 10.0 + AVATAR + 10.0;
+            let text = widgets::line(
+                ui,
+                &label,
+                theme::medium(13.5),
+                tint,
+                (card.right() - 10.0 - x).max(0.0),
+                1,
+            );
+            text.paint(ui, pos2(x, card.center().y - text.size().y / 2.0), tint);
+        }
     }
     let response = response
         .tab_stop(Stop::AddAccount)
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let response = if compact {
+        response.on_hover_text(&*label)
+    } else {
+        response
+    };
     if response.clicked() {
         app.actions.push(Action::AddAccount);
     }

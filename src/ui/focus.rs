@@ -33,8 +33,10 @@ pub enum Stop {
     /// The open chat's message list: one stop, the arrows walk its messages.
     Messages,
     /// The column of accounts at the window's left, while it is shown: its
-    /// header's Hide accounts, each account by its place in the column, and
-    /// Add account at its foot.
+    /// header's Show pictures only (Show names while compact) and Hide
+    /// accounts, each account by its place in the column, and Add account at
+    /// its foot.
+    AccountColumnMode,
     HideAccounts,
     Account(u8),
     AddAccount,
@@ -42,12 +44,12 @@ pub enum Stop {
     /// and buttons. Show the chat list takes the rail's top while the
     /// list is hidden, and keeps Hide the chat list's place in the order.
     Chats,
-    Calls,
-    Updates,
-    Communities,
-    AllUnread,
-    Starred,
-    Archived,
+    /// Calls, Updates and Communities, by their place in the top group as
+    /// the person ordered it, so Tab walks them as they are drawn.
+    RailTop(u8),
+    /// Every account's unread chats, Starred and Archived, by their place in
+    /// the bottom group.
+    RailBottom(u8),
     Locked,
     Settings,
     Profile,

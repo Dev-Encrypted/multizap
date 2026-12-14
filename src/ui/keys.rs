@@ -2700,6 +2700,46 @@ mod tests {
         assert!(app.actions.contains(&Action::OpenChat(ids[1].clone())));
     }
 
+    /// The rail's shortcuts belong to the destinations, not their places:
+    /// moved or hidden in Settings, each still leads where its label says.
+    #[test]
+    fn rail_shortcuts_survive_a_custom_rail() {
+        use crate::model::{RailItem, RailLayout};
+        let (_root, mut app, _ids) = app_with_chats(1);
+        app.link = crate::backend::LinkStatus::Connected;
+        app.settings.rail = RailLayout::default()
+            .moved(RailItem::Communities, true)
+            .moved(RailItem::Communities, true)
+            .with_shown(RailItem::Calls, false)
+            .with_shown(RailItem::Updates, false)
+            .with_shown(RailItem::Communities, false);
+        assert!(app.settings.rail.shown(true).is_empty());
+        let ctx = egui::Context::default();
+        for (digit, page) in [
+            (Key::Num2, Page::Calls),
+            (Key::Num3, Page::Updates),
+            (Key::Num4, Page::Communities),
+        ] {
+            app.page = Page::Chats;
+            app.actions.clear();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![egui::Event::Key {
+                        key: digit,
+                        physical_key: Some(digit),
+                        pressed: true,
+                        repeat: false,
+                        modifiers: Modifiers::COMMAND | Modifiers::SHIFT,
+                    }],
+                    ..Default::default()
+                },
+                |ui| handle(&mut app, ui.ctx()),
+            );
+            output.textures_delta.clear();
+            assert_eq!(app.actions, [Action::Open(page.clone())], "{digit:?}");
+        }
+    }
+
     /// Ctrl+1..9 and Alt+Up/Down walk every account's unread chats by their
     /// rows, each opened in its own account.
     #[test]

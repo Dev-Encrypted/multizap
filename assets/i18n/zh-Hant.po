@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: MultiZap\n"
 "Report-Msgid-Bugs-To: https://github.com/Dev-Encrypted/multizap/issues/new?"
 "template=translation.yml\n"
-"POT-Creation-Date: 2026-12-13 18:01+0000\n"
+"POT-Creation-Date: 2026-12-14 19:47+0000\n"
 "PO-Revision-Date: 2026-10-02 18:51+0800\n"
 "Last-Translator: Alang Hsu <alang.hsu@gmail.com>\n"
 "Language-Team: Chinese (Traditional)\n"
@@ -62,15 +62,15 @@ msgstr "復原"
 msgid "Redo"
 msgstr "重做"
 
-#: src/macos.rs:101 src/ui/conversation.rs:2090
+#: src/macos.rs:101 src/ui/conversation.rs:2100
 msgid "Cut"
 msgstr "剪下"
 
-#: src/macos.rs:102 src/ui/conversation.rs:2091 src/ui/assistants.rs:141
+#: src/macos.rs:102 src/ui/conversation.rs:2101 src/ui/assistants.rs:141
 msgid "Copy"
 msgstr "複製"
 
-#: src/macos.rs:105 src/ui/conversation.rs:2093
+#: src/macos.rs:105 src/ui/conversation.rs:2103
 msgid "Paste"
 msgstr "貼上"
 
@@ -189,7 +189,7 @@ msgstr "私聊"
 msgid "Favorites"
 msgstr "最愛"
 
-#: src/model.rs:238 src/settings.rs:393
+#: src/model.rs:238 src/settings.rs:865
 msgid "Groups"
 msgstr "群組"
 
@@ -213,12 +213,12 @@ msgstr "請新增 2 至 12 個選項，每個選項 1 至 100 個字元。"
 msgid "Each answer must be different."
 msgstr "每個選項都必須不同。"
 
-#: src/model.rs:1913 src/ui/conversation.rs:2594 src/ui/conversation.rs:9904
+#: src/model.rs:1913 src/ui/conversation.rs:2604 src/ui/conversation.rs:9924
 #: src/ui/image_preview.rs:1126 src/ui/info.rs:1543 src/a11y.rs:199
 msgid "Photo"
 msgstr "相片"
 
-#: src/model.rs:1914 src/ui/conversation.rs:9906 src/ui/conversation.rs:11599
+#: src/model.rs:1914 src/ui/conversation.rs:9926 src/ui/conversation.rs:11619
 #: src/ui/image_preview.rs:1124 src/ui/info.rs:1541 src/a11y.rs:211
 msgid "Video"
 msgstr "影片"
@@ -231,12 +231,12 @@ msgstr "GIF"
 msgid "Video message"
 msgstr "影片訊息"
 
-#: src/model.rs:1917 src/app.rs:13068 src/a11y.rs:221
+#: src/model.rs:1917 src/app.rs:13235 src/a11y.rs:221
 msgid "Voice message"
 msgstr "語音訊息"
 
-#: src/model.rs:1918 src/ui/conversation.rs:12636 src/backend/worker.rs:8806
-#: src/backend/worker.rs:9045 src/a11y.rs:223
+#: src/model.rs:1918 src/ui/conversation.rs:12654 src/backend/worker.rs:8806
+#: src/backend/worker.rs:9066 src/a11y.rs:223
 msgid "Audio"
 msgstr "音訊"
 
@@ -248,20 +248,20 @@ msgstr "文件"
 msgid "Sticker"
 msgstr "貼圖"
 
-#: src/model.rs:1921 src/ui/dialogs.rs:1351 src/a11y.rs:234
+#: src/model.rs:1921 src/ui/dialogs.rs:1355 src/a11y.rs:234
 msgid "Sticker pack"
 msgstr "貼圖集"
 
-#: src/model.rs:1922 src/ui/conversation.rs:9189 src/a11y.rs:239
+#: src/model.rs:1922 src/ui/conversation.rs:9209 src/a11y.rs:239
 msgid "Location"
 msgstr "位置"
 
-#: src/model.rs:1923 src/ui/conversation.rs:9236 src/ui/conversation.rs:9458
+#: src/model.rs:1923 src/ui/conversation.rs:9256 src/ui/conversation.rs:9478
 #: src/a11y.rs:243 src/a11y.rs:275
 msgid "Live location"
 msgstr "即時位置"
 
-#: src/model.rs:1924 src/ui/conversation.rs:9234 src/a11y.rs:262
+#: src/model.rs:1924 src/ui/conversation.rs:9254 src/a11y.rs:262
 msgid "Live location ended"
 msgstr "即時位置已結束"
 
@@ -273,12 +273,12 @@ msgstr "聯絡人"
 msgid "Poll"
 msgstr "投票"
 
-#: src/model.rs:1927 src/ui/conversation.rs:8698 src/ui/conversation.rs:9435
+#: src/model.rs:1927 src/ui/conversation.rs:8718 src/ui/conversation.rs:9455
 #: src/a11y.rs:267 src/a11y.rs:695
 msgid "This message was deleted"
 msgstr "此訊息已刪除"
 
-#: src/model.rs:1928 src/model.rs:4774 src/model.rs:4786
+#: src/model.rs:1928 src/model.rs:5090 src/model.rs:5102
 msgid "Unsupported message"
 msgstr "不支援的訊息"
 
@@ -314,14 +314,14 @@ msgstr "未接語音通話"
 msgid "Missed video call"
 msgstr "未接視訊通話"
 
-#: src/model.rs:1937 src/ui/conversation.rs:722 src/ui/conversation.rs:851
-#: src/ui/conversation.rs:5801 src/ui/dialogs.rs:2015 src/ui/calls.rs:104
+#: src/model.rs:1937 src/ui/conversation.rs:732 src/ui/conversation.rs:861
+#: src/ui/conversation.rs:5821 src/ui/dialogs.rs:2019 src/ui/calls.rs:104
 #: src/ui/calls.rs:390
 msgid "Voice call"
 msgstr "語音通話"
 
-#: src/model.rs:1938 src/ui/conversation.rs:723 src/ui/conversation.rs:879
-#: src/ui/conversation.rs:5818 src/ui/dialogs.rs:2016 src/ui/calls.rs:105
+#: src/model.rs:1938 src/ui/conversation.rs:733 src/ui/conversation.rs:889
+#: src/ui/conversation.rs:5838 src/ui/dialogs.rs:2020 src/ui/calls.rs:105
 #: src/ui/calls.rs:388
 msgid "Video call"
 msgstr "視訊通話"
@@ -387,7 +387,7 @@ msgstr "{weekday} {time}"
 msgid "{date} at {time}"
 msgstr "{date} {time}"
 
-#: src/util.rs:409 src/ui/settings.rs:701 src/settings.rs:391
+#: src/util.rs:409 src/ui/settings.rs:967 src/settings.rs:863
 #: src/ui/info.rs:636
 msgid "Off"
 msgstr "關閉"
@@ -604,44 +604,49 @@ msgid "All accounts"
 msgstr "所有帳號"
 
 #: src/ui/chats.rs:226 src/ui/chats.rs:247 src/ui/chats.rs:677
-#: src/ui/chats.rs:698 src/ui/conversation.rs:477
+#: src/ui/chats.rs:698 src/ui/conversation.rs:487
 msgid "Back to chats"
 msgstr "返回對話"
 
-#: src/ui/chats.rs:235 src/ui/chats.rs:686 src/app.rs:4531
+#: src/ui/chats.rs:235 src/ui/chats.rs:686 src/app.rs:4557
 msgid "Starred"
 msgstr "已加星號"
 
-#: src/ui/chats.rs:260 src/ui/chats.rs:711 src/ui/chats.rs:1457
-#: src/ui/chats.rs:2498 src/ui/dialogs.rs:371
+#: src/ui/chats.rs:260 src/ui/chats.rs:711 src/ui/chats.rs:1463
+#: src/ui/chats.rs:2551 src/ui/dialogs.rs:375
 msgid "Locked chats"
 msgstr "已鎖定的對話"
 
-#: src/ui/chats.rs:262 src/ui/chats.rs:713 src/ui/rail.rs:432
+#: src/ui/chats.rs:262 src/ui/chats.rs:713 src/ui/settings.rs:1337
+#: src/ui/settings.rs:1467 src/ui/rail.rs:467
 msgid "Archived"
 msgstr "封存"
 
-#: src/ui/chats.rs:311 src/ui/chats.rs:2896 src/ui/keys.rs:1278
-#: src/ui/rail.rs:390
+#: src/ui/chats.rs:311 src/ui/chats.rs:2949 src/ui/settings.rs:1332
+#: src/ui/settings.rs:1416 src/ui/settings.rs:1462 src/ui/keys.rs:1278
+#: src/ui/rail.rs:423
 msgid "Calls"
 msgstr "通話"
 
-#: src/ui/chats.rs:312 src/ui/updates.rs:325 src/ui/keys.rs:1279
-#: src/ui/rail.rs:398
+#: src/ui/chats.rs:312 src/ui/settings.rs:1333 src/ui/settings.rs:1417
+#: src/ui/settings.rs:1463 src/ui/updates.rs:325 src/ui/keys.rs:1279
+#: src/ui/rail.rs:431
 msgid "Updates"
 msgstr "最新動態"
 
-#: src/ui/chats.rs:313 src/ui/keys.rs:1280 src/ui/rail.rs:412
+#: src/ui/chats.rs:313 src/ui/settings.rs:1334 src/ui/settings.rs:1418
+#: src/ui/settings.rs:1464 src/ui/keys.rs:1280 src/ui/rail.rs:445
 #: src/ui/communities.rs:684
 msgid "Communities"
 msgstr "社群"
 
-#: src/ui/chats.rs:314 src/ui/chats.rs:1574 src/ui/settings.rs:510
-#: src/ui/keys.rs:1277 src/ui/rail.rs:382 src/ui/assistants.rs:383
+#: src/ui/chats.rs:314 src/ui/chats.rs:1583 src/ui/settings.rs:776
+#: src/ui/settings.rs:1415 src/ui/keys.rs:1277 src/ui/rail.rs:415
+#: src/ui/assistants.rs:383
 msgid "Chats"
 msgstr "對話"
 
-#: src/ui/chats.rs:328 src/ui/conversation.rs:475
+#: src/ui/chats.rs:328 src/ui/conversation.rs:485
 msgid "Back to the calls"
 msgstr "返回通話"
 
@@ -661,7 +666,7 @@ msgstr "搜尋名稱或號碼"
 msgid "Search"
 msgstr "搜尋"
 
-#: src/ui/chats.rs:479 src/ui/dialogs.rs:508
+#: src/ui/chats.rs:479 src/ui/dialogs.rs:512
 msgid "New chat"
 msgstr "新對話"
 
@@ -701,7 +706,7 @@ msgstr "沒有已加星號的訊息"
 msgid "Right-click a message and choose Star to keep it here."
 msgstr "在訊息上按右鍵並選擇「加上星號」，即可保留在這裡。"
 
-#: src/ui/chats.rs:927 src/ui/chats.rs:1291
+#: src/ui/chats.rs:927 src/ui/chats.rs:1295
 msgid "No unread chats"
 msgstr "沒有未讀對話"
 
@@ -709,979 +714,979 @@ msgstr "沒有未讀對話"
 msgid "New messages from every account appear here."
 msgstr "所有帳號的新訊息都會顯示在這裡。"
 
-#: src/ui/chats.rs:1286
+#: src/ui/chats.rs:1290
 msgid "Nothing archived"
 msgstr "沒有封存的對話"
 
-#: src/ui/chats.rs:1287
+#: src/ui/chats.rs:1291
 msgid "Archived chats appear here."
 msgstr "封存的對話會顯示在這裡。"
 
-#: src/ui/chats.rs:1292
+#: src/ui/chats.rs:1296
 msgid "No private chats"
 msgstr "沒有私聊"
 
-#: src/ui/chats.rs:1293
+#: src/ui/chats.rs:1297
 msgid "No channels"
 msgstr "沒有頻道"
 
-#: src/ui/chats.rs:1294
+#: src/ui/chats.rs:1298
 msgid "No favorites yet"
 msgstr "尚無最愛"
 
-#: src/ui/chats.rs:1295
+#: src/ui/chats.rs:1299
 msgid "No groups"
 msgstr "沒有群組"
 
-#: src/ui/chats.rs:1299
+#: src/ui/chats.rs:1303
 msgid "Choose All to see every chat."
 msgstr "選擇「全部」即可查看所有對話。"
 
-#: src/ui/chats.rs:1303
+#: src/ui/chats.rs:1307
 msgid "Loading your chats"
 msgstr "正在載入您的對話"
 
-#: src/ui/chats.rs:1304
+#: src/ui/chats.rs:1308
 msgid "Receiving history from your phone."
 msgstr "正在從手機接收歷史記錄。"
 
-#: src/ui/chats.rs:1308
+#: src/ui/chats.rs:1312
 msgid "No chats yet"
 msgstr "尚無對話"
 
-#: src/ui/chats.rs:1309
+#: src/ui/chats.rs:1313
 msgid "Use New chat to message a contact or yourself."
 msgstr "使用「新對話」傳訊息給聯絡人或自己。"
 
-#: src/ui/chats.rs:1486
+#: src/ui/chats.rs:1492
 msgid "No locked chats"
 msgstr "沒有已鎖定的對話"
 
-#: src/ui/chats.rs:1489
+#: src/ui/chats.rs:1495
 msgid "Lock a chat from its context menu to hide it here."
 msgstr "從對話的右鍵選單將它鎖定，即可隱藏到這裡。"
 
-#: src/ui/chats.rs:1563
+#: src/ui/chats.rs:1570
 msgid "No results"
 msgstr "沒有結果"
 
-#: src/ui/chats.rs:1564
+#: src/ui/chats.rs:1571
 msgid "Try another name, number, or message text."
 msgstr "請換個名稱、號碼或訊息文字試試。"
 
-#: src/ui/chats.rs:1618
+#: src/ui/chats.rs:1627
 msgid "Messages"
 msgstr "訊息"
 
-#: src/ui/chats.rs:1624
+#: src/ui/chats.rs:1633
 msgid "Contacts"
 msgstr "聯絡人"
 
-#: src/ui/chats.rs:1709 src/ui/conversation.rs:2691 src/ui/conversation.rs:4179
-#: src/ui/conversation.rs:4316 src/ui/conversation.rs:4373
-#: src/ui/conversation.rs:5317 src/ui/conversation.rs:6814
-#: src/ui/conversation.rs:7569 src/ui/call.rs:1021 src/app/calls.rs:135
-#: src/app.rs:3361 src/app.rs:3376 src/app.rs:3432 src/app.rs:3451
-#: src/app.rs:3600 src/app.rs:3689 src/app.rs:8968 src/app.rs:32429
+#: src/ui/chats.rs:1718 src/ui/conversation.rs:2701 src/ui/conversation.rs:4199
+#: src/ui/conversation.rs:4336 src/ui/conversation.rs:4393
+#: src/ui/conversation.rs:5337 src/ui/conversation.rs:6834
+#: src/ui/conversation.rs:7589 src/ui/call.rs:1021 src/app/calls.rs:135
+#: src/app.rs:3387 src/app.rs:3402 src/app.rs:3458 src/app.rs:3477
+#: src/app.rs:3626 src/app.rs:3715 src/app.rs:9085 src/app.rs:32934
 #: src/ui/image_preview.rs:303 src/ui/image_preview.rs:314
 #: src/ui/accounts.rs:37 src/app/mcp.rs:1662 src/app/mcp.rs:1808
 #: src/app/mcp.rs:1851 src/app/mcp.rs:1899
 msgid "You"
 msgstr "您"
 
-#: src/ui/chats.rs:1769 src/app.rs:3450
+#: src/ui/chats.rs:1778 src/app.rs:3476
 msgid "Message yourself"
 msgstr "傳訊息給自己"
 
-#: src/ui/chats.rs:1958 src/ui/conversation.rs:1002
+#: src/ui/chats.rs:1967 src/ui/conversation.rs:1012
 #, rust-format
 msgid "{name} is recording audio…"
 msgstr "{name} 正在錄音…"
 
-#: src/ui/chats.rs:1961 src/ui/conversation.rs:1010
+#: src/ui/chats.rs:1970 src/ui/conversation.rs:1020
 #, rust-format
 msgid "{name} is typing…"
 msgstr "{name} 正在輸入…"
 
-#: src/ui/chats.rs:1964 src/ui/conversation.rs:1041
+#: src/ui/chats.rs:1973 src/ui/conversation.rs:1051
 msgid "recording audio…"
 msgstr "正在錄音…"
 
-#: src/ui/chats.rs:1966 src/ui/conversation.rs:1043
+#: src/ui/chats.rs:1975 src/ui/conversation.rs:1053
 msgid "typing…"
 msgstr "正在輸入…"
 
-#: src/ui/chats.rs:1971
+#: src/ui/chats.rs:1980
 msgid "Draft:"
 msgstr "草稿："
 
-#: src/ui/chats.rs:2621
+#: src/ui/chats.rs:2674
 msgid "Mark as read"
 msgstr "標示為已讀"
 
-#: src/ui/chats.rs:2630
+#: src/ui/chats.rs:2683
 msgid "Mark as unread"
 msgstr "標示為未讀"
 
-#: src/ui/chats.rs:2636 src/ui/conversation.rs:708 src/ui/info.rs:871
+#: src/ui/chats.rs:2689 src/ui/conversation.rs:718 src/ui/info.rs:871
 msgid "Unpin"
 msgstr "取消釘選"
 
-#: src/ui/chats.rs:2638 src/ui/conversation.rs:710
+#: src/ui/chats.rs:2691 src/ui/conversation.rs:720
 msgid "Pin to top"
 msgstr "釘選"
 
-#: src/ui/chats.rs:2652 src/ui/picker.rs:1840
+#: src/ui/chats.rs:2705 src/ui/picker.rs:1840
 msgid "Remove from favorites"
 msgstr "從最愛中移除"
 
-#: src/ui/chats.rs:2654 src/ui/conversation.rs:7830 src/ui/conversation.rs:8373
-#: src/ui/dialogs.rs:1525 src/ui/picker.rs:1841
+#: src/ui/chats.rs:2707 src/ui/conversation.rs:7850 src/ui/conversation.rs:8393
+#: src/ui/dialogs.rs:1529 src/ui/picker.rs:1841
 msgid "Add to favorites"
 msgstr "加入最愛"
 
-#: src/ui/chats.rs:2662 src/ui/conversation.rs:713 src/ui/info.rs:881
+#: src/ui/chats.rs:2715 src/ui/conversation.rs:723 src/ui/info.rs:881
 msgid "Unarchive"
 msgstr "取消封存"
 
-#: src/ui/chats.rs:2664 src/ui/conversation.rs:715 src/ui/info.rs:883
+#: src/ui/chats.rs:2717 src/ui/conversation.rs:725 src/ui/info.rs:883
 msgid "Archive"
 msgstr "封存"
 
-#: src/ui/chats.rs:2672 src/ui/conversation.rs:681 src/ui/dialogs.rs:2141
+#: src/ui/chats.rs:2725 src/ui/conversation.rs:691 src/ui/dialogs.rs:2145
 #: src/ui/info.rs:783
 msgid "Leave channel"
 msgstr "離開頻道"
 
-#: src/ui/chats.rs:2674 src/ui/conversation.rs:683 src/ui/dialogs.rs:2143
+#: src/ui/chats.rs:2727 src/ui/conversation.rs:693 src/ui/dialogs.rs:2147
 #: src/ui/info.rs:785
 msgid "Leave group"
 msgstr "離開群組"
 
-#: src/ui/chats.rs:2689 src/ui/conversation.rs:11971 src/ui/call.rs:523
+#: src/ui/chats.rs:2742 src/ui/conversation.rs:11990 src/ui/call.rs:523
 #: src/ui/info.rs:854
 msgid "Unmute"
 msgstr "取消靜音"
 
-#: src/ui/chats.rs:2700
+#: src/ui/chats.rs:2753
 msgid "Unlock chat"
 msgstr "解鎖對話"
 
-#: src/ui/chats.rs:2702 src/ui/dialogs.rs:477
+#: src/ui/chats.rs:2755 src/ui/dialogs.rs:481
 msgid "Lock chat"
 msgstr "鎖定對話"
 
-#: src/ui/chats.rs:2724 src/ui/conversation.rs:719 src/ui/conversation.rs:10689
+#: src/ui/chats.rs:2777 src/ui/conversation.rs:729 src/ui/conversation.rs:10709
 #: src/ui/info.rs:846
 msgid "Copy number"
 msgstr "複製號碼"
 
-#: src/ui/chats.rs:2729 src/ui/conversation.rs:706
+#: src/ui/chats.rs:2782 src/ui/conversation.rs:716
 msgid "Info"
 msgstr "資訊"
 
-#: src/ui/chats.rs:2740 src/ui/chats.rs:3098 src/ui/conversation.rs:718
-#: src/ui/dialogs.rs:1235
+#: src/ui/chats.rs:2793 src/ui/chats.rs:3152 src/ui/conversation.rs:728
+#: src/ui/dialogs.rs:1239
 msgid "Clear chat"
 msgstr "清除對話內容"
 
-#: src/ui/chats.rs:2751 src/ui/theme_editor.rs:759
+#: src/ui/chats.rs:2804 src/ui/theme_editor.rs:828
 msgid "Delete chat"
 msgstr "刪除對話"
 
-#: src/ui/chats.rs:2770
+#: src/ui/chats.rs:2823
 msgid "unread"
 msgstr "未讀"
 
-#: src/ui/chats.rs:2774
+#: src/ui/chats.rs:2827
 #, rust-format
 msgid "{} unread message, mentioned you"
 msgid_plural "{} unread messages, mentioned you"
 msgstr[0] "{} 則未讀訊息，有人提及您"
 
-#: src/ui/chats.rs:2780 src/ui/chats.rs:2926 src/ui/conversation.rs:3939
+#: src/ui/chats.rs:2833 src/ui/chats.rs:2979 src/ui/conversation.rs:3959
 #: src/notify.rs:20
 #, rust-format
 msgid "{} unread message"
 msgid_plural "{} unread messages"
 msgstr[0] "{} 則未讀訊息"
 
-#: src/ui/chats.rs:2791
+#: src/ui/chats.rs:2844
 msgid "Default"
 msgstr "預設"
 
-#: src/ui/chats.rs:2792
+#: src/ui/chats.rs:2845
 msgid "System sound"
 msgstr "系統音效"
 
-#: src/ui/chats.rs:2793
+#: src/ui/chats.rs:2846
 msgid "No sound"
 msgstr "無音效"
 
-#: src/ui/chats.rs:2803 src/ui/settings.rs:2251
+#: src/ui/chats.rs:2856 src/ui/settings.rs:3209
 msgid "Custom"
 msgstr "自訂"
 
-#: src/ui/chats.rs:2808 src/ui/settings.rs:2284
+#: src/ui/chats.rs:2861 src/ui/settings.rs:3242
 msgid "Choose a file…"
 msgstr "選擇檔案…"
 
-#: src/ui/chats.rs:2809
+#: src/ui/chats.rs:2862
 msgid "Notification sound"
 msgstr "通知音效"
 
-#: src/ui/chats.rs:2836
+#: src/ui/chats.rs:2889
 msgid "8 hours"
 msgstr "8 小時"
 
-#: src/ui/chats.rs:2840
+#: src/ui/chats.rs:2893
 msgid "1 week"
 msgstr "1 週"
 
-#: src/ui/chats.rs:2843
+#: src/ui/chats.rs:2896
 msgid "Always"
 msgstr "永遠"
 
-#: src/ui/chats.rs:2845 src/ui/conversation.rs:11973 src/ui/call.rs:530
+#: src/ui/chats.rs:2898 src/ui/conversation.rs:11992 src/ui/call.rs:530
 #: src/ui/info.rs:860
 msgid "Mute"
 msgstr "靜音"
 
-#: src/ui/chats.rs:2860
+#: src/ui/chats.rs:2913
 #, rust-format
 msgid "Default ({})"
 msgstr "預設（{}）"
 
-#: src/ui/chats.rs:2869
+#: src/ui/chats.rs:2922
 msgid "Voice message speed"
 msgstr "語音訊息播放速度"
 
-#: src/ui/conversation.rs:261
+#: src/ui/conversation.rs:271
 #, rust-format
 msgid "Pinned message {index} of {count}: {text}"
 msgstr "置頂訊息 {index}/{count}：{text}"
 
-#: src/ui/conversation.rs:304
+#: src/ui/conversation.rs:314
 msgid "Your chats appear on the left as they load."
 msgstr "您的對話載入後會顯示在左側。"
 
-#: src/ui/conversation.rs:306
+#: src/ui/conversation.rs:316
 msgid "Select a chat on the left."
 msgstr "請在左側選擇一個對話。"
 
-#: src/ui/conversation.rs:316
+#: src/ui/conversation.rs:326
 msgid "Ctrl+K to search · ? for keyboard shortcuts"
 msgstr "Ctrl+K 搜尋 · ? 開啟鍵盤快捷鍵"
 
-#: src/ui/conversation.rs:685
+#: src/ui/conversation.rs:695
 msgid "Select messages"
 msgstr "選取訊息"
 
-#: src/ui/conversation.rs:700
+#: src/ui/conversation.rs:710
 msgid "More"
 msgstr "更多"
 
-#: src/ui/conversation.rs:717
+#: src/ui/conversation.rs:727
 msgid "Export chat…"
 msgstr "匯出對話…"
 
-#: src/ui/conversation.rs:720
+#: src/ui/conversation.rs:730
 msgid "Close chat"
 msgstr "關閉對話"
 
-#: src/ui/conversation.rs:721 src/ui/conversation.rs:905 src/ui/pane.rs:247
+#: src/ui/conversation.rs:731 src/ui/conversation.rs:915 src/ui/pane.rs:247
 #: src/ui/assistants.rs:334
 msgid "Search messages"
 msgstr "搜尋訊息"
 
-#: src/ui/conversation.rs:761 src/ui/communities.rs:1112
+#: src/ui/conversation.rs:771 src/ui/communities.rs:1112
 #: src/ui/communities.rs:1236
 msgid "View community"
 msgstr "檢視社群"
 
-#: src/ui/conversation.rs:844 src/ui/call.rs:129 src/ui/call.rs:578
+#: src/ui/conversation.rs:854 src/ui/call.rs:129 src/ui/call.rs:578
 msgid "Hang up"
 msgstr "掛斷"
 
-#: src/ui/conversation.rs:941
+#: src/ui/conversation.rs:951
 #, rust-format
 msgid "Community: {name}"
 msgstr "社群：{name}"
 
-#: src/ui/conversation.rs:1006
+#: src/ui/conversation.rs:1016
 #, rust-format
 msgid "{names} and {last} are recording audio…"
 msgstr "{names} 和 {last} 正在錄音…"
 
-#: src/ui/conversation.rs:1014
+#: src/ui/conversation.rs:1024
 #, rust-format
 msgid "{names} and {last} are typing…"
 msgstr "{names} 和 {last} 正在輸入…"
 
-#: src/ui/conversation.rs:1050 src/app.rs:3405 src/ui/communities.rs:84
+#: src/ui/conversation.rs:1060 src/app.rs:3431 src/ui/communities.rs:84
 #: src/ui/communities.rs:512 src/ui/communities.rs:977
 msgid "Announcements"
 msgstr "公告"
 
-#: src/ui/conversation.rs:1065 src/app.rs:3388 src/app.rs:11966
+#: src/ui/conversation.rs:1075 src/app.rs:3414 src/app.rs:12131
 #: src/app/mcp.rs:1836
 msgid "Group"
 msgstr "群組"
 
-#: src/ui/conversation.rs:1586
+#: src/ui/conversation.rs:1596
 msgid "You blocked this contact"
 msgstr "您已封鎖此聯絡人"
 
-#: src/ui/conversation.rs:1598
+#: src/ui/conversation.rs:1608
 msgid "You left this channel"
 msgstr "您已離開這個頻道"
 
-#: src/ui/conversation.rs:1602
+#: src/ui/conversation.rs:1612
 msgid "Channels are read-only in MultiZap"
 msgstr "在 MultiZap 中，頻道僅供閱讀"
 
-#: src/ui/conversation.rs:1625
+#: src/ui/conversation.rs:1635
 msgid "You left this group"
 msgstr "您已離開這個群組"
 
-#: src/ui/conversation.rs:1637
+#: src/ui/conversation.rs:1647
 #, rust-format
 msgid "Only {admins} can send messages"
 msgstr "只有{admins}可以傳送訊息"
 
-#: src/ui/conversation.rs:1639
+#: src/ui/conversation.rs:1649
 msgid "admins"
 msgstr "管理員"
 
-#: src/ui/conversation.rs:1691
+#: src/ui/conversation.rs:1701
 msgid "Original group message unavailable"
 msgstr "無法取得原始群組訊息"
 
-#: src/ui/conversation.rs:1699 src/ui/conversation.rs:2719
+#: src/ui/conversation.rs:1709 src/ui/conversation.rs:2729
 msgid "Cancel reply (Esc)"
 msgstr "取消回覆（Esc）"
 
-#: src/ui/conversation.rs:1845
+#: src/ui/conversation.rs:1855
 msgid "Attach"
 msgstr "附加"
 
-#: src/ui/conversation.rs:1861
+#: src/ui/conversation.rs:1871
 msgid "Emoji, GIFs, and stickers"
 msgstr "表情符號、GIF 和貼圖"
 
-#: src/ui/conversation.rs:1955
+#: src/ui/conversation.rs:1965
 msgid "Type a message"
 msgstr "輸入訊息"
 
-#: src/ui/conversation.rs:1958
+#: src/ui/conversation.rs:1968
 msgid "Add a caption"
 msgstr "新增圖說"
 
-#: src/ui/conversation.rs:2066 src/ui/conversation.rs:10688
-#: src/ui/dialogs.rs:2439 src/ui/info.rs:811
+#: src/ui/conversation.rs:2076 src/ui/conversation.rs:10708
+#: src/ui/dialogs.rs:2443 src/ui/info.rs:811
 msgid "Message"
 msgstr "傳訊息"
 
-#: src/ui/conversation.rs:2092
+#: src/ui/conversation.rs:2102
 msgid "Select all"
 msgstr "全選"
 
-#: src/ui/conversation.rs:2107
+#: src/ui/conversation.rs:2117
 msgid "Bold"
 msgstr "粗體"
 
-#: src/ui/conversation.rs:2108
+#: src/ui/conversation.rs:2118
 msgid "Italic"
 msgstr "斜體"
 
-#: src/ui/conversation.rs:2109
+#: src/ui/conversation.rs:2119
 msgid "Strikethrough"
 msgstr "刪除線"
 
-#: src/ui/conversation.rs:2110
+#: src/ui/conversation.rs:2120
 msgid "Monospace"
 msgstr "等寬"
 
-#: src/ui/conversation.rs:2235
+#: src/ui/conversation.rs:2245
 msgid "Record a voice message"
 msgstr "錄製語音訊息"
 
-#: src/ui/conversation.rs:2255 src/ui/conversation.rs:12799
-#: src/ui/dialogs.rs:1517 src/ui/locations.rs:87 src/ui/updates.rs:591
+#: src/ui/conversation.rs:2265 src/ui/conversation.rs:12816
+#: src/ui/dialogs.rs:1521 src/ui/locations.rs:87 src/ui/updates.rs:591
 #: src/ui/attachment_preview.rs:171
 msgid "Send"
 msgstr "傳送"
 
-#: src/ui/conversation.rs:2297
+#: src/ui/conversation.rs:2307
 msgid ""
 "Enter sends · Shift+Enter for a new line · *bold* _italic_ ~strike~ · Ctrl+V "
 "pastes a picture"
 msgstr ""
 "Enter 送出 · Shift+Enter 換行 · *粗體* _斜體_ ~刪除線~ · Ctrl+V 貼上圖片"
 
-#: src/ui/conversation.rs:2298
+#: src/ui/conversation.rs:2308
 msgid "Ctrl+Enter sends · *bold* _italic_ ~strike~ · Ctrl+V pastes a picture"
 msgstr "Ctrl+Enter 送出 · *粗體* _斜體_ ~刪除線~ · Ctrl+V 貼上圖片"
 
-#: src/ui/conversation.rs:2299
+#: src/ui/conversation.rs:2309
 msgid "Enter sends · Shift+Enter for a new line · *bold* _italic_ ~strike~"
 msgstr "Enter 送出 · Shift+Enter 換行 · *粗體* _斜體_ ~刪除線~"
 
-#: src/ui/conversation.rs:2300
+#: src/ui/conversation.rs:2310
 msgid "Ctrl+Enter sends · *bold* _italic_ ~strike~"
 msgstr "Ctrl+Enter 送出 · *粗體* _斜體_ ~刪除線~"
 
-#: src/ui/conversation.rs:2311
+#: src/ui/conversation.rs:2321
 msgid "Hide shortcut hints (bring them back from Keyboard shortcuts)"
 msgstr "隱藏快捷鍵提示（可在「鍵盤快捷鍵」中取回）"
 
-#: src/ui/conversation.rs:2336
+#: src/ui/conversation.rs:2346
 #, rust-format
 msgid "All shortcuts ({})"
 msgstr "全部快捷鍵（{}）"
 
-#: src/ui/conversation.rs:2474
+#: src/ui/conversation.rs:2484
 msgid "Send files"
 msgstr "傳送檔案"
 
-#: src/ui/conversation.rs:2479
+#: src/ui/conversation.rs:2489
 msgid "Take photo"
 msgstr "拍照"
 
-#: src/ui/conversation.rs:2485
+#: src/ui/conversation.rs:2495
 msgid "Send as document"
 msgstr "以文件傳送"
 
-#: src/ui/conversation.rs:2489 src/ui/locations.rs:16
+#: src/ui/conversation.rs:2499 src/ui/locations.rs:16
 msgid "Send location"
 msgstr "傳送位置"
 
-#: src/ui/conversation.rs:2494 src/ui/polls.rs:16
+#: src/ui/conversation.rs:2504 src/ui/polls.rs:16
 msgid "Create poll"
 msgstr "建立投票"
 
-#: src/ui/conversation.rs:2556
+#: src/ui/conversation.rs:2566
 #, rust-format
 msgid "Voice message ({duration}) not sent"
 msgstr "語音訊息（{duration}）未送出"
 
-#: src/ui/conversation.rs:2558
+#: src/ui/conversation.rs:2568
 msgid "Discard voice message"
 msgstr "丟棄語音訊息"
 
-#: src/ui/conversation.rs:2590
+#: src/ui/conversation.rs:2600
 #, rust-format
 msgid "Cancel sending {name}"
 msgstr "取消傳送 {name}"
 
-#: src/ui/conversation.rs:2598
+#: src/ui/conversation.rs:2608
 #, rust-format
 msgid "Sending {name}"
 msgstr "正在傳送 {name}"
 
-#: src/ui/conversation.rs:2604
+#: src/ui/conversation.rs:2614
 #, rust-format
 msgid "{time} left"
 msgstr "剩餘 {time}"
 
-#: src/ui/conversation.rs:2665
+#: src/ui/conversation.rs:2675
 msgid "Editing message"
 msgstr "正在編輯訊息"
 
-#: src/ui/conversation.rs:2676
+#: src/ui/conversation.rs:2686
 msgid "Stop editing (Esc)"
 msgstr "停止編輯（Esc）"
 
-#: src/ui/conversation.rs:2706
+#: src/ui/conversation.rs:2716
 #, rust-format
 msgid "Replying to {who}"
 msgstr "回覆 {who}"
 
-#: src/ui/conversation.rs:2745
+#: src/ui/conversation.rs:2755
 msgid "Loading preview…"
 msgstr "正在載入預覽…"
 
-#: src/ui/conversation.rs:2756
+#: src/ui/conversation.rs:2766
 msgid "Remove link preview"
 msgstr "移除連結預覽"
 
-#: src/ui/conversation.rs:3132
+#: src/ui/conversation.rs:3152
 msgid "You pinned a message"
 msgstr "您釘選了一則訊息"
 
-#: src/ui/conversation.rs:3135
+#: src/ui/conversation.rs:3155
 msgid "A message was pinned"
 msgstr "有一則訊息被釘選"
 
-#: src/ui/conversation.rs:3137
+#: src/ui/conversation.rs:3157
 #, rust-format
 msgid "{} pinned a message"
 msgstr "{} 釘選了一則訊息"
 
-#: src/ui/conversation.rs:4195
+#: src/ui/conversation.rs:4215
 #, rust-format
 msgid "Select message from {sender}, {time}: {summary}"
 msgstr "選取{sender}在{time}傳送的訊息：{summary}"
 
-#: src/ui/conversation.rs:4850
+#: src/ui/conversation.rs:4870
 msgid "Newest message"
 msgstr "最新訊息"
 
-#: src/ui/conversation.rs:4908
+#: src/ui/conversation.rs:4928
 msgid "Loading older messages from your phone…"
 msgstr "正在從手機載入較早的訊息…"
 
-#: src/ui/conversation.rs:4919
+#: src/ui/conversation.rs:4939
 msgid "Loading messages from your phone…"
 msgstr "正在從手機載入訊息…"
 
-#: src/ui/conversation.rs:4925
+#: src/ui/conversation.rs:4945
 msgid "No messages here yet"
 msgstr "這裡還沒有訊息"
 
-#: src/ui/conversation.rs:5218 src/ui/image_preview.rs:472
+#: src/ui/conversation.rs:5238 src/ui/image_preview.rs:472
 msgid "React"
 msgstr "回應"
 
-#: src/ui/conversation.rs:5245 src/ui/conversation.rs:7816
-#: src/ui/conversation.rs:8148 src/ui/image_preview.rs:459
+#: src/ui/conversation.rs:5265 src/ui/conversation.rs:7836
+#: src/ui/conversation.rs:8168 src/ui/image_preview.rs:459
 msgid "Reply"
 msgstr "回覆"
 
-#: src/ui/conversation.rs:5269 src/ui/conversation.rs:7822
-#: src/ui/conversation.rs:8204 src/ui/dialogs.rs:872 src/ui/dialogs.rs:891
+#: src/ui/conversation.rs:5289 src/ui/conversation.rs:7842
+#: src/ui/conversation.rs:8224 src/ui/dialogs.rs:876 src/ui/dialogs.rs:895
 #: src/ui/image_preview.rs:492
 msgid "Forward"
 msgstr "轉寄"
 
-#: src/ui/conversation.rs:5768
+#: src/ui/conversation.rs:5788
 msgid "Group calls happen on the phone"
 msgstr "群組通話請在手機上進行"
 
-#: src/ui/conversation.rs:5904
+#: src/ui/conversation.rs:5924
 #, rust-format
 msgid "Playback speed {label}"
 msgstr "播放速度 {label}"
 
-#: src/ui/conversation.rs:7037 src/ui/conversation.rs:7054
+#: src/ui/conversation.rs:7057 src/ui/conversation.rs:7074
 msgid "Forwarded"
 msgstr "已轉寄"
 
-#: src/ui/conversation.rs:7127 src/ui/conversation.rs:7397 src/a11y.rs:133
+#: src/ui/conversation.rs:7147 src/ui/conversation.rs:7417 src/a11y.rs:133
 msgid "edited"
 msgstr "已編輯"
 
-#: src/ui/conversation.rs:7140 src/ui/conversation.rs:7234
-#: src/ui/conversation.rs:7407
+#: src/ui/conversation.rs:7160 src/ui/conversation.rs:7254
+#: src/ui/conversation.rs:7427
 msgid "Not sent"
 msgstr "未送出"
 
-#: src/ui/conversation.rs:7294 src/ui/conversation.rs:7487
+#: src/ui/conversation.rs:7314 src/ui/conversation.rs:7507
 msgid ""
 "This message could not be sent, and MultiZap will not retry it. Send it "
 "again yourself."
 msgstr "這則訊息無法送出，MultiZap 不會重試。請自行重新傳送。"
 
-#: src/ui/conversation.rs:7356 src/ui/conversation.rs:7838
-#: src/ui/conversation.rs:8459 src/ui/message_info.rs:18
+#: src/ui/conversation.rs:7376 src/ui/conversation.rs:7858
+#: src/ui/conversation.rs:8479 src/ui/message_info.rs:18
 msgid "Message info"
 msgstr "訊息資訊"
 
-#: src/ui/conversation.rs:7655
+#: src/ui/conversation.rs:7675
 msgid "Remove reaction"
 msgstr "移除回應"
 
-#: src/ui/conversation.rs:7736 src/ui/conversation.rs:8085
+#: src/ui/conversation.rs:7756 src/ui/conversation.rs:8105
 msgid "Remove your reaction"
 msgstr "移除您的回應"
 
-#: src/ui/conversation.rs:7738
+#: src/ui/conversation.rs:7758
 #, rust-format
 msgid "React with {emoji}"
 msgstr "以 {emoji} 回應"
 
-#: src/ui/conversation.rs:7817 src/ui/conversation.rs:8165
+#: src/ui/conversation.rs:7837 src/ui/conversation.rs:8185
 msgid "Reply privately"
 msgstr "私下回覆"
 
-#: src/ui/conversation.rs:7818 src/ui/conversation.rs:8177
+#: src/ui/conversation.rs:7838 src/ui/conversation.rs:8197
 msgid "Star"
 msgstr "加上星號"
 
-#: src/ui/conversation.rs:7819 src/ui/conversation.rs:8175
+#: src/ui/conversation.rs:7839 src/ui/conversation.rs:8195
 msgid "Unstar"
 msgstr "移除星號"
 
-#: src/ui/conversation.rs:7820 src/ui/conversation.rs:8191
+#: src/ui/conversation.rs:7840 src/ui/conversation.rs:8211
 msgid "Pin message"
 msgstr "釘選訊息"
 
-#: src/ui/conversation.rs:7821 src/ui/conversation.rs:8189
+#: src/ui/conversation.rs:7841 src/ui/conversation.rs:8209
 msgid "Unpin message"
 msgstr "取消釘選訊息"
 
-#: src/ui/conversation.rs:7823 src/ui/conversation.rs:8216
+#: src/ui/conversation.rs:7843 src/ui/conversation.rs:8236
 msgid "Open in the viewer"
 msgstr "在檢視器中開啟"
 
-#: src/ui/conversation.rs:7824 src/ui/conversation.rs:8230
+#: src/ui/conversation.rs:7844 src/ui/conversation.rs:8250
 msgid "Select"
 msgstr "選取"
 
-#: src/ui/conversation.rs:7825 src/ui/conversation.rs:8298
-#: src/ui/dialogs.rs:1990 src/ui/info.rs:1913
+#: src/ui/conversation.rs:7845 src/ui/conversation.rs:8318
+#: src/ui/dialogs.rs:1994 src/ui/info.rs:1913
 msgid "Copy link"
 msgstr "複製連結"
 
-#: src/ui/conversation.rs:7826 src/ui/conversation.rs:8308
+#: src/ui/conversation.rs:7846 src/ui/conversation.rs:8328
 msgid "Copy text"
 msgstr "複製文字"
 
-#: src/ui/conversation.rs:7827 src/ui/conversation.rs:8328
+#: src/ui/conversation.rs:7847 src/ui/conversation.rs:8348
 msgid "Edit"
 msgstr "編輯"
 
-#: src/ui/conversation.rs:7828 src/ui/conversation.rs:8020
-#: src/ui/conversation.rs:8344 src/ui/conversation.rs:8728
-#: src/ui/conversation.rs:12895
+#: src/ui/conversation.rs:7848 src/ui/conversation.rs:8040
+#: src/ui/conversation.rs:8364 src/ui/conversation.rs:8748
+#: src/ui/conversation.rs:12912
 msgid "Delete for everyone"
 msgstr "為所有人刪除"
 
-#: src/ui/conversation.rs:7829 src/ui/conversation.rs:8025
-#: src/ui/conversation.rs:8353 src/ui/conversation.rs:12896
+#: src/ui/conversation.rs:7849 src/ui/conversation.rs:8045
+#: src/ui/conversation.rs:8373 src/ui/conversation.rs:12913
 msgid "Delete for me"
 msgstr "為我刪除"
 
-#: src/ui/conversation.rs:7831 src/ui/conversation.rs:8382
+#: src/ui/conversation.rs:7851 src/ui/conversation.rs:8402
 msgid "Open in system player"
 msgstr "在系統播放器中開啟"
 
-#: src/ui/conversation.rs:7832 src/ui/conversation.rs:8384
+#: src/ui/conversation.rs:7852 src/ui/conversation.rs:8404
 #: src/ui/picker.rs:1734
 msgid "Open file"
 msgstr "開啟檔案"
 
-#: src/ui/conversation.rs:7833 src/ui/conversation.rs:8394
+#: src/ui/conversation.rs:7853 src/ui/conversation.rs:8414
 #: src/ui/image_preview.rs:375 src/ui/image_preview.rs:706
 msgid "Copy image"
 msgstr "複製圖片"
 
-#: src/ui/conversation.rs:7834 src/ui/conversation.rs:8403
+#: src/ui/conversation.rs:7854 src/ui/conversation.rs:8423
 #: src/ui/image_preview.rs:517 src/ui/image_preview.rs:707
 msgid "Save as…"
 msgstr "另存為…"
 
-#: src/ui/conversation.rs:7835 src/ui/conversation.rs:8414
+#: src/ui/conversation.rs:7855 src/ui/conversation.rs:8434
 msgid "Show in folder"
 msgstr "在資料夾中顯示"
 
-#: src/ui/conversation.rs:7836 src/ui/conversation.rs:8430
-#: src/ui/conversation.rs:9865
+#: src/ui/conversation.rs:7856 src/ui/conversation.rs:8450
+#: src/ui/conversation.rs:9885
 msgid "Downloading…"
 msgstr "正在下載…"
 
-#: src/ui/conversation.rs:7837 src/ui/conversation.rs:8432
-#: src/ui/conversation.rs:9916 src/ui/conversation.rs:12454
+#: src/ui/conversation.rs:7857 src/ui/conversation.rs:8452
+#: src/ui/conversation.rs:9936 src/ui/conversation.rs:12472
 #: src/ui/image_preview.rs:533 src/ui/image_preview.rs:875
 #: src/ui/image_preview.rs:883 src/ui/image_preview.rs:969
 msgid "Download"
 msgstr "下載"
 
-#: src/ui/conversation.rs:7839 src/ui/conversation.rs:8471
+#: src/ui/conversation.rs:7859 src/ui/conversation.rs:8491
 msgid "Reload earlier messages"
 msgstr "重新載入較早的訊息"
 
-#: src/ui/conversation.rs:7840 src/ui/conversation.rs:8484
+#: src/ui/conversation.rs:7860 src/ui/conversation.rs:8504
 msgid "Copy message ID"
 msgstr "複製訊息 ID"
 
-#: src/ui/conversation.rs:8102
+#: src/ui/conversation.rs:8122
 msgid "React with any emoji"
 msgstr "以任何表情符號回應"
 
-#: src/ui/conversation.rs:8260 src/ui/conversation.rs:8724
+#: src/ui/conversation.rs:8280 src/ui/conversation.rs:8744
 #, rust-format
 msgid "{option}, unavailable: {reason}"
 msgstr "{option}，無法使用：{reason}"
 
-#: src/ui/conversation.rs:8527
+#: src/ui/conversation.rs:8547
 #, rust-format
 msgid "Card {number}: {button}"
 msgstr "卡片 {number}：{button}"
 
-#: src/ui/conversation.rs:8569
+#: src/ui/conversation.rs:8589
 msgid "Go to replied message"
 msgstr "前往被回覆的訊息"
 
-#: src/ui/conversation.rs:8580
+#: src/ui/conversation.rs:8600
 #, rust-format
 msgid "Info about {name}"
 msgstr "{name} 的資訊"
 
-#: src/ui/conversation.rs:8697
+#: src/ui/conversation.rs:8717
 msgid "Only messages you sent"
 msgstr "僅限您傳送的訊息"
 
-#: src/ui/conversation.rs:8699
+#: src/ui/conversation.rs:8719
 msgid "The time limit has passed"
 msgstr "已超過時間限制"
 
-#: src/ui/conversation.rs:9039
+#: src/ui/conversation.rs:9059
 msgid "Interactive message"
 msgstr "互動訊息"
 
-#: src/ui/conversation.rs:9246
+#: src/ui/conversation.rs:9266
 #, rust-format
 msgid "Updated {time}"
 msgstr "更新於 {time}"
 
-#: src/ui/conversation.rs:9261 src/ui/conversation.rs:9466
+#: src/ui/conversation.rs:9281 src/ui/conversation.rs:9486
 msgid "Open WhatsApp on your phone to follow it."
 msgstr "請在手機上開啟 WhatsApp 以追蹤。"
 
-#: src/ui/conversation.rs:9313
+#: src/ui/conversation.rs:9333
 msgid "Chat"
 msgstr "對話"
 
-#: src/ui/conversation.rs:9328
+#: src/ui/conversation.rs:9348
 msgid "Add"
 msgstr "新增"
 
-#: src/ui/conversation.rs:9364
+#: src/ui/conversation.rs:9384
 #, rust-format
 msgid "{} sticker"
 msgid_plural "{} stickers"
 msgstr[0] "{} 個貼圖"
 
-#: src/ui/conversation.rs:9377
+#: src/ui/conversation.rs:9397
 msgid "View stickers"
 msgstr "檢視貼圖"
 
-#: src/ui/conversation.rs:9484
+#: src/ui/conversation.rs:9504
 msgid "View once photo. For your privacy, it opens only on your phone."
 msgstr "檢視一次的相片。為了保護您的隱私，只會在您的手機上開啟。"
 
-#: src/ui/conversation.rs:9488
+#: src/ui/conversation.rs:9508
 msgid "View once video. For your privacy, it opens only on your phone."
 msgstr "檢視一次的影片。為了保護您的隱私，只會在您的手機上開啟。"
 
-#: src/ui/conversation.rs:9492
+#: src/ui/conversation.rs:9512
 msgid "View once voice message. For your privacy, it opens only on your phone."
 msgstr "檢視一次的語音訊息。為了保護您的隱私，只會在您的手機上開啟。"
 
-#: src/ui/conversation.rs:9496
+#: src/ui/conversation.rs:9516
 msgid "View once audio. For your privacy, it opens only on your phone."
 msgstr "檢視一次的音訊。為了保護您的隱私，只會在您的手機上開啟。"
 
-#: src/ui/conversation.rs:9500
+#: src/ui/conversation.rs:9520
 msgid "View once message. For your privacy, it opens only on your phone."
 msgstr "檢視一次的訊息。為了保護您的隱私，只會在您的手機上開啟。"
 
-#: src/ui/conversation.rs:9502
+#: src/ui/conversation.rs:9522
 msgid "This message can only be seen on your phone."
 msgstr "此訊息只能在您的手機上查看。"
 
-#: src/ui/conversation.rs:9526
+#: src/ui/conversation.rs:9546
 #, rust-format
 msgid "Unsupported: {what}"
 msgstr "不支援：{what}"
 
-#: src/ui/conversation.rs:9722
+#: src/ui/conversation.rs:9742
 msgid "Previous card"
 msgstr "上一張卡片"
 
-#: src/ui/conversation.rs:9724
+#: src/ui/conversation.rs:9744
 msgid "Next card"
 msgstr "下一張卡片"
 
-#: src/ui/conversation.rs:9847
+#: src/ui/conversation.rs:9867
 msgid "Save all…"
 msgstr "全部儲存…"
 
-#: src/ui/conversation.rs:9867
+#: src/ui/conversation.rs:9887
 msgid "Download all"
 msgstr "全部下載"
 
-#: src/ui/conversation.rs:9909 src/ui/settings.rs:986 src/notify.rs:582
+#: src/ui/conversation.rs:9929 src/ui/settings.rs:1252 src/notify.rs:582
 msgid "Open"
 msgstr "開啟"
 
-#: src/ui/conversation.rs:9911
+#: src/ui/conversation.rs:9931
 msgid "Downloading"
 msgstr "正在下載"
 
-#: src/ui/conversation.rs:9914
+#: src/ui/conversation.rs:9934
 #, rust-format
 msgid "Failed: {error}"
 msgstr "失敗：{error}"
 
-#: src/ui/conversation.rs:10010 src/ui/conversation.rs:10191
+#: src/ui/conversation.rs:10030 src/ui/conversation.rs:10211
 #, rust-format
 msgid "{error} · Click to retry."
 msgstr "{error} · 按一下即可重試。"
 
-#: src/ui/conversation.rs:10087
+#: src/ui/conversation.rs:10107
 msgid "Open card image"
 msgstr "開啟卡片圖片"
 
-#: src/ui/conversation.rs:10089
+#: src/ui/conversation.rs:10109
 msgid "Retry card image download"
 msgstr "重新下載卡片圖片"
 
-#: src/ui/conversation.rs:10092
+#: src/ui/conversation.rs:10112
 msgid "Downloading card image"
 msgstr "正在下載卡片圖片"
 
-#: src/ui/conversation.rs:10094
+#: src/ui/conversation.rs:10114
 msgid "Download card image"
 msgstr "下載卡片圖片"
 
-#: src/ui/conversation.rs:10151 src/ui/conversation.rs:11280
+#: src/ui/conversation.rs:10171 src/ui/conversation.rs:11300
 msgid "Could not display this picture. Click to open it."
 msgstr "無法顯示這張圖片。按一下即可開啟。"
 
-#: src/ui/conversation.rs:10169 src/ui/conversation.rs:11331
+#: src/ui/conversation.rs:10189 src/ui/conversation.rs:11351
 msgid "Download failed. Click to retry."
 msgstr "下載失敗。按一下即可重試。"
 
-#: src/ui/conversation.rs:10316 src/ui/dialogs.rs:244
+#: src/ui/conversation.rs:10336 src/ui/dialogs.rs:248
 msgid "Sending reply…"
 msgstr "正在傳送回覆…"
 
-#: src/ui/conversation.rs:10317 src/ui/dialogs.rs:246
+#: src/ui/conversation.rs:10337 src/ui/dialogs.rs:250
 msgid "Connect to WhatsApp to reply"
 msgstr "請連線至 WhatsApp 以回覆"
 
-#: src/ui/conversation.rs:10318
+#: src/ui/conversation.rs:10338
 msgid "This conversation is read-only"
 msgstr "此對話為唯讀"
 
-#: src/ui/conversation.rs:10319
+#: src/ui/conversation.rs:10339
 msgid "Reply options are for the recipient"
 msgstr "回覆選項僅供接收者使用"
 
-#: src/ui/conversation.rs:10320
+#: src/ui/conversation.rs:10340
 msgid "Open this option in WhatsApp Web or on your phone"
 msgstr "請在 WhatsApp Web 或手機上開啟此選項"
 
-#: src/ui/conversation.rs:10498
+#: src/ui/conversation.rs:10518
 #, rust-format
 msgid "Send reply: {label}"
 msgstr "傳送回覆：{label}"
 
-#: src/ui/conversation.rs:10502 src/ui/login.rs:331
+#: src/ui/conversation.rs:10522 src/ui/login.rs:331
 msgid "Copy code"
 msgstr "複製代碼"
 
-#: src/ui/conversation.rs:10517
+#: src/ui/conversation.rs:10537
 msgid "More content in WhatsApp Web or on your phone"
 msgstr "更多內容請在 WhatsApp Web 或手機上查看"
 
-#: src/ui/conversation.rs:10793
+#: src/ui/conversation.rs:10813
 #, rust-format
 msgid "{} page"
 msgid_plural "{} pages"
 msgstr[0] "{} 頁"
 
-#: src/ui/conversation.rs:10965 src/ui/locations.rs:52
+#: src/ui/conversation.rs:10985 src/ui/locations.rs:52
 msgid "Open in a map"
 msgstr "在地圖中開啟"
 
-#: src/ui/conversation.rs:11527
+#: src/ui/conversation.rs:11547
 msgid "Stop the sticker's sound"
 msgstr "停止播放貼圖聲音"
 
-#: src/ui/conversation.rs:11529
+#: src/ui/conversation.rs:11549
 msgid "Play the sticker's sound"
 msgstr "播放貼圖聲音"
 
-#: src/ui/conversation.rs:11906 src/ui/conversation.rs:12470
+#: src/ui/conversation.rs:11925 src/ui/conversation.rs:12488
 #: src/ui/voice_bar.rs:48
 msgid "Pause"
 msgstr "暫停"
 
-#: src/ui/conversation.rs:11908 src/ui/conversation.rs:12472
-#: src/ui/settings.rs:2267 src/ui/voice_bar.rs:50
+#: src/ui/conversation.rs:11927 src/ui/conversation.rs:12490
+#: src/ui/settings.rs:3225 src/ui/voice_bar.rs:50
 msgid "Play"
 msgstr "播放"
 
-#: src/ui/conversation.rs:11938
+#: src/ui/conversation.rs:11957
 msgid "Back to the message (Esc)"
 msgstr "回到訊息（Esc）"
 
-#: src/ui/conversation.rs:11940
+#: src/ui/conversation.rs:11959
 msgid "Fill the window"
 msgstr "填滿視窗"
 
-#: src/ui/conversation.rs:12306 src/ui/conversation.rs:12594
+#: src/ui/conversation.rs:12324 src/ui/conversation.rs:12612
 #, rust-format
 msgid "{error}. Click to retry."
 msgstr "{error}。按一下即可重試。"
 
-#: src/ui/conversation.rs:12675
+#: src/ui/conversation.rs:12693
 msgid "Preparing playback speed"
 msgstr "正在準備播放速度"
 
-#: src/ui/conversation.rs:12679
+#: src/ui/conversation.rs:12697
 msgid "Playback speed. Right-click for every speed."
 msgstr "播放速度。按右鍵可查看所有速度。"
 
-#: src/ui/conversation.rs:12752 src/ui/theme_editor.rs:316
+#: src/ui/conversation.rs:12769 src/ui/theme_editor.rs:326
 msgid "Discard"
 msgstr "捨棄"
 
-#: src/ui/conversation.rs:12840
+#: src/ui/conversation.rs:12857
 msgid "Cancel selection"
 msgstr "取消選取"
 
-#: src/ui/conversation.rs:12849 src/ui/new_group.rs:101
+#: src/ui/conversation.rs:12866 src/ui/new_group.rs:101
 #: src/ui/new_community.rs:302
 #, rust-format
 msgid "{count} selected"
 msgid_plural "{count} selected"
 msgstr[0] "已選擇 {count} 人"
 
-#: src/ui/conversation.rs:12863
+#: src/ui/conversation.rs:12880
 msgid "Forward…"
 msgstr "轉寄…"
 
-#: src/ui/conversation.rs:12879
+#: src/ui/conversation.rs:12896
 msgid "Delete…"
 msgstr "刪除…"
 
-#: src/ui/conversation.rs:15485
+#: src/ui/conversation.rs:15523
 msgid "View once"
 msgstr "檢視一次"
 
-#: src/ui/conversation.rs:15514
+#: src/ui/conversation.rs:15552
 msgid "The recipient can open this photo only once, on their phone."
 msgstr "接收者只能在手機上開啟這張照片一次。"
 
-#: src/ui/dialogs.rs:198
+#: src/ui/dialogs.rs:202
 msgid "Choose an option"
 msgstr "選擇一個選項"
 
-#: src/ui/dialogs.rs:217 src/ui/dialogs.rs:988 src/ui/dialogs.rs:1335
-#: src/ui/dialogs.rs:1387 src/ui/locations.rs:27 src/ui/updates.rs:368
+#: src/ui/dialogs.rs:221 src/ui/dialogs.rs:992 src/ui/dialogs.rs:1339
+#: src/ui/dialogs.rs:1391 src/ui/locations.rs:27 src/ui/updates.rs:368
 #: src/ui/message_info.rs:29 src/ui/labels.rs:221 src/ui/info.rs:318
-#: src/ui/mod.rs:1320 src/ui/new_group.rs:59 src/ui/polls.rs:27
+#: src/ui/mod.rs:1322 src/ui/new_group.rs:59 src/ui/polls.rs:27
 #: src/ui/polls.rs:467 src/ui/blocking.rs:197 src/ui/new_community.rs:78
 msgid "Close"
 msgstr "關閉"
 
-#: src/ui/dialogs.rs:228
+#: src/ui/dialogs.rs:232
 msgid "This list is no longer available."
 msgstr "此清單已無法使用。"
 
-#: src/ui/dialogs.rs:242
+#: src/ui/dialogs.rs:246
 msgid "This list can no longer receive replies."
 msgstr "此清單已無法接收回覆。"
 
-#: src/ui/dialogs.rs:369
+#: src/ui/dialogs.rs:373
 msgid "Set up locked chats"
 msgstr "設定鎖定對話"
 
-#: src/ui/dialogs.rs:377
+#: src/ui/dialogs.rs:381
 msgid ""
 "Choose a local code to open the Locked tab. It is separate from your phone's "
 "code. This hides chats in MultiZap, it does not add another encryption layer."
@@ -1689,48 +1694,48 @@ msgstr ""
 "請設定一組本機密碼，用來開啟「已鎖定」分頁。它與手機上的密碼無關。這只會在 "
 "MultiZap 中隱藏對話，不會再加一層加密。"
 
-#: src/ui/dialogs.rs:382
+#: src/ui/dialogs.rs:386
 msgid ""
 "Enter your local MultiZap code. Leaving the Locked tab or closing the window "
 "locks it again."
 msgstr ""
 "請輸入您的 MultiZap 本機密碼。離開「已鎖定」分頁或關閉視窗後會再次鎖定。"
 
-#: src/ui/dialogs.rs:393
+#: src/ui/dialogs.rs:397
 msgid "Local code"
 msgstr "本機密碼"
 
-#: src/ui/dialogs.rs:405
+#: src/ui/dialogs.rs:409
 msgid "Confirm code"
 msgstr "確認密碼"
 
-#: src/ui/dialogs.rs:417
+#: src/ui/dialogs.rs:421
 msgid "That code did not match. Try again."
 msgstr "密碼不相符，請再試一次。"
 
-#: src/ui/dialogs.rs:426
+#: src/ui/dialogs.rs:430
 msgid "Set code and open"
 msgstr "設定密碼並開啟"
 
-#: src/ui/dialogs.rs:428
+#: src/ui/dialogs.rs:432
 msgid "Open locked chats"
 msgstr "開啟已鎖定的對話"
 
-#: src/ui/dialogs.rs:439 src/ui/dialogs.rs:491 src/ui/dialogs.rs:1316
-#: src/ui/dialogs.rs:1532 src/ui/dialogs.rs:1825 src/ui/dialogs.rs:1858
-#: src/ui/dialogs.rs:2056 src/ui/dialogs.rs:2105 src/ui/dialogs.rs:2171
-#: src/ui/dialogs.rs:2262 src/ui/dialogs.rs:2450 src/ui/locations.rs:82
-#: src/ui/settings.rs:1174 src/ui/settings.rs:2024 src/ui/lock.rs:142
-#: src/ui/accounts.rs:394 src/ui/info.rs:2307 src/ui/polls.rs:153
+#: src/ui/dialogs.rs:443 src/ui/dialogs.rs:495 src/ui/dialogs.rs:1320
+#: src/ui/dialogs.rs:1536 src/ui/dialogs.rs:1829 src/ui/dialogs.rs:1862
+#: src/ui/dialogs.rs:2060 src/ui/dialogs.rs:2109 src/ui/dialogs.rs:2175
+#: src/ui/dialogs.rs:2266 src/ui/dialogs.rs:2454 src/ui/locations.rs:82
+#: src/ui/settings.rs:1695 src/ui/settings.rs:2982 src/ui/lock.rs:142
+#: src/ui/accounts.rs:396 src/ui/info.rs:2307 src/ui/polls.rs:153
 #: src/ui/chat_export.rs:59
 msgid "Cancel"
 msgstr "取消"
 
-#: src/ui/dialogs.rs:462
+#: src/ui/dialogs.rs:466
 msgid "Lock this chat?"
 msgstr "要鎖定這個對話嗎？"
 
-#: src/ui/dialogs.rs:468
+#: src/ui/dialogs.rs:472
 msgid ""
 "This moves the chat to the Locked tab, hiding it from the normal chat list, "
 "search, unread badges, and notifications. The lock status also syncs to your "
@@ -1740,88 +1745,88 @@ msgstr ""
 "中。鎖定狀態也會同步到您的手機。需使用另一組 MultiZap 本機密碼開啟「已鎖定」"
 "才能查看。"
 
-#: src/ui/dialogs.rs:510 src/ui/new_group.rs:164
+#: src/ui/dialogs.rs:514 src/ui/new_group.rs:164
 msgid "Search contacts"
 msgstr "搜尋聯絡人"
 
-#: src/ui/dialogs.rs:568 src/ui/new_group.rs:365
+#: src/ui/dialogs.rs:572 src/ui/new_group.rs:365
 msgid "New group"
 msgstr "新增群組"
 
-#: src/ui/dialogs.rs:572
+#: src/ui/dialogs.rs:576
 msgid "Add contact"
 msgstr "新增聯絡人"
 
-#: src/ui/dialogs.rs:585 src/ui/calls.rs:623 src/ui/new_group.rs:204
+#: src/ui/dialogs.rs:589 src/ui/calls.rs:623 src/ui/new_group.rs:204
 msgid "No matching contacts"
 msgstr "沒有相符的聯絡人"
 
-#: src/ui/dialogs.rs:650
+#: src/ui/dialogs.rs:654
 msgid "Forward message"
 msgstr "轉寄訊息"
 
-#: src/ui/dialogs.rs:654
+#: src/ui/dialogs.rs:658
 #, rust-format
 msgid "Forward {count} message"
 msgid_plural "Forward {count} messages"
 msgstr[0] "轉寄 {count} 則訊息"
 
-#: src/ui/dialogs.rs:688 src/ui/keys.rs:1261 src/ui/assistants.rs:422
+#: src/ui/dialogs.rs:692 src/ui/keys.rs:1261 src/ui/assistants.rs:422
 msgid "Search chats"
 msgstr "搜尋對話"
 
-#: src/ui/dialogs.rs:797
+#: src/ui/dialogs.rs:801
 msgid "No writable chats found"
 msgstr "找不到可傳送訊息的對話"
 
-#: src/ui/dialogs.rs:818
+#: src/ui/dialogs.rs:822
 msgid "Forward to these chats?"
 msgstr "轉寄到這些對話？"
 
-#: src/ui/dialogs.rs:862 src/ui/info.rs:316 src/ui/info.rs:1375
+#: src/ui/dialogs.rs:866 src/ui/info.rs:316 src/ui/info.rs:1375
 #: src/ui/info.rs:1996 src/ui/new_group.rs:37 src/ui/new_group.rs:349
 #: src/ui/new_community.rs:64 src/ui/new_community.rs:321
 msgid "Back"
 msgstr "返回"
 
-#: src/ui/dialogs.rs:886
+#: src/ui/dialogs.rs:890
 msgid "Review recipients"
 msgstr "確認收件人"
 
-#: src/ui/dialogs.rs:909
+#: src/ui/dialogs.rs:913
 #, rust-format
 msgid "{count} recipient selected"
 msgid_plural "{count} recipients selected"
 msgstr[0] "已選取 {count} 位收件人"
 
-#: src/ui/dialogs.rs:933
+#: src/ui/dialogs.rs:937
 msgid "Messages forwarded many times can be sent to one chat at a time"
 msgstr "多次轉寄的訊息一次只能傳送到一個對話"
 
-#: src/ui/dialogs.rs:941
+#: src/ui/dialogs.rs:945
 #, rust-format
 msgid "You can forward to up to {count} chat"
 msgid_plural "You can forward to up to {count} chats"
 msgstr[0] "最多可轉寄到 {count} 個對話"
 
-#: src/ui/dialogs.rs:1054 src/ui/settings.rs:1000 src/ui/settings.rs:2102
+#: src/ui/dialogs.rs:1058 src/ui/settings.rs:1266 src/ui/settings.rs:3060
 msgid "Keyboard shortcuts"
 msgstr "鍵盤快捷鍵"
 
-#: src/ui/dialogs.rs:1112
+#: src/ui/dialogs.rs:1116
 msgid "Show shortcut hints under the message box"
 msgstr "在訊息方塊下方顯示快捷鍵提示"
 
-#: src/ui/dialogs.rs:1122 src/ui/settings.rs:996 src/ui/settings.rs:2113
+#: src/ui/dialogs.rs:1126 src/ui/settings.rs:1262 src/ui/settings.rs:3071
 msgid "About"
 msgstr "關於"
 
-#: src/ui/dialogs.rs:1128
+#: src/ui/dialogs.rs:1132
 #, rust-format
 msgid "Version {version}"
 msgstr "版本 {version}"
 
-#: src/ui/dialogs.rs:1138
+#: src/ui/dialogs.rs:1142
 msgid ""
 "A native WhatsApp client written in Rust with egui. It connects through "
 "whatsapp-rust. Messages are end-to-end encrypted on this device."
@@ -1829,7 +1834,7 @@ msgstr ""
 "以 Rust 和 egui 撰寫的原生 WhatsApp 使用者端，透過 whatsapp-rust 連線。訊息在"
 "此裝置上採用端對端加密。"
 
-#: src/ui/dialogs.rs:1147
+#: src/ui/dialogs.rs:1151
 msgid ""
 "This is an unofficial client. Using it may be against WhatsApp's terms of "
 "service and could get an account suspended."
@@ -1837,21 +1842,21 @@ msgstr ""
 "這是非官方使用者端。使用它可能違反 WhatsApp 的服務條款，並可能導致帳號遭到停"
 "權。"
 
-#: src/ui/dialogs.rs:1156 src/ui/settings.rs:1001 src/ui/settings.rs:2124
+#: src/ui/dialogs.rs:1160 src/ui/settings.rs:1267 src/ui/settings.rs:3082
 msgid "Source code"
 msgstr "原始碼"
 
-#: src/ui/dialogs.rs:1191
+#: src/ui/dialogs.rs:1195
 #, rust-format
 msgid "{count} selected message"
 msgid_plural "{count} selected messages"
 msgstr[0] "已選取 {count} 則訊息"
 
-#: src/ui/dialogs.rs:1201 src/ui/dialogs.rs:1222
+#: src/ui/dialogs.rs:1205 src/ui/dialogs.rs:1226
 msgid "this chat"
 msgstr "對方"
 
-#: src/ui/dialogs.rs:1206
+#: src/ui/dialogs.rs:1210
 #, rust-format
 msgid ""
 "This deletes your chat with {name}, including all messages, on this computer "
@@ -1860,15 +1865,15 @@ msgstr ""
 "這會在這部電腦和您的手機上刪除您與 {name} 的對話及其所有訊息。此動作無法復"
 "原。"
 
-#: src/ui/dialogs.rs:1212
+#: src/ui/dialogs.rs:1216
 msgid "Delete chat?"
 msgstr "要刪除對話嗎？"
 
-#: src/ui/dialogs.rs:1214 src/ui/dialogs.rs:1626 src/ui/dialogs.rs:1686
+#: src/ui/dialogs.rs:1218 src/ui/dialogs.rs:1630 src/ui/dialogs.rs:1690
 msgid "Delete"
 msgstr "刪除"
 
-#: src/ui/dialogs.rs:1227
+#: src/ui/dialogs.rs:1231
 #, rust-format
 msgid ""
 "This clears every message in your chat with {name}, including downloaded "
@@ -1878,74 +1883,74 @@ msgstr ""
 "這會在這部電腦和您的手機上清除您與 {name} 的對話中的所有訊息，包括已下載的媒"
 "體。對話本身會保留。此動作無法復原。"
 
-#: src/ui/dialogs.rs:1233
+#: src/ui/dialogs.rs:1237
 msgid "Clear chat?"
 msgstr "要清除對話內容嗎？"
 
-#: src/ui/dialogs.rs:1249 src/ui/dialogs.rs:1261
+#: src/ui/dialogs.rs:1253 src/ui/dialogs.rs:1265
 msgid "Group invite"
 msgstr "群組邀請"
 
-#: src/ui/dialogs.rs:1253
+#: src/ui/dialogs.rs:1257
 msgid "Looking up the group…"
 msgstr "正在查詢群組…"
 
-#: src/ui/dialogs.rs:1270 src/ui/info.rs:539 src/ui/communities.rs:29
+#: src/ui/dialogs.rs:1274 src/ui/info.rs:539 src/ui/communities.rs:29
 #: src/ui/new_community.rs:414
 #, rust-format
 msgid "{} member"
 msgid_plural "{} members"
 msgstr[0] "{} 位成員"
 
-#: src/ui/dialogs.rs:1288
+#: src/ui/dialogs.rs:1292
 msgid "An admin must approve your request before you join."
 msgstr "須經管理員核准您的要求後才能加入。"
 
-#: src/ui/dialogs.rs:1298
+#: src/ui/dialogs.rs:1302
 msgid "Open chat"
 msgstr "開啟對話"
 
-#: src/ui/dialogs.rs:1299
+#: src/ui/dialogs.rs:1303
 msgid "Request to join"
 msgstr "要求加入"
 
-#: src/ui/dialogs.rs:1300
+#: src/ui/dialogs.rs:1304
 msgid "Join group"
 msgstr "加入群組"
 
-#: src/ui/dialogs.rs:1303 src/ui/communities.rs:859
+#: src/ui/dialogs.rs:1307 src/ui/communities.rs:859
 msgid "Joining…"
 msgstr "正在加入…"
 
-#: src/ui/dialogs.rs:1356
+#: src/ui/dialogs.rs:1360
 msgid "Downloading the pack…"
 msgstr "正在下載貼圖集…"
 
-#: src/ui/dialogs.rs:1380
+#: src/ui/dialogs.rs:1384
 msgid "Add to my stickers"
 msgstr "加入我的貼圖"
 
-#: src/ui/dialogs.rs:1404 src/backend/worker.rs:9217
+#: src/ui/dialogs.rs:1408 src/backend/worker.rs:9238
 msgid "Make a sticker"
 msgstr "製作貼圖"
 
-#: src/ui/dialogs.rs:1468
+#: src/ui/dialogs.rs:1472
 msgid "Size"
 msgstr "尺寸"
 
-#: src/ui/dialogs.rs:1483
+#: src/ui/dialogs.rs:1487
 msgid "Keep the transparent background"
 msgstr "保留透明背景"
 
-#: src/ui/dialogs.rs:1500
+#: src/ui/dialogs.rs:1504
 msgid "Emojis that describe it, like 😂 or ❤️"
 msgstr "用來描述它的表情符號，例如 😂 或 ❤️"
 
-#: src/ui/dialogs.rs:1546
+#: src/ui/dialogs.rs:1550
 msgid "Start over?"
 msgstr "要重新開始嗎？"
 
-#: src/ui/dialogs.rs:1550
+#: src/ui/dialogs.rs:1554
 msgid ""
 "MultiZap keeps your unreadable archive as a separate file, creates a new "
 "one, and asks you to link again. Linking again brings back recent history "
@@ -1956,7 +1961,7 @@ msgstr ""
 "連結後，最近的記錄會從手機取回。之後，請在手機的「已連結的裝置」中移除舊的 "
 "MultiZap 項目。"
 
-#: src/ui/dialogs.rs:1554
+#: src/ui/dialogs.rs:1558
 msgid ""
 "If you can restore the original keyring instead, choose Cancel and Try "
 "again: nothing is lost that way."
@@ -1964,11 +1969,11 @@ msgstr ""
 "如果您能改為還原原本的金鑰圈，請選擇「取消」，再選擇「Try again」：這樣不會遺"
 "失任何內容。"
 
-#: src/ui/dialogs.rs:1557
+#: src/ui/dialogs.rs:1561
 msgid "Start over"
 msgstr "重新開始"
 
-#: src/ui/dialogs.rs:1565
+#: src/ui/dialogs.rs:1569
 msgid ""
 "This removes the message from your phone and linked devices. Other people "
 "keep their copy. Connect to WhatsApp to delete it. This cannot be undone."
@@ -1976,13 +1981,13 @@ msgstr ""
 "這會從你的手機及連結裝置中刪除此訊息。其他人仍保留自己的副本。請連線至 "
 "WhatsApp 以刪除此訊息。此操作無法復原。"
 
-#: src/ui/dialogs.rs:1566
+#: src/ui/dialogs.rs:1570
 msgid ""
 "Everyone in this chat will see \"This message was deleted\" instead. It "
 "cannot be undone."
 msgstr "此對話中的所有人都會看到「此訊息已刪除」，取代原訊息。此操作無法復原。"
 
-#: src/ui/dialogs.rs:1567
+#: src/ui/dialogs.rs:1571
 msgid ""
 "This removes these messages from your phone and linked devices. Other people "
 "keep their copy. Connect to WhatsApp to delete them. This cannot be undone."
@@ -1990,7 +1995,7 @@ msgstr ""
 "這會從您的手機和連結裝置中刪除選取的訊息。其他人仍保留自己的副本。連線至 "
 "WhatsApp 後才能刪除。此操作無法復原。"
 
-#: src/ui/dialogs.rs:1568
+#: src/ui/dialogs.rs:1572
 #, rust-format
 msgid ""
 "Everyone in this chat will see \"This message was deleted\" in place of the "
@@ -2001,58 +2006,58 @@ msgid_plural ""
 msgstr[0] ""
 "此對話中的所有人都會看到「此訊息已刪除」，取代所選的訊息。此操作無法復原。"
 
-#: src/ui/dialogs.rs:1596
+#: src/ui/dialogs.rs:1600
 msgid "Delete for everyone?"
 msgstr "為所有人刪除？"
 
-#: src/ui/dialogs.rs:1598
+#: src/ui/dialogs.rs:1602
 msgid "Delete for me?"
 msgstr "為我刪除？"
 
-#: src/ui/dialogs.rs:1640
+#: src/ui/dialogs.rs:1644
 #, rust-format
 msgid ""
 "This deletes \"{name}\" and its stickers from this computer. To use it "
 "again, import it again."
 msgstr "這會從這部電腦刪除「{name}」及其貼圖。若要再次使用，請重新匯入。"
 
-#: src/ui/dialogs.rs:1646
+#: src/ui/dialogs.rs:1650
 msgid "Remove sticker pack?"
 msgstr "要移除貼圖集嗎？"
 
-#: src/ui/dialogs.rs:1648 src/ui/dialogs.rs:1744 src/ui/dialogs.rs:2093
+#: src/ui/dialogs.rs:1652 src/ui/dialogs.rs:1748 src/ui/dialogs.rs:2097
 msgid "Remove"
 msgstr "移除"
 
-#: src/ui/dialogs.rs:1661
+#: src/ui/dialogs.rs:1665
 #, rust-format
 msgid "Replace {name}?"
 msgstr "要取代 {name} 嗎？"
 
-#: src/ui/dialogs.rs:1664
+#: src/ui/dialogs.rs:1668
 #, rust-format
 msgid ""
 "A theme called {name} is already in the themes folder. Saving replaces it."
 msgstr "主題資料夾中已有名為 {name} 的主題。儲存會將其取代。"
 
-#: src/ui/dialogs.rs:1667
+#: src/ui/dialogs.rs:1671
 msgid "Replace"
 msgstr "取代"
 
-#: src/ui/dialogs.rs:1681
+#: src/ui/dialogs.rs:1685
 #, rust-format
 msgid "Delete {name}?"
 msgstr "要刪除 {name} 嗎？"
 
-#: src/ui/dialogs.rs:1684
+#: src/ui/dialogs.rs:1688
 msgid "The file is deleted from the themes folder."
 msgstr "此檔案會從主題資料夾中刪除。"
 
-#: src/ui/dialogs.rs:1696 src/ui/lock.rs:123
+#: src/ui/dialogs.rs:1700 src/ui/lock.rs:123
 msgid "Unlink this computer?"
 msgstr "要取消連結這部電腦嗎？"
 
-#: src/ui/dialogs.rs:1699
+#: src/ui/dialogs.rs:1703
 msgid ""
 "This removes the device from WhatsApp and deletes the chats stored here. You "
 "can link again with a new code."
@@ -2060,15 +2065,15 @@ msgstr ""
 "這會將此裝置從 WhatsApp 移除，並刪除儲存在此處的對話。之後可以用新代碼重新連"
 "結。"
 
-#: src/ui/dialogs.rs:1701 src/ui/lock.rs:139
+#: src/ui/dialogs.rs:1705 src/ui/lock.rs:139
 msgid "Unlink"
 msgstr "取消連結"
 
-#: src/ui/dialogs.rs:1717
+#: src/ui/dialogs.rs:1721
 msgid "Clear the media cache?"
 msgstr "清除媒體快取？"
 
-#: src/ui/dialogs.rs:1721
+#: src/ui/dialogs.rs:1725
 #, rust-format
 msgid ""
 "This deletes the photos, videos, stickers and files {account} downloaded to "
@@ -2078,86 +2083,86 @@ msgstr ""
 "這會刪除 {account} 下載到這部電腦的相片、影片、貼圖和檔案。訊息會保留；只要 "
 "WhatsApp 仍保存著附件，開啟時會重新下載。"
 
-#: src/ui/dialogs.rs:1726
+#: src/ui/dialogs.rs:1730
 msgid "Files in a download folder you chose are kept."
 msgstr "你選擇的下載資料夾中的檔案會保留。"
 
-#: src/ui/dialogs.rs:1729 src/ui/settings.rs:589 src/ui/widgets.rs:1182
+#: src/ui/dialogs.rs:1733 src/ui/settings.rs:855 src/ui/widgets.rs:1182
 msgid "Clear"
 msgstr "清除"
 
-#: src/ui/dialogs.rs:1739
+#: src/ui/dialogs.rs:1743
 msgid "Remove this account?"
 msgstr "要移除這個帳號嗎？"
 
-#: src/ui/dialogs.rs:1742
+#: src/ui/dialogs.rs:1746
 msgid ""
 "This unlinks the number on this computer and deletes its local chats. Other "
 "accounts stay."
 msgstr ""
 "這會在這部電腦上取消連結此號碼，並刪除它在本機的對話。其他帳號不受影響。"
 
-#: src/ui/dialogs.rs:1770
+#: src/ui/dialogs.rs:1774
 msgid "Rename account"
 msgstr "重新命名帳號"
 
-#: src/ui/dialogs.rs:1775
+#: src/ui/dialogs.rs:1779
 msgid ""
 "Only this computer shows this name. Leave it empty to use the profile name."
 msgstr "這個名稱只會顯示在這台電腦上。留空即使用個人檔案名稱。"
 
-#: src/ui/dialogs.rs:1817 src/ui/settings.rs:2014 src/ui/theme_editor.rs:310
-#: src/ui/theme_editor.rs:741
+#: src/ui/dialogs.rs:1821 src/ui/settings.rs:2972 src/ui/theme_editor.rs:320
+#: src/ui/theme_editor.rs:810
 msgid "Save"
 msgstr "儲存"
 
-#: src/ui/dialogs.rs:1886
+#: src/ui/dialogs.rs:1890
 msgid "Reset the invite link?"
 msgstr "要重設邀請連結嗎？"
 
-#: src/ui/dialogs.rs:1892
+#: src/ui/dialogs.rs:1896
 msgid ""
 "The current link will stop working, and nobody can join with it any more. A "
 "new link replaces it."
 msgstr "目前的連結將失效，任何人都無法再透過它加入。新的連結會取代它。"
 
-#: src/ui/dialogs.rs:1901 src/ui/info.rs:1928
+#: src/ui/dialogs.rs:1905 src/ui/info.rs:1928
 msgid "Reset link"
 msgstr "重設連結"
 
-#: src/ui/dialogs.rs:1914
+#: src/ui/dialogs.rs:1918
 msgid "Join the call?"
 msgstr "要加入通話嗎？"
 
-#: src/ui/dialogs.rs:1919
+#: src/ui/dialogs.rs:1923
 msgid ""
 "This link joins a video call. Your microphone and camera turn on as you join."
 msgstr "此連結會加入視訊通話。加入時會開啟您的麥克風和相機。"
 
-#: src/ui/dialogs.rs:1924
+#: src/ui/dialogs.rs:1928
 msgid "This link joins a voice call. Your microphone turns on as you join."
 msgstr "此連結會加入語音通話。加入時會開啟您的麥克風。"
 
-#: src/ui/dialogs.rs:1932 src/ui/communities.rs:861 src/ui/communities.rs:1043
+#: src/ui/dialogs.rs:1936 src/ui/communities.rs:861 src/ui/communities.rs:1043
 #: src/ui/communities.rs:1216
 msgid "Join"
 msgstr "加入"
 
-#: src/ui/dialogs.rs:1952 src/ui/calls.rs:653
+#: src/ui/dialogs.rs:1956 src/ui/calls.rs:653
 msgid "Create call link"
 msgstr "建立通話連結"
 
-#: src/ui/dialogs.rs:1966
+#: src/ui/dialogs.rs:1970
 msgid ""
 "Anyone with this link can join the call. MultiZap does not keep it, so copy "
 "it before closing."
 msgstr "任何擁有此連結的人都能加入通話。MultiZap 不會保存它，請在關閉前複製。"
 
-#: src/ui/dialogs.rs:1984
+#: src/ui/dialogs.rs:1988
 msgid "Join call"
 msgstr "加入通話"
 
-#: src/ui/dialogs.rs:2005
+#: src/ui/dialogs.rs:2009
 msgid ""
 "Anyone with the link can join the call, on WhatsApp or in MultiZap. Choose "
 "the kind of call it starts."
@@ -2165,51 +2170,51 @@ msgstr ""
 "任何擁有此連結的人都能透過 WhatsApp 或 MultiZap 加入通話。請選擇要發起的通話"
 "類型。"
 
-#: src/ui/dialogs.rs:2040
+#: src/ui/dialogs.rs:2044
 msgid "Creating link…"
 msgstr "正在建立連結…"
 
-#: src/ui/dialogs.rs:2046
+#: src/ui/dialogs.rs:2050
 msgid "Create link"
 msgstr "建立連結"
 
-#: src/ui/dialogs.rs:2076
+#: src/ui/dialogs.rs:2080
 msgid "Remove from the group?"
 msgstr "要從群組中移除嗎？"
 
-#: src/ui/dialogs.rs:2082
+#: src/ui/dialogs.rs:2086
 #, rust-format
 msgid ""
 "{name} will no longer receive messages from {group}. You can add them again "
 "later."
 msgstr "{name} 將不會再收到 {group} 的訊息。您之後可以再次將對方加入。"
 
-#: src/ui/dialogs.rs:2125
+#: src/ui/dialogs.rs:2129
 msgid "Leave this channel?"
 msgstr "要離開這個頻道嗎？"
 
-#: src/ui/dialogs.rs:2127
+#: src/ui/dialogs.rs:2131
 msgid "Leave this group?"
 msgstr "要離開這個群組嗎？"
 
-#: src/ui/dialogs.rs:2134
+#: src/ui/dialogs.rs:2138
 msgid ""
 "You will not receive new messages. The local history stays on this computer."
 msgstr "您將不再收到新訊息。本機的對話紀錄會保留在這部電腦上。"
 
-#: src/ui/dialogs.rs:2154
+#: src/ui/dialogs.rs:2158
 msgid "Leave channel and archive"
 msgstr "離開頻道並封存"
 
-#: src/ui/dialogs.rs:2156
+#: src/ui/dialogs.rs:2160
 msgid "Leave group and archive"
 msgstr "離開群組並封存"
 
-#: src/ui/dialogs.rs:2187 src/ui/account_column.rs:132
+#: src/ui/dialogs.rs:2191 src/ui/account_column.rs:158
 msgid "Link with a phone number"
 msgstr "使用電話號碼連結"
 
-#: src/ui/dialogs.rs:2193
+#: src/ui/dialogs.rs:2197
 msgid ""
 "Enter the WhatsApp phone number with its country code. Do not include a plus "
 "sign or leading zero. You will get a code to enter on the phone."
@@ -2217,19 +2222,19 @@ msgstr ""
 "請輸入含國碼的 WhatsApp 電話號碼，不要加上加號或開頭的零。您會取得一組代碼，"
 "用來在手機上輸入。"
 
-#: src/ui/dialogs.rs:2242
+#: src/ui/dialogs.rs:2246
 msgid "Enter the whole number, starting with the country code"
 msgstr "請輸入完整號碼，以國碼開頭"
 
-#: src/ui/dialogs.rs:2249
+#: src/ui/dialogs.rs:2253
 msgid "Get a code"
 msgstr "取得代碼"
 
-#: src/ui/dialogs.rs:2275
+#: src/ui/dialogs.rs:2279
 msgid "New contact"
 msgstr "新聯絡人"
 
-#: src/ui/dialogs.rs:2280
+#: src/ui/dialogs.rs:2284
 msgid ""
 "Enter a phone number with its country code. Add a name to save the contact, "
 "or leave it blank to message the number without saving it. WhatsApp uses the "
@@ -2238,29 +2243,29 @@ msgstr ""
 "請輸入含國碼的電話號碼。填寫姓名即可儲存聯絡人，留空則直接傳訊息給該號碼而不"
 "儲存。WhatsApp 會以名字作為顯示名稱。"
 
-#: src/ui/dialogs.rs:2339 src/ui/info.rs:491
+#: src/ui/dialogs.rs:2343 src/ui/info.rs:491
 msgid "First name"
 msgstr "名字"
 
-#: src/ui/dialogs.rs:2340 src/ui/info.rs:492
+#: src/ui/dialogs.rs:2344 src/ui/info.rs:492
 msgid "Surname"
 msgstr "姓氏"
 
-#: src/ui/dialogs.rs:2402
+#: src/ui/dialogs.rs:2406
 msgid "Also save to your phone's contacts"
 msgstr "同時儲存到您手機的聯絡人"
 
-#: src/ui/dialogs.rs:2412 src/ui/dialogs.rs:2421
+#: src/ui/dialogs.rs:2416 src/ui/dialogs.rs:2425
 msgid "Checking the number…"
 msgstr "正在檢查號碼…"
 
-#: src/ui/dialogs.rs:2425
+#: src/ui/dialogs.rs:2429
 msgid ""
 "Enter a phone number with its country code, using only digits, spaces, "
 "hyphens and brackets"
 msgstr "請輸入含國碼的電話號碼，只能使用數字、空格、連字號和括號"
 
-#: src/ui/dialogs.rs:2431
+#: src/ui/dialogs.rs:2435
 msgid "Save contact"
 msgstr "儲存聯絡人"
 
@@ -2277,44 +2282,44 @@ msgstr "短網址只能在線上開啟。請貼上完整的地圖連結或座標
 msgid "That is not a location."
 msgstr "這不是位置。"
 
-#: src/ui/settings.rs:216 src/ui/keys.rs:1340
+#: src/ui/settings.rs:243 src/ui/keys.rs:1340
 msgid "Settings"
 msgstr "設定"
 
-#: src/ui/settings.rs:217
+#: src/ui/settings.rs:244
 msgid "Back (Esc)"
 msgstr "返回（Esc）"
 
-#: src/ui/settings.rs:238
+#: src/ui/settings.rs:288
 #, rust-format
 msgid "No settings match “{query}”."
 msgstr "沒有符合「{query}」的設定。"
 
-#: src/ui/settings.rs:348
+#: src/ui/settings.rs:580
 msgid "Search settings"
 msgstr "搜尋設定"
 
-#: src/ui/settings.rs:368 src/ui/settings.rs:2539
+#: src/ui/settings.rs:600 src/ui/settings.rs:3497
 msgid "Loading local themes…"
 msgstr "正在載入本機主題…"
 
-#: src/ui/settings.rs:371
+#: src/ui/settings.rs:603
 msgid ""
 "The selected theme is unavailable. Keeping the last usable appearance. See "
 "the log for details."
 msgstr "所選主題無法使用，將沿用上一個可用的外觀。詳情請參閱日誌。"
 
-#: src/ui/settings.rs:375
+#: src/ui/settings.rs:607
 msgid "The themes folder could not be read. See the log for details."
 msgstr "無法讀取主題資料夾。詳情請參閱日誌。"
 
-#: src/ui/settings.rs:379
+#: src/ui/settings.rs:611
 msgid ""
 "The themes folder has more than 512 entries. Keep fewer files there to list "
 "the custom palettes."
 msgstr "主題資料夾中的項目超過 512 個。請減少其中的檔案，才能列出自訂配色。"
 
-#: src/ui/settings.rs:383
+#: src/ui/settings.rs:615
 msgid ""
 "Only 128 custom palettes can be listed. Keep fewer JSON files in the themes "
 "folder to see the rest."
@@ -2322,165 +2327,195 @@ msgstr ""
 "最多只能列出 128 個自訂配色。請減少主題資料夾中的 JSON 檔案，才能看到其餘配"
 "色。"
 
-#: src/ui/settings.rs:387
+#: src/ui/settings.rs:619
 msgid ""
 "The Omarchy palette could not be loaded. Keeping the last usable appearance. "
 "See the log for details."
 msgstr "無法載入 Omarchy 配色，將沿用上一個可用的外觀。詳情請參閱日誌。"
 
-#: src/ui/settings.rs:391
+#: src/ui/settings.rs:623
 msgid ""
 "Custom themes could not be loaded. Run multizap reload-themes to try again."
 msgstr "無法載入自訂主題。請執行 multizap reload-themes 再試一次。"
 
-#: src/ui/settings.rs:401
+#: src/ui/settings.rs:633
 msgid "Appearance"
 msgstr "外觀"
 
-#: src/ui/settings.rs:408
+#: src/ui/settings.rs:640
 msgid "Follow system uses your Omarchy colours."
 msgstr "「跟隨系統」會使用您的 Omarchy 配色。"
 
-#: src/ui/settings.rs:412 src/ui/settings.rs:1255
+#: src/ui/settings.rs:644 src/ui/settings.rs:1776
 msgid "Theme"
 msgstr "主題"
 
-#: src/ui/settings.rs:418
+#: src/ui/settings.rs:650
 msgid "Light theme"
 msgstr "淺色主題"
 
-#: src/ui/settings.rs:422
+#: src/ui/settings.rs:654
 msgid "Dark theme"
 msgstr "深色主題"
 
-#: src/ui/settings.rs:437
+#: src/ui/settings.rs:672
+msgid "Accent colour"
+msgstr "強調色"
+
+#: src/ui/settings.rs:675
+msgid "Buttons, links and read ticks follow it. Light and dark keep their own."
+msgstr "按鈕、連結和已讀標記會跟著它。淺色和深色各自保留自己的設定。"
+
+#: src/ui/settings.rs:680 src/theme_editor.rs:128
+msgid "Your messages"
+msgstr "您的訊息"
+
+#: src/ui/settings.rs:685 src/theme_editor.rs:127
+msgid "Their messages"
+msgstr "對方的訊息"
+
+#: src/ui/settings.rs:694
+msgid "Wallpaper"
+msgstr "桌布"
+
+#: src/ui/settings.rs:698 src/app.rs:4142 src/ui/image_preview.rs:292
+msgid "Image"
+msgstr "圖片"
+
+#: src/ui/settings.rs:707
+msgid "Language"
+msgstr "語言"
+
+#: src/ui/settings.rs:711 src/ui/settings.rs:3101
+msgid "Custom title bar"
+msgstr "自訂標題列"
+
+#: src/ui/settings.rs:714
+msgid ""
+"Draw MultiZap's own title bar and window buttons instead of the desktop's."
+msgstr "使用 MultiZap 自己的標題列和視窗按鈕，而不是桌面環境提供的。"
+
+#: src/ui/settings.rs:722
+msgid "Text and zoom"
+msgstr "文字與縮放"
+
+#: src/ui/settings.rs:724
 msgid "Font"
 msgstr "字型"
 
-#: src/ui/settings.rs:440
+#: src/ui/settings.rs:727
 msgid ""
 "System is your desktop's interface font. Inter looks the same on every "
 "computer."
 msgstr "「系統」是您桌面的介面字型。Inter 在每台電腦上呈現的效果都相同。"
 
-#: src/ui/settings.rs:445
-msgid "Wallpaper"
-msgstr "桌布"
+#: src/ui/settings.rs:732 src/ui/settings.rs:2073
+msgid "Message text size"
+msgstr "訊息文字大小"
 
-#: src/ui/settings.rs:449 src/app.rs:4116 src/ui/image_preview.rs:292
-msgid "Image"
-msgstr "圖片"
+#: src/ui/settings.rs:735
+msgid ""
+"The size of messages, their quotes and the text you write, apart from the "
+"zoom."
+msgstr "訊息、引用以及您輸入文字的大小，與縮放無關。"
 
-#: src/ui/settings.rs:459
+#: src/ui/settings.rs:740
 msgid "Zoom"
 msgstr "縮放"
 
-#: src/ui/settings.rs:462
+#: src/ui/settings.rs:743
 msgid "Ctrl+Plus and Ctrl+Minus work anywhere, and Ctrl+0 resets it."
 msgstr "Ctrl+Plus 與 Ctrl+Minus 在任何畫面都有效，Ctrl+0 可重設。"
 
-#: src/ui/settings.rs:471
+#: src/ui/settings.rs:752
 msgid "Larger"
 msgstr "放大"
 
-#: src/ui/settings.rs:489
+#: src/ui/settings.rs:765
 msgid "Smaller"
 msgstr "縮小"
 
-#: src/ui/settings.rs:497
-msgid "Language"
-msgstr "語言"
-
-#: src/ui/settings.rs:501 src/ui/settings.rs:2143
-msgid "Custom title bar"
-msgstr "自訂標題列"
-
-#: src/ui/settings.rs:504
-msgid ""
-"Draw MultiZap's own title bar and window buttons instead of the desktop's."
-msgstr "使用 MultiZap 自己的標題列和視窗按鈕，而不是桌面環境提供的。"
-
-#: src/ui/settings.rs:512
+#: src/ui/settings.rs:778
 msgid "Enter sends"
 msgstr "以 Enter 送出"
 
-#: src/ui/settings.rs:513
+#: src/ui/settings.rs:779
 msgid "When off, Ctrl+Enter sends."
 msgstr "關閉後改以 Ctrl+Enter 送出。"
 
-#: src/ui/settings.rs:517
+#: src/ui/settings.rs:783
 msgid "Download files automatically"
 msgstr "自動下載檔案"
 
-#: src/ui/settings.rs:520
+#: src/ui/settings.rs:786
 msgid "Files up to 64 MiB download as they come into view."
 msgstr "64 MiB 以下的檔案會在捲動到時自動下載。"
 
-#: src/ui/settings.rs:525
+#: src/ui/settings.rs:791
 msgid "Fetch older history"
 msgstr "取得較早的歷史記錄"
 
-#: src/ui/settings.rs:528
+#: src/ui/settings.rs:794
 msgid ""
 "Asks your phone in the background for older messages in the open, pinned and "
 "ten most recent chats."
 msgstr "在背景向手機要求目前開啟的對話、釘選的對話和最近十個對話中較舊的訊息。"
 
-#: src/ui/settings.rs:535
+#: src/ui/settings.rs:801
 msgid "Pause other media while recording or playing"
 msgstr "錄音或播放時暫停其他媒體"
 
-#: src/ui/settings.rs:536
+#: src/ui/settings.rs:802
 msgid "Music and videos in other apps resume afterwards."
 msgstr "其他應用程式的音樂與影片會在之後繼續播放。"
 
-#: src/ui/settings.rs:541 src/ui/settings.rs:550
+#: src/ui/settings.rs:807 src/ui/settings.rs:816
 msgid "Keep chats archived"
 msgstr "保持對話封存"
 
-#: src/ui/settings.rs:544
+#: src/ui/settings.rs:810
 msgid "When off, a new message brings an archived chat back to the list."
 msgstr "關閉時，新訊息會把已封存的對話移回清單。"
 
-#: src/ui/settings.rs:565
+#: src/ui/settings.rs:831
 msgid "Locked chats code"
 msgstr "鎖定對話密碼"
 
-#: src/ui/settings.rs:568
+#: src/ui/settings.rs:834
 msgid ""
 "Opens the Locked tab on this computer. It hides chats, it does not encrypt "
 "them."
 msgstr "開啟這部電腦上的「已鎖定」分頁。它會隱藏對話，並不會加密。"
 
-#: src/ui/settings.rs:580
+#: src/ui/settings.rs:846
 msgid "Secret code"
 msgstr "請輸入密碼"
 
-#: src/ui/settings.rs:599 src/ui/settings.rs:2476
+#: src/ui/settings.rs:865 src/ui/settings.rs:3434
 msgid "Notifications"
 msgstr "通知"
 
-#: src/ui/settings.rs:601
+#: src/ui/settings.rs:867
 msgid "Desktop notifications"
 msgstr "桌面通知"
 
-#: src/ui/settings.rs:604
+#: src/ui/settings.rs:870
 msgid "For chats you are not looking at. Muted chats stay quiet."
 msgstr "用於您未正在查看的對話。已靜音的對話不會發出通知。"
 
-#: src/ui/settings.rs:611
+#: src/ui/settings.rs:877
 msgid "Show message content in notifications"
 msgstr "在通知中顯示訊息內容"
 
-#: src/ui/settings.rs:612
+#: src/ui/settings.rs:878
 msgid "When off, they say only “New message”."
 msgstr "關閉後，通知只顯示「新訊息」。"
 
-#: src/ui/settings.rs:617
+#: src/ui/settings.rs:883
 msgid "Limit repeat notifications"
 msgstr "限制重複通知"
 
-#: src/ui/settings.rs:620
+#: src/ui/settings.rs:886
 msgid ""
 "After one notification, a chat stays quiet for 10 minutes. Opening the chat "
 "resets this. In groups, mentions and replies to you still notify."
@@ -2488,238 +2523,349 @@ msgstr ""
 "通知一次後，該對話會保持安靜 10 分鐘。開啟該對話會重新計時。在群組中，提及您"
 "和回覆您的訊息仍會通知。"
 
-#: src/ui/settings.rs:646 src/ui/settings.rs:2483
+#: src/ui/settings.rs:912 src/ui/settings.rs:3441
 msgid "Play sounds for group messages"
 msgstr "群組訊息播放提示音"
 
-#: src/ui/settings.rs:649
+#: src/ui/settings.rs:915
 msgid "When off, only mentions and replies to you make a sound."
 msgstr "關閉後，只有提及您或回覆您的訊息才會發出聲音。"
 
-#: src/ui/settings.rs:657
+#: src/ui/settings.rs:923
 msgid "Privacy"
 msgstr "隱私"
 
-#: src/ui/settings.rs:659
+#: src/ui/settings.rs:925
 msgid "Off for your account, so only groups get them."
 msgstr "您的帳號已關閉，因此只有群組會收到。"
 
-#: src/ui/settings.rs:661
+#: src/ui/settings.rs:927
 msgid "Let people see when you read their messages."
 msgstr "讓他人看到您讀取其訊息的時間。"
 
-#: src/ui/settings.rs:664
+#: src/ui/settings.rs:930
 msgid "Send read receipts"
 msgstr "傳送已讀回執"
 
-#: src/ui/settings.rs:669
+#: src/ui/settings.rs:935
 msgid "Show when you are typing"
 msgstr "顯示正在輸入"
 
-#: src/ui/settings.rs:675 src/ui/blocking.rs:106
+#: src/ui/settings.rs:941 src/ui/blocking.rs:106
 msgid "Blocked contacts"
 msgstr "已封鎖的聯絡人"
 
-#: src/ui/settings.rs:681
+#: src/ui/settings.rs:947
 msgid "Manage"
 msgstr "管理"
 
-#: src/ui/settings.rs:692
+#: src/ui/settings.rs:958
 msgid "AI assistants (MCP)"
 msgstr "AI 助理 (MCP)"
 
-#: src/ui/settings.rs:695
+#: src/ui/settings.rs:961
 msgid ""
 "Let an AI client read the chats you choose and write drafts you send "
 "yourself."
 msgstr "讓 AI 用戶端讀取您選擇的對話，並撰寫由您親自傳送的草稿。"
 
-#: src/ui/settings.rs:699
+#: src/ui/settings.rs:965
 msgid "On"
 msgstr "開啟"
 
-#: src/ui/settings.rs:714
+#: src/ui/settings.rs:980
 msgid ""
 "Could not load your account privacy. Trying again when MultiZap reconnects."
 msgstr "無法載入您的帳號隱私設定，將在 MultiZap 重新連線後再試一次。"
 
-#: src/ui/settings.rs:719
+#: src/ui/settings.rs:985
 msgid "Connect to WhatsApp to change your account privacy."
 msgstr "請連線至 WhatsApp 以變更您的帳號隱私設定。"
 
-#: src/ui/settings.rs:724
+#: src/ui/settings.rs:990
 msgid "Loading your account privacy…"
 msgstr "正在載入您的帳號隱私設定…"
 
-#: src/ui/settings.rs:749
+#: src/ui/settings.rs:1015
 msgid "Change who is excluded on your phone."
 msgstr "請在手機上變更被排除的人員。"
 
-#: src/ui/settings.rs:767 src/ui/settings.rs:1387
+#: src/ui/settings.rs:1033 src/ui/settings.rs:2031
 msgid "System"
 msgstr "系統"
 
-#: src/ui/settings.rs:772
+#: src/ui/settings.rs:1038
 msgid "Show in the menu bar"
 msgstr "在選單列中顯示"
 
-#: src/ui/settings.rs:775
+#: src/ui/settings.rs:1041
 msgid "Closing the window keeps MultiZap in the Dock. Quit with Ctrl+Q."
 msgstr "關閉視窗後，MultiZap 會保留在 Dock 中。按 Ctrl+Q 結束。"
 
-#: src/ui/settings.rs:781
+#: src/ui/settings.rs:1047
 msgid "Keep running when the window closes"
 msgstr "關閉視窗後繼續在背景執行"
 
-#: src/ui/settings.rs:782
+#: src/ui/settings.rs:1048
 msgid "Quit from the tray or with Ctrl+Q."
 msgstr "請從系統匣選單退出，或按 Ctrl+Q。"
 
-#: src/ui/settings.rs:788 src/ui/settings.rs:796
+#: src/ui/settings.rs:1054 src/ui/settings.rs:1062
 msgid "Start at login"
 msgstr "登入時啟動"
 
-#: src/ui/settings.rs:789
+#: src/ui/settings.rs:1055
 msgid "Starts in the tray, without a window."
 msgstr "啟動時會在系統匣中執行，不顯示視窗。"
 
-#: src/ui/settings.rs:812
+#: src/ui/settings.rs:1078
 msgid "Check for updates"
 msgstr "檢查更新"
 
-#: src/ui/settings.rs:815
+#: src/ui/settings.rs:1081
 msgid "Asks GitHub once a day, sending only the MultiZap version."
 msgstr "每天向 GitHub 詢問一次，只傳送 MultiZap 的版本資訊。"
 
-#: src/ui/settings.rs:820
+#: src/ui/settings.rs:1086
 msgid "Download updates automatically"
 msgstr "自動下載更新"
 
-#: src/ui/settings.rs:823
+#: src/ui/settings.rs:1089
 msgid ""
 "You still choose when to restart. Package managers and Flatpak update "
 "MultiZap themselves."
 msgstr ""
 "您仍可自行選擇重新啟動的時間。套件管理員與 Flatpak 會自行更新 MultiZap。"
 
-#: src/ui/settings.rs:836
+#: src/ui/settings.rs:1102
 #, rust-format
 msgid "Using {proxy} from the environment."
 msgstr "正在使用環境變數中的 {proxy}。"
 
-#: src/ui/settings.rs:844
+#: src/ui/settings.rs:1110
 msgid "For WhatsApp, media, and updates. Empty uses ALL_PROXY or HTTPS_PROXY."
 msgstr "用於 WhatsApp、媒體與更新。留空時會使用 ALL_PROXY 或 HTTPS_PROXY。"
 
-#: src/ui/settings.rs:847
+#: src/ui/settings.rs:1113
 msgid "Proxy"
 msgstr "Proxy 伺服器"
 
-#: src/ui/settings.rs:867
+#: src/ui/settings.rs:1133
 msgid "GIPHY API key"
 msgstr "GIPHY API 金鑰"
 
-#: src/ui/settings.rs:871
+#: src/ui/settings.rs:1137
 msgid "For GIF search. Replaces the key this build includes."
 msgstr "用於 GIF 搜尋。會取代這個版本內建的金鑰。"
 
-#: src/ui/settings.rs:876
+#: src/ui/settings.rs:1142
 msgid "For GIF search. Get a free key at developers.giphy.com."
 msgstr "用於 GIF 搜尋。可至 developers.giphy.com 免費取得金鑰。"
 
-#: src/ui/settings.rs:892 src/ui/settings.rs:2555 src/ui/settings.rs:2561
+#: src/ui/settings.rs:1158 src/ui/settings.rs:3513 src/ui/settings.rs:3519
 msgid "Account"
 msgstr "帳號"
 
-#: src/ui/settings.rs:895 src/ui/settings.rs:1932
+#: src/ui/settings.rs:1161 src/ui/settings.rs:2890
 msgid "Your name"
 msgstr "您的姓名"
 
-#: src/ui/settings.rs:897 src/ui/settings.rs:1940
+#: src/ui/settings.rs:1163 src/ui/settings.rs:2898
 msgctxt "profile"
 msgid "About"
 msgstr "個人簡介"
 
-#: src/ui/settings.rs:900 src/ui/settings.rs:1909
+#: src/ui/settings.rs:1166 src/ui/settings.rs:2867
 msgid "Change profile picture"
 msgstr "變更個人照片"
 
-#: src/ui/settings.rs:901 src/ui/settings.rs:1858 src/ui/settings.rs:2557
+#: src/ui/settings.rs:1167 src/ui/settings.rs:2816 src/ui/settings.rs:3515
 msgid "Unlink this computer"
 msgstr "取消連結這部電腦"
 
-#: src/ui/settings.rs:902 src/ui/settings.rs:1865 src/ui/accounts.rs:186
-#: src/ui/account_column.rs:523
+#: src/ui/settings.rs:1168 src/ui/settings.rs:2823 src/ui/accounts.rs:188
+#: src/ui/account_column.rs:749
 msgid "Add account"
 msgstr "新增帳號"
 
-#: src/ui/settings.rs:903 src/ui/settings.rs:1852 src/ui/accounts.rs:398
+#: src/ui/settings.rs:1169 src/ui/settings.rs:2810 src/ui/accounts.rs:400
 msgid "Remove this account"
 msgstr "移除這個帳號"
 
-#: src/ui/settings.rs:908
+#: src/ui/settings.rs:1174
 msgid "Files"
 msgstr "檔案"
 
-#: src/ui/settings.rs:911
+#: src/ui/settings.rs:1177
 msgid "Open folder"
 msgstr "開啟資料夾"
 
-#: src/ui/settings.rs:913
+#: src/ui/settings.rs:1179
 msgid "Message archive"
 msgstr "訊息存檔"
 
-#: src/ui/settings.rs:931
+#: src/ui/settings.rs:1197
 msgid "Downloads"
 msgstr "下載項目"
 
-#: src/ui/settings.rs:944
+#: src/ui/settings.rs:1210
 msgid "Change…"
 msgstr "變更…"
 
-#: src/ui/settings.rs:956
+#: src/ui/settings.rs:1222
 msgid "Use default"
 msgstr "使用預設值"
 
-#: src/ui/settings.rs:967 src/ui/settings.rs:1682
+#: src/ui/settings.rs:1233 src/ui/settings.rs:2640
 msgid "Storage used"
 msgstr "已用空間"
 
-#: src/ui/settings.rs:968
+#: src/ui/settings.rs:1234
 msgid "Media cache"
 msgstr "媒體快取"
 
-#: src/ui/settings.rs:969 src/ui/settings.rs:1736 src/backend/worker.rs:8844
-#: src/backend/worker.rs:8868 src/backend/worker.rs:8956
+#: src/ui/settings.rs:1235 src/ui/settings.rs:2694 src/backend/worker.rs:8844
+#: src/backend/worker.rs:8889 src/backend/worker.rs:8977
 #: src/backend/worker/new_group.rs:30 src/backend/worker/statuses.rs:613
 msgid "Images"
 msgstr "圖片"
 
-#: src/ui/settings.rs:970 src/ui/settings.rs:1742
+#: src/ui/settings.rs:1236 src/ui/settings.rs:2700
 msgid "Videos and GIFs"
 msgstr "影片和 GIF"
 
-#: src/ui/settings.rs:971 src/ui/settings.rs:1748 src/ui/picker.rs:144
+#: src/ui/settings.rs:1237 src/ui/settings.rs:2706 src/ui/picker.rs:144
 msgid "Stickers"
 msgstr "貼圖"
 
-#: src/ui/settings.rs:972 src/ui/settings.rs:1754
+#: src/ui/settings.rs:1238 src/ui/settings.rs:2712
 msgid "Other"
 msgstr "其他"
 
-#: src/ui/settings.rs:973 src/ui/settings.rs:1688
+#: src/ui/settings.rs:1239 src/ui/settings.rs:2646
 msgid "Clear…"
 msgstr "清除…"
 
-#: src/ui/settings.rs:979
+#: src/ui/settings.rs:1245
 msgid "Log"
 msgstr "日誌"
 
-#: src/ui/settings.rs:1026 src/ui/settings.rs:1053
+#: src/ui/settings.rs:1290
+msgid "Layout"
+msgstr "版面配置"
+
+#: src/ui/settings.rs:1292
+msgid "Account column"
+msgstr "帳號欄"
+
+#: src/ui/settings.rs:1295
+msgid ""
+"How your numbers stand at the window's left while two or more are linked."
+msgstr "連結兩個以上號碼時，它們在視窗左側的顯示方式。"
+
+#: src/ui/settings.rs:1300
+msgid "Open on"
+msgstr "啟動時開啟"
+
+#: src/ui/settings.rs:1303
+msgid "The page every account opens on when MultiZap starts."
+msgstr "MultiZap 啟動時每個帳號開啟的頁面。"
+
+#: src/ui/settings.rs:1308 src/ui/settings.rs:1331
+msgid "Navigation rail"
+msgstr "導覽列"
+
+#: src/ui/settings.rs:1311
+msgid ""
+"Choose the pages the rail shows and their order. Hidden pages keep their "
+"keyboard shortcuts."
+msgstr "選擇導覽列顯示的頁面及其順序。隱藏的頁面仍保留鍵盤快速鍵。"
+
+#: src/ui/settings.rs:1315
+msgid "Restore defaults"
+msgstr "還原預設值"
+
+#: src/ui/settings.rs:1335 src/ui/settings.rs:1465 src/ui/rail.rs:455
+msgid "Unread in every account"
+msgstr "所有帳號中的未讀"
+
+#: src/ui/settings.rs:1336 src/ui/settings.rs:1466 src/ui/rail.rs:460
+msgid "Starred messages"
+msgstr "已加星號的訊息"
+
+#: src/ui/settings.rs:1342
+msgid "Chat list density"
+msgstr "對話清單密度"
+
+#: src/ui/settings.rs:1343
+msgid "How tall each chat's row is in the list."
+msgstr "清單中每個對話列的高度。"
+
+#: src/ui/settings.rs:1347
+msgid "Message previews"
+msgstr "訊息預覽"
+
+#: src/ui/settings.rs:1350
+msgid ""
+"Show each chat's last message under its name. Typing and drafts show either "
+"way."
+msgstr "在每個對話的名稱下方顯示最後一則訊息。正在輸入和草稿一律會顯示。"
+
+#: src/ui/settings.rs:1392
+msgid "Full"
+msgstr "完整"
+
+#: src/ui/settings.rs:1393
+msgid "Pictures only"
+msgstr "僅大頭貼"
+
+#: src/ui/settings.rs:1394
+msgid "Hidden"
+msgstr "隱藏"
+
+#: src/ui/settings.rs:1419
+msgid "Last used page"
+msgstr "上次使用的頁面"
+
+#: src/ui/settings.rs:1440
+msgid "Compact"
+msgstr "緊湊"
+
+#: src/ui/settings.rs:1441
+msgid "Normal"
+msgstr "標準"
+
+#: src/ui/settings.rs:1442
+msgid "Spacious"
+msgstr "寬鬆"
+
+#: src/ui/settings.rs:1480
+msgid "Top of the rail"
+msgstr "導覽列頂端"
+
+#: src/ui/settings.rs:1481
+msgid "Bottom of the rail"
+msgstr "導覽列底部"
+
+#: src/ui/settings.rs:1496
+msgid "The rail is the way to your archived chats, so it stays."
+msgstr "導覽列是前往封存對話的入口，因此它會保留。"
+
+#: src/ui/settings.rs:1509
+#, rust-format
+msgid "Move {name} down"
+msgstr "將{name}下移"
+
+#: src/ui/settings.rs:1511
+#, rust-format
+msgid "Move {name} up"
+msgstr "將{name}上移"
+
+#: src/ui/settings.rs:1547 src/ui/settings.rs:1574
 msgid "App lock"
 msgstr "應用程式鎖"
 
-#: src/ui/settings.rs:1029
+#: src/ui/settings.rs:1550
 msgid ""
 "Asks for a password at start and after a while unused. It keeps people using "
 "this computer out of your chats and encrypts nothing more. A forgotten "
@@ -2728,129 +2874,202 @@ msgstr ""
 "啟動時及一段時間未使用後會要求輸入密碼。它能防止使用這部電腦的人看到您的對"
 "話，此外不會加密任何內容。忘記密碼就只能取消連結。"
 
-#: src/ui/settings.rs:1036
+#: src/ui/settings.rs:1557
 msgid "Turn off…"
 msgstr "關閉…"
 
-#: src/ui/settings.rs:1037
+#: src/ui/settings.rs:1558
 msgid "Change password…"
 msgstr "變更密碼…"
 
-#: src/ui/settings.rs:1040
+#: src/ui/settings.rs:1561
 msgid "Set password…"
 msgstr "設定密碼…"
 
-#: src/ui/settings.rs:1054 src/ui/settings.rs:1061
+#: src/ui/settings.rs:1575 src/ui/settings.rs:1582
 msgid "Lock after"
 msgstr "自動鎖定"
 
-#: src/ui/settings.rs:1064
+#: src/ui/settings.rs:1585
 msgid ""
 "Time without using MultiZap, also counted while it is in the tray. "
 "Ctrl+Shift+L locks it at once."
 msgstr ""
 "未使用 MultiZap 經過的時間，在系統匣中也會計算。Ctrl+Shift+L 可立即鎖定。"
 
-#: src/ui/settings.rs:1106
+#: src/ui/settings.rs:1627
 msgid "Set an app lock password"
 msgstr "設定應用程式鎖密碼"
 
-#: src/ui/settings.rs:1107
+#: src/ui/settings.rs:1628
 msgid "Change the app lock password"
 msgstr "變更應用程式鎖密碼"
 
-#: src/ui/settings.rs:1108
+#: src/ui/settings.rs:1629
 msgid "Turn off the app lock"
 msgstr "關閉應用程式鎖"
 
-#: src/ui/settings.rs:1118
+#: src/ui/settings.rs:1639
 msgid "Current password"
 msgstr "目前的密碼"
 
-#: src/ui/settings.rs:1125
+#: src/ui/settings.rs:1646
 #, rust-format
 msgid "New password, at least {count} characters"
 msgstr "新密碼，至少 {count} 個字元"
 
-#: src/ui/settings.rs:1130
+#: src/ui/settings.rs:1651
 msgid "Type the new password again"
 msgstr "再次輸入新密碼"
 
-#: src/ui/settings.rs:1154
+#: src/ui/settings.rs:1675
 #, rust-format
 msgid "The password needs at least {count} characters."
 msgstr "密碼至少需要 {count} 個字元。"
 
-#: src/ui/settings.rs:1156
+#: src/ui/settings.rs:1677
 msgid "The two new passwords are different."
 msgstr "兩次輸入的新密碼不相同。"
 
-#: src/ui/settings.rs:1157 src/ui/lock.rs:85
+#: src/ui/settings.rs:1678 src/ui/lock.rs:85
 msgid "Wrong password. Try again."
 msgstr "密碼錯誤，請再試一次。"
 
-#: src/ui/settings.rs:1164
+#: src/ui/settings.rs:1685
 msgid "Turn on"
 msgstr "開啟"
 
-#: src/ui/settings.rs:1165
+#: src/ui/settings.rs:1686
 msgid "Change password"
 msgstr "變更密碼"
 
-#: src/ui/settings.rs:1166
+#: src/ui/settings.rs:1687
 msgid "Turn off"
 msgstr "關閉"
 
-#: src/ui/settings.rs:1264
+#: src/ui/settings.rs:1785
 msgid "Customize…"
 msgstr "自訂…"
 
-#: src/ui/settings.rs:1275
+#: src/ui/settings.rs:1796
 msgid "Open themes folder"
 msgstr "開啟主題資料夾"
 
-#: src/ui/settings.rs:1286
+#: src/ui/settings.rs:1807
 msgid "How to make a theme"
 msgstr "如何製作主題"
 
-#: src/ui/settings.rs:1408 src/ui/settings.rs:1417
+#: src/ui/settings.rs:1916
+msgid "Custom…"
+msgstr "自訂…"
+
+#: src/ui/settings.rs:1917
+msgid "Theme's own"
+msgstr "主題預設"
+
+#: src/ui/settings.rs:2032
+msgid "Installed font…"
+msgstr "已安裝的字型…"
+
+#: src/ui/settings.rs:2033
+msgid "Font file…"
+msgstr "字型檔案…"
+
+#: src/ui/settings.rs:2119 src/ui/image_editor.rs:174
+msgid "Reset"
+msgstr "重設"
+
+#: src/ui/settings.rs:2135
+msgid "Installed fonts"
+msgstr "已安裝的字型"
+
+#: src/ui/settings.rs:2144
+msgid "Search fonts"
+msgstr "搜尋字型"
+
+#: src/ui/settings.rs:2155
+msgid "Reading the installed fonts…"
+msgstr "正在讀取已安裝的字型…"
+
+#: src/ui/settings.rs:2171
+msgid "No fonts match."
+msgstr "沒有相符的字型。"
+
+#: src/ui/settings.rs:2204 src/ui/settings.rs:2213
 msgid "Auto"
 msgstr "自動"
 
-#: src/ui/settings.rs:1472 src/ui/assistants.rs:29 src/ui/theme_editor.rs:103
+#: src/ui/settings.rs:2268 src/ui/assistants.rs:29 src/ui/theme_editor.rs:111
 msgid "Back to settings"
 msgstr "返回設定"
 
-#: src/ui/settings.rs:1480
+#: src/ui/settings.rs:2276
 msgid "Set chat wallpaper"
 msgstr "設定對話桌布"
 
-#: src/ui/settings.rs:1507
+#: src/ui/settings.rs:2303
 msgid "Add doodles"
 msgstr "加入塗鴉"
 
-#: src/ui/settings.rs:1511
+#: src/ui/settings.rs:2307
 msgid "Show the default doodles over the selected colour."
 msgstr "在所選的顏色上顯示預設塗鴉。"
 
-#: src/ui/settings.rs:1568
+#: src/ui/settings.rs:2366
 msgid "Wallpaper preview"
 msgstr "桌布預覽"
 
-#: src/ui/settings.rs:1595
+#: src/ui/settings.rs:2393
 msgid "Choose image…"
 msgstr "選擇圖片…"
 
-#: src/ui/settings.rs:1596
+#: src/ui/settings.rs:2394
 msgid "Remove image"
 msgstr "移除圖片"
 
-#: src/ui/settings.rs:1624
+#: src/ui/settings.rs:2435 src/ui/settings.rs:2440 src/ui/settings.rs:2582
+msgid "Custom colour"
+msgstr "自訂顏色"
+
+#: src/ui/settings.rs:2458
+msgid "Gradients"
+msgstr "漸層"
+
+#: src/ui/settings.rs:2466
+#, rust-format
+msgid "Gradient {number}"
+msgstr "漸層 {number}"
+
+#: src/ui/settings.rs:2477
+msgid "Custom gradient"
+msgstr "自訂漸層"
+
+#: src/ui/settings.rs:2486
+msgid "Gradient start"
+msgstr "漸層起點"
+
+#: src/ui/settings.rs:2487
+msgid "Gradient end"
+msgstr "漸層終點"
+
+#: src/ui/settings.rs:2517
+msgid "Vertical"
+msgstr "垂直"
+
+#: src/ui/settings.rs:2521
+msgid "Diagonal"
+msgstr "對角"
+
+#: src/ui/settings.rs:2580
 msgctxt "wallpaper colour"
 msgid "Theme"
 msgstr "桌布主題"
 
-#: src/ui/settings.rs:1717
+#: src/ui/settings.rs:2583
+msgid "Gradient"
+msgstr "漸層"
+
+#: src/ui/settings.rs:2675
 #, rust-format
 msgid ""
 "Photos, videos, stickers and files {account} downloaded to this computer. "
@@ -2860,45 +3079,45 @@ msgstr ""
 "{account} 下載到這部電腦的相片、影片、貼圖和檔案。清除後訊息仍會保留；開啟附"
 "件時會重新下載。"
 
-#: src/ui/settings.rs:1948
+#: src/ui/settings.rs:2906
 msgid "Linked device"
 msgstr "已連結的裝置"
 
-#: src/ui/settings.rs:1964
+#: src/ui/settings.rs:2922
 msgid "Edit your name and About"
 msgstr "編輯您的姓名與關於"
 
-#: src/ui/settings.rs:2081
+#: src/ui/settings.rs:3039
 msgid "A native WhatsApp client built with Rust, egui, and whatsapp-rust."
 msgstr "以 Rust、egui 與 whatsapp-rust 打造的原生 WhatsApp 使用者端。"
 
-#: src/ui/settings.rs:2092
+#: src/ui/settings.rs:3050
 #, rust-format
 msgid "Update to {version}"
 msgstr "更新至 {version}"
 
-#: src/ui/settings.rs:2223
+#: src/ui/settings.rs:3181
 msgid "Mention sound"
 msgstr "提及提示音"
 
-#: src/ui/settings.rs:2224
+#: src/ui/settings.rs:3182
 msgid "When a group mentions you or replies to you."
 msgstr "群組提及您或回覆您時播放。"
 
-#: src/ui/settings.rs:2227
+#: src/ui/settings.rs:3185
 msgid "Message sound"
 msgstr "訊息提示音"
 
-#: src/ui/settings.rs:2244
+#: src/ui/settings.rs:3202
 msgid "Pidgin alert"
 msgstr "Pidgin 提示音"
 
-#: src/ui/settings.rs:2245 src/ui/call.rs:598
+#: src/ui/settings.rs:3203 src/ui/call.rs:598
 msgid "System default"
 msgstr "系統預設"
 
 #. Translators: no notification sound.
-#: src/ui/settings.rs:2247
+#: src/ui/settings.rs:3205
 msgctxt "sound"
 msgid "None"
 msgstr "無"
@@ -3052,7 +3271,7 @@ msgid "Full screen"
 msgstr "全螢幕"
 
 #: src/ui/call.rs:378 src/ui/call.rs:384 src/ui/call.rs:389
-#: src/ui/account_column.rs:124
+#: src/ui/account_column.rs:150
 msgid "Connecting…"
 msgstr "正在連線…"
 
@@ -3081,7 +3300,7 @@ msgid "Busy"
 msgstr "忙線中"
 
 #: src/ui/call.rs:405 src/ui/call.rs:410 src/ui/calls.rs:124
-#: src/ui/account_column.rs:136
+#: src/ui/account_column.rs:162
 msgid "Could not connect"
 msgstr "無法連線"
 
@@ -3089,8 +3308,8 @@ msgstr "無法連線"
 msgid "No answer"
 msgstr "無人接聽"
 
-#: src/ui/call.rs:408 src/ui/calls.rs:126 src/app.rs:5853
-#: src/ui/account_column.rs:134
+#: src/ui/call.rs:408 src/ui/calls.rs:126 src/app.rs:5890
+#: src/ui/account_column.rs:160
 msgid "Connection lost"
 msgstr "連線中斷"
 
@@ -3277,7 +3496,7 @@ msgid ""
 "Call one person by voice or video, or choose a call in the list to see it."
 msgstr "透過語音或視訊撥打給一個人，或在清單中選擇通話以查看。"
 
-#: src/app/calls.rs:116 src/app.rs:13065 src/ui/blocking.rs:67
+#: src/app/calls.rs:116 src/app.rs:13232 src/ui/blocking.rs:67
 #: src/ui/assistants.rs:599
 msgid "Locked chat"
 msgstr "已鎖定的對話"
@@ -3317,7 +3536,7 @@ msgstr ""
 msgid "Built with love by {name}"
 msgstr "由 {name} 精心打造"
 
-#: src/ui/widgets.rs:1796 src/ui/widgets.rs:2809
+#: src/ui/widgets.rs:1799 src/ui/widgets.rs:2820
 #, rust-format
 msgid "{} unread chat"
 msgid_plural "{} unread chats"
@@ -3381,145 +3600,149 @@ msgstr "尚無對象"
 msgid "No longer available on WhatsApp's servers"
 msgstr "已不在 WhatsApp 的伺服器上"
 
-#: src/app.rs:866
+#: src/app.rs:882
 msgid "Could not check the number. Please try again."
 msgstr "無法檢查此號碼。請再試一次。"
 
-#: src/app.rs:870
+#: src/app.rs:886
 msgid "This number is not on WhatsApp"
 msgstr "此號碼未使用 WhatsApp"
 
-#: src/app.rs:873 src/backend/worker.rs:2529 src/backend/worker.rs:2835
+#: src/app.rs:889 src/backend/worker.rs:2529 src/backend/worker.rs:2835
 #: src/backend/worker.rs:2962 src/backend/worker.rs:4432
-#: src/backend/worker.rs:8147 src/backend/worker.rs:11264
-#: src/backend/worker.rs:11270 src/backend/worker.rs:11734
-#: src/backend/worker.rs:12053 src/backend/worker.rs:12697
-#: src/backend/worker.rs:13074 src/backend/worker.rs:13693
-#: src/backend/worker.rs:13722 src/backend/worker.rs:13781
-#: src/backend/worker.rs:20056 src/backend/worker/interactive/replies.rs:242
+#: src/backend/worker.rs:8147 src/backend/worker.rs:11285
+#: src/backend/worker.rs:11291 src/backend/worker.rs:11755
+#: src/backend/worker.rs:12074 src/backend/worker.rs:12718
+#: src/backend/worker.rs:13095 src/backend/worker.rs:13714
+#: src/backend/worker.rs:13743 src/backend/worker.rs:13802
+#: src/backend/worker.rs:20077 src/backend/worker/interactive/replies.rs:242
 #: src/backend/worker/polls.rs:409 src/backend/worker/polls.rs:442
 #: src/backend/worker/polls.rs:471 src/backend/worker/statuses.rs:359
 #: src/backend/worker/stickers.rs:1097
 msgid "Not connected to WhatsApp"
 msgstr "未連線至 WhatsApp"
 
-#: src/app.rs:876 src/app.rs:10738
+#: src/app.rs:892 src/app.rs:10859
 msgid "Enter a valid international phone number"
 msgstr "請輸入有效的國際電話號碼"
 
-#: src/app.rs:1200 src/app.rs:2521 src/app.rs:23678
+#: src/app.rs:1216 src/app.rs:2547 src/app.rs:23846
 msgid "Show or hide MultiZap"
 msgstr "顯示或隱藏 MultiZap"
 
-#: src/app.rs:1201 src/app.rs:2523 src/app.rs:23682
+#: src/app.rs:1217 src/app.rs:2549 src/app.rs:23850
 msgid "Lock MultiZap"
 msgstr "鎖定 MultiZap"
 
-#: src/app.rs:1203 src/app.rs:2524 src/app.rs:23688 src/ui/keys.rs:1355
+#: src/app.rs:1219 src/app.rs:2550 src/app.rs:23856 src/ui/keys.rs:1355
 msgid "Quit"
 msgstr "結束"
 
-#: src/app.rs:2168 src/app.rs:2179
+#: src/app.rs:2194 src/app.rs:2205
 #, rust-format
 msgid "Could not add an account: {error}"
 msgstr "無法新增帳號：{error}"
 
-#: src/app.rs:2277
+#: src/app.rs:2303
 msgid "Could not delete the removed account's files"
 msgstr "無法刪除已移除帳號的檔案"
 
-#: src/app.rs:3142 src/app.rs:8821
+#: src/app.rs:3168 src/app.rs:8938
 msgid "This status is no longer available."
 msgstr "此限時動態已無法查看。"
 
-#: src/app.rs:3331
+#: src/app.rs:3357
 #, rust-format
 msgid "A label named “{name}” already exists."
 msgstr "已有名為「{name}」的標籤。"
 
-#: src/app.rs:3431 src/app/mcp.rs:1848
+#: src/app.rs:3457 src/app/mcp.rs:1848
 #, rust-format
 msgid "{name} (You)"
 msgstr "{name}（您）"
 
-#: src/app.rs:3499
+#: src/app.rs:3525
 msgid "AI assistant"
 msgstr "AI 助理"
 
-#: src/app.rs:3501 src/app.rs:3577 src/app.rs:3652 src/app/mcp.rs:1820
+#: src/app.rs:3527 src/app.rs:3603 src/app.rs:3678 src/app/mcp.rs:1820
 msgid "Unknown"
 msgstr "未知"
 
-#: src/app.rs:4276
+#: src/app.rs:4302
 msgid "Media cache cleared"
 msgstr "媒體快取已清除"
 
-#: src/app.rs:4412
+#: src/app.rs:4438
 msgid "Not sent: this status is no longer available on this computer."
 msgstr "未送出：此限時動態在這部電腦上已無法使用。"
 
-#: src/app.rs:4456
+#: src/app.rs:4482
 #, rust-format
 msgid "Could not refresh communities: {error}"
 msgstr "無法重新整理社群：{error}"
 
-#: src/app.rs:4472
+#: src/app.rs:4498
 msgid "Joined community group."
 msgstr "已加入社群群組。"
 
-#: src/app.rs:4533
+#: src/app.rs:4559
 msgid "Star removed"
 msgstr "已移除星號"
 
-#: src/app.rs:4569
+#: src/app.rs:4595
 msgid "Pinned for 7 days"
 msgstr "已釘選 7 天"
 
-#: src/app.rs:4571
+#: src/app.rs:4597
 msgid "Pin removed"
 msgstr "已取消釘選"
 
-#: src/app.rs:4886
+#: src/app.rs:4912
 #, rust-format
 msgid ""
 "Saved {path}. Messages: {messages}; attachments: {files}; unavailable: "
 "{missing}."
 msgstr "已儲存 {path}。訊息：{messages}；附件：{files}；無法取得：{missing}。"
 
-#: src/app.rs:5263
+#: src/app.rs:5289
 msgid "History loaded"
 msgstr "已載入歷史記錄"
 
-#: src/app.rs:5268
+#: src/app.rs:5294
 msgid "Loading chat history"
 msgstr "正在載入對話記錄"
 
-#: src/app.rs:5363
+#: src/app.rs:5389
 msgid "Could not use this image"
 msgstr "無法使用這張圖片"
 
-#: src/app.rs:5401
+#: src/app.rs:5400
+msgid "Could not use this font"
+msgstr "無法使用此字型"
+
+#: src/app.rs:5438
 msgid "Request sent. An admin must approve it before you join."
 msgstr "已送出要求。須經管理員核准後才能加入。"
 
-#: src/app.rs:5422
+#: src/app.rs:5459
 msgid "Could not use this picture."
 msgstr "無法使用此圖片。"
 
-#: src/app.rs:5631
+#: src/app.rs:5668
 #, rust-format
 msgid "MultiZap {} is available"
 msgstr "MultiZap {} 現已推出"
 
-#: src/app.rs:5688 src/app.rs:12127 src/backend/worker.rs:9123
+#: src/app.rs:5725 src/app.rs:12292 src/backend/worker.rs:9144
 msgid "This file is no longer on this computer. Download it again."
 msgstr "這個檔案已不在這部電腦上。請重新下載。"
 
-#: src/app.rs:5692 src/app.rs:10594
+#: src/app.rs:5729 src/app.rs:10711
 msgid "This chat already has three pinned messages"
 msgstr "這個對話已有三則釘選訊息"
 
-#: src/app.rs:5697
+#: src/app.rs:5734
 msgid ""
 "WhatsApp hasn't turned on group calls from a computer for your account yet. "
 "Ask someone in the group to call it, and answer here."
@@ -3527,246 +3750,251 @@ msgstr ""
 "WhatsApp 尚未為你的帳號開啟電腦版群組通話。請群組中的其他人發起通話，然後在這"
 "裡接聽。"
 
-#: src/app.rs:5702 src/app.rs:9493
+#: src/app.rs:5739 src/app.rs:9610
 msgid "MultiZap can't join group calls yet: open the link on your phone."
 msgstr "MultiZap 暫時無法加入群組通話：請在手機上開啟此連結。"
 
-#: src/app.rs:5708
+#: src/app.rs:5745
 msgid "Connect to WhatsApp to change disappearing messages."
 msgstr "請連線至 WhatsApp 以變更限時訊息。"
 
-#: src/app.rs:5714
+#: src/app.rs:5751
 msgid "Could not change disappearing messages."
 msgstr "無法變更限時訊息。"
 
-#: src/app.rs:5719
+#: src/app.rs:5756
 msgid "Only admins can change disappearing messages."
 msgstr "只有管理員可以變更限時訊息。"
 
-#: src/app.rs:5756
+#: src/app.rs:5793
 msgid "Connect to WhatsApp to archive this chat"
 msgstr "請連線至 WhatsApp 以封存這個對話"
 
-#: src/app.rs:5760
+#: src/app.rs:5797
 msgid "Connect to WhatsApp to unarchive this chat"
 msgstr "請連線至 WhatsApp 以取消封存這個對話"
 
-#: src/app.rs:5763
+#: src/app.rs:5800
 msgid "Could not read this chat. Try again"
 msgstr "無法讀取這個對話，請再試一次"
 
-#: src/app.rs:5767
+#: src/app.rs:5804
 msgid "Could not confirm archiving on WhatsApp. Try again"
 msgstr "無法在 WhatsApp 上確認封存，請再試一次"
 
-#: src/app.rs:5771
+#: src/app.rs:5808
 msgid "Could not confirm unarchiving on WhatsApp. Try again"
 msgstr "無法在 WhatsApp 上確認取消封存，請再試一次"
 
-#: src/app.rs:5775
+#: src/app.rs:5812
 msgid "WhatsApp updated this chat, but MultiZap could not save the change"
 msgstr "WhatsApp 已更新這個對話，但 MultiZap 無法儲存這項變更"
 
-#: src/app.rs:5863
+#: src/app.rs:5900
 msgid "Connecting"
 msgstr "正在連線"
 
-#: src/app.rs:5881
+#: src/app.rs:5918
 msgid "Back online"
 msgstr "已恢復連線"
 
-#: src/app.rs:5992
+#: src/app.rs:6029
 msgid "This device was unlinked from your phone"
 msgstr "此裝置已從您的手機取消連結"
 
-#: src/app.rs:6701 src/app.rs:8676 src/blocking.rs:31
+#: src/app.rs:6738 src/app.rs:8793 src/blocking.rs:31
 msgid "Unblock this contact to send messages."
 msgstr "解除封鎖此聯絡人後才能傳送訊息。"
 
-#: src/app.rs:6705
+#: src/app.rs:6742
 msgid "Not sent: MultiZap is not connected to WhatsApp."
 msgstr "未送出：MultiZap 尚未連線至 WhatsApp。"
 
-#: src/app.rs:6709
+#: src/app.rs:6746
 msgid ""
 "Not sent: the message you’re replying to isn’t available on this computer. "
 "Cancel the reply to send without a quote."
 msgstr ""
 "未送出：您要回覆的訊息在這部電腦上無法使用。取消回覆即可不附帶引用內容送出。"
 
-#: src/app.rs:6713 src/app.rs:7810
+#: src/app.rs:6750 src/app.rs:7847
 msgid "Not sent: view-once mode is available for one photo at a time."
 msgstr "未傳送：單次檢視模式一次只能用於一張照片。"
 
-#: src/app.rs:7756 src/app.rs:7913
+#: src/app.rs:7793 src/app.rs:7950
 msgid "Open a chat first"
 msgstr "請先開啟一個對話"
 
-#: src/app.rs:7923
+#: src/app.rs:7960
 #, rust-format
 msgid "Sending {} file…"
 msgid_plural "Sending {} files…"
 msgstr[0] "正在傳送 {} 個檔案…"
 
-#: src/app.rs:8241 src/app.rs:11342
+#: src/app.rs:8222
+#, rust-format
+msgid "The font {family} could not be loaded, so MultiZap uses Inter."
+msgstr "無法載入字型 {family}，因此 MultiZap 改用 Inter。"
+
+#: src/app.rs:8306 src/app.rs:11484
 msgid "My theme"
 msgstr "我的主題"
 
-#: src/app.rs:8340
+#: src/app.rs:8405
 msgid "Theme saved"
 msgstr "主題已儲存"
 
-#: src/app.rs:8345
+#: src/app.rs:8410
 msgid "Theme deleted"
 msgstr "主題已刪除"
 
-#: src/app.rs:8353
+#: src/app.rs:8418
 #, rust-format
 msgid "A theme called {name} is already in the themes folder."
 msgstr "主題資料夾中已有名為 {name} 的主題。"
 
-#: src/app.rs:8361
+#: src/app.rs:8426
 #, rust-format
 msgid "Could not save the theme: {error}"
 msgstr "無法儲存主題：{error}"
 
-#: src/app.rs:8363
+#: src/app.rs:8428
 #, rust-format
 msgid "Could not delete the theme: {error}"
 msgstr "無法刪除主題：{error}"
 
-#: src/app.rs:9123
+#: src/app.rs:9240
 msgid "History is already being requested for this chat"
 msgstr "已在為這個對話要求歷史記錄"
 
-#: src/app.rs:9135
+#: src/app.rs:9252
 msgid "Requesting earlier messages from your phone"
 msgstr "正在向手機要求較早的訊息"
 
-#: src/app.rs:9188 src/backend/worker.rs:136 src/backend/worker.rs:19991
+#: src/app.rs:9305 src/backend/worker.rs:136 src/backend/worker.rs:20012
 msgid "This attachment is larger than the 64 MiB automatic download limit"
 msgstr "此附件超過 64 MiB 的自動下載上限"
 
-#: src/app.rs:9239
+#: src/app.rs:9356
 msgid "MultiZap could not display this file"
 msgstr "MultiZap 無法顯示這個檔案"
 
-#: src/app.rs:9482
+#: src/app.rs:9599
 msgid "The folder is unavailable"
 msgstr "無法使用這個資料夾"
 
-#: src/app.rs:9508
+#: src/app.rs:9625
 msgid "This link type cannot be opened from MultiZap"
 msgstr "MultiZap 無法開啟這類連結"
 
-#: src/app.rs:9533
+#: src/app.rs:9650
 msgid "Call link copied"
 msgstr "已複製通話連結"
 
-#: src/app.rs:9539
+#: src/app.rs:9656
 msgid "Copied"
 msgstr "已複製"
 
-#: src/app.rs:9696
+#: src/app.rs:9813
 msgid "A selected chat is no longer writable"
 msgstr "所選的對話已無法傳送訊息"
 
-#: src/app.rs:10127
+#: src/app.rs:10244
 msgid "A voice message is being recorded in another chat"
 msgstr "另一個對話中正在錄製語音訊息"
 
-#: src/app.rs:10330 src/backend/worker.rs:9283
+#: src/app.rs:10447 src/backend/worker.rs:9304
 msgid "Added to favorites"
 msgstr "已加入最愛"
 
-#: src/app.rs:10407
+#: src/app.rs:10524
 msgid "Sending the sticker pack…"
 msgstr "正在傳送貼圖集…"
 
-#: src/app.rs:10472
+#: src/app.rs:10589
 msgid "Sending GIF…"
 msgstr "正在傳送 GIF…"
 
-#: src/app.rs:10958 src/ui/labels.rs:244
+#: src/app.rs:11079 src/ui/labels.rs:244
 #, rust-format
 msgid "You have {limit} labels, the most MultiZap keeps."
 msgstr "您已有 {limit} 個標籤，已達 MultiZap 的上限。"
 
-#: src/app.rs:11137
+#: src/app.rs:11258
 msgid "No chat open"
 msgstr "沒有開啟的對話"
 
-#: src/app.rs:11165
+#: src/app.rs:11286
 msgid "Loading the replied message"
 msgstr "正在載入被回覆的訊息"
 
-#: src/app.rs:11355
+#: src/app.rs:11497
 msgid "Theme copied as JSON"
 msgstr "已將主題複製為 JSON"
 
-#: src/app.rs:11512
+#: src/app.rs:11654
 msgid "Invite link copied"
 msgstr "已複製邀請連結"
 
-#: src/app.rs:11637
+#: src/app.rs:11784
 msgid "Enter the phone number with its country code, using digits only"
 msgstr "請輸入含國碼的電話號碼，只能使用數字"
 
 #. Translators: an announcement from an account that is not on screen:
 #. the account's name, then what it announced.
-#: src/app.rs:11812
+#: src/app.rs:11977
 #, rust-format
 msgid "{}: {}"
 msgstr "{}：{}"
 
-#: src/app.rs:11975
+#: src/app.rs:12140
 msgid "The community was created, but its description could not be saved."
 msgstr "社群已建立，但無法儲存其說明。"
 
-#: src/app.rs:12025
+#: src/app.rs:12190
 msgid "The old link no longer works. Here is a new one."
 msgstr "舊連結已失效，這是新的連結。"
 
-#: src/app.rs:12067
+#: src/app.rs:12232
 #, rust-format
 msgid "{count} person added to the group"
 msgid_plural "{count} people added to the group"
 msgstr[0] "已將 {count} 人加入群組"
 
-#: src/app.rs:12169
+#: src/app.rs:12334
 msgid "For safety, open this file yourself from its folder"
 msgstr "為了安全起見，請自行從所在資料夾開啟這個檔案"
 
-#: src/app.rs:12398
+#: src/app.rs:12565
 msgid "Allow MultiZap in System Settings, under Login Items."
 msgstr "請在「系統設定」的「登入項目」中允許 MultiZap。"
 
-#: src/app.rs:12407
+#: src/app.rs:12574
 #, rust-format
 msgid "Could not change the login item: {error}"
 msgstr "無法變更登入項目：{error}"
 
-#: src/app.rs:12550
+#: src/app.rs:12717
 msgid "App lock password saved"
 msgstr "已儲存應用程式鎖密碼"
 
-#: src/app.rs:12558
+#: src/app.rs:12725
 msgid "App lock turned off"
 msgstr "已關閉應用程式鎖"
 
-#: src/app.rs:12728
+#: src/app.rs:12895
 msgid "This video opens in your system player"
 msgstr "此影片會在您的系統播放器中開啟"
 
-#: src/app.rs:13314 src/app.rs:13374
+#: src/app.rs:13481 src/app.rs:13541
 msgid "Replied message not found"
 msgstr "找不到被回覆的訊息"
 
-#: src/app.rs:14183
+#: src/app.rs:14350
 msgid "Copied image"
 msgstr "已複製圖片"
 
-#: src/app.rs:14186 src/app.rs:14191
+#: src/app.rs:14353 src/app.rs:14358
 msgid "Failed to copy image"
 msgstr "複製圖片失敗"
 
@@ -4313,10 +4541,6 @@ msgstr "取消 (Esc)"
 msgid "Keep this crop"
 msgstr "保留此裁切"
 
-#: src/ui/image_editor.rs:174
-msgid "Reset"
-msgstr "重設"
-
 #: src/ui/image_editor.rs:178
 msgid "Turn right"
 msgstr "向右旋轉"
@@ -4428,11 +4652,11 @@ msgstr "{sender}：{summary}"
 msgid "{chat_name} · {account}"
 msgstr "{chat_name} · {account}"
 
-#: src/settings.rs:60 src/ui/theme_editor.rs:264
+#: src/settings.rs:60 src/ui/theme_editor.rs:274
 msgid "Dark"
 msgstr "深色"
 
-#: src/settings.rs:61 src/ui/theme_editor.rs:265
+#: src/settings.rs:61 src/ui/theme_editor.rs:275
 msgid "Light"
 msgstr "淺色"
 
@@ -4440,23 +4664,23 @@ msgstr "淺色"
 msgid "Follow system"
 msgstr "跟隨系統"
 
-#: src/settings.rs:358
+#: src/settings.rs:830
 msgid "After 1 minute"
 msgstr "1 分鐘後"
 
-#: src/settings.rs:359
+#: src/settings.rs:831
 msgid "After 15 minutes"
 msgstr "15 分鐘後"
 
-#: src/settings.rs:360
+#: src/settings.rs:832
 msgid "After 1 hour"
 msgstr "1 小時後"
 
-#: src/settings.rs:392
+#: src/settings.rs:864
 msgid "Direct messages"
 msgstr "個人對話"
 
-#: src/settings.rs:394
+#: src/settings.rs:866
 msgid "Direct messages and groups"
 msgstr "個人對話和群組"
 
@@ -4507,7 +4731,7 @@ msgstr "無法編碼貼圖"
 msgid "This picture could not be read"
 msgstr "無法讀取這張圖片"
 
-#: src/backend/worker.rs:154 src/backend/worker.rs:20070
+#: src/backend/worker.rs:154 src/backend/worker.rs:20091
 msgid "A pack needs a name"
 msgstr "貼圖集需要名稱"
 
@@ -4559,7 +4783,7 @@ msgstr "無法從此貼圖集讀取任何貼圖"
 msgid "Too many sticker packs have this name"
 msgstr "同名的貼圖集過多"
 
-#: src/backend/worker.rs:195 src/backend/worker.rs:19827
+#: src/backend/worker.rs:195 src/backend/worker.rs:19848
 #, rust-format
 msgid "This picture could not be read: {error}"
 msgstr "無法讀取這張圖片：{error}"
@@ -4569,7 +4793,7 @@ msgstr "無法讀取這張圖片：{error}"
 msgid "Could not write the picture: {error}"
 msgstr "無法寫入圖片：{error}"
 
-#: src/backend/worker.rs:203 src/backend/worker.rs:20074
+#: src/backend/worker.rs:203 src/backend/worker.rs:20095
 #, rust-format
 msgid "Could not open the file: {error}"
 msgstr "無法開啟檔案：{error}"
@@ -4613,11 +4837,11 @@ msgstr "無法讀取 signal.art 的回應：{error}"
 msgid "Archive has no parent directory"
 msgstr "存檔沒有上層目錄"
 
-#: src/backend/worker.rs:261 src/backend/worker.rs:20086
+#: src/backend/worker.rs:261 src/backend/worker.rs:20107
 msgid "The OS keyring could not open MultiZap's archive key"
 msgstr "系統金鑰圈無法開啟 MultiZap 的存檔金鑰"
 
-#: src/backend/worker.rs:265 src/backend/worker.rs:20089
+#: src/backend/worker.rs:265 src/backend/worker.rs:20110
 msgid "Unlock your OS keyring and restart MultiZap"
 msgstr "請解鎖系統金鑰圈，然後重新啟動 MultiZap"
 
@@ -4687,7 +4911,7 @@ msgstr "無法驗證複製的存檔金鑰"
 msgid "The OS keyring did not retain the copied archive key"
 msgstr "系統金鑰圈沒有保留複製的存檔金鑰"
 
-#: src/backend/worker.rs:346 src/backend/worker.rs:19985
+#: src/backend/worker.rs:346 src/backend/worker.rs:20006
 msgid "Download timed out"
 msgstr "下載逾時"
 
@@ -4846,7 +5070,7 @@ msgstr "這則訊息已不在存檔中"
 msgid "Could not request older messages from your phone: {error}"
 msgstr "無法向手機要求較早的訊息：{error}"
 
-#: src/backend/worker.rs:8218 src/backend/worker.rs:11392
+#: src/backend/worker.rs:8218 src/backend/worker.rs:11413
 #: src/backend/worker/channel_publishing.rs:169
 msgid "This conversation is read-only in MultiZap"
 msgstr "此對話在 MultiZap 中為唯讀"
@@ -4859,7 +5083,7 @@ msgstr "無法確認刪除。重新連線後會再試一次"
 msgid "Send to WhatsApp"
 msgstr "傳送到 WhatsApp"
 
-#: src/backend/worker.rs:8804 src/backend/worker.rs:9043
+#: src/backend/worker.rs:8804 src/backend/worker.rs:9064
 msgid "Choose a notification sound"
 msgstr "選擇通知音效"
 
@@ -4871,303 +5095,311 @@ msgstr "選擇下載資料夾"
 msgid "Choose a wallpaper image"
 msgstr "選擇桌布圖片"
 
+#: src/backend/worker.rs:8864
+msgid "Choose a font file"
+msgstr "選擇字型檔案"
+
 #: src/backend/worker.rs:8866
+msgid "Fonts"
+msgstr "字型"
+
+#: src/backend/worker.rs:8887
 msgid "Choose a profile picture"
 msgstr "選擇個人照片"
 
-#: src/backend/worker.rs:8881 src/backend/worker.rs:8972
+#: src/backend/worker.rs:8902 src/backend/worker.rs:8993
 #, rust-format
 msgid "Could not use this picture: {error}"
 msgstr "無法使用這張圖片：{error}"
 
-#: src/backend/worker.rs:8894
+#: src/backend/worker.rs:8915
 msgid "Connect to WhatsApp to change your profile picture."
 msgstr "請連線至 WhatsApp 以變更個人照片。"
 
-#: src/backend/worker.rs:8917
+#: src/backend/worker.rs:8938
 #, rust-format
 msgid "Could not change your profile picture: {error}"
 msgstr "無法變更個人照片：{error}"
 
-#: src/backend/worker.rs:8954 src/backend/worker/new_group.rs:28
+#: src/backend/worker.rs:8975 src/backend/worker/new_group.rs:28
 msgid "Choose a group photo"
 msgstr "選擇群組照片"
 
-#: src/backend/worker.rs:9062
+#: src/backend/worker.rs:9083
 msgid "Save attachment"
 msgstr "儲存附件"
 
-#: src/backend/worker.rs:9075
+#: src/backend/worker.rs:9096
 #, rust-format
 msgid "Saved {}"
 msgstr "已儲存 {}"
 
-#: src/backend/worker.rs:9088
+#: src/backend/worker.rs:9109
 #, rust-format
 msgid "Could not save the attachment: {error}"
 msgstr "無法儲存附件：{error}"
 
-#: src/backend/worker.rs:9153
+#: src/backend/worker.rs:9174
 msgid "Save album"
 msgstr "儲存相簿"
 
-#: src/backend/worker.rs:9171
+#: src/backend/worker.rs:9192
 #, rust-format
 msgid "Saved {saved} album attachments"
 msgstr "已儲存 {saved} 個相簿附件"
 
-#: src/backend/worker.rs:9179
+#: src/backend/worker.rs:9200
 #, rust-format
 msgid "{saved} saved; {failed} could not be saved: {names}"
 msgstr "已儲存 {saved} 個；{failed} 個無法儲存：{names}"
 
-#: src/backend/worker.rs:9219
+#: src/backend/worker.rs:9240
 msgid "Pictures"
 msgstr "圖片"
 
-#: src/backend/worker.rs:9287
+#: src/backend/worker.rs:9308
 #, rust-format
 msgid "Could not make the sticker: {error}"
 msgstr "無法製作貼圖：{error}"
 
-#: src/backend/worker.rs:9346
+#: src/backend/worker.rs:9367
 msgid "Add a sticker pack"
 msgstr "新增貼圖集"
 
-#: src/backend/worker.rs:9348
+#: src/backend/worker.rs:9369
 msgid "Sticker packs"
 msgstr "貼圖集"
 
-#: src/backend/worker.rs:9380
+#: src/backend/worker.rs:9401
 #, rust-format
 msgid "Could not save contact: {error}"
 msgstr "無法儲存聯絡人：{error}"
 
-#: src/backend/worker.rs:9403
+#: src/backend/worker.rs:9424
 #, rust-format
 msgid "Added {name} to contacts"
 msgstr "已將 {name} 加入聯絡人"
 
-#: src/backend/worker.rs:9502 src/backend/worker/stickers.rs:1082
+#: src/backend/worker.rs:9523 src/backend/worker/stickers.rs:1082
 #, rust-format
 msgid "Added sticker pack \"{name}\""
 msgstr "已新增貼圖集「{name}」"
 
-#: src/backend/worker.rs:9508 src/backend/worker/stickers.rs:1087
+#: src/backend/worker.rs:9529 src/backend/worker/stickers.rs:1087
 #, rust-format
 msgid "Could not add sticker pack: {error}"
 msgstr "無法新增貼圖集：{error}"
 
-#: src/backend/worker.rs:9590
+#: src/backend/worker.rs:9611
 msgid "Could not update privacy settings."
 msgstr "無法更新隱私設定。"
 
-#: src/backend/worker.rs:9603 src/backend/worker.rs:9637
+#: src/backend/worker.rs:9624 src/backend/worker.rs:9658
 #: src/backend/worker/calls.rs:267 src/backend/worker/calls.rs:342
 #: src/backend/worker/calls.rs:427 src/calls.rs:1719
 msgid "MultiZap is not connected to WhatsApp"
 msgstr "MultiZap 未連線至 WhatsApp"
 
-#: src/backend/worker.rs:9771
+#: src/backend/worker.rs:9792
 #, rust-format
 msgid "Could not create the pack: {error}"
 msgstr "無法建立貼圖集：{error}"
 
-#: src/backend/worker.rs:9855
+#: src/backend/worker.rs:9876
 msgid "Connect to WhatsApp to delete this chat"
 msgstr "請連線至 WhatsApp 以刪除這個對話"
 
-#: src/backend/worker.rs:9893
+#: src/backend/worker.rs:9914
 msgid "The phone did not delete this chat. Try again when connected"
 msgstr "手機沒有刪除這個對話。請在連線後再試一次"
 
-#: src/backend/worker.rs:9906
+#: src/backend/worker.rs:9927
 msgid "Connect to WhatsApp to clear this chat"
 msgstr "請連線至 WhatsApp 以清除這個對話的內容"
 
-#: src/backend/worker.rs:9920
+#: src/backend/worker.rs:9941
 msgid "Could not read this chat's messages. Try again"
 msgstr "無法讀取這個對話的訊息，請再試一次"
 
-#: src/backend/worker.rs:9958
+#: src/backend/worker.rs:9979
 msgid "The phone cleared this chat, but MultiZap could not clear it here"
 msgstr "手機已清除這個對話的內容，但 MultiZap 無法在這裡清除"
 
-#: src/backend/worker.rs:9968
+#: src/backend/worker.rs:9989
 msgid "The phone did not clear this chat. Try again when connected"
 msgstr "手機沒有清除這個對話的內容。請在連線後再試一次"
 
-#: src/backend/worker.rs:10148 src/backend/worker.rs:19795
+#: src/backend/worker.rs:10169 src/backend/worker.rs:19816
 msgid "Not connected to WhatsApp yet"
 msgstr "尚未連線至 WhatsApp"
 
-#: src/backend/worker.rs:10180
+#: src/backend/worker.rs:10201
 #, rust-format
 msgid "Could not link by phone number: {error}"
 msgstr "無法透過電話號碼連結：{error}"
 
-#: src/backend/worker.rs:10286
+#: src/backend/worker.rs:10307
 #, rust-format
 msgid "Message not sent: {error}"
 msgstr "訊息未送出：{error}"
 
-#: src/backend/worker.rs:10562
+#: src/backend/worker.rs:10583
 #, rust-format
 msgid "A group name can have at most {} characters."
 msgstr "群組名稱最多 {} 個字元。"
 
-#: src/backend/worker.rs:10571
+#: src/backend/worker.rs:10592
 msgid "Connect to WhatsApp to change the group's name."
 msgstr "請連線至 WhatsApp 以變更群組名稱。"
 
-#: src/backend/worker.rs:10621
+#: src/backend/worker.rs:10642
 #, rust-format
 msgid "A group description can have at most {} characters."
 msgstr "群組說明最多 {} 個字元。"
 
-#: src/backend/worker.rs:10635
+#: src/backend/worker.rs:10656
 msgid "Connect to WhatsApp to change the group's description."
 msgstr "請連線至 WhatsApp 以變更群組說明。"
 
-#: src/backend/worker.rs:10673
+#: src/backend/worker.rs:10694
 msgid "Connect to WhatsApp to change the group's photo."
 msgstr "請連線至 WhatsApp 以變更群組照片。"
 
-#: src/backend/worker.rs:10768
+#: src/backend/worker.rs:10789
 msgid "Could not rename the group."
 msgstr "無法重新命名群組。"
 
-#: src/backend/worker.rs:10772
+#: src/backend/worker.rs:10793
 msgid "Could not change the group's description."
 msgstr "無法變更群組說明。"
 
-#: src/backend/worker.rs:10776
+#: src/backend/worker.rs:10797
 msgid "Could not change the group's photo."
 msgstr "無法變更群組照片。"
 
-#: src/backend/worker.rs:10780
+#: src/backend/worker.rs:10801
 msgid "Could not remove the group's photo."
 msgstr "無法移除群組照片。"
 
-#: src/backend/worker.rs:10810 src/backend/worker.rs:10837
+#: src/backend/worker.rs:10831 src/backend/worker.rs:10858
 msgid "Could not leave the channel."
 msgstr "無法離開頻道。"
 
-#: src/backend/worker.rs:10812 src/backend/worker.rs:10839
+#: src/backend/worker.rs:10833 src/backend/worker.rs:10860
 msgid "Could not leave the group."
 msgstr "無法離開群組。"
 
-#: src/backend/worker.rs:11243
+#: src/backend/worker.rs:11264
 msgid "Messages forwarded many times can be forwarded to only one chat"
 msgstr "多次轉寄的訊息只能轉寄到一個對話"
 
-#: src/backend/worker.rs:11249
+#: src/backend/worker.rs:11270
 #, rust-format
 msgid "Messages can be forwarded to up to {limit} chats at once"
 msgstr "訊息一次最多可轉寄到 {limit} 個對話"
 
-#: src/backend/worker.rs:11442
+#: src/backend/worker.rs:11463
 msgid ""
 "Not connected to WhatsApp: the rest of the forwarded messages were not sent"
 msgstr "未連線至 WhatsApp：其餘轉寄的訊息未送出"
 
-#: src/backend/worker.rs:11458 src/backend/worker.rs:12659
-#: src/backend/worker.rs:13797
+#: src/backend/worker.rs:11479 src/backend/worker.rs:12680
+#: src/backend/worker.rs:13818
 msgid "This message is not stored on this computer"
 msgstr "這則訊息沒有儲存在這部電腦上"
 
-#: src/backend/worker.rs:11473
+#: src/backend/worker.rs:11494
 msgid "This message cannot be forwarded"
 msgstr "這則訊息無法轉寄"
 
-#: src/backend/worker.rs:11481
+#: src/backend/worker.rs:11502
 msgid "The original message data is not available to forward"
 msgstr "沒有可用來轉寄的原始訊息資料"
 
-#: src/backend/worker.rs:11489
+#: src/backend/worker.rs:11510
 msgid "The original message data could not be read"
 msgstr "無法讀取原始訊息資料"
 
-#: src/backend/worker.rs:11745
+#: src/backend/worker.rs:11766
 msgid "Attachment download keys are missing"
 msgstr "缺少附件的下載金鑰"
 
-#: src/backend/worker.rs:11765
+#: src/backend/worker.rs:11786
 msgid "This card has no downloadable image"
 msgstr "這張卡片沒有可下載的圖片"
 
-#: src/backend/worker.rs:11817
+#: src/backend/worker.rs:11838
 msgid "This message has no downloadable file"
 msgstr "這則訊息沒有可下載的檔案"
 
-#: src/backend/worker.rs:12054
+#: src/backend/worker.rs:12075
 msgid "The clip has not arrived"
 msgstr "短片尚未收到"
 
-#: src/backend/worker.rs:12578 src/backend/worker.rs:12594
+#: src/backend/worker.rs:12599 src/backend/worker.rs:12615
 #, rust-format
 msgid "Could not search: {error}"
 msgstr "無法搜尋：{error}"
 
-#: src/backend/worker.rs:12626 src/backend/worker.rs:12685
+#: src/backend/worker.rs:12647 src/backend/worker.rs:12706
 #, rust-format
 msgid "Could not read the chat: {error}"
 msgstr "無法讀取對話：{error}"
 
-#: src/backend/worker.rs:12707
+#: src/backend/worker.rs:12728
 msgid "Could not prepare the message edit"
 msgstr "無法準備編輯訊息"
 
-#: src/backend/worker.rs:12738
+#: src/backend/worker.rs:12759
 #, rust-format
 msgid "Could not send the edit: {error}"
 msgstr "無法傳送編輯內容：{error}"
 
-#: src/backend/worker.rs:12839
+#: src/backend/worker.rs:12860
 msgid "Could not read the message's deletion state"
 msgstr "無法讀取訊息的刪除狀態"
 
-#: src/backend/worker.rs:12848
+#: src/backend/worker.rs:12869
 msgid "Connect to WhatsApp to delete this message"
 msgstr "請連線至 WhatsApp 以刪除這則訊息"
 
-#: src/backend/worker.rs:12858
+#: src/backend/worker.rs:12879
 msgid "Could not clear the pending deletion"
 msgstr "無法清除待處理的刪除"
 
-#: src/backend/worker.rs:12866
+#: src/backend/worker.rs:12887
 msgid "Could not read the message to delete"
 msgstr "無法讀取要刪除的訊息"
 
-#: src/backend/worker.rs:12875
+#: src/backend/worker.rs:12896
 msgid "Could not identify the message to delete"
 msgstr "無法識別要刪除的訊息"
 
-#: src/backend/worker.rs:12888
+#: src/backend/worker.rs:12909
 msgid "Could not identify the account for this deletion"
 msgstr "無法識別這次刪除所屬的帳號"
 
-#: src/backend/worker.rs:12900
+#: src/backend/worker.rs:12921
 msgid "Could not save the pending deletion"
 msgstr "無法儲存待處理的刪除"
 
-#: src/backend/worker.rs:12951
+#: src/backend/worker.rs:12972
 msgid "Could not recover pending deletions"
 msgstr "無法復原待處理的刪除"
 
-#: src/backend/worker.rs:12969
+#: src/backend/worker.rs:12990
 msgid "Could not recover confirmed deletions"
 msgstr "無法復原已確認的刪除"
 
-#: src/backend/worker.rs:13007
+#: src/backend/worker.rs:13028
 msgid "Could not identify the account for the confirmed deletion"
 msgstr "無法識別已確認刪除所屬的帳號"
 
-#: src/backend/worker.rs:13021
+#: src/backend/worker.rs:13042
 msgid "Could not save the confirmed deletion for local recovery"
 msgstr "無法儲存已確認的刪除以供本機復原"
 
-#: src/backend/worker.rs:13065
+#: src/backend/worker.rs:13086
 msgid ""
 "WhatsApp accepted the deletion, but MultiZap could not remove its copy. "
 "Local cleanup is saved for restart or reconnect"
@@ -5175,64 +5407,64 @@ msgstr ""
 "WhatsApp 已接受刪除，但 MultiZap 無法移除本機副本。本機清理已儲存，將在重新啟"
 "動或重新連線時進行"
 
-#: src/backend/worker.rs:13093
+#: src/backend/worker.rs:13114
 #, rust-format
 msgid "Could not delete the message for everyone: {error}"
 msgstr "無法為所有人刪除訊息：{error}"
 
-#: src/backend/worker.rs:13329
+#: src/backend/worker.rs:13350
 #, rust-format
 msgid "Could not send the file: {error}"
 msgstr "無法傳送檔案：{error}"
 
-#: src/backend/worker.rs:13442
+#: src/backend/worker.rs:13463
 #, rust-format
 msgid "Could not send the picture: {error}"
 msgstr "無法傳送圖片：{error}"
 
-#: src/backend/worker.rs:13509
+#: src/backend/worker.rs:13530
 #, rust-format
 msgid "Could not send the voice message: {error}"
 msgstr "無法傳送語音訊息：{error}"
 
-#: src/backend/worker.rs:13598
+#: src/backend/worker.rs:13619
 #, rust-format
 msgid "Could not send the sticker: {error}"
 msgstr "無法傳送貼圖：{error}"
 
-#: src/backend/worker.rs:13664
+#: src/backend/worker.rs:13685
 #, rust-format
 msgid "Could not send the GIF: {error}"
 msgstr "無法傳送 GIF：{error}"
 
-#: src/backend/worker.rs:13699
+#: src/backend/worker.rs:13720
 msgid "Could not encode the attachment"
 msgstr "無法編碼附件"
 
-#: src/backend/worker.rs:15253
+#: src/backend/worker.rs:15274
 msgid "Only admins can change this group's name and photo."
 msgstr "只有管理員可以變更這個群組的名稱和照片。"
 
-#: src/backend/worker.rs:15739
+#: src/backend/worker.rs:15760
 msgid "GIF search needs a GIPHY API key."
 msgstr "GIF 搜尋需要 GIPHY API 金鑰。"
 
-#: src/backend/worker.rs:15762 src/backend/worker.rs:15776
+#: src/backend/worker.rs:15783 src/backend/worker.rs:15797
 #, rust-format
 msgid "GIPHY request failed: {error}"
 msgstr "GIPHY 要求失敗：{error}"
 
-#: src/backend/worker.rs:15769
+#: src/backend/worker.rs:15790
 #, rust-format
 msgid "GIPHY rejected the API key (error {code})."
 msgstr "GIPHY 拒絕了這個 API 金鑰（錯誤 {code}）。"
 
-#: src/backend/worker.rs:15783
+#: src/backend/worker.rs:15804
 #, rust-format
 msgid "Invalid GIPHY response: {error}"
 msgstr "GIPHY 回應無效：{error}"
 
-#: src/backend/worker.rs:15793
+#: src/backend/worker.rs:15814
 #, rust-format
 msgid "GIPHY: {message}"
 msgstr "GIPHY：{message}"
@@ -5443,24 +5675,24 @@ msgstr "未連結"
 msgid "Show accounts"
 msgstr "顯示帳號"
 
-#: src/ui/accounts.rs:224 src/ui/accounts.rs:342 src/ui/account_column.rs:493
+#: src/ui/accounts.rs:226 src/ui/accounts.rs:344 src/ui/account_column.rs:718
 msgid "Mute notifications"
 msgstr "將通知設為靜音"
 
-#: src/ui/accounts.rs:340 src/ui/account_column.rs:491
+#: src/ui/accounts.rs:342 src/ui/account_column.rs:716
 msgid "Unmute notifications"
 msgstr "取消通知靜音"
 
-#: src/ui/accounts.rs:356 src/ui/account_column.rs:573
+#: src/ui/accounts.rs:358 src/ui/account_column.rs:810
 #, rust-format
 msgid "{count} unread chats"
 msgstr "{count} 個未讀對話"
 
-#: src/ui/accounts.rs:362 src/ui/account_column.rs:578
+#: src/ui/accounts.rs:364 src/ui/account_column.rs:815
 msgid "notifications muted"
 msgstr "通知已靜音"
 
-#: src/ui/accounts.rs:396
+#: src/ui/accounts.rs:398
 msgid "Use another account"
 msgstr "使用其他帳號"
 
@@ -5739,27 +5971,19 @@ msgstr "適用於 +{phone}"
 msgid "Tap Link a device, then Link with phone number instead"
 msgstr "點按「連結裝置」，然後點按「改用電話號碼連結」"
 
-#: src/ui/rail.rs:353
+#: src/ui/rail.rs:382
 msgid "Show the chat list (Ctrl+B)"
 msgstr "顯示對話清單（Ctrl+B）"
 
-#: src/ui/rail.rs:422
-msgid "Unread in every account"
-msgstr "所有帳號中的未讀"
-
-#: src/ui/rail.rs:427
-msgid "Starred messages"
-msgstr "已加星號的訊息"
-
-#: src/ui/rail.rs:434
+#: src/ui/rail.rs:470
 msgid "Locked"
 msgstr "已鎖定"
 
-#: src/ui/rail.rs:438
+#: src/ui/rail.rs:474
 msgid "Close settings (Ctrl+,)"
 msgstr "關閉設定（Ctrl+,）"
 
-#: src/ui/rail.rs:440
+#: src/ui/rail.rs:476
 msgid "Settings (Ctrl+,)"
 msgstr "設定（Ctrl+,）"
 
@@ -5787,7 +6011,7 @@ msgstr "MultiZap {version} 現已推出"
 msgid "Offline ({reason}). Reconnecting…"
 msgstr "離線（{reason}）。正在重新連線…"
 
-#: src/ui/mod.rs:833 src/ui/account_column.rs:135
+#: src/ui/mod.rs:833 src/ui/account_column.rs:161
 msgid "Not linked to a phone"
 msgstr "未連結手機"
 
@@ -5803,15 +6027,15 @@ msgstr "略過"
 msgid "Copy this message"
 msgstr "複製這則訊息"
 
-#: src/ui/mod.rs:1317
+#: src/ui/mod.rs:1319
 msgid "Minimize"
 msgstr "最小化"
 
-#: src/ui/mod.rs:1318
+#: src/ui/mod.rs:1320
 msgid "Maximize"
 msgstr "最大化"
 
-#: src/ui/mod.rs:1319
+#: src/ui/mod.rs:1321
 msgid "Restore"
 msgstr "還原"
 
@@ -6238,8 +6462,8 @@ msgstr "捨棄附件"
 msgid "Edit picture"
 msgstr "編輯圖片"
 
-#: src/ui/beside.rs:135 src/ui/account_column.rs:431
-#: src/ui/account_column.rs:503
+#: src/ui/beside.rs:135 src/ui/account_column.rs:551
+#: src/ui/account_column.rs:728
 msgid "Close side by side"
 msgstr "關閉並排"
 
@@ -6499,27 +6723,35 @@ msgstr "選填：您擔任管理員、且不屬於其他社群的群組可以加
 msgid "The channel did not accept your post."
 msgstr "頻道未接受你發布的內容。"
 
-#: src/ui/account_column.rs:122
+#: src/ui/account_column.rs:148
 msgid "Connected"
 msgstr "已連線"
 
-#: src/ui/account_column.rs:131
+#: src/ui/account_column.rs:157
 msgid "Scan the code to link"
 msgstr "掃描條碼以連結"
 
-#: src/ui/account_column.rs:294
-msgid "Hide accounts"
-msgstr "隱藏帳號"
-
-#: src/ui/account_column.rs:303
+#: src/ui/account_column.rs:329
 msgid "Accounts"
 msgstr "帳號"
 
-#: src/ui/account_column.rs:433 src/ui/account_column.rs:506
+#: src/ui/account_column.rs:417
+msgid "Hide accounts"
+msgstr "隱藏帳號"
+
+#: src/ui/account_column.rs:432
+msgid "Show names"
+msgstr "顯示名稱"
+
+#: src/ui/account_column.rs:438
+msgid "Show pictures only"
+msgstr "僅顯示大頭貼"
+
+#: src/ui/account_column.rs:553 src/ui/account_column.rs:731
 msgid "Open side by side"
 msgstr "並排開啟"
 
-#: src/ui/account_column.rs:514
+#: src/ui/account_column.rs:739
 msgid "Rename…"
 msgstr "重新命名…"
 
@@ -6799,14 +7031,6 @@ msgstr "已讀勾號"
 msgid "Conversation background"
 msgstr "對話背景"
 
-#: src/theme_editor.rs:127
-msgid "Their messages"
-msgstr "對方的訊息"
-
-#: src/theme_editor.rs:128
-msgid "Your messages"
-msgstr "您的訊息"
-
 #: src/theme_editor.rs:129
 msgid "Danger"
 msgstr "危險"
@@ -6919,93 +7143,93 @@ msgstr "名稱不能以句點開頭或結尾。"
 msgid "That name is taken by the system. Choose another."
 msgstr "系統已使用該名稱，請換一個。"
 
-#: src/ui/theme_editor.rs:111
+#: src/ui/theme_editor.rs:119
 msgid "Customize theme"
 msgstr "自訂主題"
 
-#: src/ui/theme_editor.rs:159
+#: src/ui/theme_editor.rs:167
 msgid "Preview"
 msgstr "預覽"
 
-#: src/ui/theme_editor.rs:211
+#: src/ui/theme_editor.rs:219
 msgid "Unsaved changes"
 msgstr "有未儲存的變更"
 
-#: src/ui/theme_editor.rs:218 src/ui/theme_editor.rs:243
+#: src/ui/theme_editor.rs:226 src/ui/theme_editor.rs:253
 msgid "Name"
 msgstr "名稱"
 
-#: src/ui/theme_editor.rs:261
+#: src/ui/theme_editor.rs:271
 msgid "Base"
 msgstr "基礎"
 
-#: src/ui/theme_editor.rs:275
+#: src/ui/theme_editor.rs:285
 msgid "Start from"
 msgstr "基於"
 
-#: src/ui/theme_editor.rs:277
+#: src/ui/theme_editor.rs:287
 msgid "Choose a theme"
 msgstr "選擇主題"
 
-#: src/ui/theme_editor.rs:282
+#: src/ui/theme_editor.rs:292
 msgid "MultiZap dark"
 msgstr "MultiZap 深色"
 
-#: src/ui/theme_editor.rs:283
+#: src/ui/theme_editor.rs:293
 msgid "MultiZap light"
 msgstr "MultiZap 淺色"
 
-#: src/ui/theme_editor.rs:323
+#: src/ui/theme_editor.rs:333
 msgid "Copy JSON"
 msgstr "複製 JSON"
 
-#: src/ui/theme_editor.rs:338
+#: src/ui/theme_editor.rs:348
 msgid "Delete theme…"
 msgstr "刪除主題…"
 
-#: src/ui/theme_editor.rs:365
+#: src/ui/theme_editor.rs:375
 #, rust-format
 msgid "One pair of colours is hard to read. The marked rows say which."
 msgid_plural ""
 "{count} pairs of colours are hard to read. The marked rows say which."
 msgstr[0] "有 {count} 組顏色搭配難以辨識。標記的列會指出是哪幾組。"
 
-#: src/ui/theme_editor.rs:441
-msgid "Use the automatic colour"
-msgstr "使用自動顏色"
-
-#: src/ui/theme_editor.rs:458
+#: src/ui/theme_editor.rs:413
 #, rust-format
 msgid "Automatic. {description}"
 msgstr "自動。{description}"
 
-#: src/ui/theme_editor.rs:524
+#: src/ui/theme_editor.rs:464
+msgid "Use the automatic colour"
+msgstr "使用自動顏色"
+
+#: src/ui/theme_editor.rs:572
 #, rust-format
 msgid "{colour} in hex"
 msgstr "{colour} 的十六進位值"
 
-#: src/ui/theme_editor.rs:528
+#: src/ui/theme_editor.rs:576
 msgid "Use #RRGGBB, or #RRGGBBAA to see through."
 msgstr "請使用 #RRGGBB，或使用 #RRGGBBAA 表示透明。"
 
-#: src/ui/theme_editor.rs:530
+#: src/ui/theme_editor.rs:578
 msgid "Use #RRGGBB."
 msgstr "請使用 #RRGGBB。"
 
-#: src/ui/theme_editor.rs:583
+#: src/ui/theme_editor.rs:652
 #, rust-format
 msgid "{colour} on {background}: {ratio}:1, needs {minimum}:1"
 msgstr "{background}上的{colour}：{ratio}:1，需要 {minimum}:1"
 
-#: src/ui/theme_editor.rs:633
+#: src/ui/theme_editor.rs:702
 msgid "See you at seven?"
 msgstr "七點見？"
 
-#: src/ui/theme_editor.rs:661
+#: src/ui/theme_editor.rs:730
 msgid "Have you seen the new theme?"
 msgstr "你看過新主題了嗎？"
 
-#: src/ui/theme_editor.rs:699
+#: src/ui/theme_editor.rs:768
 msgid "It looks great."
 msgstr "看起來很棒。"
 

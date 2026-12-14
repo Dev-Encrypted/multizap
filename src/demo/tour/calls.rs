@@ -298,7 +298,8 @@ pub(super) fn script() -> Vec<Cue> {
     add(GROUP_DOWN + 0.1, Remote(file_group_call));
 
     // The call history.
-    add(33.8, Move(Stop(Control::Calls)));
+    // Calls stands first under Chats in the default rail.
+    add(33.8, Move(Stop(Control::RailTop(0))));
     add(34.2, Click(left));
     cues.sort_by(|a, b| a.at.total_cmp(&b.at));
     cues

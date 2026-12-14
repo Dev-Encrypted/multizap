@@ -1,10 +1,12 @@
-//! The chat wallpaper: a colour, the default doodles over it, or an image of
-//! the reader's own in place of both.
+//! The chat wallpaper: a colour or a gradient, the default doodles over it,
+//! or an image of the reader's own in place of both.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 
-use egui::{Color32, ColorImage, Rect, TextureHandle, TextureOptions, Vec2, pos2};
+use egui::{Color32, ColorImage, Pos2, Rect, TextureHandle, TextureOptions, Vec2, pos2};
+
+use crate::settings::GradientDirection;
 
 /// The default doodle tile, drawn from Lucide icons (ISC, see
 /// `assets/icons/LICENSE.txt`). It is embedded so the wallpaper works offline
@@ -28,11 +30,98 @@ struct ImageTexture {
     texture: TextureHandle,
 }
 
+/// What the conversation's background is painted with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fill {
+    /// One colour, with the Theme choice already resolved.
+    Solid(Color32),
+    /// A colour running into another across the area painted.
+    Gradient {
+        from: Color32,
+        to: Color32,
+        direction: GradientDirection,
+    },
+}
+
+impl Fill {
+    /// The colour at `point` of `area`: a gradient's `from` at the top (or
+    /// the top-left corner), its `to` at the bottom (or the bottom-right
+    /// one), held at its ends outside the area.
+    pub fn at(&self, area: Rect, point: Pos2) -> Color32 {
+        match *self {
+            Self::Solid(color) => color,
+            Self::Gradient {
+                from,
+                to,
+                direction,
+            } => {
+                let along = |value: f32, min: f32, span: f32| {
+                    if span > 0.0 {
+                        ((value - min) / span).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    }
+                };
+                let down = along(point.y, area.top(), area.height());
+                let t = match direction {
+                    GradientDirection::Vertical => down,
+                    GradientDirection::Diagonal => {
+                        (along(point.x, area.left(), area.width()) + down) / 2.0
+                    }
+                };
+                from.lerp_to_gamma(to, t)
+            }
+        }
+    }
+
+    /// Each colour through `f`, as a vibrant theme lets the window's
+    /// material show through the wallpaper.
+    pub fn map(self, f: impl Fn(Color32) -> Color32) -> Self {
+        match self {
+            Self::Solid(color) => Self::Solid(f(color)),
+            Self::Gradient {
+                from,
+                to,
+                direction,
+            } => Self::Gradient {
+                from: f(from),
+                to: f(to),
+                direction,
+            },
+        }
+    }
+}
+
+/// Paints `fill` over `rect`: a gradient as one quad whose corners carry its
+/// colours. A diagonal one runs along `(x + y) / 2` of the rectangle, which
+/// is linear over both of the quad's triangles, so it is exact.
+pub fn paint_fill(painter: &egui::Painter, rect: Rect, fill: Fill) {
+    match fill {
+        Fill::Solid(color) => {
+            painter.rect_filled(rect, 0.0, color);
+        }
+        Fill::Gradient { .. } => {
+            let mut mesh = egui::Mesh::default();
+            for corner in [
+                rect.left_top(),
+                rect.right_top(),
+                rect.right_bottom(),
+                rect.left_bottom(),
+            ] {
+                mesh.colored_vertex(corner, fill.at(rect, corner));
+            }
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(0, 2, 3);
+            painter.add(egui::Shape::mesh(mesh));
+        }
+    }
+}
+
 /// What the conversation shows behind its bubbles.
 #[derive(Clone)]
 pub struct Look {
-    /// The background colour, with the Theme choice already resolved.
-    pub color: Color32,
+    /// The background.
+    pub fill: Fill,
     /// Whether the doodles are drawn over the colour.
     pub doodles: bool,
     /// A decoded image of the reader's, which wins over colour and doodles.
@@ -45,11 +134,11 @@ pub fn paint(ui: &egui::Ui, look: &Look) {
 }
 
 /// Paint the wallpaper into a bounded rectangle: the image cover-fitted if
-/// there is one, otherwise the colour with the SVG's intrinsic 374 x 666
-/// logical-pixel doodle tile repeated in both axes.
+/// there is one, otherwise the colour or gradient with the SVG's intrinsic
+/// 374 x 666 logical-pixel doodle tile repeated in both axes.
 pub fn paint_rect(ui: &egui::Ui, rect: Rect, look: &Look) {
     let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, 0.0, look.color);
+    paint_fill(&painter, rect, look.fill);
 
     match &look.image {
         Some(image) => {
@@ -74,7 +163,6 @@ pub fn paint_rect(ui: &egui::Ui, rect: Rect, look: &Look) {
         return;
     }
 
-    let line = doodle_ink(look.color);
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     let origin = pos2(0.0, 0.0);
     let first_x = origin.x + (rect.left() - origin.x).div_euclid(tile.x) * tile.x;
@@ -86,12 +174,45 @@ pub fn paint_rect(ui: &egui::Ui, rect: Rect, look: &Look) {
         while x < rect.right() {
             let tile_rect = Rect::from_min_size(pos2(x, y), tile);
             if tile_rect.intersects(rect) {
-                painter.image(texture.id(), tile_rect, uv, line);
+                paint_tile(&painter, texture.id(), tile_rect, uv, rect, look.fill);
             }
             x += tile.x;
         }
         y += tile.y;
     }
+}
+
+/// One doodle tile, tinted for what is under it: over a gradient each corner
+/// takes the ink for the colour there, so the doodles stay as faint, and as
+/// visible, from one end to the other, and tiles meet in the same ink.
+fn paint_tile(
+    painter: &egui::Painter,
+    texture: egui::TextureId,
+    tile: Rect,
+    uv: Rect,
+    area: Rect,
+    fill: Fill,
+) {
+    if let Fill::Solid(color) = fill {
+        painter.image(texture, tile, uv, doodle_ink(color));
+        return;
+    }
+    let mut mesh = egui::Mesh::with_texture(texture);
+    for (corner, uv) in [
+        (tile.left_top(), uv.left_top()),
+        (tile.right_top(), uv.right_top()),
+        (tile.right_bottom(), uv.right_bottom()),
+        (tile.left_bottom(), uv.left_bottom()),
+    ] {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: corner,
+            uv,
+            color: doodle_ink(fill.at(area, corner)),
+        });
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// How far a doodle line's luma stands below a light background, as in
@@ -413,6 +534,114 @@ mod tests {
     use super::*;
     use crate::paths::AppDirs;
     use egui::vec2;
+
+    /// The meshes `look` paints over `area`.
+    fn painted(look: &Look, area: Rect) -> Vec<egui::Mesh> {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            paint_rect(ui, area, look);
+        });
+        output.textures_delta.clear();
+        fn meshes(shape: egui::Shape, into: &mut Vec<egui::Mesh>) {
+            match shape {
+                egui::Shape::Vec(shapes) => {
+                    shapes.into_iter().for_each(|shape| meshes(shape, into))
+                }
+                egui::Shape::Mesh(mesh) => into.push((*mesh).clone()),
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        for clipped in output.shapes {
+            meshes(clipped.shape, &mut found);
+        }
+        found
+    }
+
+    /// A gradient is one quad whose corners carry its colours: the top's and
+    /// the bottom's when vertical, and halfway between them at the other two
+    /// corners when diagonal.
+    #[test]
+    fn a_gradient_paints_its_colours_at_the_corners() {
+        let from = Color32::from_rgb(0xff, 0xec, 0xd2);
+        let to = Color32::from_rgb(0x24, 0x3b, 0x55);
+        let area = Rect::from_min_size(pos2(10.0, 20.0), vec2(300.0, 500.0));
+        let half = from.lerp_to_gamma(to, 0.5);
+        for (direction, corners) in [
+            (GradientDirection::Vertical, [from, from, to, to]),
+            (GradientDirection::Diagonal, [from, half, to, half]),
+        ] {
+            let look = Look {
+                fill: Fill::Gradient {
+                    from,
+                    to,
+                    direction,
+                },
+                doodles: false,
+                image: None,
+            };
+            let meshes = painted(&look, area);
+            assert_eq!(meshes.len(), 1, "{direction:?}");
+            let mesh = &meshes[0];
+            let at = |point: egui::Pos2| {
+                mesh.vertices
+                    .iter()
+                    .find(|vertex| vertex.pos == point)
+                    .map(|vertex| vertex.color)
+            };
+            let expected = [
+                area.left_top(),
+                area.right_top(),
+                area.right_bottom(),
+                area.left_bottom(),
+            ];
+            for (point, color) in expected.into_iter().zip(corners) {
+                assert_eq!(at(point), Some(color), "{direction:?} at {point:?}");
+            }
+            assert_eq!(mesh.indices.len(), 6);
+            // Halfway down a vertical one, and at the centre of a diagonal one.
+            assert_eq!(look.fill.at(area, area.center()), half);
+        }
+        // Outside the area, the ends hold.
+        let fill = Fill::Gradient {
+            from,
+            to,
+            direction: GradientDirection::Vertical,
+        };
+        assert_eq!(fill.at(area, pos2(0.0, 0.0)), from);
+        assert_eq!(fill.at(area, pos2(0.0, 900.0)), to);
+    }
+
+    /// Over a gradient each doodle tile's corners take the ink for the
+    /// colour under them, so the doodles show from a light end to a dark
+    /// one alike.
+    #[test]
+    fn doodles_over_a_gradient_take_the_ink_for_the_colour_under_them() {
+        let from = Color32::from_rgb(0xf5, 0xf1, 0xeb);
+        let to = Color32::from_rgb(0x16, 0x17, 0x17);
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(374.0, 666.0));
+        let look = Look {
+            fill: Fill::Gradient {
+                from,
+                to,
+                direction: GradientDirection::Vertical,
+            },
+            doodles: true,
+            image: None,
+        };
+        let meshes = painted(&look, area);
+        let tile = meshes
+            .iter()
+            .find(|mesh| mesh.texture_id != egui::TextureId::default())
+            .expect("the doodle tile is painted");
+        let top = tile.vertices.iter().find(|v| v.pos == area.left_top());
+        let bottom = tile.vertices.iter().find(|v| v.pos == area.left_bottom());
+        assert_eq!(top.map(|v| v.color), Some(doodle_ink(from)));
+        assert_eq!(bottom.map(|v| v.color), Some(doodle_ink(to)));
+        // Dark ink at the light end, light ink at the dark one.
+        let ink = |color: Color32| doodle_ink(color).to_srgba_unmultiplied()[0];
+        assert!(ink(from) < 128 && ink(to) > 128);
+    }
 
     #[test]
     fn default_tile_keeps_its_intrinsic_dimensions() {

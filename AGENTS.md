@@ -106,9 +106,25 @@ protocol. These notes are for coding agents and new contributors.
   on every platform, 52 points wide and a shade darker than the list:
   Chats, Calls, Updates and Communities at the top, the one on screen lit
   (Calls, Updates, Communities and Starred are left through Chats or Escape,
-  never toggled); Starred, Archived and
+  never toggled); every account's unread chats (with a second account),
+  Starred, Archived and
   Locked (while there are such chats; they open in the list column),
-  Settings and our own avatar at the bottom. While the list is hidden the
+  Settings and our own avatar at the bottom. Settings > Layout orders Calls,
+  Updates and Communities within the top group and every account's unread
+  chats, Starred and Archived within the bottom one, and hides any of them
+  but Archived, the only way to the archive (`Settings::rail`, a
+  `model::RailLayout` kept whole: every `RailItem` once in its order, with
+  Restore defaults); Chats, Locked, Settings and our avatar stay put.
+  `rail::groups` is what the rail draws. A hidden destination keeps its
+  shortcut (Ctrl+Shift+2 to 4 belong to the destination, not its place), and
+  Tab walks the movable ones by place (`Stop::RailTop`, `Stop::RailBottom`),
+  as they are drawn. Every account opens on `Settings::start_page` (Chats,
+  Calls, Updates, Communities or the last of those used, kept in
+  `Settings::last_page`), applied once as the rail's `Action::Open` by
+  `App::open_start_page` when the app lock allows. The chat list's rows (and
+  every account's unread chats) take `Settings::chat_density` through
+  `chats::RowGeometry`, whose height `show_rows` uses too; Calls, Updates and
+  Communities keep `chats::row_layout`. While the list is hidden the
   chats' avatars fill it between the two (`chats::compact_list`); beside the
   list they would only repeat it. On macOS the traffic lights reach
   past it over the header beside it, which leaves `rail::lights_overhang`
@@ -117,7 +133,7 @@ protocol. These notes are for coding agents and new contributors.
   opens its chat there. Our avatar opens the account switcher
   (`src/ui/accounts.rs`): only the accounts (picture, name or number, unread
   chats, a check on the one on screen) and Add account, plus Show accounts
-  while the column of accounts is collapsed. A dot on the avatar
+  while the column of accounts is hidden. A dot on the avatar
   means another account has unread chats. With two or more accounts a column
   of accounts (`src/ui/account_column.rs`, 232 points, in the list's colour,
   so the darker rail parts the two) stands left of the rail: each account's
@@ -130,14 +146,25 @@ protocol. These notes are for coding agents and new contributors.
   foot, and a right-click offers the switcher's mute and Rename…, which sets
   `AccountSettings::nickname`: a name kept on this computer only, never sent
   to WhatsApp, that `display_label` prefers everywhere (switcher, column,
-  notifications, toasts). Hide accounts in its header collapses it
-  (`Settings::show_account_column`, kept across runs) and leaves the window as
-  with one account. `account_column::shown` decides it before layout: it is
-  gone below `NARROW_WIDTH` plus its width, and steps aside before the list
-  and the rail when the info panel needs the room. Its header holds the macOS
-  traffic lights (`macos_title_strip` is then false and `rail::lights_overhang`
-  subtracts `account_column::drawn_width`) and clears drawn caption buttons
-  through `ui::caption_room`; the rail beside it starts at the top. Events from an account that is not on screen are
+  notifications, toasts). `Settings::account_column` (kept across runs; the
+  former `show_account_column` switch reads as Full or Hidden) is Full,
+  Compact or Hidden, chosen in Settings > Layout or from its header: Show
+  pictures only (Show names while compact) and Hide accounts, which leaves
+  the window as with one account. Compact
+  (`account_column::COMPACT_WIDTH`, 64 points) keeps each account's picture,
+  ringed in its status line's colour, with its unread chats on the picture's
+  corner, the crossed-out bell under them while muted, the one on screen lit
+  with the accent's bar, its name and status in the tooltip, the same click
+  and right-click, and Add account as a plus. `account_column::shown` decides
+  it before layout: it is gone below `NARROW_WIDTH` plus its mode's width
+  (`account_column::width`), and steps aside before the list and the rail
+  when the info panel needs the room. The full column's header holds the
+  macOS traffic lights (`macos_title_strip` is then false and
+  `rail::lights_overhang` subtracts `account_column::drawn_width`) and clears
+  drawn caption buttons through `ui::caption_room`; the rail beside it starts
+  at the top. The lights are wider than the compact column: they reach over
+  the rail's top, which starts under them as with no column, and the compact
+  header's buttons stand in a row under them. Events from an account that is not on screen are
   applied with `App::events_hidden` set: they update that account only, never
   the window's composer, dialogs, playback, or read state (a hidden account's
   remembered chat is not being read, so it sends no receipts). A chat locked
@@ -491,6 +518,20 @@ protocol. These notes are for coding agents and new contributors.
   `omarchy_previous_templates`, so untouched installed copies are upgraded. Native packages ship optional hooks and templates, preserving
   existing per-user files. `reload-themes` uses the single-instance channel
   without opening a window.
+- Quick colours (Settings > Appearance: accent and both bubbles) are
+  `Settings::light_colors` and `dark_colors`, `QuickColors` of `Rgb`, applied
+  over whichever palette that appearance draws through
+  `Settings::painted_palette` and `Palette::with_own_colors`, which derives
+  what follows them as a palette file's would. Text on a bubble of one's own
+  colour comes from `theme::text_on` (the theme's text while it reads at
+  4.5:1, else white or `INK`); `Palette::chosen_bubbles` (never saved) keeps
+  links on shared palettes' bubbles as they were. The theme editor starts
+  from the painted palette and never paints quick colours over its draft;
+  saving a theme clears that appearance's quick colours, which it took in.
+  `WallpaperColor` also holds `Custom(Rgb)` and `Gradient`, stored as
+  `{"custom": ..}` and `{"gradient": ..}` beside the named colours' strings;
+  `wallpaper::Fill` paints a gradient with per-vertex colours and its doodles
+  with the ink of the colour under each tile's corners.
 - `src/theme.rs` owns colours, fonts, and icons; `src/ui/widgets.rs` the
   shared controls. Icons are Phosphor's Bold weight (MIT,
   `assets/icons/Phosphor-LICENSE.txt`), filed in `assets/icons/` under
@@ -513,8 +554,21 @@ protocol. These notes are for coding agents and new contributors.
   not COLRv1), raise it, and a test checks the font draws every offered emoji.
   The interface font is Inter (`fastframe_fonts::Primary::Inter`), bundled
   and the same everywhere, unless Settings chooses the platform's own
-  (`FontChoice::System`); settings version 2 moved the old default to Inter
-  once. Tests always use Inter.
+  (`FontChoice::System`) or a face of one's own: `FontChoice::Installed`, one
+  regular face per family from `local_fonts::scan` (a thread, read when its
+  dialog opens), or `FontChoice::File`, which `local_fonts::import` copies
+  into `AppDirs::font_dir` under a name taken from its contents, removing
+  earlier copies. fastframe-fonts reads the face off the interface thread
+  (`local_fonts::Loader`, polled by `App::follow_font`), and
+  `theme::use_local_font` puts it before every weight with Inter behind;
+  until then Inter draws, and a face that fails falls back to Inter, saved,
+  with a toast. Settings version 2 moved the old default to Inter once.
+  Tests always use Inter and never draw a face of one's own; the font and
+  `theme::message_text_size` are per thread in tests. Messages' text, their
+  quotes and the composer take `Settings::message_text_size`
+  (`MESSAGE_TEXT_SIZES`, 12 to 20, `widgets::messages_scale` for what scales
+  with it), and the zoom stays within `ZOOM_RANGE`; `Settings::load` holds a
+  hand-edited file to both.
   fastframe-emoji's `EmojiPlugin` (added in `App::attach`) colours the
   emoji in every other egui text: labels, menus, tooltips, text fields. It
   leaves placeholders and `editor_job` glyphs alone, so the two never paint

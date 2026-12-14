@@ -249,6 +249,12 @@ impl AppDirs {
         self.state.join(format!("wallpaper.{extension}"))
     }
 
+    /// MultiZap's copy of the font file chosen for the interface. User data,
+    /// beside the wallpaper image, and the same for every account.
+    pub fn font_dir(&self) -> PathBuf {
+        self.state.join("fonts")
+    }
+
     /// Cached profile-picture path. `full` selects the info-dialog size.
     pub fn avatar_file(&self, id: &str, full: bool) -> PathBuf {
         let stem: String = id

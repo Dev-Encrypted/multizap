@@ -1,16 +1,20 @@
 //! The navigation rail on the left of the chat list, as WhatsApp's desktop
 //! clients have it: Chats, Calls, Updates and Communities at the top;
-//! Starred, Archived and Locked chats (while there are any), Settings and our
-//! own avatar (the account switcher) at the bottom. While the chat list is
-//! hidden, the chats'
-//! avatars fill the rail between the two, so every chat is still one click
-//! away. Beside the list they would only repeat it.
+//! every account's unread chats (with a second account), Starred, Archived
+//! and Locked chats (while there are any), Settings and our own avatar (the
+//! account switcher) at the bottom. Calls, Updates and Communities, and every
+//! account's unread chats, Starred and Archived, stand in the order Settings
+//! gives them within their group, and all but Archived may be hidden
+//! (`Settings::rail`); a hidden one keeps its keyboard shortcut. While the
+//! chat list is hidden, the chats' avatars fill the rail between the two, so
+//! every chat is still one click away. Beside the list they would only repeat
+//! it.
 
 use egui::{Frame, Margin, Rect, Sense, Vec2, vec2};
 
 use crate::app::App;
 use crate::i18n::gettext;
-use crate::model::{Action, Page};
+use crate::model::{Action, Page, RailItem};
 use crate::theme::{self, Icon, Palette};
 
 use super::focus::{Stop, TabStop};
@@ -51,7 +55,9 @@ pub fn destination_id(destination: Destination) -> egui::Id {
 
 /// How far the macOS traffic lights reach past the rail: what a header
 /// beside the rail leaves free at its left. Zero elsewhere, in full screen,
-/// and beside the column of accounts, whose header holds them. The caption
+/// and beside the column of accounts, whose header holds them (the compact
+/// column, narrower than they are, shares them with the rail's top, which
+/// starts under them). The caption
 /// buttons MultiZap draws on the left (GNOME) are not counted here: headers
 /// measure their room from `ui::caption_room`.
 pub fn lights_overhang(ctx: &egui::Context) -> f32 {
@@ -76,7 +82,28 @@ pub enum Destination {
     Settings,
 }
 
+impl From<RailItem> for Destination {
+    fn from(item: RailItem) -> Self {
+        match item {
+            RailItem::Calls => Self::Calls,
+            RailItem::Updates => Self::Updates,
+            RailItem::Communities => Self::Communities,
+            RailItem::AllUnread => Self::AllUnread,
+            RailItem::Starred => Self::Starred,
+            RailItem::Archived => Self::Archived,
+        }
+    }
+}
+
 impl Destination {
+    /// The destination as Settings orders and hides it; `None` for those
+    /// that stay where they are.
+    pub fn item(self) -> Option<RailItem> {
+        RailItem::ALL
+            .into_iter()
+            .find(|item| Self::from(*item) == self)
+    }
+
     /// The destination's icon: Phosphor's Bold weight, or its Fill weight
     /// while the destination is lit.
     fn icon(self, lit: bool) -> Icon {
@@ -245,23 +272,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         } else {
             ui.add_space(GAP);
         }
-        let bottom: Vec<Destination> = [
-            Destination::AllUnread,
-            Destination::Starred,
-            Destination::Archived,
-            Destination::Locked,
-            Destination::Settings,
-        ]
-        .into_iter()
-        .filter(|destination| destination.offered(app))
-        .collect();
+        let (top, bottom) = groups(app);
         let foot = bottom.len() as f32 * (PLATE + GAP) + GAP + AVATAR + GAP;
-        let top = [
-            Destination::Chats,
-            Destination::Calls,
-            Destination::Updates,
-            Destination::Communities,
-        ];
         let minimum = top.len() as f32 * PLATE
             + (top.len() - 1) as f32 * GAP
             + foot
@@ -336,6 +348,23 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
     }
 }
 
+/// The destinations the rail draws, top group and bottom group, in the order
+/// Settings gives them, without those hidden or not offered now.
+pub fn groups(app: &App) -> (Vec<Destination>, Vec<Destination>) {
+    let layout = &app.settings.rail;
+    let top = std::iter::once(Destination::Chats)
+        .chain(layout.shown(true).into_iter().map(Destination::from))
+        .collect();
+    let bottom = layout
+        .shown(false)
+        .into_iter()
+        .map(Destination::from)
+        .chain([Destination::Locked, Destination::Settings])
+        .filter(|destination| destination.offered(app))
+        .collect();
+    (top, bottom)
+}
+
 /// The button that brings the hidden chat list back.
 fn show_list_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     ui.allocate_ui_with_layout(
@@ -374,6 +403,10 @@ fn destination_button(
 ) {
     let lit = destination.lit(app);
     let mut badge = 0;
+    // Tab walks the movable destinations by where they stand.
+    let place = destination
+        .item()
+        .map(|item| u8::try_from(app.settings.rail.place(item)).unwrap_or(u8::MAX));
     let (stop, label) = match destination {
         Destination::Chats => (
             Stop::Chats,
@@ -384,7 +417,7 @@ fn destination_button(
             ),
         ),
         Destination::Calls => (
-            Stop::Calls,
+            Stop::RailTop(place.unwrap_or_default()),
             format!(
                 "{} ({})",
                 gettext(app.locale, "Calls"),
@@ -392,7 +425,7 @@ fn destination_button(
             ),
         ),
         Destination::Updates => (
-            Stop::Updates,
+            Stop::RailTop(place.unwrap_or_default()),
             format!(
                 "{} ({})",
                 gettext(app.locale, "Updates"),
@@ -406,7 +439,7 @@ fn destination_button(
                 .map(|c| app.community_unread(c))
                 .sum::<usize>() as u32;
             (
-                Stop::Communities,
+                Stop::RailTop(place.unwrap_or_default()),
                 format!(
                     "{} ({})",
                     gettext(app.locale, "Communities"),
@@ -418,18 +451,21 @@ fn destination_button(
             // As the app icon counts them: a muted number's chats stay out.
             badge = app.unread_chat_count_everywhere();
             (
-                Stop::AllUnread,
+                Stop::RailBottom(place.unwrap_or_default()),
                 gettext(app.locale, "Unread in every account").into_owned(),
             )
         }
         Destination::Starred => (
-            Stop::Starred,
+            Stop::RailBottom(place.unwrap_or_default()),
             gettext(app.locale, "Starred messages").into_owned(),
         ),
         Destination::Archived => {
             // The count the Archived chip carried: archived chats unread.
             badge = app.archived_unread() as u32;
-            (Stop::Archived, gettext(app.locale, "Archived").into_owned())
+            (
+                Stop::RailBottom(place.unwrap_or_default()),
+                gettext(app.locale, "Archived").into_owned(),
+            )
         }
         Destination::Locked => (Stop::Locked, gettext(app.locale, "Locked").into_owned()),
         // Same as before the rail: the label says what the click does now.
@@ -656,5 +692,63 @@ mod tests {
             Destination::Chats.actions(&app).as_slice(),
             [Action::ShowArchived(false)]
         ));
+    }
+
+    /// The rail draws its groups in the order Settings gives them, leaves out
+    /// what is hidden, keeps Chats first and Locked and Settings last, and
+    /// still offers Archived only while chats are archived.
+    #[test]
+    fn the_rail_follows_its_layout() {
+        use crate::model::RailLayout;
+        let (_root, mut app) = app();
+        assert_eq!(
+            groups(&app),
+            (
+                vec![
+                    Destination::Chats,
+                    Destination::Calls,
+                    Destination::Updates,
+                    Destination::Communities,
+                ],
+                vec![Destination::Starred, Destination::Settings],
+            )
+        );
+        app.settings.rail = RailLayout::default()
+            .moved(RailItem::Communities, true)
+            .moved(RailItem::Communities, true)
+            .with_shown(RailItem::Updates, false)
+            .moved(RailItem::Archived, true)
+            .moved(RailItem::Archived, true)
+            .with_shown(RailItem::Starred, false);
+        let mut chat = crate::model::Chat::new("1@s.whatsapp.net".into(), "Ada".into());
+        chat.archived = true;
+        chat.last_activity = 1;
+        app.chats.push(chat);
+        assert_eq!(
+            groups(&app),
+            (
+                vec![
+                    Destination::Chats,
+                    Destination::Communities,
+                    Destination::Calls,
+                ],
+                vec![Destination::Archived, Destination::Settings],
+            )
+        );
+        app.settings.rail = app.settings.rail.with_shown(RailItem::Archived, false);
+        assert!(
+            groups(&app).1.contains(&Destination::Archived),
+            "Archived is the only way to the archive, and stays"
+        );
+        for item in RailItem::ALL {
+            assert_eq!(Destination::from(item).item(), Some(item));
+        }
+        for fixed in [
+            Destination::Chats,
+            Destination::Locked,
+            Destination::Settings,
+        ] {
+            assert_eq!(fixed.item(), None);
+        }
     }
 }

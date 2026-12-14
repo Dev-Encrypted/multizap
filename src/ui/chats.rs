@@ -942,10 +942,11 @@ fn all_unread_list(app: &mut App, ui: &mut egui::Ui) {
     let mut clicked = Vec::new();
     let view: &App = app;
     let rows = &view.all_unread;
+    let height = RowGeometry::of(view.settings.chat_density).height;
     egui::ScrollArea::vertical()
         .id_salt("all-unread-list")
         .auto_shrink([false, false])
-        .show_rows(ui, theme::ROW_HEIGHT, rows.len(), |ui, range| {
+        .show_rows(ui, height, rows.len(), |ui, range| {
             for row in &rows[range] {
                 let response = ui
                     .push_id(("all-unread", row.account.as_str(), &row.chat), |ui| {
@@ -974,10 +975,9 @@ fn all_unread_list(app: &mut App, ui: &mut egui::Ui) {
 fn all_unread_row(app: &App, ui: &mut egui::Ui, row: &crate::app::UnreadRow) -> egui::Response {
     let palette = app.palette;
     let locale = app.locale;
-    let (rect, response) = ui.allocate_exact_size(
-        vec2(ui.available_width(), theme::ROW_HEIGHT),
-        Sense::click(),
-    );
+    let geometry = RowGeometry::of(app.settings.chat_density);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), geometry.height), Sense::click());
     theme::reveal_focus(&response);
     let spoken = format!("{}, {}", row.title, row.account_name);
     response.widget_info(|| {
@@ -1000,6 +1000,7 @@ fn all_unread_row(app: &App, ui: &mut egui::Ui, row: &crate::app::UnreadRow) -> 
             &palette,
             locale,
             rect,
+            geometry,
             &RowHead {
                 selected: row.open,
                 hovered: response.hovered(),
@@ -1019,7 +1020,7 @@ fn all_unread_row(app: &App, ui: &mut egui::Ui, row: &crate::app::UnreadRow) -> 
         );
         // The account it came to, ringed in the row's own colour, where
         // the chat list puts the disappearing-messages badge.
-        let avatar_rect = row_avatar(rect);
+        let avatar_rect = row_avatar(rect, geometry);
         let badge = Rect::from_center_size(
             pos2(avatar_rect.right() - 4.0, avatar_rect.bottom() - 4.0),
             Vec2::splat(ACCOUNT_BADGE),
@@ -1052,18 +1053,21 @@ fn all_unread_row(app: &App, ui: &mut egui::Ui, row: &crate::app::UnreadRow) -> 
             1,
         );
         account.paint(ui, pos2(left, line_y), palette.accent);
-        let dot = widgets::line(ui, " · ", theme::regular(13.0), palette.dim, 40.0, 1);
-        dot.paint(ui, pos2(left + account.size().x, line_y), palette.dim);
-        let account_width = account.size().x + dot.size().x;
-        let preview = widgets::line(
-            ui,
-            &row.preview,
-            theme::regular(13.0),
-            preview_color,
-            (badge_right - left - account_width).max(0.0),
-            1,
-        );
-        preview.paint(ui, pos2(left + account_width, line_y), preview_color);
+        // Without previews the account's name stands alone.
+        if app.settings.show_chat_preview {
+            let dot = widgets::line(ui, " · ", theme::regular(13.0), palette.dim, 40.0, 1);
+            dot.paint(ui, pos2(left + account.size().x, line_y), palette.dim);
+            let account_width = account.size().x + dot.size().x;
+            let preview = widgets::line(
+                ui,
+                &row.preview,
+                theme::regular(13.0),
+                preview_color,
+                (badge_right - left - account_width).max(0.0),
+                1,
+            );
+            preview.paint(ui, pos2(left + account_width, line_y), preview_color);
+        }
     }
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1314,7 +1318,9 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
     }
     // Rows touch: one clickable surface from top to bottom, no gaps or rules.
     ui.spacing_mut().item_spacing.y = 0.0;
-    let row_height = theme::ROW_HEIGHT;
+    // The density's height for every row, so `show_rows` places and skips
+    // them where `row` draws them.
+    let row_height = RowGeometry::of(app.settings.chat_density).height;
     let total = order.len();
     let mut scroll_area = egui::ScrollArea::vertical()
         .id_salt("chat-list")
@@ -1493,6 +1499,7 @@ fn locked_list(app: &mut App, ui: &mut egui::Ui) {
     }
     let chats: Vec<Chat> = chats.into_iter().cloned().collect();
     ui.spacing_mut().item_spacing.y = 0.0;
+    let row_height = RowGeometry::of(app.settings.chat_density).height;
     let mut scroll_area = egui::ScrollArea::vertical()
         .id_salt("locked-chats")
         .auto_shrink([false, false]);
@@ -1510,13 +1517,13 @@ fn locked_list(app: &mut App, ui: &mut egui::Ui) {
             current,
             ui.available_height(),
             target_row,
-            theme::ROW_HEIGHT,
+            row_height,
             ui.spacing().item_spacing.y,
         );
         scroll_area = scroll_area.vertical_scroll_offset(offset);
         app.scroll_chat_into_view = None;
     }
-    scroll_area.show_rows(ui, theme::ROW_HEIGHT, chats.len(), |ui, range| {
+    scroll_area.show_rows(ui, row_height, chats.len(), |ui, range| {
         for chat in &chats[range] {
             ui.push_id(("chat", &chat.id), |ui| row(app, ui, chat));
         }
@@ -1566,6 +1573,8 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     ui.spacing_mut().item_spacing.y = 0.0;
+    // Chat rows are as tall as the list's; the other results keep theirs.
+    let chat_height = RowGeometry::of(app.settings.chat_density).height;
     egui::ScrollArea::vertical()
         .id_salt("search-results")
         .auto_shrink([false, false])
@@ -1580,14 +1589,14 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
                     // open, so a row nothing would show keeps its height and
                     // nothing else. The row reached with the arrows is always
                     // laid out, so it can ask to be scrolled to.
-                    if !reveal && offscreen(ui, theme::ROW_HEIGHT) {
+                    if !reveal && offscreen(ui, chat_height) {
                         // Out of the layout, like the virtualized chat list,
                         // but still announced: a screen reader keeps reading
                         // the results as it does everywhere else.
                         let title = app.chat_title(chat);
                         ui.push_id(("chat", &chat.id), |ui| {
                             let (_, placed) = ui.allocate_exact_size(
-                                vec2(ui.available_width(), theme::ROW_HEIGHT),
+                                vec2(ui.available_width(), chat_height),
                                 Sense::click(),
                             );
                             placed.widget_info(|| {
@@ -1901,10 +1910,9 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
         .is_some_and(|selected| *selected == chat.id);
     let now = crate::util::now();
     let muted = chat.muted(now);
-    let (rect, response) = ui.allocate_exact_size(
-        vec2(ui.available_width(), theme::ROW_HEIGHT),
-        Sense::click(),
-    );
+    let geometry = RowGeometry::of(app.settings.chat_density);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), geometry.height), Sense::click());
     theme::reveal_focus(&response);
     // The preview area and the whole last message, when the row cuts it short.
     let mut full_preview: Option<(Rect, String, String)> = None;
@@ -1930,6 +1938,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
             &palette,
             locale,
             rect,
+            geometry,
             &RowHead {
                 selected,
                 hovered: response.hovered(),
@@ -1988,7 +1997,11 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
                 (badge_right - x).max(0.0),
                 1,
             )
-        } else if let Some(last) = &chat.last {
+        } else if let Some(last) = chat
+            .last
+            .as_ref()
+            .filter(|_| app.settings.show_chat_preview)
+        {
             let mut prefix = String::new();
             if last.from_me {
                 let tick_rect =
@@ -2113,6 +2126,7 @@ fn paint_row_head(
     palette: &Palette,
     locale: crate::i18n::Locale,
     rect: Rect,
+    geometry: RowGeometry,
     head: &RowHead<'_>,
 ) -> RowLine {
     // What the row's text sits on: its time and preview stay readable on
@@ -2130,13 +2144,13 @@ fn paint_row_head(
     } else if head.hovered {
         widgets::row_highlight(ui, palette, rect, palette.surface_hover);
     }
-    let avatar_rect = row_avatar(rect);
+    let avatar_rect = row_avatar(rect, geometry);
     widgets::paint_avatar(ui, palette, avatar_rect, head.title, head.id, head.picture);
     if head.disappearing {
         widgets::paint_disappearing_badge(ui, palette, avatar_rect);
     }
 
-    let left = rect.left() + row_layout::TEXT_LEFT;
+    let left = rect.left() + geometry.text_left;
     let right = rect.right() - row_layout::RIGHT_INSET;
     let unread = head.unread;
     let muted = head.muted;
@@ -2153,7 +2167,7 @@ fn paint_row_head(
     let stamp_galley =
         ui.painter()
             .layout_no_wrap(stamp, theme::regular(row_layout::STAMP_SIZE), stamp_color);
-    let name_top = rect.top() + row_layout::NAME_TOP;
+    let name_top = rect.top() + geometry.name_top;
     ui.painter().galley(
         pos2(right - stamp_galley.size().x, name_top + 1.0),
         stamp_galley.clone(),
@@ -2193,7 +2207,7 @@ fn paint_row_head(
 
     // Leave room for badges beside the latest-message preview.
     let mut badge_right = right;
-    let line_y = rect.top() + row_layout::LINE_TOP;
+    let line_y = rect.top() + geometry.line_top;
     if unread {
         let width = widgets::unread_indicator(
             ui,
@@ -2238,11 +2252,50 @@ fn paint_row_head(
 }
 
 /// A chat row's avatar, centred in the row's height.
-fn row_avatar(rect: Rect) -> Rect {
+fn row_avatar(rect: Rect, geometry: RowGeometry) -> Rect {
     Rect::from_center_size(
-        pos2(rect.left() + row_layout::AVATAR_CENTER, rect.center().y),
-        Vec2::splat(row_layout::AVATAR),
+        pos2(rect.left() + geometry.avatar_center, rect.center().y),
+        Vec2::splat(geometry.avatar),
     )
+}
+
+/// Where a chat row puts its parts at the list's density (Settings > Layout):
+/// its height, its avatar's side and centre, and where its name and the line
+/// under it start. Normal is [`row_layout`], which the other lists beside the
+/// rail keep; the others keep its margins, and its two lines centred.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RowGeometry {
+    pub height: f32,
+    pub avatar: f32,
+    pub avatar_center: f32,
+    pub text_left: f32,
+    pub name_top: f32,
+    pub line_top: f32,
+}
+
+impl RowGeometry {
+    pub fn of(density: crate::settings::ChatDensity) -> Self {
+        use crate::settings::ChatDensity;
+        let (height, avatar) = match density {
+            ChatDensity::Compact => (56.0, 40.0),
+            ChatDensity::Normal => (theme::ROW_HEIGHT, row_layout::AVATAR),
+            ChatDensity::Spacious => (80.0, 56.0),
+        };
+        // The normal row's room left of the avatar, and between it and the
+        // text.
+        let inset = row_layout::AVATAR_CENTER - row_layout::AVATAR / 2.0;
+        let gap = row_layout::TEXT_LEFT - row_layout::AVATAR_CENTER - row_layout::AVATAR / 2.0;
+        let avatar_center = inset + avatar / 2.0;
+        let name_top = row_layout::NAME_TOP + (height - theme::ROW_HEIGHT) / 2.0;
+        Self {
+            height,
+            avatar,
+            avatar_center,
+            text_left: avatar_center + avatar / 2.0 + gap,
+            name_top,
+            line_top: name_top + row_layout::LINE_TOP - row_layout::NAME_TOP,
+        }
+    }
 }
 
 /// The narrowest the chat list's context menu draws.
@@ -3007,6 +3060,7 @@ mod tests {
                         &palette,
                         crate::i18n::Locale::default(),
                         Rect::from_min_size(egui::Pos2::ZERO, vec2(360.0, 72.0)),
+                        RowGeometry::of(crate::settings::ChatDensity::Normal),
                         &RowHead {
                             selected,
                             hovered,
@@ -3616,6 +3670,168 @@ mod tests {
     }
 
     /// An app with `count` chats, newest first, and a context to draw it in.
+    /// Normal is the row the list always had; the others keep its margins
+    /// and its two lines centred.
+    #[test]
+    fn row_geometry_follows_the_density() {
+        use crate::settings::ChatDensity;
+        let normal = RowGeometry::of(ChatDensity::Normal);
+        assert_eq!(
+            normal,
+            RowGeometry {
+                height: theme::ROW_HEIGHT,
+                avatar: row_layout::AVATAR,
+                avatar_center: row_layout::AVATAR_CENTER,
+                text_left: row_layout::TEXT_LEFT,
+                name_top: row_layout::NAME_TOP,
+                line_top: row_layout::LINE_TOP,
+            }
+        );
+        for (density, height, avatar) in [
+            (ChatDensity::Compact, 56.0, 40.0),
+            (ChatDensity::Spacious, 80.0, 56.0),
+        ] {
+            let geometry = RowGeometry::of(density);
+            assert_eq!((geometry.height, geometry.avatar), (height, avatar));
+            assert_eq!(
+                geometry.avatar_center - avatar / 2.0,
+                normal.avatar_center - normal.avatar / 2.0,
+                "{density:?}: as far from the left"
+            );
+            assert_eq!(
+                geometry.text_left - geometry.avatar_center - avatar / 2.0,
+                normal.text_left - normal.avatar_center - normal.avatar / 2.0,
+                "{density:?}: as far from the text"
+            );
+            assert_eq!(
+                geometry.name_top + geometry.line_top,
+                height + normal.name_top + normal.line_top - normal.height,
+                "{density:?}: the lines stay centred"
+            );
+        }
+    }
+
+    /// The list lays its rows out at the density's height and skips the rest
+    /// as `show_rows` counts them: every row in view is drawn where its index
+    /// puts it, none past the view, and a chat scrolled to lands in view.
+    #[test]
+    fn the_list_draws_the_rows_in_view_at_every_density() {
+        use crate::settings::ChatDensity;
+        const VIEW: f32 = 240.0;
+        for density in ChatDensity::ALL {
+            let (_directory, mut app, ids, ctx) = rail_app(200);
+            app.settings.chat_density = density;
+            let height = RowGeometry::of(density).height;
+            let frame = |app: &mut App| {
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(360.0, VIEW))),
+                        ..Default::default()
+                    },
+                    |ui| list(app, ui),
+                );
+                output.textures_delta.clear();
+            };
+            frame(&mut app);
+            let drawn = |ctx: &egui::Context, id: &str| {
+                ctx.data(|data| data.get_temp::<Rect>(chat_row_id(id)))
+            };
+            for (index, id) in ids.iter().enumerate() {
+                let top = index as f32 * height;
+                match drawn(&ctx, id) {
+                    Some(rect) => {
+                        assert!(
+                            top < VIEW + height,
+                            "{density:?}: row {index} past the view"
+                        );
+                        assert_eq!(rect.top(), top, "{density:?}: row {index}");
+                        assert_eq!(rect.height(), height, "{density:?}: row {index}");
+                    }
+                    None => assert!(top >= VIEW, "{density:?}: row {index} in view, not drawn"),
+                }
+            }
+
+            let target = 150;
+            app.scroll_chat_into_view = Some(ids[target].clone());
+            frame(&mut app);
+            frame(&mut app);
+            let offset = ctx
+                .data(|data| data.get_temp::<f32>(list_offset_id()))
+                .expect("chat-list offset");
+            assert!(
+                (offset - ((target + 1) as f32 * height - VIEW)).abs() < 0.5,
+                "{density:?}: the row's bottom meets the view's: {offset}"
+            );
+            let rect = drawn(&ctx, &ids[target]).expect("the row scrolled to is drawn");
+            assert!(
+                rect.top() >= 0.0 && rect.bottom() <= VIEW + 0.5,
+                "{density:?}: {rect:?} in view"
+            );
+            assert_eq!(rect.height(), height);
+        }
+    }
+
+    /// Without previews a row keeps its name, time and badges and drops the
+    /// last message, while who is typing still shows.
+    #[test]
+    fn hidden_previews_leave_typing_and_drop_the_last_message() {
+        fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, out)),
+                _ => {}
+            }
+        }
+        let (_directory, mut app, ids, ctx) = rail_app(2);
+        app.chats[0].last = Some(crate::model::LastMessage {
+            from_me: false,
+            sender: ids[0].clone(),
+            sender_name: None,
+            summary: "See you at noon".into(),
+            full: "See you at noon".into(),
+            labelled: false,
+            status: crate::model::Delivery::None,
+        });
+        app.chats[0].unread = 2;
+        app.typing.insert(
+            ids[1].clone(),
+            vec![(
+                ids[1].clone(),
+                crate::model::ChatActivity::Typing,
+                std::time::Instant::now(),
+            )],
+        );
+        let painted = |app: &mut App| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(360.0, 400.0))),
+                    ..Default::default()
+                },
+                |ui| list(app, ui),
+            );
+            output.textures_delta.clear();
+            let mut out = Vec::new();
+            for clipped in &output.shapes {
+                texts(&clipped.shape, &mut out);
+            }
+            out
+        };
+        let shown = painted(&mut app);
+        assert!(
+            shown.iter().any(|text| text == "See you at noon"),
+            "{shown:?}"
+        );
+        app.settings.show_chat_preview = false;
+        let hidden = painted(&mut app);
+        assert!(
+            !hidden.iter().any(|text| text.contains("See you")),
+            "{hidden:?}"
+        );
+        for kept in ["Chat 000", "Chat 001", "2", "typing…"] {
+            assert!(hidden.iter().any(|text| text == kept), "{kept}: {hidden:?}");
+        }
+    }
+
     fn rail_app(count: usize) -> (tempfile::TempDir, App, Vec<String>, egui::Context) {
         let directory = tempfile::tempdir().unwrap();
         let (mut app, _events) =

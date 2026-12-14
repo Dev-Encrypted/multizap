@@ -36,6 +36,12 @@ warning in them. A pair of colours that is hard to read (text on a panel, the
 colour on a button, a link in a message) is marked, with its contrast and the
 least it needs.
 
+To change only the accent or the bubbles, **Accent colour**, **Your messages**
+and **Their messages** under **Settings → Appearance** paint them over any
+theme without a file, kept apart for light and dark. The editor starts from
+what the window shows, those colours included, and saving the theme takes
+them into its file.
+
 **Save** writes the theme into the themes folder under its name, as an
 ordinary file you can share or change by hand, and selects it. Saving over
 another theme of that name asks first. **Copy JSON** copies the file instead,

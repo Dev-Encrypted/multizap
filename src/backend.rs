@@ -769,6 +769,11 @@ pub enum Command {
     PickWallpaperImage,
     /// Deletes the copied wallpaper image.
     RemoveWallpaperImage,
+    /// Asks for a font file and copies it into `folder`, MultiZap's own for
+    /// every account.
+    PickFontFile {
+        folder: std::path::PathBuf,
+    },
     /// Changes our display name and About text; `None` keeps the current one.
     SetProfile {
         name: Option<String>,
@@ -1847,6 +1852,8 @@ pub enum Event {
     DownloadFolderPicked(std::path::PathBuf),
     /// The copy of a chosen wallpaper image, or why it could not be used.
     WallpaperImagePicked(Result<std::path::PathBuf, String>),
+    /// The face of a chosen font file's copy, or why it could not be used.
+    FontFilePicked(Result<crate::settings::LocalFace, String>),
     /// An audio file chosen as a notification sound.
     NotificationSoundPicked {
         mention: bool,

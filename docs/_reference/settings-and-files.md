@@ -19,6 +19,7 @@ On Linux:
 | Per-number settings | `~/.local/state/multizap/accounts/<id>/settings.json` | Notifications, receipts, typing, automatic downloads, background history, the last open chat, the chat-list chip or label, the wallpaper, and what AI assistants may see |
 | Stickers and packs | `~/.local/state/multizap/accounts/<id>/stickers/` | Plain WebP files; each pack is a folder |
 | Wallpaper image | `~/.local/state/multizap/accounts/<id>/wallpaper.jpg` | Copy of the chosen picture (or `.png`, `.webp`, `.gif`) |
+| Interface font | `~/.local/state/multizap/fonts/` | Copy of a font file chosen in **Settings > Text and zoom > Font**, kept until another file replaces it |
 | Attachments, avatars | `~/.cache/multizap/accounts/<id>/` | Safe to delete; available files download again when viewed |
 | Last run's log | `~/.local/state/multizap/multizap.log` | `--verbose` for more |
 | The run before's log | `~/.local/state/multizap/multizap.previous.log` | Kept for one more start |
@@ -120,6 +121,8 @@ attach the archive, keys, or full logs from older releases.
 Changes on the Settings page are saved to `settings.json` immediately. The
 search field at the top (`Ctrl+F`, Command+F on macOS) finds a setting by its
 name or description, in the interface language or in English.
+In a wide window, the names of the sections stand in a column at the left of
+the page, the one you are reading highlighted; click one to go to it.
 
 **Appearance**
 
@@ -146,13 +149,21 @@ name or description, in the interface language or in English.
   **Customize…** opens the theme editor, which saves a theme as a palette
   file in the themes folder and selects it; see
   [Making one in MultiZap]({{ '/themes/' | relative_url }}#making-one-in-multizap).
-- **Font**: **Inter** (the default), bundled with MultiZap and the same on
-  every computer, or **System**, the platform's own interface font. Settings
-  that still had the platform's font as the former default move to Inter
-  once; choosing System afterwards sticks.
-- **Wallpaper**: WhatsApp's light and dark chat wallpaper colours, with or
-  without doodles.
-- **Zoom**: interface scale, also `Ctrl+Plus`, `Ctrl+Minus` and `Ctrl+0`.
+- **Accent colour**, **Your messages** and **Their messages**: colours of
+  your own over the theme, without making a theme. Each offers eight ready
+  colours, **Custom…** for any other, and **Theme's own** to go back. The
+  accent also colours buttons, links and read ticks, and your own bubbles
+  unless they have a colour of their own. Light and dark keep their own
+  choices (`light_colors` and `dark_colors` in `settings.json`), so changing
+  the theme keeps them; with **Messages**, an accent or a colour of your own
+  for your messages replaces the blue. Text on a bubble stays readable: where the theme's text
+  would fall under 4.5:1 on the colour you chose, it turns white or near
+  black. **Customize…** starts from what the window shows, and saving the
+  theme takes these colours into it.
+- **Wallpaper**: WhatsApp's light and dark chat wallpaper colours, a colour
+  of your own, one of eight gradients for each appearance, or a gradient of
+  your own (its two colours, top to bottom or corner to corner), with or
+  without doodles, which follow the gradient's colour beneath them.
 - **Language**: the interface language, or **Auto** to follow the system.
   Brazilian Portuguese, European Portuguese, German, Spanish, Italian, French,
   Russian, Simplified Chinese, Traditional Chinese, Turkish, Indonesian,
@@ -170,6 +181,42 @@ name or description, in the interface language or in English.
   driver draws a frameless window with a black band at the top, with clicks
   landing below where they are drawn, as some Intel drivers do. macOS always
   keeps its own traffic lights.
+
+**Text and zoom**
+
+- **Font**: **Inter** (the default), bundled with MultiZap and the same on
+  every computer, **System**, the platform's own interface font, a font
+  installed on this computer (**Installed font…**, searchable), or a font
+  file (**Font file…**, TrueType or OpenType, a collection's regular face).
+  MultiZap keeps a copy of a chosen file, so the original may move. A font of
+  your own draws every weight with its one face, with Inter behind it for the
+  characters it lacks; if it can no longer be read, MultiZap says so and
+  goes back to Inter. Settings that still had the platform's font as the
+  former default move to Inter once; choosing System afterwards sticks.
+- **Message text size**: the size of messages, their quotes and the text you
+  write, from 12 to 20 points (14.5 by default), apart from the zoom.
+- **Zoom**: interface scale from 60% to 200%, with **+** and **−**, a menu of
+  the usual sizes and **Reset**; also `Ctrl+Plus`, `Ctrl+Minus` and `Ctrl+0`.
+
+**Layout**
+
+- **Account column**: how your numbers stand at the window's left while two
+  or more are linked: **Full** (picture, name, connection and unread chats),
+  **Pictures only** (a narrow column of pictures ringed in their connection's
+  colour, with the name in the tooltip), or **Hidden**. The column's header
+  switches between the first two, and hides it. `account_column` in
+  `settings.json`; the former `show_account_column` reads as Full or Hidden.
+- **Open on**: the page every account opens on when MultiZap starts:
+  **Chats**, **Calls**, **Updates**, **Communities** or **Last used page**.
+- **Navigation rail**: which of **Calls**, **Updates**, **Communities**,
+  **Unread in every account**, **Starred messages** and **Archived** the rail
+  shows, and their order within the top and the bottom of the rail.
+  **Archived** stays, as the only way to archived chats. A hidden page keeps
+  its keyboard shortcut. **Restore defaults** puts the rail back.
+- **Chat list density**: **Compact**, **Normal** or **Spacious** rows in the
+  chat list.
+- **Message previews**: each chat's last message under its name. Typing and
+  drafts show either way.
 
 **Chats**
 

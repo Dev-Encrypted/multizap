@@ -64,6 +64,20 @@ pub struct Palette {
     /// another.
     #[serde(skip)]
     pub bubbles: BubbleStyle,
+    /// Which bubbles have a colour the reader chose over the palette's
+    /// ([`Palette::with_own_colors`]), on which links are made to read as
+    /// the text is. Never from a palette file or a cached copy.
+    #[serde(skip)]
+    pub chosen_bubbles: ChosenBubbles,
+}
+
+/// Which bubbles have a colour of the reader's choosing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChosenBubbles {
+    /// Others' bubbles.
+    pub incoming: bool,
+    /// Your own, chosen or following an accent that was.
+    pub outgoing: bool,
 }
 
 /// The shape of message bubbles.
@@ -110,6 +124,7 @@ impl Palette {
             // Sky blue, apart from the violet, so a read message shows it.
             read: Color32::from_rgb(0x7c, 0xc4, 0xff),
             bubbles: BubbleStyle::Rounded,
+            chosen_bubbles: ChosenBubbles::default(),
         }
     }
 
@@ -144,6 +159,7 @@ impl Palette {
             link: Color32::from_rgb(0x64, 0xd2, 0xff),
             read: Color32::from_rgb(0x64, 0xd2, 0xff),
             bubbles: BubbleStyle::Messages,
+            chosen_bubbles: ChosenBubbles::default(),
         }
     }
 
@@ -176,6 +192,7 @@ impl Palette {
             link: Color32::from_rgb(0x00, 0x66, 0xcc),
             read: Color32::from_rgb(0x00, 0x66, 0xcc),
             bubbles: BubbleStyle::Messages,
+            chosen_bubbles: ChosenBubbles::default(),
         }
     }
 
@@ -212,6 +229,7 @@ impl Palette {
             // lavender bubble.
             read: Color32::from_rgb(0x3d, 0x63, 0xc9),
             bubbles: BubbleStyle::Rounded,
+            chosen_bubbles: ChosenBubbles::default(),
         }
     }
 
@@ -221,14 +239,57 @@ impl Palette {
     /// Mac). [`Palette::bubble_out`] is the top, the lighter end, against
     /// which the text on the bubble is checked. `None` elsewhere.
     pub fn bubble_out_gradient(&self) -> Option<(Color32, Color32)> {
-        (self.bubbles == BubbleStyle::Messages).then(|| {
-            let [_, bottom] = if self.dark {
-                MESSAGES_BLUE_DARK
-            } else {
-                MESSAGES_BLUE_LIGHT
-            };
-            (self.bubble_out, bottom)
-        })
+        self.messages_blue().map(|[top, bottom]| (top, bottom))
+    }
+
+    /// iMessage blue, top and bottom, while your own bubbles are drawn in
+    /// it: in the Messages style, unless a colour of the reader's own
+    /// replaced it ([`Self::with_own_colors`]), which is drawn flat.
+    fn messages_blue(&self) -> Option<[Color32; 2]> {
+        let blue = if self.dark {
+            MESSAGES_BLUE_DARK
+        } else {
+            MESSAGES_BLUE_LIGHT
+        };
+        (self.bubbles == BubbleStyle::Messages && self.bubble_out == blue[0]).then_some(blue)
+    }
+
+    /// Whether your own bubbles are Messages' iMessage blue, with white on
+    /// them as Apple draws it rather than the palette's text colours.
+    pub fn white_on_own_bubbles(&self) -> bool {
+        self.messages_blue().is_some()
+    }
+
+    /// The palette with colours of the reader's own over it, for the accent
+    /// and for your own and others' bubbles, and what follows them derived
+    /// again by the rules a palette file's missing colours follow
+    /// ([`fastframe_theme::Palette::derive`]): the accent gives its hover,
+    /// the colour on it, links, read ticks and your own bubbles, unless
+    /// those have a colour of their own. `None` keeps the palette's colour.
+    pub fn with_own_colors(
+        mut self,
+        accent: Option<Color32>,
+        bubble_out: Option<Color32>,
+        bubble_in: Option<Color32>,
+    ) -> Self {
+        use fastframe_theme::Palette as _;
+        let mut given = std::collections::BTreeSet::new();
+        for (name, color) in [
+            ("accent", accent),
+            ("bubble_out", bubble_out),
+            ("bubble_in", bubble_in),
+        ] {
+            if let Some(color) = color {
+                self.set(name, color);
+                given.insert(name);
+            }
+        }
+        self.derive(&given);
+        // Your own bubbles follow a chosen accent unless they have a colour
+        // of their own.
+        self.chosen_bubbles.outgoing |= bubble_out.is_some() || accent.is_some();
+        self.chosen_bubbles.incoming |= bubble_in.is_some();
+        self
     }
 
     /// Whether this is the Messages theme's glass: a frosted header, glass
@@ -317,15 +378,25 @@ impl Palette {
         Stroke::new(1.0, self.text.gamma_multiply(0.08))
     }
 
-    /// The palette for a message bubble's contents. Secondary and dim text,
-    /// and the read ticks, move toward the text colour just far enough to
-    /// stay readable on the bubble: a grey that reads on the panel can vanish
-    /// on the outgoing bubble. Works for custom themes as well.
+    /// The palette for a message bubble's contents. The text is the
+    /// palette's where it reads at 4.5:1 on the bubble, else white or
+    /// near-black, whichever reads better, as on a bubble of the reader's
+    /// own colour. Secondary and dim text and the read ticks move toward that
+    /// text just far enough to stay readable on the bubble: a grey that reads
+    /// on the panel can vanish on the outgoing bubble. Links do too on a
+    /// bubble whose colour the reader chose or whose text had to change;
+    /// elsewhere they keep the palette's colour, as its author chose it.
+    /// Works for custom themes as well.
     pub fn on_bubble(&self, own: bool) -> Self {
         let fill = if own { self.bubble_out } else { self.bubble_in };
         // Buttons and icons inside a bubble tint it with the accent, which in
         // Messages is the bubble's own blue: draw them white on your own.
-        let own_messages = own && self.bubbles == BubbleStyle::Messages;
+        let own_messages = own && self.white_on_own_bubbles();
+        let chosen = if own {
+            self.chosen_bubbles.outgoing
+        } else {
+            self.chosen_bubbles.incoming
+        };
         // Light Messages draws your own bubble saturated, with white on it.
         if own_messages && !self.dark {
             let soft = Color32::WHITE.lerp_to_gamma(fill, 0.2);
@@ -350,11 +421,18 @@ impl Palette {
         } else {
             (self.accent, self.on_accent)
         };
+        // Dark Messages keeps its own text on the blue, as Apple does.
+        let text = if own_messages {
+            self.text
+        } else {
+            text_on(fill, self.text)
+        };
         Self {
-            secondary: readable_on(fill, self.secondary, self.text, 4.5),
-            dim: readable_on(fill, self.dim, self.text, 4.5),
+            text,
+            secondary: readable_on(fill, self.secondary, text, 4.5),
+            dim: readable_on(fill, self.dim, text, 4.5),
             // Icons need 3:1 (WCAG 1.4.11).
-            read: readable_on(fill, self.read, self.text, 3.0),
+            read: readable_on(fill, self.read, text, 3.0),
             accent,
             accent_hover: if own_messages {
                 accent
@@ -366,6 +444,8 @@ impl Palette {
             // the light palette and in Messages, stands out.
             link: if own_messages {
                 Color32::WHITE
+            } else if chosen || text != self.text {
+                readable_on(fill, self.link, text, 4.5)
             } else {
                 self.link
             },
@@ -722,6 +802,42 @@ pub const TOP_BAR_HEIGHT: f32 = 60.0;
 /// and Linux (Linux's buttons keep the height fastframe-titlebar gives them).
 pub const TITLEBAR_HEIGHT: f32 = 40.0;
 
+/// The size of a message's text unless Settings choose another, every theme
+/// alike.
+pub const MESSAGE_TEXT_SIZE: f32 = 14.5;
+
+/// The size of messages' text the window draws: Settings, Appearance, Message
+/// text size. In tests a thread of their own keeps the default unless the
+/// test sets another, so tests running together do not change each other's
+/// layouts.
+#[cfg(not(test))]
+static MESSAGE_TEXT: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(MESSAGE_TEXT_SIZE.to_bits());
+
+#[cfg(test)]
+thread_local! {
+    static MESSAGE_TEXT: std::cell::Cell<f32> = const { std::cell::Cell::new(MESSAGE_TEXT_SIZE) };
+}
+
+/// Draws messages' text, their quotes' and the composer's at `size` points,
+/// already within [`crate::settings::MESSAGE_TEXT_SIZES`].
+pub fn set_message_text_size(size: f32) {
+    #[cfg(not(test))]
+    MESSAGE_TEXT.store(size.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    MESSAGE_TEXT.with(|cell| cell.set(size));
+}
+
+/// The size of messages' text, in points: [`MESSAGE_TEXT_SIZE`] unless
+/// [`set_message_text_size`] chose another.
+pub fn message_text_size() -> f32 {
+    #[cfg(not(test))]
+    let size = f32::from_bits(MESSAGE_TEXT.load(std::sync::atomic::Ordering::Relaxed));
+    #[cfg(test)]
+    let size = MESSAGE_TEXT.with(std::cell::Cell::get);
+    size
+}
+
 pub fn regular(size: f32) -> egui::FontId {
     fastframe_fonts::Weight::Regular.font_id(size)
 }
@@ -864,29 +980,106 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
     crate::ui::look::install(ctx, palette);
 }
 
-/// Whether the interface is drawn in the bundled Inter instead of the
-/// platform's font (Settings, Appearance, Font).
-static INTER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The interface's typeface as last chosen (Settings, Appearance, Font), and
+/// a face of one's own once it has been read.
+struct Typeface {
+    /// Inter rather than the platform's font; a face of one's own has Inter
+    /// behind it too.
+    inter: bool,
+    /// The file and index of the face of one's own the choice names.
+    wanted: Option<(std::path::PathBuf, u32)>,
+    /// That face, once read off the interface thread.
+    local: Option<fastframe_fonts::LocalFont>,
+}
+
+/// The window's [`Typeface`]. In tests each thread has its own, so tests
+/// running together do not change each other's choice.
+#[cfg(not(test))]
+static TYPEFACE: std::sync::Mutex<Typeface> = std::sync::Mutex::new(Typeface {
+    inter: false,
+    wanted: None,
+    local: None,
+});
+
+#[cfg(test)]
+thread_local! {
+    static TYPEFACE: std::cell::RefCell<Typeface> = const {
+        std::cell::RefCell::new(Typeface {
+            inter: false,
+            wanted: None,
+            local: None,
+        })
+    };
+}
+
+fn with_typeface<R>(change: impl FnOnce(&mut Typeface) -> R) -> R {
+    #[cfg(not(test))]
+    let result = change(
+        &mut TYPEFACE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    #[cfg(test)]
+    let result = TYPEFACE.with(|typeface| change(&mut typeface.borrow_mut()));
+    result
+}
 
 /// Chooses the interface's typeface and installs it. Call it before
-/// [`install`] with the saved choice, and again when the choice changes.
-pub fn set_font(ctx: &egui::Context, font: crate::settings::FontChoice) {
-    let inter = font == crate::settings::FontChoice::Inter;
-    if INTER.swap(inter, std::sync::atomic::Ordering::AcqRel) != inter {
+/// [`install`] with the saved choice, and again when the choice changes. A
+/// face of one's own is read off the interface thread and handed over with
+/// [`use_local_font`]; until then Inter draws.
+pub fn set_font(ctx: &egui::Context, font: &crate::settings::FontChoice) {
+    let inter = *font != crate::settings::FontChoice::System;
+    let wanted = font
+        .local_face()
+        .map(|face| (face.path.clone(), face.index));
+    let changed = with_typeface(|typeface| {
+        let before = (typeface.inter, typeface.local.is_some());
+        if typeface.wanted != wanted {
+            typeface.local = None;
+        }
+        typeface.inter = inter;
+        typeface.wanted = wanted;
+        before != (typeface.inter, typeface.local.is_some())
+    });
+    if changed {
         install_fonts(ctx);
     }
 }
 
-/// Whether Inter is the chosen typeface.
+/// Draws the interface in `font`, read from `face`, if that is still the
+/// face [`set_font`] last chose. Returns whether it did.
+pub fn use_local_font(
+    ctx: &egui::Context,
+    face: &crate::settings::LocalFace,
+    font: fastframe_fonts::LocalFont,
+) -> bool {
+    let still_wanted = with_typeface(|typeface| {
+        let still_wanted = typeface
+            .wanted
+            .as_ref()
+            .is_some_and(|(path, index)| *path == face.path && *index == face.index);
+        if still_wanted {
+            typeface.local = Some(font);
+        }
+        still_wanted
+    });
+    if still_wanted {
+        install_fonts(ctx);
+    }
+    still_wanted
+}
+
+/// Whether Inter is the chosen typeface, alone or behind a face of one's own.
 #[cfg(test)]
 pub fn inter_chosen() -> bool {
-    INTER.load(std::sync::atomic::Ordering::Acquire)
+    with_typeface(|typeface| typeface.inter)
 }
 
 /// The typeface the interface is asked to draw with: the setting's, and
 /// always Inter in tests, so layouts do not depend on the machine.
-fn primary_font() -> fastframe_fonts::Primary {
-    if cfg!(test) || INTER.load(std::sync::atomic::Ordering::Acquire) {
+fn primary_font(inter: bool) -> fastframe_fonts::Primary {
+    if cfg!(test) || inter {
         fastframe_fonts::Primary::Inter
     } else {
         fastframe_fonts::Primary::System
@@ -895,17 +1088,38 @@ fn primary_font() -> fastframe_fonts::Primary {
 
 /// The chosen interface font at four weights (the platform's, or Inter
 /// where there is none), egui's own fonts behind it, and installed fonts
-/// for the scripts it lacks, hinted as the desktop asks. Inter also draws
-/// the [`tabular`] timers.
+/// for the scripts it lacks, hinted as the desktop asks. A face of one's own
+/// leads every weight, with Inter behind it for the glyphs it lacks. Inter
+/// also draws the [`tabular`] timers. Tests never draw a face of one's own,
+/// so layouts do not depend on another test's choice.
 fn install_fonts(ctx: &egui::Context) {
-    let primary = primary_font();
-    let mut fonts = fastframe_fonts::FontSetup::default()
-        .primary(primary)
-        .definitions();
-    add_tabular(&mut fonts);
+    let (primary, local) = with_typeface(|typeface| {
+        let local = if cfg!(test) {
+            None
+        } else {
+            typeface.local.clone()
+        };
+        (primary_font(typeface.inter), local)
+    });
+    let mut fonts = font_definitions(primary, local);
     text_rendering().apply_to(&mut fonts);
     ctx.set_fonts(fonts);
     crate::markup::fonts_changed(ctx);
+}
+
+/// The interface's fonts: `primary`, led by `local` when there is one, and
+/// the [`tabular`] families in Inter.
+fn font_definitions(
+    primary: fastframe_fonts::Primary,
+    local: Option<fastframe_fonts::LocalFont>,
+) -> egui::FontDefinitions {
+    let mut setup = fastframe_fonts::FontSetup::default().primary(primary);
+    if let Some(local) = local {
+        setup = setup.local_font(local);
+    }
+    let mut fonts = setup.definitions();
+    add_tabular(&mut fonts);
+    fonts
 }
 
 /// Registers Inter at each weight as the [`tabular`] families, each falling
@@ -1513,6 +1727,22 @@ pub fn subtle(ui: &mut egui::Ui, palette: &Palette, label: &str) -> Response {
     text(ui, label, regular(13.0), palette.secondary)
 }
 
+/// The near-black text goes to on a light bubble its palette's text does not
+/// read on.
+pub const INK: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
+
+/// The text for a fill the palette did not choose its text for: `text` where
+/// it reads at 4.5:1 on `fill`, else white or [`INK`], whichever reads better.
+pub fn text_on(fill: Color32, text: Color32) -> Color32 {
+    if contrast(text, fill) >= 4.5 {
+        text
+    } else if contrast(Color32::WHITE, fill) >= contrast(INK, fill) {
+        Color32::WHITE
+    } else {
+        INK
+    }
+}
+
 /// Mixes two colors; `t = 1` returns `b`.
 pub fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
     let mix = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
@@ -1702,6 +1932,29 @@ pub fn titlebar_inset(ctx: &egui::Context) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A face of one's own leads every weight of the interface, with Inter
+    /// behind it for the glyphs it lacks; timers stay in Inter's figures.
+    #[test]
+    fn a_face_of_ones_own_leads_the_interface_and_timers_stay_inter() {
+        use fastframe_fonts::Weight;
+        let local = fastframe_fonts::LocalFont::from_bytes(fastframe_fonts::INTER.to_vec(), 0)
+            .expect("Inter is a face the interface can draw with");
+        let fonts = font_definitions(fastframe_fonts::Primary::Inter, Some(local));
+        for weight in Weight::ALL {
+            let family = &fonts.families[&weight.family()];
+            assert_eq!(family[0], format!("fastframe-local-{}", weight.name()));
+            assert!(family.len() > 1, "Inter stays behind it");
+            let tabular = &fonts.families[&tabular_family(weight)];
+            assert_eq!(tabular[0], format!("multizap-tabular-{}", weight.name()));
+        }
+        let plain = font_definitions(fastframe_fonts::Primary::Inter, None);
+        assert!(
+            Weight::ALL
+                .iter()
+                .all(|weight| !plain.families[&weight.family()][0].starts_with("fastframe-local"))
+        );
+    }
 
     /// Timers count in Inter's tabular figures whatever face draws the
     /// rest, and fall back like the interface text of their weight.
@@ -2324,6 +2577,147 @@ mod tests {
             readable_on(light.bubble_in, light.secondary, light.text, 4.5),
             light.secondary
         );
+    }
+
+    /// Every palette MultiZap draws: its own, Messages, and the shared ones.
+    fn every_palette() -> Vec<(String, Palette)> {
+        [
+            ("dark", Palette::dark()),
+            ("light", Palette::light()),
+            ("messages", Palette::messages()),
+            ("messages light", Palette::messages_light()),
+        ]
+        .into_iter()
+        .map(|(name, palette)| (name.to_owned(), palette))
+        .chain(presets().map(|theme| (theme.filename.clone(), theme.palette)))
+        .collect()
+    }
+
+    /// An accent of one's own derives what a palette file with only that
+    /// accent derives, so it reads as the theme would have chosen it; your
+    /// own bubbles follow it unless they have a colour of their own.
+    #[test]
+    fn an_accent_of_ones_own_derives_what_follows_it_as_a_file_would() {
+        let accent = Color32::from_rgb(0xe0, 0x5a, 0x2b);
+        for (base, name) in [(Palette::dark(), "dark"), (Palette::light(), "light")] {
+            let file = format!(r##"{{"base":"{name}","colors":{{"accent":"#e05a2b"}}}}"##);
+            let read: Palette = fastframe_theme::parse_palette(&file).unwrap();
+            let painted = base.with_own_colors(Some(accent), None, None);
+            assert_eq!(
+                painted,
+                Palette {
+                    chosen_bubbles: ChosenBubbles {
+                        incoming: false,
+                        outgoing: true,
+                    },
+                    ..read
+                },
+                "{name}"
+            );
+            assert_eq!(painted.link, accent);
+            assert_eq!(painted.read, accent);
+            assert_eq!(
+                painted.accent_hover,
+                accent.lerp_to_gamma(base.text, ACCENT_HOVER_MIX)
+            );
+            assert!(contrast(painted.on_accent, accent) >= 3.0, "{name}");
+            assert_ne!(painted.bubble_out, base.bubble_out);
+            assert!(contrast(painted.text, painted.bubble_out) >= 4.5, "{name}");
+
+            let own = Color32::from_rgb(0x20, 0x60, 0x40);
+            let both = base.with_own_colors(Some(accent), Some(own), None);
+            assert_eq!(both.bubble_out, own, "a bubble colour of its own stays");
+            assert_eq!(both.bubble_in, base.bubble_in);
+        }
+        for (name, palette) in every_palette() {
+            assert_eq!(palette.with_own_colors(None, None, None), palette, "{name}");
+        }
+    }
+
+    /// The text on a bubble of the reader's own colour is the palette's while
+    /// it reads at 4.5:1, else white or near-black, whichever reads better;
+    /// what sits beside it follows it as far as it can.
+    #[test]
+    fn text_reads_on_bubbles_of_ones_own_colour() {
+        let fills = [
+            Color32::from_rgb(0xfe, 0xf9, 0xc3),
+            Color32::WHITE,
+            Color32::from_rgb(0x77, 0x77, 0x77),
+            Color32::from_rgb(0x1f, 0x6f, 0xeb),
+            Color32::from_rgb(0x00, 0x5c, 0x4b),
+            Color32::from_rgb(0xf8, 0x71, 0x71),
+            Color32::from_rgb(0x12, 0x12, 0x12),
+        ];
+        let best = |fill: Color32| contrast(Color32::WHITE, fill).max(contrast(INK, fill));
+        for (name, palette) in every_palette() {
+            for fill in fills {
+                for own in [false, true] {
+                    let painted = if own {
+                        palette.with_own_colors(None, Some(fill), None)
+                    } else {
+                        palette.with_own_colors(None, None, Some(fill))
+                    };
+                    let inside = painted.on_bubble(own);
+                    let at = |color: Color32| contrast(color, fill);
+                    let case = format!("{name}, {fill:?}, own {own}");
+                    if at(palette.text) >= 4.5 {
+                        assert_eq!(inside.text, palette.text, "{case}");
+                    } else {
+                        assert!((at(inside.text) - best(fill)).abs() < 0.01, "{case}");
+                    }
+                    let reach = |target: f32| target.min(at(inside.text)) - 0.01;
+                    for (what, color) in [
+                        ("secondary", inside.secondary),
+                        ("dim", inside.dim),
+                        ("link", inside.link),
+                    ] {
+                        assert!(at(color) >= reach(4.5), "{case}: {what}");
+                    }
+                    assert!(at(inside.read) >= reach(3.0), "{case}: read ticks");
+                    if best(fill) >= 7.0 {
+                        assert!(at(inside.text) >= 4.5, "{case}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The palettes keep what they draw on their own bubbles: the text and
+    /// the links that read on them are left as they are.
+    #[test]
+    fn palettes_keep_the_text_and_links_on_their_own_bubbles() {
+        for (name, palette) in every_palette() {
+            for own in [false, true] {
+                if own && palette.white_on_own_bubbles() {
+                    continue;
+                }
+                let inside = palette.on_bubble(own);
+                assert_eq!(inside.text, palette.text, "{name}, own {own}");
+                assert_eq!(inside.link, palette.link, "{name}, own {own}: link");
+            }
+        }
+    }
+
+    /// A colour of one's own over Messages' blue replaces it, flat and with
+    /// readable text rather than Apple's white; others' bubbles leave the blue
+    /// alone.
+    #[test]
+    fn a_colour_of_ones_own_replaces_messages_blue() {
+        let yellow = Color32::from_rgb(0xfe, 0xf9, 0xc3);
+        for palette in [Palette::messages(), Palette::messages_light()] {
+            assert!(palette.white_on_own_bubbles());
+            let theirs = palette.with_own_colors(None, None, Some(yellow));
+            assert!(theirs.white_on_own_bubbles());
+            assert!(theirs.bubble_out_gradient().is_some());
+
+            let ours = palette.with_own_colors(None, Some(yellow), None);
+            assert_eq!(ours.bubbles, BubbleStyle::Messages, "the shape stays");
+            assert!(!ours.white_on_own_bubbles());
+            assert_eq!(ours.bubble_out_gradient(), None);
+            let inside = ours.on_bubble(true);
+            assert!(contrast(inside.text, yellow) >= 4.5);
+            assert_eq!(inside.accent, ours.accent);
+        }
     }
 
     #[test]

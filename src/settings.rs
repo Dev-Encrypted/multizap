@@ -65,8 +65,9 @@ impl ThemeChoice {
     }
 }
 
-/// The typeface the interface is drawn with.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The typeface the interface is drawn with. Inter and System are stored as
+/// `"inter"` and `"system"`, as before faces of one's own could be chosen.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FontChoice {
     /// The platform's own interface font.
@@ -74,21 +75,463 @@ pub enum FontChoice {
     /// The bundled Inter, the same on every machine.
     #[default]
     Inter,
+    /// A face installed on this computer, picked from the installed fonts.
+    Installed(LocalFace),
+    /// MultiZap's copy of a font file the person chose.
+    File(LocalFace),
 }
 
 impl FontChoice {
-    pub const ALL: [FontChoice; 2] = [Self::System, Self::Inter];
-
-    pub fn label(self) -> &'static str {
+    /// The face of one's own this choice draws with, if it names one.
+    pub fn local_face(&self) -> Option<&LocalFace> {
         match self {
-            Self::System => "System",
-            Self::Inter => "Inter",
+            Self::System | Self::Inter => None,
+            Self::Installed(face) | Self::File(face) => Some(face),
         }
     }
 }
 
-/// Background colours offered by WhatsApp's wallpaper picker, after the
-/// active theme's own chat colour.
+/// One face of a font file: its family's name, the file and the face's index
+/// in it (zero unless the file is a collection).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LocalFace {
+    pub family: String,
+    pub path: std::path::PathBuf,
+    pub index: u32,
+}
+
+/// The zoom factors the interface takes, from the shortcuts, the menu and
+/// the settings file alike.
+pub const ZOOM_RANGE: std::ops::RangeInclusive<f32> = 0.6..=2.0;
+
+/// The zoom factors the Zoom menu offers.
+pub const ZOOM_PRESETS: [f32; 8] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
+
+/// `zoom` within [`ZOOM_RANGE`], and 100% for a value that is not a number.
+pub fn bounded_zoom(zoom: f32) -> f32 {
+    if zoom.is_finite() {
+        zoom.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end())
+    } else {
+        1.0
+    }
+}
+
+/// The sizes, in points, Settings offer for a message's text.
+pub const MESSAGE_TEXT_SIZES: std::ops::RangeInclusive<f32> = 12.0..=20.0;
+
+/// `size` within [`MESSAGE_TEXT_SIZES`], and the default for a value that is
+/// not a number.
+pub fn bounded_message_text_size(size: f32) -> f32 {
+    if size.is_finite() {
+        size.clamp(*MESSAGE_TEXT_SIZES.start(), *MESSAGE_TEXT_SIZES.end())
+    } else {
+        crate::theme::MESSAGE_TEXT_SIZE
+    }
+}
+
+/// How the column of accounts stands at the window's left while two or
+/// more numbers are linked. Files before it said `"show_account_column":
+/// true` or `false`, read as Full and Hidden; a name from a later release
+/// this one lacks reads as Full.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountColumn {
+    /// Each account's picture, name, connection and unread chats.
+    #[default]
+    Full,
+    /// The pictures alone, ringed in their connection's colour.
+    Compact,
+    Hidden,
+}
+
+impl AccountColumn {
+    pub const ALL: [Self; 3] = [Self::Full, Self::Compact, Self::Hidden];
+}
+
+impl<'de> Deserialize<'de> for AccountColumn {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Stored {
+            Shown(bool),
+            Mode(String),
+        }
+        Ok(match Stored::deserialize(deserializer)? {
+            Stored::Shown(false) => Self::Hidden,
+            Stored::Shown(true) => Self::Full,
+            Stored::Mode(mode) => match mode.as_str() {
+                "compact" => Self::Compact,
+                "hidden" => Self::Hidden,
+                _ => Self::Full,
+            },
+        })
+    }
+}
+
+/// The page every account opens on at start.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartPage {
+    #[default]
+    Chats,
+    Calls,
+    Updates,
+    Communities,
+    /// Whichever of those four was on screen last.
+    LastUsed,
+}
+
+impl StartPage {
+    pub const ALL: [Self; 5] = [
+        Self::Chats,
+        Self::Calls,
+        Self::Updates,
+        Self::Communities,
+        Self::LastUsed,
+    ];
+
+    /// The page it opens, with the last one used for Last used.
+    pub fn resolve(self, last: crate::model::HomePage) -> crate::model::HomePage {
+        use crate::model::HomePage;
+        match self {
+            Self::Chats => HomePage::Chats,
+            Self::Calls => HomePage::Calls,
+            Self::Updates => HomePage::Updates,
+            Self::Communities => HomePage::Communities,
+            Self::LastUsed => last,
+        }
+    }
+}
+
+/// How tall the chat list's rows are. The other lists beside the rail
+/// (Calls, Updates, Communities) keep the normal rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatDensity {
+    Compact,
+    #[default]
+    Normal,
+    Spacious,
+}
+
+impl ChatDensity {
+    pub const ALL: [Self; 3] = [Self::Compact, Self::Normal, Self::Spacious];
+}
+
+/// An opaque colour of the reader's choosing, stored as `#rrggbb`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Rgb(pub [u8; 3]);
+
+impl Rgb {
+    pub const fn new(r: u8, g: u8, b: u8) -> Self {
+        Self([r, g, b])
+    }
+
+    /// `color`'s channels, its opacity left out.
+    pub fn of(color: egui::Color32) -> Self {
+        let [r, g, b, _] = color.to_srgba_unmultiplied();
+        Self([r, g, b])
+    }
+
+    pub fn color32(self) -> egui::Color32 {
+        let [r, g, b] = self.0;
+        egui::Color32::from_rgb(r, g, b)
+    }
+
+    /// `#rrggbb`, as palette files write a colour.
+    pub fn hex(self) -> String {
+        let [r, g, b] = self.0;
+        format!("#{r:02x}{g:02x}{b:02x}")
+    }
+
+    /// Reads `#rrggbb`, in either case; `None` for anything else.
+    pub fn parse(text: &str) -> Option<Self> {
+        let digits = text.strip_prefix('#')?;
+        if digits.len() != 6 || !digits.is_ascii() {
+            return None;
+        }
+        let channel = |at: usize| u8::from_str_radix(&digits[at..at + 2], 16).ok();
+        Some(Self([channel(0)?, channel(2)?, channel(4)?]))
+    }
+}
+
+impl Serialize for Rgb {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.hex())
+    }
+}
+
+impl<'de> Deserialize<'de> for Rgb {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text)
+            .ok_or_else(|| serde::de::Error::custom(format!("not a #rrggbb colour: {text}")))
+    }
+}
+
+/// The colours that may be chosen over the theme in one appearance, light
+/// or dark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuickColor {
+    /// The accent, and what follows it: its hover, the colour on it, links,
+    /// read ticks, and your own bubbles unless they have a colour of their own.
+    Accent,
+    /// Your own messages' bubbles.
+    BubbleOut,
+    /// Others' messages' bubbles.
+    BubbleIn,
+}
+
+impl QuickColor {
+    pub const ALL: [QuickColor; 3] = [Self::Accent, Self::BubbleOut, Self::BubbleIn];
+
+    /// The ready-made colours offered for it in the `dark` or light
+    /// appearance: accents that read as text and as buttons on that
+    /// appearance's panels, and bubbles under its text colours.
+    pub fn presets(self, dark: bool) -> &'static [Rgb; 8] {
+        const ACCENT_LIGHT: [Rgb; 8] = [
+            Rgb::new(0x5a, 0x48, 0xd6),
+            Rgb::new(0x1f, 0x6f, 0xeb),
+            Rgb::new(0x0f, 0x76, 0x6e),
+            Rgb::new(0x15, 0x80, 0x3d),
+            Rgb::new(0xc2, 0x41, 0x0c),
+            Rgb::new(0xbe, 0x18, 0x5d),
+            Rgb::new(0xb9, 0x1c, 0x1c),
+            Rgb::new(0x47, 0x55, 0x69),
+        ];
+        const ACCENT_DARK: [Rgb; 8] = [
+            Rgb::new(0x8b, 0x7c, 0xff),
+            Rgb::new(0x58, 0xa6, 0xff),
+            Rgb::new(0x2d, 0xd4, 0xbf),
+            Rgb::new(0x4a, 0xde, 0x80),
+            Rgb::new(0xfb, 0x92, 0x3c),
+            Rgb::new(0xf4, 0x72, 0xb6),
+            Rgb::new(0xf8, 0x71, 0x71),
+            Rgb::new(0x94, 0xa3, 0xb8),
+        ];
+        const OUT_LIGHT: [Rgb; 8] = [
+            Rgb::new(0xe5, 0xe1, 0xff),
+            Rgb::new(0xd9, 0xfd, 0xd3),
+            Rgb::new(0xdb, 0xea, 0xfe),
+            Rgb::new(0xcc, 0xfb, 0xf1),
+            Rgb::new(0xff, 0xed, 0xd5),
+            Rgb::new(0xfc, 0xe7, 0xf3),
+            Rgb::new(0xfe, 0xf9, 0xc3),
+            Rgb::new(0xe2, 0xe8, 0xf0),
+        ];
+        const OUT_DARK: [Rgb; 8] = [
+            Rgb::new(0x3d, 0x35, 0x91),
+            Rgb::new(0x00, 0x5c, 0x4b),
+            Rgb::new(0x1e, 0x3a, 0x8a),
+            Rgb::new(0x13, 0x4e, 0x4a),
+            Rgb::new(0x7c, 0x2d, 0x12),
+            Rgb::new(0x83, 0x18, 0x43),
+            Rgb::new(0x71, 0x3f, 0x12),
+            Rgb::new(0x33, 0x41, 0x55),
+        ];
+        const IN_LIGHT: [Rgb; 8] = [
+            Rgb::new(0xff, 0xff, 0xff),
+            Rgb::new(0xf1, 0xf5, 0xf9),
+            Rgb::new(0xf5, 0xf1, 0xeb),
+            Rgb::new(0xee, 0xf2, 0xff),
+            Rgb::new(0xec, 0xfd, 0xf5),
+            Rgb::new(0xff, 0xf7, 0xed),
+            Rgb::new(0xfd, 0xf2, 0xf8),
+            Rgb::new(0xf4, 0xf4, 0xf5),
+        ];
+        const IN_DARK: [Rgb; 8] = [
+            Rgb::new(0x1f, 0x24, 0x33),
+            Rgb::new(0x20, 0x2c, 0x33),
+            Rgb::new(0x26, 0x26, 0x26),
+            Rgb::new(0x1e, 0x29, 0x3b),
+            Rgb::new(0x1c, 0x2a, 0x26),
+            Rgb::new(0x2a, 0x23, 0x20),
+            Rgb::new(0x2a, 0x1f, 0x2b),
+            Rgb::new(0x27, 0x27, 0x2a),
+        ];
+        match (self, dark) {
+            (Self::Accent, false) => &ACCENT_LIGHT,
+            (Self::Accent, true) => &ACCENT_DARK,
+            (Self::BubbleOut, false) => &OUT_LIGHT,
+            (Self::BubbleOut, true) => &OUT_DARK,
+            (Self::BubbleIn, false) => &IN_LIGHT,
+            (Self::BubbleIn, true) => &IN_DARK,
+        }
+    }
+}
+
+/// Colours chosen over the theme for one appearance. `None` keeps the
+/// theme's own; see [`crate::theme::Palette::with_own_colors`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QuickColors {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accent: Option<Rgb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bubble_out: Option<Rgb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bubble_in: Option<Rgb>,
+}
+
+impl QuickColors {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn get(&self, color: QuickColor) -> Option<Rgb> {
+        match color {
+            QuickColor::Accent => self.accent,
+            QuickColor::BubbleOut => self.bubble_out,
+            QuickColor::BubbleIn => self.bubble_in,
+        }
+    }
+
+    pub fn set(&mut self, color: QuickColor, value: Option<Rgb>) {
+        match color {
+            QuickColor::Accent => self.accent = value,
+            QuickColor::BubbleOut => self.bubble_out = value,
+            QuickColor::BubbleIn => self.bubble_in = value,
+        }
+    }
+
+    /// `palette` with these colours over it, and what follows them derived
+    /// again.
+    pub fn paint(&self, palette: crate::theme::Palette) -> crate::theme::Palette {
+        palette.with_own_colors(
+            self.accent.map(Rgb::color32),
+            self.bubble_out.map(Rgb::color32),
+            self.bubble_in.map(Rgb::color32),
+        )
+    }
+}
+
+/// Which way a wallpaper gradient runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GradientDirection {
+    /// From the top to the bottom.
+    #[default]
+    Vertical,
+    /// From the top-left corner to the bottom-right one.
+    Diagonal,
+}
+
+/// A wallpaper that runs from one colour to another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gradient {
+    pub from: Rgb,
+    pub to: Rgb,
+    #[serde(default)]
+    pub direction: GradientDirection,
+}
+
+impl Gradient {
+    const fn new(from: Rgb, to: Rgb, direction: GradientDirection) -> Self {
+        Self {
+            from,
+            to,
+            direction,
+        }
+    }
+
+    /// The gradients offered in the `dark` or light appearance: soft ones
+    /// in light, deep ones in dark, so bubbles and doodles read on either
+    /// end.
+    pub fn presets(dark: bool) -> &'static [Gradient; 8] {
+        use GradientDirection::{Diagonal, Vertical};
+        const LIGHT: [Gradient; 8] = [
+            Gradient::new(
+                Rgb::new(0xff, 0xec, 0xd2),
+                Rgb::new(0xfc, 0xc6, 0xb0),
+                Vertical,
+            ),
+            Gradient::new(
+                Rgb::new(0xe6, 0xd5, 0xfc),
+                Rgb::new(0xbf, 0xdb, 0xfe),
+                Diagonal,
+            ),
+            Gradient::new(
+                Rgb::new(0xe0, 0xf7, 0xfa),
+                Rgb::new(0xb9, 0xcf, 0xf7),
+                Vertical,
+            ),
+            Gradient::new(
+                Rgb::new(0xe3, 0xf8, 0xd5),
+                Rgb::new(0xb8, 0xe6, 0xc4),
+                Diagonal,
+            ),
+            Gradient::new(
+                Rgb::new(0xfb, 0xd5, 0xeb),
+                Rgb::new(0xc7, 0xd2, 0xf0),
+                Diagonal,
+            ),
+            Gradient::new(
+                Rgb::new(0xf5, 0xf1, 0xeb),
+                Rgb::new(0xe6, 0xd5, 0xb8),
+                Vertical,
+            ),
+            Gradient::new(
+                Rgb::new(0xd8, 0xf3, 0xee),
+                Rgb::new(0xc2, 0xe0, 0xf2),
+                Diagonal,
+            ),
+            Gradient::new(
+                Rgb::new(0xed, 0xe7, 0xf6),
+                Rgb::new(0xd5, 0xcb, 0xe8),
+                Vertical,
+            ),
+        ];
+        const DARK: [Gradient; 8] = [
+            Gradient::new(
+                Rgb::new(0x0f, 0x20, 0x27),
+                Rgb::new(0x20, 0x3a, 0x43),
+                Vertical,
+            ),
+            Gradient::new(
+                Rgb::new(0x14, 0x1e, 0x30),
+                Rgb::new(0x24, 0x3b, 0x55),
+                Diagonal,
+            ),
+            Gradient::new(
+                Rgb::new(0x1f, 0x1c, 0x2c),
+                Rgb::new(0x3a, 0x2d, 0x4f),
+                Diagonal,
+            ),
+            Gradient::new(
+                Rgb::new(0x0b, 0x1f, 0x17),
+                Rgb::new(0x1d, 0x3b, 0x2a),
+                Vertical,
+            ),
+            Gradient::new(
+                Rgb::new(0x2a, 0x0f, 0x12),
+                Rgb::new(0x3d, 0x22, 0x14),
+                Diagonal,
+            ),
+            Gradient::new(
+                Rgb::new(0x0a, 0x1d, 0x37),
+                Rgb::new(0x0f, 0x3b, 0x4c),
+                Vertical,
+            ),
+            Gradient::new(
+                Rgb::new(0x16, 0x18, 0x1d),
+                Rgb::new(0x2c, 0x30, 0x38),
+                Vertical,
+            ),
+            Gradient::new(
+                Rgb::new(0x23, 0x11, 0x33),
+                Rgb::new(0x12, 0x20, 0x3a),
+                Diagonal,
+            ),
+        ];
+        if dark { &DARK } else { &LIGHT }
+    }
+}
+
+/// The conversation's background: the active theme's own chat colour, one
+/// of the colours WhatsApp's wallpaper picker offers, a colour of the
+/// reader's own, or a gradient. The named colours are stored by name as
+/// before; the reader's own as `{"custom": "#rrggbb"}` and a gradient as
+/// `{"gradient": {"from": .., "to": .., "direction": ..}}`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WallpaperColor {
@@ -144,6 +587,10 @@ pub enum WallpaperColor {
     DarkTolopea,
     Woodsmoke,
     MaireTwo,
+    /// A colour of the reader's own.
+    Custom(Rgb),
+    /// Two colours the background runs between.
+    Gradient(Gradient),
 }
 
 impl WallpaperColor {
@@ -261,14 +708,26 @@ impl WallpaperColor {
             Self::DarkTolopea => "Tolopea",
             Self::Woodsmoke => "Woodsmoke",
             Self::MaireTwo => "Maire 2",
+            Self::Custom(_) => "Custom colour",
+            Self::Gradient(_) => "Gradient",
         }
     }
 
     /// A fixed colour's value; `None` for [`Self::Theme`], which follows the
-    /// palette.
+    /// palette. A gradient's is the colour halfway along it, which stands
+    /// for it where one colour is drawn.
     pub fn rgb(self) -> Option<[u8; 3]> {
         Some(match self {
             Self::Theme => return None,
+            Self::Custom(color) => color.0,
+            Self::Gradient(gradient) => {
+                // As the gradient is painted halfway along.
+                let half = gradient
+                    .from
+                    .color32()
+                    .lerp_to_gamma(gradient.to.color32(), 0.5);
+                Rgb::of(half).0
+            }
             Self::Beige => [245, 241, 235],
             Self::Cruise => [187, 228, 229],
             Self::Scandal => [174, 216, 199],
@@ -327,6 +786,19 @@ impl WallpaperColor {
         match self.rgb() {
             Some([r, g, b]) => egui::Color32::from_rgb(r, g, b),
             None => palette.chat,
+        }
+    }
+
+    /// What the conversation is painted with under `palette`: the gradient's
+    /// two colours, or the one colour [`Self::color32`] gives.
+    pub fn fill(self, palette: &crate::theme::Palette) -> crate::wallpaper::Fill {
+        match self {
+            Self::Gradient(gradient) => crate::wallpaper::Fill::Gradient {
+                from: gradient.from.color32(),
+                to: gradient.to.color32(),
+                direction: gradient.direction,
+            },
+            color => crate::wallpaper::Fill::Solid(color.color32(palette)),
         }
     }
 }
@@ -429,6 +901,9 @@ pub struct Settings {
     pub(crate) messages_theme: bool,
     /// The interface's typeface.
     pub font: FontChoice,
+    /// The size of messages' text, their quotes' and the composer's, in
+    /// points, within [`MESSAGE_TEXT_SIZES`].
+    pub message_text_size: f32,
     /// Windows and Linux: draw MultiZap's own title bar and window buttons
     /// instead of the desktop's. On by default on Windows, where the desktop's
     /// bar is a plain strip; off on Linux, whose desktops draw their own, and
@@ -456,7 +931,13 @@ pub struct Settings {
     /// slot is MultiZap's own palette for that mode.
     #[serde(default, skip_serializing_if = "fastframe_theme::Pair::is_default")]
     pub theme_pair: fastframe_theme::Pair<crate::theme::Palette>,
-    /// egui zoom factor.
+    /// Colours chosen over whatever theme is drawn in the light appearance.
+    #[serde(default, skip_serializing_if = "QuickColors::is_empty")]
+    pub light_colors: QuickColors,
+    /// The same in the dark appearance.
+    #[serde(default, skip_serializing_if = "QuickColors::is_empty")]
+    pub dark_colors: QuickColors,
+    /// egui zoom factor, within [`ZOOM_RANGE`].
     pub zoom: f32,
     pub sidebar_width: f32,
     /// Width of the search pane beside the open chat.
@@ -465,10 +946,25 @@ pub struct Settings {
     pub info_pane_width: f32,
     /// Width of the second account's pane, beside the first.
     pub beside_pane_width: f32,
-    /// Whether the column of accounts stands at the window's left while two
-    /// or more numbers are linked. Collapsed from its header, and shown
-    /// again from the account switcher.
-    pub show_account_column: bool,
+    /// How the column of accounts stands at the window's left while two or
+    /// more numbers are linked: full, compact or hidden. Changed from its
+    /// header and Settings, and shown again from the account switcher. Its
+    /// own key, so a release before it reads `show_account_column` as
+    /// missing and shows the column rather than refusing the whole file.
+    #[serde(alias = "show_account_column")]
+    pub account_column: AccountColumn,
+    /// The order of the rail's movable destinations, and which are hidden.
+    pub rail: crate::model::RailLayout,
+    /// The page every account opens on at start.
+    pub start_page: StartPage,
+    /// The last of the rail's top pages on screen, kept while `start_page`
+    /// is Last used.
+    pub last_page: crate::model::HomePage,
+    /// How tall the chat list's rows are.
+    pub chat_density: ChatDensity,
+    /// Whether a chat row shows its last message under the name. Hidden,
+    /// it still says who is typing or recording, and a draft.
+    pub show_chat_preview: bool,
     /// Whether Enter sends. Off, Enter adds a line and Ctrl+Enter (Cmd+Enter
     /// on macOS) sends.
     pub enter_sends: bool,
@@ -589,18 +1085,26 @@ impl Default for Settings {
             theme: ThemeChoice::System,
             messages_theme: false,
             font: FontChoice::Inter,
+            message_text_size: crate::theme::MESSAGE_TEXT_SIZE,
             custom_titlebar: cfg!(windows),
             interface_language: None,
             custom_theme: None,
             custom_theme_cache: None,
             system_theme_cache: None,
             theme_pair: fastframe_theme::Pair::default(),
+            light_colors: QuickColors::default(),
+            dark_colors: QuickColors::default(),
             zoom: 1.0,
             sidebar_width: 300.0,
             search_pane_width: 380.0,
             info_pane_width: 380.0,
             beside_pane_width: 440.0,
-            show_account_column: true,
+            account_column: AccountColumn::Full,
+            rail: crate::model::RailLayout::default(),
+            start_page: StartPage::Chats,
+            last_page: crate::model::HomePage::Chats,
+            chat_density: ChatDensity::Normal,
+            show_chat_preview: true,
             enter_sends: true,
             send_read_receipts: true,
             send_typing: true,
@@ -672,6 +1176,36 @@ impl Settings {
     /// The wallpaper colour for `palette`, with Theme resolved against it.
     pub fn wallpaper_background(&self, palette: &crate::theme::Palette) -> egui::Color32 {
         self.wallpaper_color_for(palette.dark).color32(palette)
+    }
+
+    /// What the conversation is painted with under `palette`.
+    pub fn wallpaper_fill(&self, palette: &crate::theme::Palette) -> crate::wallpaper::Fill {
+        self.wallpaper_color_for(palette.dark).fill(palette)
+    }
+
+    /// The colours chosen over the theme in the `dark` or light appearance.
+    pub fn quick_colors(&self, dark: bool) -> &QuickColors {
+        if dark {
+            &self.dark_colors
+        } else {
+            &self.light_colors
+        }
+    }
+
+    pub fn quick_colors_mut(&mut self, dark: bool) -> &mut QuickColors {
+        if dark {
+            &mut self.dark_colors
+        } else {
+            &mut self.light_colors
+        }
+    }
+
+    /// The palette drawn once the appearance is resolved to `dark`: the
+    /// theme's ([`Self::palette_for`]), with the quick colours of its own
+    /// appearance over it.
+    pub(crate) fn painted_palette(&self, dark: bool) -> crate::theme::Palette {
+        let palette = self.palette_for(dark);
+        self.quick_colors(palette.dark).paint(palette)
     }
 
     /// The palette a theme file or the desktop fixes, whatever the system's
@@ -777,6 +1311,7 @@ impl Settings {
             Ok(contents) => match serde_json::from_str::<Self>(&contents) {
                 Ok(mut settings) => {
                     settings.migrate();
+                    settings.bound_sizes();
                     settings.fold_legacy_media_pause();
                     if let Some(code) = settings.chat_lock_code.take() {
                         settings.set_chat_lock_code(Some(&code));
@@ -851,6 +1386,13 @@ impl Settings {
             self.font = FontChoice::Inter;
         }
         self.version = self.version.max(SETTINGS_VERSION);
+    }
+
+    /// Holds a hand-edited or damaged file's zoom and text size to what the
+    /// interface offers, as the shortcuts and the controls do.
+    fn bound_sizes(&mut self) {
+        self.zoom = bounded_zoom(self.zoom);
+        self.message_text_size = bounded_message_text_size(self.message_text_size);
     }
 
     /// Folds the former recording and playback switches into
@@ -1177,6 +1719,72 @@ mod tests {
         assert_eq!(saved["font"], "inter");
     }
 
+    /// A face of one's own is saved with its family, file and index, and
+    /// read back as it was; Inter and System keep their old names, so files
+    /// written before and after read alike.
+    #[test]
+    fn a_face_of_ones_own_is_saved_with_its_file() {
+        let face = LocalFace {
+            family: "Fira Sans".into(),
+            path: std::path::PathBuf::from("fonts").join("FiraSans.ttc"),
+            index: 2,
+        };
+        for font in [
+            FontChoice::Installed(face.clone()),
+            FontChoice::File(face.clone()),
+        ] {
+            let settings = Settings {
+                font: font.clone(),
+                ..Settings::default()
+            };
+            let saved = serde_json::to_value(&settings).unwrap();
+            let fields = saved["font"].as_object().expect("a map of one choice");
+            let stored = &fields[if matches!(font, FontChoice::File(_)) {
+                "file"
+            } else {
+                "installed"
+            }];
+            assert_eq!(stored["family"], "Fira Sans");
+            assert_eq!(stored["index"], 2);
+            let read: Settings = serde_json::from_value(saved).unwrap();
+            assert_eq!(read.font, font);
+            assert_eq!(read.font.local_face(), Some(&face));
+        }
+        let system: Settings = serde_json::from_str(r#"{"version":2,"font":"system"}"#).unwrap();
+        assert_eq!(system.font, FontChoice::System);
+        assert_eq!(system.font.local_face(), None);
+        assert_eq!(
+            serde_json::to_value(&system).unwrap()["font"],
+            "system",
+            "older releases still read it"
+        );
+    }
+
+    /// A file's zoom and message text size are held to what the controls
+    /// offer, and a file without the text size gets the default.
+    #[test]
+    fn zoom_and_text_size_are_bounded_when_read() {
+        let (settings, stored) = load_from(r#"{"zoom":7.5,"message_text_size":30}"#);
+        assert_eq!(settings.zoom, 2.0);
+        assert_eq!(settings.message_text_size, 20.0);
+        assert_eq!(stored["zoom"], 2.0);
+        assert_eq!(stored["message_text_size"], 20.0);
+        let (settings, _) = load_from(r#"{"zoom":0.1,"message_text_size":4}"#);
+        assert_eq!(settings.zoom, 0.6);
+        assert_eq!(settings.message_text_size, 12.0);
+        let (settings, _) = load_from(r#"{"zoom":1.25,"message_text_size":16.5}"#);
+        assert_eq!(settings.zoom, 1.25);
+        assert_eq!(settings.message_text_size, 16.5);
+        let (settings, _) = load_from(r#"{"theme":"dark"}"#);
+        assert_eq!(settings.zoom, 1.0);
+        assert_eq!(settings.message_text_size, crate::theme::MESSAGE_TEXT_SIZE);
+        assert_eq!(bounded_zoom(f32::NAN), 1.0);
+        assert_eq!(
+            bounded_message_text_size(f32::INFINITY),
+            crate::theme::MESSAGE_TEXT_SIZE
+        );
+    }
+
     /// The Messages theme is saved by name, and palettes cached before
     /// bubble styles existed keep MultiZap's rounded bubbles.
     #[test]
@@ -1306,6 +1914,221 @@ mod tests {
         settings.save(&path).unwrap();
         let stored = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         (settings, stored)
+    }
+
+    /// The column's former switch reads as Full or Hidden and is written
+    /// back under its own key; the modes round-trip, and a mode from a later
+    /// release reads as Full rather than refusing the whole file.
+    #[test]
+    fn the_account_column_reads_the_former_switch() {
+        for (stored, mode) in [
+            ("true", AccountColumn::Full),
+            ("false", AccountColumn::Hidden),
+        ] {
+            let (settings, file) = load_from(&format!(
+                r#"{{"enter_sends":false,"show_account_column":{stored}}}"#
+            ));
+            assert_eq!(settings.account_column, mode, "{stored}");
+            assert!(!settings.enter_sends, "the rest of the file is kept");
+            assert!(file.get("show_account_column").is_none());
+            assert_eq!(
+                file["account_column"],
+                serde_json::to_value(mode).unwrap(),
+                "{stored}"
+            );
+        }
+        for mode in AccountColumn::ALL {
+            let text = serde_json::to_string(&mode).unwrap();
+            let (settings, _) = load_from(&format!(r#"{{"account_column":{text}}}"#));
+            assert_eq!(settings.account_column, mode, "{text}");
+        }
+        let (settings, _) = load_from(r#"{"account_column":"floating","enter_sends":false}"#);
+        assert_eq!(settings.account_column, AccountColumn::Full);
+        assert!(!settings.enter_sends);
+        assert_eq!(Settings::default().account_column, AccountColumn::Full);
+    }
+
+    /// The layout settings start at their defaults, round-trip, and a rail
+    /// list naming a destination this release lacks keeps the rest.
+    #[test]
+    fn layout_settings_round_trip() {
+        use crate::model::{HomePage, RailItem, RailLayout};
+        let defaults = Settings::default();
+        assert_eq!(defaults.rail, RailLayout::default());
+        assert_eq!(defaults.start_page, StartPage::Chats);
+        assert_eq!(defaults.last_page, HomePage::Chats);
+        assert_eq!(defaults.chat_density, ChatDensity::Normal);
+        assert!(defaults.show_chat_preview);
+
+        let rail = RailLayout::default()
+            .moved(RailItem::Communities, true)
+            .with_shown(RailItem::Calls, false);
+        let settings = Settings {
+            rail: rail.clone(),
+            start_page: StartPage::LastUsed,
+            last_page: HomePage::Updates,
+            chat_density: ChatDensity::Compact,
+            show_chat_preview: false,
+            ..Settings::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        settings.save(&path).unwrap();
+        let loaded = Settings::load(&path);
+        assert_eq!(loaded.rail, rail);
+        assert_eq!(loaded.start_page, StartPage::LastUsed);
+        assert_eq!(loaded.last_page, HomePage::Updates);
+        assert_eq!(loaded.chat_density, ChatDensity::Compact);
+        assert!(!loaded.show_chat_preview);
+
+        let (settings, _) = load_from(
+            r#"{"enter_sends":false,"rail":{"order":["starred","later",7,"updates","starred"],
+                "hidden":["archived","later","all_unread"]}}"#,
+        );
+        assert!(!settings.enter_sends);
+        assert_eq!(
+            settings.rail.group(true),
+            [RailItem::Updates, RailItem::Calls, RailItem::Communities]
+        );
+        assert_eq!(
+            settings.rail.group(false),
+            [RailItem::Starred, RailItem::AllUnread, RailItem::Archived]
+        );
+        assert!(settings.rail.is_hidden(RailItem::AllUnread));
+        assert!(
+            !settings.rail.is_hidden(RailItem::Archived),
+            "Archived is never hidden"
+        );
+    }
+
+    /// A colour of one's own and a gradient are kept in the same field as a
+    /// named wallpaper colour; files with names load as before, and the new
+    /// kinds round-trip as `#rrggbb` text.
+    #[test]
+    fn wallpapers_of_ones_own_share_the_named_colours_field() {
+        let (settings, stored) = load_from(
+            r#"{"version":2,"wallpaper_color":"cruise","dark_wallpaper_color":"nordic"}"#,
+        );
+        assert_eq!(settings.wallpaper_color, WallpaperColor::Cruise);
+        assert_eq!(settings.dark_wallpaper_color, WallpaperColor::Nordic);
+        assert_eq!(stored["wallpaper_color"], "cruise");
+
+        let gradient = Gradient {
+            from: Rgb::new(0x14, 0x1e, 0x30),
+            to: Rgb::new(0x24, 0x3b, 0x55),
+            direction: GradientDirection::Diagonal,
+        };
+        let (settings, stored) = load_from(
+            r##"{"version":2,
+                "wallpaper_color":{"custom":"#AbCdEf"},
+                "dark_wallpaper_color":{"gradient":{"from":"#141e30","to":"#243b55","direction":"diagonal"}}}"##,
+        );
+        assert_eq!(
+            settings.wallpaper_color,
+            WallpaperColor::Custom(Rgb::new(0xab, 0xcd, 0xef))
+        );
+        assert_eq!(
+            settings.dark_wallpaper_color,
+            WallpaperColor::Gradient(gradient)
+        );
+        assert_eq!(stored["wallpaper_color"]["custom"], "#abcdef");
+        assert_eq!(stored["dark_wallpaper_color"]["gradient"]["to"], "#243b55");
+        assert_eq!(
+            stored["dark_wallpaper_color"]["gradient"]["direction"],
+            "diagonal"
+        );
+        // A direction left out is vertical.
+        let (settings, _) = load_from(
+            r##"{"version":2,"wallpaper_color":{"gradient":{"from":"#000000","to":"#ffffff"}}}"##,
+        );
+        assert!(matches!(
+            settings.wallpaper_color,
+            WallpaperColor::Gradient(Gradient {
+                direction: GradientDirection::Vertical,
+                ..
+            })
+        ));
+
+        // The colour a single fill stands for is the one halfway along.
+        let light = crate::theme::Palette::light();
+        let fill = WallpaperColor::Gradient(Gradient {
+            from: Rgb::new(0, 100, 200),
+            to: Rgb::new(100, 200, 255),
+            direction: GradientDirection::Vertical,
+        });
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 400.0));
+        assert_eq!(
+            fill.color32(&light),
+            fill.fill(&light).at(area, area.center())
+        );
+        assert_ne!(fill.color32(&light), egui::Color32::from_rgb(0, 100, 200));
+        assert_eq!(
+            WallpaperColor::Custom(Rgb::new(1, 2, 3)).color32(&light),
+            egui::Color32::from_rgb(1, 2, 3)
+        );
+        assert!(matches!(
+            fill.fill(&light),
+            crate::wallpaper::Fill::Gradient { .. }
+        ));
+        for dark in [false, true] {
+            assert_eq!(Gradient::presets(dark).len(), 8);
+        }
+        assert_eq!(Rgb::parse("#12345"), None);
+        assert_eq!(Rgb::parse("123456"), None);
+        assert_eq!(Rgb::parse("#12345g"), None);
+    }
+
+    /// Quick colours are kept apart for light and dark, written only once
+    /// chosen, and paint over the palette of their own appearance.
+    #[test]
+    fn quick_colours_are_kept_per_appearance() {
+        let (settings, stored) = load_from(r#"{"version":2}"#);
+        assert!(settings.light_colors.is_empty() && settings.dark_colors.is_empty());
+        assert!(stored.get("light_colors").is_none());
+        assert!(stored.get("dark_colors").is_none());
+
+        let mut chosen = Settings {
+            theme: ThemeChoice::Dark,
+            ..Settings::default()
+        };
+        chosen
+            .quick_colors_mut(true)
+            .set(QuickColor::Accent, Some(Rgb::new(0xe0, 0x5a, 0x2b)));
+        chosen
+            .quick_colors_mut(false)
+            .set(QuickColor::BubbleIn, Some(Rgb::new(0xf5, 0xf1, 0xeb)));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        chosen.save(&path).unwrap();
+        let stored: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(stored["dark_colors"]["accent"], "#e05a2b");
+        assert!(stored["dark_colors"].get("bubble_in").is_none());
+        assert_eq!(stored["light_colors"]["bubble_in"], "#f5f1eb");
+        let loaded = Settings::load(&path);
+        assert_eq!(loaded, chosen);
+        assert_eq!(
+            loaded.quick_colors(true).get(QuickColor::Accent),
+            Some(Rgb::new(0xe0, 0x5a, 0x2b))
+        );
+
+        let painted = loaded.painted_palette(true);
+        assert_eq!(painted.accent, egui::Color32::from_rgb(0xe0, 0x5a, 0x2b));
+        assert_eq!(painted.bubble_in, crate::theme::Palette::dark().bubble_in);
+        // A fixed light theme takes the light colours, whatever the system.
+        let light = Settings {
+            theme: ThemeChoice::Light,
+            ..loaded
+        };
+        let painted = light.painted_palette(true);
+        assert!(!painted.dark);
+        assert_eq!(painted.bubble_in, egui::Color32::from_rgb(0xf5, 0xf1, 0xeb));
+        assert_eq!(painted.accent, crate::theme::Palette::light().accent);
+        for color in QuickColor::ALL {
+            for dark in [false, true] {
+                assert_eq!(color.presets(dark).len(), 8);
+            }
+        }
     }
 
     #[test]

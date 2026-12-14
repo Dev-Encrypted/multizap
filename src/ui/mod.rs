@@ -1133,7 +1133,9 @@ pub fn macos_title_strip(app: &App, ctx: &egui::Context) -> bool {
     {
         return false;
     }
-    // With the column of accounts the lights sit in its header's row.
+    // With the column of accounts the lights sit in its header's row; the
+    // compact column's is narrower than they are, and the rail beside it
+    // starts under them.
     if account_column::shown(app, ctx) {
         return false;
     }

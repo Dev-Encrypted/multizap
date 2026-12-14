@@ -8,7 +8,9 @@ use crate::app::App;
 use crate::i18n::Locale;
 use crate::model::{Action, Dialog, Page};
 use crate::privacy::{PrivacyChoice, PrivacyKind};
-use crate::settings::{Settings, ThemeChoice, WallpaperColor};
+use crate::settings::{
+    Gradient, GradientDirection, QuickColor, Rgb, Settings, ThemeChoice, WallpaperColor,
+};
 use crate::theme::{self, Icon, Palette};
 use crate::wallpaper;
 
@@ -98,6 +100,9 @@ type Draw = Box<dyn FnOnce(&mut egui::Ui, &mut App)>;
 enum Control {
     /// The control beside a titled row.
     Row(Draw),
+    /// A control too wide to stand beside its title: it goes under the
+    /// title and description, across the row.
+    Wide(Draw),
     /// A switch bound to a setting.
     Toggle(fn(&mut Settings) -> &mut bool),
     /// A switch bound to the active WhatsApp account.
@@ -132,6 +137,20 @@ impl Section {
             keywords: Vec::new(),
         };
         self.entries.push((row, Control::Row(Box::new(control))));
+    }
+
+    fn wide(
+        &mut self,
+        title: impl Into<Text>,
+        description: impl Into<Text>,
+        control: impl FnOnce(&mut egui::Ui, &mut App) + 'static,
+    ) {
+        let row = Row {
+            title: title.into(),
+            description: description.into(),
+            keywords: Vec::new(),
+        };
+        self.entries.push((row, Control::Wide(Box::new(control))));
     }
 
     fn toggle(
@@ -197,6 +216,14 @@ impl Section {
                         &row.description.shown,
                         |ui| control(ui, app),
                     ),
+                    Control::Wide(control) => widgets::setting_row_needing(
+                        ui,
+                        &palette,
+                        &row.title.shown,
+                        &row.description.shown,
+                        f32::INFINITY,
+                        |ui| control(ui, app),
+                    ),
                     Control::Toggle(field) => {
                         toggle(ui, app, &row.title.shown, &row.description.shown, field);
                     }
@@ -215,34 +242,165 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let locale = app.locale;
     let title = crate::i18n::gettext(locale, "Settings");
     let back = crate::i18n::gettext(locale, "Back (Esc)");
-    column(
-        app,
-        ui,
-        "settings",
-        &title,
-        &back,
-        Page::Chats,
-        |ui, app| {
-            let palette = app.palette;
-            search(app, ui);
-            ui.add_space(6.0);
-            let filter = Filter::new(&app.settings_search);
-            let mut found = false;
-            for section in sections(app) {
-                found |= section.show(ui, app, &filter);
+    let mut index: IndexState = ui
+        .ctx()
+        .data(|data| data.get_temp(index_id()))
+        .unwrap_or_default();
+    // Scrolling by hand lets the section picked last go.
+    if ui.input(|input| input.smooth_scroll_delta != egui::Vec2::ZERO) {
+        index.picked = None;
+    }
+    let jump = index.jump.take();
+    let mut drawn: Vec<(String, f32)> = Vec::new();
+    let heading = Heading {
+        salt: "settings",
+        title: &title,
+        back_label: &back,
+        back: Page::Chats,
+    };
+    let aside = column_beside(app, ui, heading, INDEX_WIDTH + INDEX_GAP, |ui, app| {
+        let palette = app.palette;
+        search(app, ui);
+        ui.add_space(6.0);
+        let filter = Filter::new(&app.settings_search);
+        for section in sections(app) {
+            let name = section.title.shown.to_string();
+            let top = ui.cursor().min.y;
+            if section.show(ui, app, &filter) {
+                if jump.as_deref() == Some(name.as_str()) {
+                    ui.scroll_to_rect(
+                        Rect::from_min_size(pos2(ui.min_rect().left(), top), vec2(1.0, 1.0)),
+                        Some(Align::TOP),
+                    );
+                }
+                drawn.push((name, top));
             }
-            if !found {
-                ui.add_space(24.0);
-                theme::paragraph(
-                    ui,
-                    crate::i18n::gettext(locale, "No settings match “{query}”.")
-                        .replace("{query}", app.settings_search.trim()),
-                    theme::regular(14.0),
-                    palette.secondary,
-                );
-            }
-        },
-    );
+        }
+        if drawn.is_empty() {
+            ui.add_space(24.0);
+            theme::paragraph(
+                ui,
+                crate::i18n::gettext(locale, "No settings match “{query}”.")
+                    .replace("{query}", app.settings_search.trim()),
+                theme::regular(14.0),
+                palette.secondary,
+            );
+        }
+    });
+    if let Some(aside) = aside {
+        section_index(ui, app, &aside, &drawn, &mut index);
+    }
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(index_id(), index));
+}
+
+/// Room the section index takes left of the settings column, and the gap
+/// between the two.
+const INDEX_WIDTH: f32 = 168.0;
+const INDEX_GAP: f32 = 28.0;
+/// Height of a section's entry in the index, and the least it shrinks to in
+/// a short window before the index gives way.
+const INDEX_ROW: f32 = 32.0;
+const INDEX_ROW_MIN: f32 = 24.0;
+/// How far below the top of the view a section's title may stand and still
+/// count as the section being read.
+const INDEX_READING: f32 = 24.0;
+
+/// What the section index keeps between frames: the section asked for and
+/// not scrolled to yet, and the one picked last, which stays lit while the
+/// page is scrolled to its end, where a short last section cannot reach
+/// the top.
+#[derive(Clone, Default)]
+struct IndexState {
+    jump: Option<String>,
+    picked: Option<String>,
+}
+
+fn index_id() -> egui::Id {
+    super::pane_id("settings-index")
+}
+
+/// The sections left of the settings in a wide page: each title, the one
+/// being read lit with the accent's bar, and a click scrolls to it. Not
+/// drawn for a single section, or where the page is too short for all.
+fn section_index(
+    ui: &mut egui::Ui,
+    app: &App,
+    aside: &Aside,
+    drawn: &[(String, f32)],
+    index: &mut IndexState,
+) {
+    if drawn.len() < 2 {
+        return;
+    }
+    let row = (aside.rect.height() / drawn.len() as f32).min(INDEX_ROW);
+    if row < INDEX_ROW_MIN {
+        return;
+    }
+    let palette = app.palette;
+    let viewport = aside.viewport;
+    let reading = drawn
+        .iter()
+        .rposition(|(_, top)| *top <= viewport.top() + INDEX_READING)
+        .unwrap_or(0);
+    let picked = index
+        .picked
+        .as_deref()
+        .and_then(|picked| drawn.iter().position(|(name, _)| name == picked))
+        .filter(|&at| aside.at_end && viewport.y_range().contains(drawn[at].1));
+    let lit = picked.unwrap_or(reading);
+    let painter = ui.painter_at(aside.rect);
+    for (at, (name, _)) in drawn.iter().enumerate() {
+        let rect = Rect::from_min_size(
+            pos2(aside.rect.left(), aside.rect.top() + at as f32 * row),
+            vec2(aside.rect.width(), row),
+        );
+        let response = ui.interact(rect, index_id().with(at), Sense::click());
+        let selected = at == lit;
+        response
+            .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name));
+        if response.hovered() {
+            painter.rect_filled(
+                rect,
+                CornerRadius::same(theme::RADIUS_SMALL),
+                palette.surface_hover,
+            );
+        }
+        if selected {
+            painter.rect_filled(
+                Rect::from_center_size(
+                    pos2(rect.left() + 1.5, rect.center().y),
+                    vec2(3.0, (row - 14.0).max(10.0)),
+                ),
+                CornerRadius::same(2),
+                palette.accent,
+            );
+        }
+        let (font, color) = if selected {
+            (theme::semibold(14.0), palette.text)
+        } else {
+            (theme::regular(14.0), palette.secondary)
+        };
+        let mut job = egui::text::LayoutJob::simple_singleline(name.clone(), font, color);
+        job.wrap = egui::text::TextWrapping {
+            max_width: rect.width() - 22.0,
+            max_rows: 1,
+            break_anywhere: true,
+            overflow_character: Some('\u{2026}'),
+        };
+        let galley = crate::bidi::layout_job(ui, job);
+        painter.galley(
+            pos2(rect.left() + 14.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            color,
+        );
+        theme::reveal_focus(&response);
+        if response.clicked() {
+            index.jump = Some(name.clone());
+            index.picked = Some(name.clone());
+            ui.ctx().request_repaint();
+        }
+    }
 }
 
 /// A page in the settings column: Back to `back` and the title, then
@@ -257,39 +415,91 @@ pub(super) fn column(
     back: Page,
     body: impl FnOnce(&mut egui::Ui, &mut App),
 ) {
+    let heading = Heading {
+        salt,
+        title,
+        back_label,
+        back,
+    };
+    column_beside(app, ui, heading, 0.0, body);
+}
+
+/// A settings page's heading: Back to `back` and the title. `salt` keeps
+/// each page's scrolling its own.
+struct Heading<'a> {
+    salt: &'a str,
+    title: &'a str,
+    back_label: &'a str,
+    back: Page,
+}
+
+/// Where [`column_beside`] left room for something of the page's own left of
+/// the column, and what the page's scrolling shows.
+struct Aside {
+    /// The room left of the column, from where the page's body starts.
+    rect: Rect,
+    /// The part of the page in view.
+    viewport: Rect,
+    /// Whether the page is scrolled as far down as it goes.
+    at_end: bool,
+}
+
+/// [`column`], keeping `aside` points left of the column, which the column
+/// and the room beside it share the middle of the page with, when the page
+/// is wide enough for both at the column's full width. Returns that room.
+fn column_beside(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    heading: Heading<'_>,
+    aside: f32,
+    body: impl FnOnce(&mut egui::Ui, &mut App),
+) -> Option<Aside> {
+    let Heading {
+        salt,
+        title,
+        back_label,
+        back,
+    } = heading;
     super::banner(app, ui);
     let palette = app.palette;
     // The caption buttons MultiZap draws, beside the column's title row when
     // it reaches the top-right corner, or above it when the window is narrow.
     // Measured where the row stands unscrolled, so scrolling moves it away.
     let page = ui.max_rect();
-    let column_width = (page.width() - 2.0 * SIDE_MARGIN).clamp(0.0, COLUMN_WIDTH);
+    let aside = if aside > 0.0 && page.width() - 2.0 * SIDE_MARGIN >= COLUMN_WIDTH + aside {
+        aside
+    } else {
+        0.0
+    };
+    let column_width = (page.width() - 2.0 * SIDE_MARGIN - aside).clamp(0.0, COLUMN_WIDTH);
     let room = super::caption_room(
         ui.ctx(),
         Rect::from_min_size(
             pos2(
-                page.center().x - column_width / 2.0,
+                page.center().x - (column_width - aside) / 2.0,
                 page.top() + TOP_MARGIN,
             ),
             vec2(column_width, 32.0),
         ),
         TITLE_MIN_CONTENT,
     );
-    egui::ScrollArea::vertical()
+    let output = egui::ScrollArea::vertical()
         .id_salt(salt)
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            // Where the page's top stands, moved up by its scrolling.
+            let page_top = ui.cursor().min.y;
             // The column keeps a readable width and sits in the middle of a
             // wide window instead of leaving the space on its right empty.
             let full = ui.available_width();
-            let width = (full - 2.0 * SIDE_MARGIN).clamp(0.0, COLUMN_WIDTH);
+            let width = (full - 2.0 * SIDE_MARGIN - aside).clamp(0.0, COLUMN_WIDTH);
             let column = Rect::from_min_size(
-                ui.cursor().min + vec2((full - width) / 2.0, TOP_MARGIN),
+                ui.cursor().min + vec2((full - width - aside) / 2.0 + aside, TOP_MARGIN),
                 vec2(width, ui.available_height()),
             );
             ui.ctx()
                 .data_mut(|data| data.insert_temp(column_id(), column.x_range()));
-            ui.scope_builder(
+            let placed = ui.scope_builder(
                 egui::UiBuilder::new()
                     .max_rect(column)
                     .layout(Layout::top_down(Align::Min)),
@@ -313,11 +523,27 @@ pub(super) fn column(
                         theme::text(ui, title, theme::bold(24.0), palette.text);
                     });
                     ui.add_space(14.0);
+                    // Where the body starts, from the top of the page.
+                    let body_top = ui.cursor().min.y - (column.top() - TOP_MARGIN);
                     body(ui, app);
+                    (body_top, column.left())
                 },
             );
             ui.add_space(TOP_MARGIN);
+            (placed.inner, page_top)
         });
+    // The room keeps still beside the scrolling column, level with where the
+    // body starts unscrolled.
+    let ((body_top, column_left), page_top) = output.inner;
+    let viewport = output.inner_rect;
+    (aside > 0.0).then(|| Aside {
+        rect: Rect::from_min_max(
+            pos2(column_left - aside, viewport.top() + body_top),
+            pos2(column_left - INDEX_GAP, viewport.bottom() - TOP_MARGIN),
+        ),
+        viewport,
+        at_end: page_top + output.content_size.y <= viewport.bottom() + 1.0,
+    })
 }
 
 /// Widest the settings column grows.
@@ -433,14 +659,31 @@ fn sections(app: &App) -> Vec<Section> {
             });
         }
     }
-    appearance.row(
-        translated(locale, "Font"),
-        translated(
-            locale,
-            "System is your desktop's interface font. Inter looks the same on every computer.",
+    // Literal calls, so the titles reach the translation template.
+    for (color, title, description) in [
+        (
+            QuickColor::Accent,
+            translated(locale, "Accent colour"),
+            translated(
+                locale,
+                "Buttons, links and read ticks follow it. Light and dark keep their own.",
+            ),
         ),
-        font_picker,
-    );
+        (
+            QuickColor::BubbleOut,
+            translated(locale, "Your messages"),
+            Text::default(),
+        ),
+        (
+            QuickColor::BubbleIn,
+            translated(locale, "Their messages"),
+            Text::default(),
+        ),
+    ] {
+        appearance.wide(title, description, move |ui, app| {
+            quick_color_picker(ui, app, color);
+        });
+    }
     appearance.row(
         translated(locale, "Wallpaper"),
         Text::default(),
@@ -455,7 +698,39 @@ fn sections(app: &App) -> Vec<Section> {
             }
         },
     );
-    appearance.row(
+    appearance.row(translated(locale, "Language"), "", language_picker);
+    // macOS keeps its own traffic lights over MultiZap's headers.
+    if cfg!(any(windows, target_os = "linux")) {
+        appearance.row(
+            translated(locale, "Custom title bar"),
+            translated(
+                locale,
+                "Draw MultiZap's own title bar and window buttons instead of the desktop's.",
+            ),
+            custom_titlebar_switch,
+        );
+    }
+
+    // How text reads: its typeface, the size of messages, and the zoom
+    // over everything.
+    let mut text = Section::new(translated(locale, "Text and zoom"));
+    text.row(
+        translated(locale, "Font"),
+        translated(
+            locale,
+            "System is your desktop's interface font. Inter looks the same on every computer.",
+        ),
+        font_picker,
+    );
+    text.row(
+        translated(locale, "Message text size"),
+        translated(
+            locale,
+            "The size of messages, their quotes and the text you write, apart from the zoom.",
+        ),
+        message_text_size,
+    );
+    text.row(
         translated(locale, "Zoom"),
         keyed(translated(
             locale,
@@ -474,12 +749,7 @@ fn sections(app: &App) -> Vec<Section> {
             {
                 app.actions.push(Action::ZoomBy(0.1));
             }
-            theme::text(
-                ui,
-                format!("{:.0}%", app.settings.zoom * 100.0),
-                theme::medium(13.5),
-                palette.text,
-            );
+            zoom_menu(ui, app);
             if theme::icon_button(
                 ui,
                 Icon::Minus,
@@ -494,18 +764,8 @@ fn sections(app: &App) -> Vec<Section> {
             }
         },
     );
-    appearance.row(translated(locale, "Language"), "", language_picker);
-    // macOS keeps its own traffic lights over MultiZap's headers.
-    if cfg!(any(windows, target_os = "linux")) {
-        appearance.row(
-            translated(locale, "Custom title bar"),
-            translated(
-                locale,
-                "Draw MultiZap's own title bar and window buttons instead of the desktop's.",
-            ),
-            custom_titlebar_switch,
-        );
-    }
+
+    let layout = layout_section(app);
 
     let mut chats = Section::new(translated(locale, "Chats"));
     chats.toggle(
@@ -1005,6 +1265,8 @@ fn sections(app: &App) -> Vec<Section> {
 
     vec![
         appearance,
+        text,
+        layout,
         chats,
         notifications,
         privacy,
@@ -1013,6 +1275,259 @@ fn sections(app: &App) -> Vec<Section> {
         files,
         about_section,
     ]
+}
+
+/// Where things stand in the window: the column of accounts, the page it
+/// opens on, the rail's destinations and the chat list's rows.
+fn layout_section(app: &App) -> Section {
+    let locale = app.locale;
+    let mut layout = Section::new(translated(locale, "Layout"));
+    layout.row(
+        translated(locale, "Account column"),
+        translated(
+            locale,
+            "How your numbers stand at the window's left while two or more are linked.",
+        ),
+        account_column_picker,
+    );
+    layout.row(
+        translated(locale, "Open on"),
+        translated(
+            locale,
+            "The page every account opens on when MultiZap starts.",
+        ),
+        start_page_picker,
+    );
+    layout.row(
+        translated(locale, "Navigation rail"),
+        translated(
+            locale,
+            "Choose the pages the rail shows and their order. Hidden pages keep their keyboard shortcuts.",
+        ),
+        |ui, app| {
+            let palette = app.palette;
+            let label = crate::i18n::gettext(app.locale, "Restore defaults");
+            let custom = app.settings.rail != crate::model::RailLayout::default();
+            let restore = ui
+                .add_enabled_ui(custom, |ui| {
+                    theme::soft_button(ui, &palette, Some(Icon::RotateLeft), &label, false)
+                })
+                .inner;
+            if restore.clicked() {
+                app.actions.push(Action::SetRailLayout(
+                    crate::model::RailLayout::default(),
+                ));
+            }
+        },
+    );
+    layout.block(
+        vec![
+            translated(locale, "Navigation rail"),
+            translated(locale, "Calls"),
+            translated(locale, "Updates"),
+            translated(locale, "Communities"),
+            translated(locale, "Unread in every account"),
+            translated(locale, "Starred messages"),
+            translated(locale, "Archived"),
+        ],
+        rail_editor,
+    );
+    layout.row(
+        translated(locale, "Chat list density"),
+        translated(locale, "How tall each chat's row is in the list."),
+        density_picker,
+    );
+    layout.toggle(
+        translated(locale, "Message previews"),
+        translated(
+            locale,
+            "Show each chat's last message under its name. Typing and drafts show either way.",
+        ),
+        |settings| &mut settings.show_chat_preview,
+    );
+    layout
+}
+
+/// A menu of choices, each named in the reader's language, that queues
+/// `action` with the one picked.
+fn choice_picker<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    app: &mut App,
+    salt: &str,
+    choices: &[(T, Cow<'static, str>)],
+    selected: T,
+    action: fn(T) -> Action,
+) {
+    let palette = app.palette;
+    let shown = choices
+        .iter()
+        .find(|(choice, _)| *choice == selected)
+        .map(|(_, label)| label.clone())
+        .unwrap_or_default();
+    let response = egui::ComboBox::from_id_salt(salt)
+        .selected_text(shown)
+        .width(200.0_f32.min(ui.available_width()))
+        .show_ui(ui, |ui| {
+            for (choice, label) in choices {
+                if theme_option(ui, &palette, label, *choice == selected) {
+                    app.actions.push(action(*choice));
+                }
+            }
+        });
+    theme::reveal_focus(&response.response);
+}
+
+fn account_column_picker(ui: &mut egui::Ui, app: &mut App) {
+    use crate::i18n::gettext;
+    use crate::settings::AccountColumn;
+    let locale = app.locale;
+    let choices = AccountColumn::ALL.map(|mode| {
+        let label = match mode {
+            AccountColumn::Full => gettext(locale, "Full"),
+            AccountColumn::Compact => gettext(locale, "Pictures only"),
+            AccountColumn::Hidden => gettext(locale, "Hidden"),
+        };
+        (mode, label)
+    });
+    let selected = app.settings.account_column;
+    choice_picker(
+        ui,
+        app,
+        "account_column",
+        &choices,
+        selected,
+        Action::SetAccountColumn,
+    );
+}
+
+fn start_page_picker(ui: &mut egui::Ui, app: &mut App) {
+    use crate::i18n::gettext;
+    use crate::settings::StartPage;
+    let locale = app.locale;
+    let choices = StartPage::ALL.map(|start| {
+        let label = match start {
+            StartPage::Chats => gettext(locale, "Chats"),
+            StartPage::Calls => gettext(locale, "Calls"),
+            StartPage::Updates => gettext(locale, "Updates"),
+            StartPage::Communities => gettext(locale, "Communities"),
+            StartPage::LastUsed => gettext(locale, "Last used page"),
+        };
+        (start, label)
+    });
+    let selected = app.settings.start_page;
+    choice_picker(
+        ui,
+        app,
+        "start_page",
+        &choices,
+        selected,
+        Action::SetStartPage,
+    );
+}
+
+fn density_picker(ui: &mut egui::Ui, app: &mut App) {
+    use crate::i18n::gettext;
+    use crate::settings::ChatDensity;
+    let locale = app.locale;
+    let choices = ChatDensity::ALL.map(|density| {
+        let label = match density {
+            ChatDensity::Compact => gettext(locale, "Compact"),
+            ChatDensity::Normal => gettext(locale, "Normal"),
+            ChatDensity::Spacious => gettext(locale, "Spacious"),
+        };
+        (density, label)
+    });
+    let selected = app.settings.chat_density;
+    choice_picker(
+        ui,
+        app,
+        "chat_density",
+        &choices,
+        selected,
+        Action::SetChatDensity,
+    );
+}
+
+/// A rail destination's name, as its tooltip in the rail says it.
+fn rail_item_label(locale: Locale, item: crate::model::RailItem) -> Cow<'static, str> {
+    use crate::i18n::gettext;
+    use crate::model::RailItem;
+    match item {
+        RailItem::Calls => gettext(locale, "Calls"),
+        RailItem::Updates => gettext(locale, "Updates"),
+        RailItem::Communities => gettext(locale, "Communities"),
+        RailItem::AllUnread => gettext(locale, "Unread in every account"),
+        RailItem::Starred => gettext(locale, "Starred messages"),
+        RailItem::Archived => gettext(locale, "Archived"),
+    }
+}
+
+/// The rail's movable destinations, group by group in their order: a box
+/// that shows or hides each (Archived, the only way to the archive, stays)
+/// and buttons that move it up or down within its group.
+fn rail_editor(ui: &mut egui::Ui, app: &mut App) {
+    use crate::i18n::gettext;
+    let palette = app.palette;
+    let locale = app.locale;
+    let layout = app.settings.rail.clone();
+    for (top, caption) in [
+        (true, gettext(locale, "Top of the rail")),
+        (false, gettext(locale, "Bottom of the rail")),
+    ] {
+        ui.add_space(6.0);
+        theme::text(ui, caption, theme::semibold(12.5), palette.secondary);
+        for item in layout.group(top) {
+            let name = rail_item_label(locale, item);
+            ui.horizontal(|ui| {
+                let mut shown = !layout.is_hidden(item);
+                let response = ui.add_enabled(
+                    item.hideable(),
+                    egui::Checkbox::new(&mut shown, name.as_ref()),
+                );
+                theme::reveal_focus(&response);
+                let response = response.on_disabled_hover_text(gettext(
+                    locale,
+                    "The rail is the way to your archived chats, so it stays.",
+                ));
+                if response.changed() {
+                    app.actions
+                        .push(Action::SetRailLayout(layout.with_shown(item, shown)));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    for (up, icon, label) in [
+                        // Translators: {name} is a page of the navigation
+                        // rail, such as Calls.
+                        (
+                            false,
+                            Icon::ChevronDown,
+                            gettext(locale, "Move {name} down"),
+                        ),
+                        (true, Icon::ChevronUp, gettext(locale, "Move {name} up")),
+                    ] {
+                        let label = label.replace("{name}", &name);
+                        let button = ui
+                            .add_enabled_ui(layout.can_move(item, up), |ui| {
+                                theme::icon_button(
+                                    ui,
+                                    icon,
+                                    16.0,
+                                    palette.secondary,
+                                    palette.text,
+                                    &label,
+                                )
+                            })
+                            .inner;
+                        if button.clicked() {
+                            app.actions
+                                .push(Action::SetRailLayout(layout.moved(item, up)));
+                        }
+                    }
+                });
+            });
+        }
+    }
+    // The gap every settings row ends with.
+    ui.add_space(10.0);
 }
 
 /// The app lock: a password, how long MultiZap may go unused, and the form
@@ -1374,30 +1889,305 @@ fn pair_picker(ui: &mut egui::Ui, app: &mut App, base: fastframe_theme::Base, la
     });
 }
 
+/// The side of a ready-made quick colour, and the gap between them.
+const QUICK_SWATCH: f32 = 24.0;
+const QUICK_GAP: f32 = 6.0;
+
+/// A quick colour's row: its ready-made colours for the appearance on
+/// screen, Custom… with the colour picker, and Theme's own, which goes back
+/// to the theme's colour. The one in use is ringed.
+fn quick_color_picker(ui: &mut egui::Ui, app: &mut App, color: QuickColor) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let dark = palette.dark;
+    let chosen = app.settings.quick_colors(dark).get(color);
+    let presets = color.presets(dark);
+    let painted = match color {
+        QuickColor::Accent => palette.accent,
+        QuickColor::BubbleOut => palette.bubble_out,
+        QuickColor::BubbleIn => palette.bubble_in,
+    };
+    let custom_label = crate::i18n::gettext(locale, "Custom…");
+    let theme_label = crate::i18n::gettext(locale, "Theme's own");
+    let salt = match color {
+        QuickColor::Accent => "quick-accent",
+        QuickColor::BubbleOut => "quick-bubble-out",
+        QuickColor::BubbleIn => "quick-bubble-in",
+    };
+    ui.push_id(salt, |ui| {
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), QUICK_SWATCH + 8.0),
+            Layout::left_to_right(Align::Center).with_main_wrap(true),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = QUICK_GAP;
+                for preset in presets {
+                    if quick_swatch(ui, &palette, *preset, chosen == Some(*preset)).clicked() {
+                        app.actions.push(Action::SetQuickColor {
+                            color,
+                            value: Some(*preset),
+                        });
+                    }
+                }
+                let custom = chosen.is_some_and(|value| !presets.contains(&value));
+                let mut picked = painted;
+                let swatch = super::theme_editor::color_swatch(
+                    ui,
+                    &mut picked,
+                    egui::color_picker::Alpha::Opaque,
+                    &custom_label,
+                );
+                let rect = swatch.rect;
+                theme::paint_icon(
+                    ui,
+                    Icon::Pencil,
+                    rect,
+                    13.0,
+                    theme::text_on(painted, palette.text),
+                );
+                if custom {
+                    selected_ring(ui, &palette, rect, f32::from(theme::RADIUS_SMALL));
+                }
+                if swatch.changed() && picked != painted {
+                    app.actions.push(Action::SetQuickColor {
+                        color,
+                        value: Some(Rgb::of(picked)),
+                    });
+                }
+                if theme::soft_button(ui, &palette, None, &theme_label, chosen.is_none()).clicked()
+                    && chosen.is_some()
+                {
+                    app.actions
+                        .push(Action::SetQuickColor { color, value: None });
+                }
+            },
+        );
+    });
+}
+
+/// One ready-made quick colour: a round swatch, ringed while in use.
+fn quick_swatch(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    color: Rgb,
+    selected: bool,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(QUICK_SWATCH), Sense::click());
+    let label = color.hex();
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let radius = QUICK_SWATCH / 2.0;
+        // A firmer edge than the card's outline, so dark bubbles' colours
+        // still stand out on a dark card.
+        painter.circle(
+            rect.center(),
+            radius - 1.0,
+            color.color32(),
+            Stroke::new(1.0, theme::blend(palette.outline, palette.secondary, 0.5)),
+        );
+        if selected {
+            selected_ring(ui, palette, rect, radius);
+        } else if response.hovered() {
+            painter.circle_stroke(
+                rect.center(),
+                radius + 2.0,
+                Stroke::new(1.5, palette.secondary),
+            );
+        }
+    }
+    theme::focus_outline(ui, response.id, rect.expand(3.0), QUICK_SWATCH / 2.0 + 3.0);
+    theme::reveal_focus(&response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, &label)
+    });
+    response.on_hover_text(label)
+}
+
+/// The ring around the colour in use, a little outside `rect`.
+fn selected_ring(ui: &egui::Ui, palette: &Palette, rect: Rect, radius: f32) {
+    ui.painter().rect_stroke(
+        rect.expand(3.0),
+        CornerRadius::same((radius + 3.0).round() as u8),
+        Stroke::new(2.0, palette.text),
+        egui::StrokeKind::Inside,
+    );
+}
+
 /// The website's page on writing a theme.
 const THEMES_GUIDE: &str = "https://dev-encrypted.github.io/multizap/themes/";
 
-/// The interface language menu.
+/// The interface font menu: Inter, the platform's font, a face installed
+/// on this computer (from a list of them) or a font file of one's own.
 fn font_picker(ui: &mut egui::Ui, app: &mut App) {
     use crate::settings::FontChoice;
     let palette = app.palette;
-    let selected = app.settings.font;
+    let locale = app.locale;
     // "Inter" is a name; "System" is a word.
-    let label = |choice: FontChoice| match choice {
-        FontChoice::System => crate::i18n::gettext(app.locale, "System").into_owned(),
-        FontChoice::Inter => choice.label().to_owned(),
+    let system = crate::i18n::gettext(locale, "System").into_owned();
+    let installed = crate::i18n::gettext(locale, "Installed font…").into_owned();
+    let file = crate::i18n::gettext(locale, "Font file…").into_owned();
+    let selected = match &app.settings.font {
+        FontChoice::Inter => "Inter".to_owned(),
+        FontChoice::System => system.clone(),
+        FontChoice::Installed(face) | FontChoice::File(face) => face.family.clone(),
     };
+    let current = app.settings.font.clone();
     let response = egui::ComboBox::from_id_salt("interface_font")
-        .selected_text(label(selected))
+        .selected_text(selected)
         .width(200.0_f32.min(ui.available_width()))
         .show_ui(ui, |ui| {
-            for choice in FontChoice::ALL {
-                if theme_option(ui, &palette, &label(choice), selected == choice) {
-                    app.actions.push(Action::SetFont(choice));
-                }
+            if theme_option(ui, &palette, "Inter", current == FontChoice::Inter) {
+                app.actions.push(Action::SetFont(FontChoice::Inter));
+            }
+            if theme_option(ui, &palette, &system, current == FontChoice::System) {
+                app.actions.push(Action::SetFont(FontChoice::System));
+            }
+            // The face of one's own in use, named, then the ways to another.
+            if let Some(face) = current.local_face()
+                && theme_option(ui, &palette, &face.family, true)
+            {
+                app.actions.push(Action::SetFont(current.clone()));
+            }
+            if theme_option(ui, &palette, &installed, false) {
+                app.actions.push(Action::ShowDialog(Dialog::InstalledFonts));
+            }
+            if theme_option(ui, &palette, &file, false) {
+                app.actions.push(Action::PickFontFile);
             }
         });
     theme::reveal_focus(&response.response);
+}
+
+/// The size of messages' text: a slider over the sizes Settings offer, in
+/// half points, with the size beside it.
+fn message_text_size(ui: &mut egui::Ui, app: &mut App) {
+    let palette = app.palette;
+    let mut size = app.settings.message_text_size;
+    theme::text(ui, text_size_label(size), theme::medium(13.5), palette.text);
+    ui.spacing_mut().slider_width = 140.0_f32.min((ui.available_width() - 8.0).max(40.0));
+    let label = crate::i18n::gettext(app.locale, "Message text size");
+    let response = ui.add(
+        egui::Slider::new(&mut size, crate::settings::MESSAGE_TEXT_SIZES)
+            .step_by(0.5)
+            .show_value(false),
+    );
+    response
+        .widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(size), label.as_ref()));
+    theme::reveal_focus(&response);
+    if size != app.settings.message_text_size {
+        app.actions.push(Action::SetMessageTextSize(size));
+    }
+}
+
+/// A text size as Settings show it: whole points without a fraction.
+fn text_size_label(size: f32) -> String {
+    if size.fract() == 0.0 {
+        format!("{size:.0}")
+    } else {
+        format!("{size:.1}")
+    }
+}
+
+/// The zoom factor, as a menu of the usual factors and Reset.
+fn zoom_menu(ui: &mut egui::Ui, app: &mut App) {
+    let palette = app.palette;
+    let zoom = app.settings.zoom;
+    let percent = |zoom: f32| format!("{:.0}%", zoom * 100.0);
+    let response = egui::ComboBox::from_id_salt("interface_zoom")
+        .selected_text(percent(zoom))
+        .width(84.0)
+        .show_ui(ui, |ui| {
+            for preset in crate::settings::ZOOM_PRESETS {
+                if theme_option(
+                    ui,
+                    &palette,
+                    &percent(preset),
+                    (zoom - preset).abs() < 0.001,
+                ) {
+                    app.actions.push(Action::SetZoom(preset));
+                }
+            }
+            ui.separator();
+            if theme_option(
+                ui,
+                &palette,
+                &crate::i18n::gettext(app.locale, "Reset"),
+                false,
+            ) {
+                app.actions.push(Action::ResetZoom);
+            }
+        });
+    theme::reveal_focus(&response.response);
+}
+
+/// The font families installed on this computer, searchable, to draw the
+/// interface with one. Read on a thread when the dialog opens; the list
+/// shows only the faces the interface can draw with.
+pub(super) fn installed_fonts(app: &mut App, ui: &mut egui::Ui) {
+    use crate::settings::FontChoice;
+    let palette = app.palette;
+    let locale = app.locale;
+    super::dialogs::title(ui, app, &crate::i18n::gettext(locale, "Installed fonts"));
+    let width = ui.available_width();
+    let field = super::pane_id("installed-fonts-search");
+    let search = widgets::search_field(
+        ui,
+        locale,
+        &palette,
+        field,
+        &mut app.font_search,
+        &crate::i18n::gettext(locale, "Search fonts"),
+        width,
+    );
+    if ui.memory(|memory| memory.focused().is_none()) {
+        search.request_focus();
+    }
+    let Some(families) = app.installed_fonts.families() else {
+        ui.horizontal(|ui| {
+            theme::spinner(ui, 16.0, palette.accent);
+            theme::text(
+                ui,
+                crate::i18n::gettext(locale, "Reading the installed fonts…"),
+                theme::regular(13.5),
+                palette.secondary,
+            );
+        });
+        return;
+    };
+    let needle = crate::util::search_key(app.font_search.trim());
+    let shown: Vec<crate::settings::LocalFace> = families
+        .iter()
+        .filter(|face| needle.is_empty() || crate::util::search_key(&face.family).contains(&needle))
+        .cloned()
+        .collect();
+    if shown.is_empty() {
+        theme::paragraph(
+            ui,
+            crate::i18n::gettext(locale, "No fonts match."),
+            theme::regular(13.5),
+            palette.secondary,
+        );
+        return;
+    }
+    let chosen = match &app.settings.font {
+        FontChoice::Installed(face) => Some(face.clone()),
+        _ => None,
+    };
+    let room = (ui.ctx().content_rect().height() - 240.0).clamp(120.0, 420.0);
+    egui::ScrollArea::vertical()
+        .id_salt("installed-fonts")
+        .max_height(room)
+        .auto_shrink([false, true])
+        .show_rows(ui, 28.0, shown.len(), |ui, range| {
+            for face in &shown[range] {
+                ui.push_id((&face.path, face.index), |ui| {
+                    if theme_option(ui, &palette, &face.family, chosen.as_ref() == Some(face)) {
+                        app.actions
+                            .push(Action::SetFont(FontChoice::Installed(face.clone())));
+                        app.actions.push(Action::CloseDialog);
+                    }
+                });
+            }
+        });
 }
 
 fn language_picker(ui: &mut egui::Ui, app: &mut App) {
@@ -1545,6 +2335,8 @@ pub fn wallpaper_show(app: &mut App, ui: &mut egui::Ui) {
                                             }
                                         });
                                     });
+                                    let inset = (palette_width - grid_width).max(0.0) / 2.0;
+                                    wallpaper_own_colours(app, ui, inset, grid_width);
                                 });
                         },
                     );
@@ -1617,12 +2409,172 @@ fn image_buttons(app: &mut App, ui: &mut egui::Ui, width: f32) {
     );
 }
 
+/// Under WhatsApp's colours: a colour of the reader's own, the ready-made
+/// gradients of the appearance on screen, and a gradient of their own, its
+/// two colours and its direction. The grid of colours is `width` wide,
+/// `inset` from the column's edge, and these line up with it.
+fn wallpaper_own_colours(app: &mut App, ui: &mut egui::Ui, inset: f32, width: f32) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let selected = app.settings.wallpaper_color_for(palette.dark);
+    let heading = |ui: &mut egui::Ui, text: &str| {
+        ui.add_space(18.0);
+        ui.horizontal(|ui| {
+            ui.add_space(inset);
+            theme::text(ui, text, theme::medium(14.0), palette.text);
+        });
+        ui.add_space(6.0);
+    };
+
+    heading(ui, &crate::i18n::gettext(locale, "Custom colour"));
+    ui.horizontal(|ui| {
+        ui.add_space(inset);
+        let shown = selected.color32(&palette);
+        let mut picked = shown;
+        let label = crate::i18n::gettext(locale, "Custom colour");
+        let swatch = super::theme_editor::color_swatch(
+            ui,
+            &mut picked,
+            egui::color_picker::Alpha::Opaque,
+            &label,
+        );
+        if matches!(selected, WallpaperColor::Custom(_)) {
+            selected_ring(ui, &palette, swatch.rect, f32::from(theme::RADIUS_SMALL));
+        }
+        if swatch.changed() && picked != shown {
+            app.actions
+                .push(Action::SetWallpaperColor(WallpaperColor::Custom(Rgb::of(
+                    picked,
+                ))));
+        }
+    });
+
+    heading(ui, &crate::i18n::gettext(locale, "Gradients"));
+    ui.horizontal(|ui| {
+        ui.add_space(inset);
+        ui.allocate_ui_with_layout(
+            vec2(width, 80.0),
+            Layout::left_to_right(Align::Min).with_main_wrap(true),
+            |ui| {
+                for (index, gradient) in Gradient::presets(palette.dark).iter().enumerate() {
+                    let label = crate::i18n::gettext(locale, "Gradient {number}")
+                        .replace("{number}", &(index + 1).to_string());
+                    let value = WallpaperColor::Gradient(*gradient);
+                    if wallpaper_gradient_button(ui, &palette, value, selected, &label) {
+                        app.actions.push(Action::SetWallpaperColor(value));
+                    }
+                }
+            },
+        );
+    });
+
+    heading(ui, &crate::i18n::gettext(locale, "Custom gradient"));
+    // The gradient shown, or the first ready-made one to start from.
+    let current = match selected {
+        WallpaperColor::Gradient(gradient) => gradient,
+        _ => Gradient::presets(palette.dark)[0],
+    };
+    ui.horizontal(|ui| {
+        ui.add_space(inset);
+        for (end, label) in [
+            (false, crate::i18n::gettext(locale, "Gradient start")),
+            (true, crate::i18n::gettext(locale, "Gradient end")),
+        ] {
+            let shown = if end { current.to } else { current.from }.color32();
+            let mut picked = shown;
+            let swatch = super::theme_editor::color_swatch(
+                ui,
+                &mut picked,
+                egui::color_picker::Alpha::Opaque,
+                &label,
+            );
+            if swatch.changed() && picked != shown {
+                let mut gradient = current;
+                if end {
+                    gradient.to = Rgb::of(picked);
+                } else {
+                    gradient.from = Rgb::of(picked);
+                }
+                app.actions
+                    .push(Action::SetWallpaperColor(WallpaperColor::Gradient(
+                        gradient,
+                    )));
+            }
+        }
+    });
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.add_space(inset);
+        for (direction, label) in [
+            (
+                GradientDirection::Vertical,
+                crate::i18n::gettext(locale, "Vertical"),
+            ),
+            (
+                GradientDirection::Diagonal,
+                crate::i18n::gettext(locale, "Diagonal"),
+            ),
+        ] {
+            let active = matches!(selected, WallpaperColor::Gradient(gradient) if gradient.direction == direction);
+            if theme::soft_button(ui, &palette, None, &label, active).clicked() && !active {
+                app.actions.push(Action::SetWallpaperColor(WallpaperColor::Gradient(
+                    Gradient {
+                        direction,
+                        ..current
+                    },
+                )));
+            }
+        }
+    });
+    ui.add_space(12.0);
+}
+
+/// One ready-made gradient, painted as the chat paints it, framed as the
+/// colours beside it are while it is in use.
+fn wallpaper_gradient_button(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    value: WallpaperColor,
+    selected: WallpaperColor,
+    label: &str,
+) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(80.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter_at(rect);
+        let fill = value.fill(palette);
+        wallpaper::paint_fill(&painter, rect, fill);
+        let middle = value.color32(palette);
+        let stroke = if value == selected {
+            Stroke::new(4.0, middle.gamma_multiply(0.5))
+        } else if response.hovered() {
+            Stroke::new(1.0, palette.outline)
+        } else {
+            Stroke::NONE
+        };
+        painter.rect_stroke(rect, CornerRadius::ZERO, stroke, egui::StrokeKind::Inside);
+    }
+    theme::focus_outline(ui, response.id, rect, 0.0);
+    theme::reveal_focus(&response);
+    let response = response.on_hover_text(label);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::Button,
+            ui.is_enabled(),
+            value == selected,
+            label,
+        )
+    });
+    response.clicked()
+}
+
 /// A wallpaper colour's name in the interface language.
 fn wallpaper_label(locale: Locale, color: WallpaperColor) -> String {
     match color {
         WallpaperColor::Theme => {
             crate::i18n::pgettext(locale, "wallpaper colour", "Theme").into_owned()
         }
+        WallpaperColor::Custom(_) => crate::i18n::gettext(locale, "Custom colour").into_owned(),
+        WallpaperColor::Gradient(_) => crate::i18n::gettext(locale, "Gradient").into_owned(),
         color => color.label().to_owned(),
     }
 }

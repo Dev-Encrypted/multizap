@@ -2304,6 +2304,37 @@ fn wallpaper_image_sample(app: &mut App) {
     app.account_mut().settings.wallpaper_image = Some(path);
 }
 
+/// Settings with the list of installed fonts open, filled with families the
+/// list could show. No font is read: none of them is chosen.
+fn installed_fonts_sample(app: &mut App) {
+    use crate::settings::LocalFace;
+    let folder = app.dirs.font_dir();
+    let families: Vec<LocalFace> = [
+        "Atkinson Hyperlegible",
+        "Cantarell",
+        "DejaVu Sans",
+        "Fira Sans",
+        "IBM Plex Sans",
+        "Inter",
+        "Lato",
+        "Noto Sans",
+        "Open Sans",
+        "Roboto",
+        "Source Sans 3",
+        "Ubuntu",
+    ]
+    .into_iter()
+    .map(|family| LocalFace {
+        family: family.into(),
+        path: folder.join(format!("{family}.ttf")),
+        index: 0,
+    })
+    .collect();
+    app.installed_fonts = crate::local_fonts::Installed::preview(families);
+    app.page = Page::Settings;
+    app.dialog = Some(Dialog::InstalledFonts);
+}
+
 /// Sample stars, and the left panel that lists them. `menu` keeps one row's
 /// own context menu open, so a screenshot and a layout test can see it.
 fn starred_sample(app: &mut App, menu: Option<&str>) {
@@ -2350,6 +2381,16 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     app.settings.zoom = zoom;
                 }
             }
+            // Messages' text at another size, as Settings offer it:
+            // `--demo-page chat,message-text=18`.
+            size if size.starts_with("message-text=") => {
+                if let Ok(size) = size["message-text=".len()..].parse::<f32>() {
+                    let size = crate::settings::bounded_message_text_size(size);
+                    app.settings.message_text_size = size;
+                    crate::theme::set_message_text_size(size);
+                }
+            }
+            "installed-fonts" => installed_fonts_sample(app),
             "blocked" | "blocked-contacts" | "block-confirm" => {
                 app.blocklist.ids = Some(if part == "block-confirm" {
                     Default::default()
@@ -3263,6 +3304,38 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.call_local_frame = None;
             }
             "wallpaper-image" => wallpaper_image_sample(app),
+            // Colours of one's own over the theme, in light and dark: an
+            // accent and both bubbles.
+            "quick-colors" => {
+                use crate::settings::{QuickColor, Rgb};
+                for (dark, accent, ours, theirs) in [
+                    (
+                        false,
+                        Rgb::new(0xc2, 0x41, 0x0c),
+                        Rgb::new(0xff, 0xed, 0xd5),
+                        Rgb::new(0xf5, 0xf1, 0xeb),
+                    ),
+                    (
+                        true,
+                        Rgb::new(0xfb, 0x92, 0x3c),
+                        Rgb::new(0x7c, 0x2d, 0x12),
+                        Rgb::new(0x2a, 0x23, 0x20),
+                    ),
+                ] {
+                    let colors = app.settings.quick_colors_mut(dark);
+                    colors.set(QuickColor::Accent, Some(accent));
+                    colors.set(QuickColor::BubbleOut, Some(ours));
+                    colors.set(QuickColor::BubbleIn, Some(theirs));
+                }
+            }
+            // A ready-made gradient behind the chat, in light and dark.
+            "wallpaper-gradient" => {
+                use crate::settings::{Gradient, WallpaperColor};
+                app.settings.wallpaper_color =
+                    WallpaperColor::Gradient(Gradient::presets(false)[1]);
+                app.settings.dark_wallpaper_color =
+                    WallpaperColor::Gradient(Gradient::presets(true)[1]);
+            }
             "omarchy" | "omarchy-light" => {
                 let mut themes: Vec<_> = crate::theme::presets().collect();
                 let filename = if part == "omarchy-light" {
@@ -3730,10 +3803,13 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             // `accounts-muted` that number's notifications are off. The
             // column of accounts stands at the left of all of them but
             // `accounts-collapsed`, which collapses it; `accounts-column`
-            // adds a third number, named here and waiting to be linked, and
-            // `accounts-rename` names the second in the Rename dialog.
+            // adds a third number, named here and waiting to be linked,
+            // `accounts-compact` shows the three as pictures only, the second
+            // muted, and `accounts-rename` names the second in the Rename
+            // dialog.
             "accounts" | "accounts-closed" | "accounts-muted" | "accounts-column"
-            | "accounts-collapsed" | "accounts-rename" | "beside" | "beside-list" => {
+            | "accounts-compact" | "accounts-collapsed" | "accounts-rename" | "beside"
+            | "beside-list" => {
                 if app.accounts.len() < 2 {
                     let id = crate::model::AccountId::parse("2").expect("demo account");
                     if let Ok((mut work, _)) = crate::account::Account::detached(
@@ -3756,12 +3832,15 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         app.accounts.push(work);
                     }
                 }
-                if part == "accounts-muted"
+                if matches!(part, "accounts-muted" | "accounts-compact")
                     && let Some(work) = app.accounts.get_mut(1)
                 {
                     work.settings.notifications = false;
                 }
-                if part == "accounts-column"
+                if part == "accounts-compact" {
+                    app.settings.account_column = crate::settings::AccountColumn::Compact;
+                }
+                if matches!(part, "accounts-column" | "accounts-compact")
                     && app.accounts.len() < 3
                     && let Ok((mut support, _)) = crate::account::Account::detached(
                         &app.dirs,
@@ -3780,7 +3859,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     app.accounts.push(support);
                 }
                 if part == "accounts-collapsed" {
-                    app.settings.show_account_column = false;
+                    app.settings.account_column = crate::settings::AccountColumn::Hidden;
                 }
                 // The second number in a pane of its own beside the first:
                 // with a chat open, or still at its list. Draw it wide.
@@ -4543,6 +4622,26 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 ));
             }
             "archived" => app.show_archived = true,
+            // The rail as Settings > Layout can leave it: Communities first
+            // in the top group, Updates hidden, Archived first in the bottom.
+            "rail-custom" => {
+                use crate::model::{RailItem, RailLayout};
+                app.settings.rail = RailLayout::default()
+                    .moved(RailItem::Communities, true)
+                    .moved(RailItem::Communities, true)
+                    .with_shown(RailItem::Updates, false)
+                    .moved(RailItem::Archived, true)
+                    .moved(RailItem::Archived, true);
+            }
+            // The chat list's denser rows without previews, and its roomier
+            // ones with them.
+            "chats-compact" => {
+                app.settings.chat_density = crate::settings::ChatDensity::Compact;
+                app.settings.show_chat_preview = false;
+            }
+            "chats-spacious" => {
+                app.settings.chat_density = crate::settings::ChatDensity::Spacious;
+            }
             "labels" | "label-chips" => labels_sample(app),
             "label-filter" => {
                 labels_sample(app);
@@ -10757,6 +10856,10 @@ mod tests {
             "disappearing-saving-group",
             "disappearing-readonly-group",
             "settings",
+            "settings,message-text=18",
+            "message-text=20",
+            "message-text=20,bubbles,messages",
+            "installed-fonts",
             "settings-search=Notifications",
             "settings-search=System",
             "settings-search=Storage",
@@ -10767,6 +10870,15 @@ mod tests {
             "wallpaper,wallpaper-image,light",
             "wallpaper,theme=Nord.json",
             "wallpaper-image",
+            "wallpaper,wallpaper-gradient",
+            "wallpaper,wallpaper-gradient,light",
+            "wallpaper-gradient",
+            "wallpaper-gradient,quick-colors,light",
+            "quick-colors",
+            "quick-colors,light",
+            "quick-colors,messages",
+            "settings,quick-colors",
+            "settings,quick-colors,light",
             "theme-editor",
             "theme-editor-light",
             "theme-editor-contrast",
@@ -10843,6 +10955,14 @@ mod tests {
             "accounts-column",
             "accounts-column,light",
             "accounts-column,nosidebar",
+            "accounts-compact",
+            "accounts-compact,light",
+            "accounts-compact,nosidebar",
+            "rail-custom",
+            "rail-custom,nosidebar",
+            "chats-compact",
+            "chats-compact,light",
+            "chats-spacious",
             "beside",
             "beside,light",
             "beside-list",
@@ -11206,6 +11326,119 @@ mod tests {
         assert!(clip.contains_rect(rect) && rect.bottom() < tall.y - 100.0);
     }
 
+    /// A page wide enough for it lists the settings' sections left of the
+    /// column, which keeps its full width; a click on one scrolls its title
+    /// to the top of the page and lights it. A narrower page has no index.
+    #[test]
+    fn the_settings_index_scrolls_to_a_section() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("settings"));
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1800.0, 900.0));
+        render_sized(&mut app, &ctx, screen.size());
+        let column = ctx
+            .data(|data| data.get_temp::<egui::Rangef>(crate::ui::settings::column_id()))
+            .expect("the settings were drawn");
+        assert!((column.span() - 640.0).abs() < 0.5, "{column:?}");
+        let index = |app: &mut App, ctx: &egui::Context| {
+            accessible_nodes_in(app, ctx, screen, Vec::new())
+                .into_iter()
+                .filter(|(_, role, pos)| {
+                    *role == egui::accesskit::Role::Button && pos.x < column.min
+                })
+                .map(|(name, _, pos)| (name, pos))
+                .collect::<Vec<_>>()
+        };
+        let entries = index(&mut app, &ctx);
+        let names: Vec<&str> = entries.iter().map(|(name, _)| name.as_str()).collect();
+        let tops: Vec<f32> = ["Appearance", "Text and zoom", "Layout", "Privacy", "About"]
+            .into_iter()
+            .map(|section| {
+                entries
+                    .iter()
+                    .find(|(name, _)| name == section)
+                    .unwrap_or_else(|| panic!("{section} in {names:?}"))
+                    .1
+                    .y
+            })
+            .collect();
+        assert!(
+            tops.windows(2).all(|pair| pair[0] < pair[1]),
+            "the index follows the page's order: {tops:?}"
+        );
+
+        let heading = |shapes: &[egui::epaint::ClippedShape]| {
+            shapes.iter().find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text)
+                    if text.galley.text() == "Privacy" && text.pos.x >= column.min - 1.0 =>
+                {
+                    Some(text.pos.y)
+                }
+                _ => None,
+            })
+        };
+        let before = heading(&frame_sized_with(&mut app, &ctx, screen.size(), Vec::new()));
+        assert!(
+            before.is_none_or(|y| y > 300.0),
+            "Privacy starts down the page: {before:?}"
+        );
+        let (_, at) = entries
+            .iter()
+            .find(|(name, _)| name == "Privacy")
+            .cloned()
+            .unwrap();
+        frame_sized_with(
+            &mut app,
+            &ctx,
+            screen.size(),
+            vec![egui::Event::PointerMoved(at)],
+        );
+        for pressed in [true, false] {
+            frame_sized_with(
+                &mut app,
+                &ctx,
+                screen.size(),
+                vec![egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        }
+        let mut shapes = Vec::new();
+        for _ in 0..40 {
+            shapes = frame_sized_with(&mut app, &ctx, screen.size(), Vec::new());
+        }
+        let after = heading(&shapes).expect("Privacy is in view");
+        assert!(after < 120.0, "Privacy's title reached the top: {after}");
+        let lit = shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => {
+                text.galley.text() == "Privacy"
+                    && text.pos.x < column.min
+                    && text.galley.job.sections[0].format.color == app.palette.text
+            }
+            _ => false,
+        });
+        assert!(lit, "the index lights the section scrolled to");
+
+        let narrow = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1180.0, 780.0));
+        render_sized(&mut app, &ctx, narrow.size());
+        let column = ctx
+            .data(|data| data.get_temp::<egui::Rangef>(crate::ui::settings::column_id()))
+            .unwrap();
+        assert!(
+            !accessible_nodes_in(&mut app, &ctx, narrow, Vec::new())
+                .iter()
+                .any(|(name, role, pos)| name == "Text and zoom"
+                    && *role == egui::accesskit::Role::Button
+                    && pos.x < column.min),
+            "no index beside a narrower column"
+        );
+    }
+
     /// In a pane too narrow for a settings label and its control side by
     /// side, the control goes under the label and its description instead
     /// of over them; a wide window keeps them side by side.
@@ -11216,6 +11449,9 @@ mod tests {
         app.attach(&ctx);
         apply_flags(&mut app, Some("settings"));
         let description = "System is your desktop's interface font";
+        // The search leaves the font's row at the top of the page, wherever
+        // its section stands.
+        app.settings_search = "interface font".into();
         for width in [621.0, 400.0] {
             let size = egui::vec2(width, 780.0);
             render_sized(&mut app, &ctx, size);
@@ -27336,11 +27572,11 @@ mod tests {
                 Stop::ChatSearch,
                 Stop::Messages,
                 Stop::Chats,
-                Stop::Calls,
-                Stop::Updates,
-                Stop::Communities,
-                Stop::Starred,
-                Stop::Archived,
+                Stop::RailTop(0),
+                Stop::RailTop(1),
+                Stop::RailTop(2),
+                Stop::RailBottom(1),
+                Stop::RailBottom(2),
                 Stop::Locked,
                 Stop::Settings,
                 Stop::Profile,
@@ -27463,11 +27699,11 @@ mod tests {
                         Stop::ChatSearch,
                         Stop::Messages,
                         Stop::Chats,
-                        Stop::Calls,
-                        Stop::Updates,
-                        Stop::Communities,
-                        Stop::Starred,
-                        Stop::Archived,
+                        Stop::RailTop(0),
+                        Stop::RailTop(1),
+                        Stop::RailTop(2),
+                        Stop::RailBottom(1),
+                        Stop::RailBottom(2),
                         Stop::Locked,
                         Stop::Settings,
                         Stop::Profile,
@@ -28431,6 +28667,54 @@ mod wallpaper_tests {
         );
     }
 
+    /// A gradient wallpaper paints the chat and the preview as one quad from
+    /// its first colour to its second, with the doodles over it.
+    #[test]
+    fn a_gradient_wallpaper_paints_the_chat_and_the_preview() {
+        use crate::settings::Gradient;
+        let mut app = app();
+        apply_flags(&mut app, Some("wallpaper-gradient"));
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        assert!(app.palette.dark);
+        let gradient = Gradient::presets(true)[1];
+        let (from, to) = (gradient.from.color32(), gradient.to.color32());
+        let quads = |shapes: &[Shape]| -> Vec<egui::Rect> {
+            shapes
+                .iter()
+                .filter_map(|shape| match shape {
+                    Shape::Mesh(mesh)
+                        if mesh.texture_id == egui::TextureId::default()
+                            && mesh.vertices.len() == 4
+                            && mesh.vertices[0].color == from
+                            && mesh.vertices[2].color == to =>
+                    {
+                        Some(mesh.calc_bounds())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let chat = shapes(&mut app, &ctx);
+        assert!(
+            quads(&chat)
+                .iter()
+                .any(|rect| rect.width() > 600.0 && rect.height() > 600.0),
+            "the conversation runs from one colour to the other"
+        );
+        let (_, doodles) = crate::wallpaper::texture_ids(&ctx);
+        assert!(!textured(&chat, doodles).is_empty(), "doodles draw over it");
+
+        app.page = Page::Wallpaper;
+        let page = quads(&shapes(&mut app, &ctx));
+        assert!(
+            page.iter()
+                .any(|rect| rect.width() > 300.0 && rect.height() > 600.0),
+            "the preview paints it"
+        );
+    }
+
     /// An image covers the chat and the preview in place of colour and
     /// doodles, in light and dark mode, until it is removed.
     #[test]
@@ -29275,7 +29559,7 @@ mod bubble_detail_tests {
             twelve_hour: false,
         });
         const SIZE: egui::Vec2 = egui::vec2(1280.0, 800.0);
-        let reach = crate::ui::widgets::balloon::TIP[0] * crate::ui::widgets::MESSAGES_SCALE;
+        let reach = crate::ui::widgets::balloon::TIP[0] * crate::ui::widgets::messages_scale();
         for page in ["bubbles,messages", "bubbles,messages-light"] {
             let mut app = app();
             let ctx = egui::Context::default();
@@ -29427,9 +29711,7 @@ mod bubble_detail_tests {
             let bubble = rect(&ctx, crate::ui::conversation::typing_bubble_id(chat))
                 .unwrap_or_else(|| panic!("{flags}: the typing bubble is drawn"));
             let line = ctx.fonts_mut(|fonts| {
-                fonts.row_height(&crate::theme::regular(
-                    crate::ui::widgets::MESSAGE_TEXT_SIZE,
-                ))
+                fonts.row_height(&crate::theme::regular(crate::theme::message_text_size()))
             });
             assert!(
                 (bubble.height() - (line + 10.0)).abs() < 0.5,
@@ -30712,10 +30994,10 @@ mod rail_tests {
                     }
                     let mut expected = vec![
                         Stop::Chats,
-                        Stop::Calls,
-                        Stop::Updates,
-                        Stop::Starred,
-                        Stop::Archived,
+                        Stop::RailTop(0),
+                        Stop::RailTop(1),
+                        Stop::RailBottom(1),
+                        Stop::RailBottom(2),
                         Stop::Locked,
                         Stop::Settings,
                         Stop::Profile,
@@ -31242,7 +31524,10 @@ mod rail_tests {
             .filter(|(stop, _)| {
                 matches!(
                     stop,
-                    Stop::HideAccounts | Stop::Account(_) | Stop::AddAccount
+                    Stop::AccountColumnMode
+                        | Stop::HideAccounts
+                        | Stop::Account(_)
+                        | Stop::AddAccount
                 )
             })
             .map(|(stop, id)| (stop, ctx.read_response(id).unwrap().rect))
@@ -31446,7 +31731,10 @@ mod rail_tests {
                 for (stop, id) in focus::stops(&ctx) {
                     if matches!(
                         stop,
-                        Stop::HideAccounts | Stop::Account(_) | Stop::AddAccount
+                        Stop::AccountColumnMode
+                            | Stop::HideAccounts
+                            | Stop::Account(_)
+                            | Stop::AddAccount
                     ) {
                         continue;
                     }
@@ -31596,7 +31884,10 @@ mod rail_tests {
             .find(|(stop, _)| *stop == Stop::HideAccounts)
             .unwrap();
         click(&mut app, &ctx, 1180.0, hide.center());
-        assert!(!app.settings.show_account_column);
+        assert_eq!(
+            app.settings.account_column,
+            crate::settings::AccountColumn::Hidden
+        );
         assert!(column_rect(&ctx).is_none(), "collapsed");
         assert_eq!(
             rail_rect(&ctx).unwrap(),
@@ -31619,7 +31910,9 @@ mod rail_tests {
             painted.iter().any(|text| text == "Show accounts"),
             "the switcher offers the way back"
         );
-        app.actions.push(Action::ShowAccountColumn(true));
+        app.actions.push(Action::SetAccountColumn(
+            crate::settings::AccountColumn::Full,
+        ));
         app.account_menu = true;
         frame(&mut app, &ctx, 1180.0, Vec::new());
         let painted = frame_at(&mut app, &ctx, egui::vec2(1180.0, 780.0), Vec::new());
@@ -31693,6 +31986,247 @@ mod rail_tests {
                 Some(wanted),
                 "{expected:?}"
             );
+        }
+    }
+
+    /// Compact, the column keeps a picture per account in its own narrow
+    /// width, the rail right beside it and nothing over its controls. On
+    /// macOS the traffic lights, wider than it, reach over the rail, which
+    /// starts under them as it does with no column, and the column's buttons
+    /// stand under them too; no strip of their own, and nothing beside the
+    /// rail has to make room.
+    #[test]
+    fn the_compact_account_column_keeps_the_pictures() {
+        use crate::ui::account_column;
+        for macos in [false, true] {
+            for page in ["accounts-compact", "accounts-compact,nosidebar"] {
+                let (app, ctx) = open(page, macos);
+                let column = column_rect(&ctx).expect("the column is drawn");
+                let rail = rail_rect(&ctx).expect("the rail is drawn");
+                assert_eq!(column.left(), 0.0, "{page} {macos}");
+                assert_eq!(
+                    column.width(),
+                    account_column::COMPACT_WIDTH,
+                    "{page} {macos}"
+                );
+                assert_eq!(
+                    account_column::drawn_width(&ctx),
+                    account_column::COMPACT_WIDTH
+                );
+                assert!(
+                    (rail.left() - column.right()).abs() < 0.5,
+                    "{page} {macos}: {column:?} {rail:?}"
+                );
+                assert!(!crate::ui::macos_title_strip(&app, &ctx));
+                let stops = column_stops(&ctx);
+                let accounts = stops
+                    .iter()
+                    .filter(|(stop, _)| matches!(stop, Stop::Account(_)))
+                    .count();
+                assert_eq!(
+                    accounts,
+                    app.accounts.len(),
+                    "{page} {macos}: a picture each"
+                );
+                for wanted in [
+                    Stop::AccountColumnMode,
+                    Stop::HideAccounts,
+                    Stop::AddAccount,
+                ] {
+                    assert!(
+                        stops.iter().any(|(stop, _)| *stop == wanted),
+                        "{page} {macos}: {wanted:?}"
+                    );
+                }
+                for (stop, rect) in &stops {
+                    assert!(
+                        column.contains_rect(*rect),
+                        "{page} {macos}: {stop:?} {rect:?} in {column:?}"
+                    );
+                }
+                for (stop, id) in focus::stops(&ctx) {
+                    if matches!(
+                        stop,
+                        Stop::AccountColumnMode
+                            | Stop::HideAccounts
+                            | Stop::Account(_)
+                            | Stop::AddAccount
+                    ) {
+                        continue;
+                    }
+                    let rect = ctx.read_response(id).unwrap().rect;
+                    assert!(
+                        !rect.intersect(column).is_positive(),
+                        "{page} {macos}: {stop:?} at {rect:?} over the column"
+                    );
+                }
+                assert_eq!(rail::lights_overhang(&ctx), 0.0, "{page} {macos}");
+                let chats = destination_rect(&ctx, Destination::Chats);
+                if crate::theme::macos_chrome(&ctx) {
+                    let inset = crate::theme::traffic_light_inset(&ctx);
+                    assert!(
+                        inset > account_column::COMPACT_WIDTH,
+                        "wider than the column"
+                    );
+                    let lights = egui::Rect::from_min_max(
+                        egui::pos2(0.0, crate::theme::TOP_BAR_HEIGHT / 2.0 - 9.0),
+                        egui::pos2(inset, crate::theme::TOP_BAR_HEIGHT / 2.0 + 9.0),
+                    );
+                    for (stop, id) in focus::stops(&ctx) {
+                        let rect = ctx.read_response(id).unwrap().rect;
+                        assert!(
+                            !rect.intersects(lights),
+                            "{page}: {stop:?} at {rect:?} is under the traffic lights"
+                        );
+                    }
+                    assert!(chats.top() > lights.bottom(), "{page}: {chats:?}");
+                } else {
+                    assert!(
+                        (chats.top() - rail.top() - (chats.left() - rail.left())).abs() < 0.5,
+                        "{page}: the rail starts at the top: {chats:?}"
+                    );
+                    let mode = stop_rect(&ctx, Stop::AccountColumnMode).unwrap();
+                    assert!(
+                        (mode.center().y - crate::theme::TOP_BAR_HEIGHT / 2.0).abs() < 1.0,
+                        "{page}: the buttons share the headers' centre line: {mode:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The header's first button turns the full column compact and the
+    /// compact one full; Hide accounts hides either.
+    #[test]
+    fn the_account_columns_header_switches_its_mode() {
+        use crate::settings::AccountColumn;
+        use crate::ui::account_column;
+        let (mut app, ctx) = open("accounts-column", false);
+        let mode = stop_rect(&ctx, Stop::AccountColumnMode).expect("Show pictures only");
+        click(&mut app, &ctx, 1180.0, mode.center());
+        assert_eq!(app.settings.account_column, AccountColumn::Compact);
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        assert_eq!(
+            column_rect(&ctx).unwrap().width(),
+            account_column::COMPACT_WIDTH
+        );
+        let mode = stop_rect(&ctx, Stop::AccountColumnMode).expect("Show names");
+        click(&mut app, &ctx, 1180.0, mode.center());
+        assert_eq!(app.settings.account_column, AccountColumn::Full);
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        assert_eq!(column_rect(&ctx).unwrap().width(), account_column::WIDTH);
+
+        let (mut app, ctx) = open("accounts-compact", false);
+        let hide = stop_rect(&ctx, Stop::HideAccounts).expect("Hide accounts");
+        click(&mut app, &ctx, 1180.0, hide.center());
+        assert_eq!(app.settings.account_column, AccountColumn::Hidden);
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        assert!(column_rect(&ctx).is_none());
+    }
+
+    /// The compact column steps aside by its own width's rule: it stays
+    /// where the full one would already be gone.
+    #[test]
+    fn the_compact_column_needs_only_its_own_width() {
+        use crate::ui::account_column::{COMPACT_WIDTH, WIDTH};
+        let (mut app, ctx) = open("accounts-compact", false);
+        let threshold = crate::ui::NARROW_WIDTH + COMPACT_WIDTH;
+        assert!(threshold < crate::ui::NARROW_WIDTH + WIDTH);
+        for _ in 0..2 {
+            frame(&mut app, &ctx, threshold, Vec::new());
+        }
+        assert!(column_rect(&ctx).is_some(), "it fits at {threshold}");
+        for _ in 0..2 {
+            frame(&mut app, &ctx, threshold - 1.0, Vec::new());
+        }
+        assert!(column_rect(&ctx).is_none(), "gone below {threshold}");
+        assert_eq!(crate::ui::account_column::drawn_width(&ctx), 0.0);
+        assert_eq!(rail_rect(&ctx).expect("the rail stays").left(), 0.0);
+    }
+
+    /// The rail draws what Settings > Layout leaves of it, in that order,
+    /// and Tab walks it as drawn.
+    #[test]
+    fn a_custom_rail_draws_and_tabs_in_its_order() {
+        for page in ["rail-custom", "rail-custom,nosidebar"] {
+            let (app, ctx) = open(page, false);
+            assert!(
+                ctx.read_response(rail::destination_id(Destination::Updates))
+                    .is_none(),
+                "{page}: Updates is hidden"
+            );
+            let top: Vec<f32> = [
+                Destination::Chats,
+                Destination::Communities,
+                Destination::Calls,
+            ]
+            .into_iter()
+            .map(|destination| destination_rect(&ctx, destination).top())
+            .collect();
+            assert!(
+                top.windows(2).all(|pair| pair[0] < pair[1]),
+                "{page}: {top:?}"
+            );
+            let mut bottom = Vec::new();
+            if Destination::Archived.offered(&app) {
+                bottom.push(Destination::Archived);
+            }
+            bottom.extend([Destination::Starred, Destination::Settings]);
+            let bottom: Vec<f32> = bottom
+                .into_iter()
+                .map(|destination| destination_rect(&ctx, destination).top())
+                .collect();
+            assert!(
+                bottom.windows(2).all(|pair| pair[0] < pair[1]),
+                "{page}: {bottom:?}"
+            );
+            let walked: Vec<egui::Id> = focus::stops(&ctx)
+                .into_iter()
+                .filter(|(stop, _)| {
+                    matches!(stop, Stop::Chats | Stop::RailTop(_) | Stop::RailBottom(_))
+                })
+                .map(|(_, id)| id)
+                .collect();
+            let mut drawn = walked.clone();
+            drawn.sort_by(|a, b| {
+                let top = |id: &egui::Id| ctx.read_response(*id).unwrap().rect.top();
+                top(a).total_cmp(&top(b))
+            });
+            assert_eq!(walked, drawn, "{page}: Tab follows the rail top to bottom");
+        }
+    }
+
+    /// Compact rows without previews are as tall as the density says, and
+    /// the roomy ones too; the list's rows touch.
+    #[test]
+    fn the_chat_list_draws_at_its_density() {
+        use crate::settings::ChatDensity;
+        use crate::ui::chats::RowGeometry;
+        for (page, density) in [
+            ("chat", ChatDensity::Normal),
+            ("chats-compact", ChatDensity::Compact),
+            ("chats-spacious", ChatDensity::Spacious),
+        ] {
+            let (app, ctx) = open(page, false);
+            let height = RowGeometry::of(density).height;
+            let rows: Vec<egui::Rect> = app
+                .chats
+                .iter()
+                .filter_map(|chat| recorded(&ctx, crate::ui::chats::chat_row_id(&chat.id)))
+                .collect();
+            assert!(rows.len() > 2, "{page}");
+            for row in &rows {
+                assert!((row.height() - height).abs() < 0.01, "{page}: {row:?}");
+            }
+            let mut tops: Vec<f32> = rows.iter().map(|row| row.top()).collect();
+            tops.sort_by(f32::total_cmp);
+            for pair in tops.windows(2) {
+                let gap = pair[1] - pair[0];
+                assert!(
+                    (gap / height - (gap / height).round()).abs() < 0.01,
+                    "{page}: rows {height} apart, not {gap}"
+                );
+            }
         }
     }
 }

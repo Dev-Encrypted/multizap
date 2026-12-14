@@ -1119,6 +1119,14 @@ the button under the top buttons brings the full list back.
 In a short window, scroll the rail to reach its lower buttons. Tab and
 Shift+Tab bring the focused button into view, too.
 
+**Settings > Layout** shapes the rest of the window. **Navigation rail**
+hides or reorders Calls, Updates and Communities at the top of the rail, and
+Unread in every account, Starred and Archived at its foot; a hidden page keeps
+its shortcut, and **Restore defaults** puts the rail back. **Open on** picks
+the page MultiZap starts on, or the last one used. **Chat list density** makes
+the chat list's rows compact, normal or spacious, and **Message previews**
+hides the last message under each chat's name.
+
 ## Several accounts
 
 With two or more numbers linked, a column of accounts stands left of the
@@ -1130,10 +1138,15 @@ column's foot to link another. Right-click a number to mute or unmute its
 notifications, or choose **Rename…** to give it a name of your own: the name
 stays on this computer, is never sent to WhatsApp, and replaces the profile
 name in the column, the switcher and notifications. Leave the name empty to go
-back to the profile name. The button beside **Accounts** collapses the column,
-and MultiZap remembers it: your picture at the foot of the rail then offers
-**Show accounts** to bring it back. In a narrow window, or when the contact
-info panel needs the room, the column steps aside before the chat list does.
+back to the profile name. The buttons beside **Accounts** shrink the column
+to the pictures alone (**Show pictures only**) or hide it (**Hide accounts**),
+and MultiZap remembers which. With pictures only, each picture is ringed in its
+connection's colour, with its unread chats on its corner and its name in the
+tooltip; a click and a right-click do as before, and **Show names** widens the
+column again. While it is hidden, your picture at the foot of the rail offers
+**Show accounts** to bring it back. **Settings > Layout > Account column**
+chooses among the three too. In a narrow window, or when the contact info
+panel needs the room, the column steps aside before the chat list does.
 
 ### Two accounts side by side
 

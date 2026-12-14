@@ -8854,6 +8854,27 @@ impl Worker {
                 });
             }
             Command::RemoveWallpaperImage => crate::wallpaper::remove(&self.dirs.state),
+            Command::PickFontFile { folder } => {
+                let events = self.events.clone();
+                let waker = self.waker.clone();
+                let locale = self.locale;
+
+                tokio::task::spawn_blocking(move || {
+                    let Some(path) = rfd::FileDialog::new()
+                        .set_title(crate::i18n::gettext(locale, "Choose a font file"))
+                        .add_filter(
+                            crate::i18n::gettext(locale, "Fonts"),
+                            &["ttf", "otf", "ttc"],
+                        )
+                        .pick_file()
+                    else {
+                        return;
+                    };
+                    let result = crate::local_fonts::import(&path, &folder);
+                    let _ = events.send(Event::FontFilePicked(result));
+                    waker.wake();
+                });
+            }
             Command::SetProfile { name, about } => self.set_profile(name, about),
             Command::PickProfilePicture => {
                 let commands = self.commands.clone();

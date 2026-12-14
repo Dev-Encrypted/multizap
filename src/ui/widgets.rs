@@ -1579,7 +1579,7 @@ pub fn bubble_shape(
             ),
             _ => fill,
         };
-        let outline = messages_balloon(rect, tail, MESSAGES_SCALE);
+        let outline = messages_balloon(rect, tail, messages_scale());
         return egui::Shape::mesh(fill_outline(&outline, color, 1.0 / pixels_per_point));
     }
     let corners = CornerRadius::same(BUBBLE_RADIUS);
@@ -1599,15 +1599,18 @@ pub fn bubble_shape(
 
 pub use fastframe_ui::paint::{MESSAGES_TEXT_SIZE, messages_balloon};
 
-/// The size of a message's text in MultiZap, every theme alike.
-pub const MESSAGE_TEXT_SIZE: f32 = 14.5;
 /// How much larger than Messages' own a MultiZap balloon is drawn: its
-/// geometry keeps Apple's proportions to the text it holds.
-pub const MESSAGES_SCALE: f32 = MESSAGE_TEXT_SIZE / MESSAGES_TEXT_SIZE;
+/// geometry keeps Apple's proportions to the text it holds, at the size
+/// Settings give messages' text.
+pub fn messages_scale() -> f32 {
+    theme::message_text_size() / MESSAGES_TEXT_SIZE
+}
 
 /// How round a picture without a bubble is in the Messages style: a single
-/// line's corner, [`balloon::PILL_RADIUS`] at [`MESSAGES_SCALE`], rounded.
-pub const MESSAGES_BUBBLE_RADIUS: u8 = 15;
+/// line's corner, [`balloon::PILL_RADIUS`] at [`messages_scale`], rounded.
+pub fn messages_bubble_radius() -> u8 {
+    (balloon::PILL_RADIUS * messages_scale()).round() as u8
+}
 
 /// Apple's measurements of its Messages balloon, at its 13 pt text, that
 /// the tests hold fastframe-ui's [`messages_balloon`] to.
@@ -2502,7 +2505,7 @@ mod tests {
     /// the side straight down to 7.5 points above the bottom.
     #[test]
     fn messages_tail_reaches_as_far_as_apples() {
-        for scale in [1.0, MESSAGES_SCALE, 2.0] {
+        for scale in [1.0, messages_scale(), 2.0] {
             for rect in balloons(scale) {
                 for side in [Side::Right, Side::Left] {
                     let outline = as_right(rect, side, scale);
@@ -2551,7 +2554,7 @@ mod tests {
     /// corner and passes through the joins of its three curves.
     #[test]
     fn messages_corners_are_apples() {
-        for scale in [1.0, MESSAGES_SCALE, 2.0] {
+        for scale in [1.0, messages_scale(), 2.0] {
             let [single, multiple] = balloons(scale);
             let radius = balloon::PILL_RADIUS * scale;
             let centre = single.left_top() + vec2(radius, radius);
@@ -2611,7 +2614,7 @@ mod tests {
             vec2(60.0, 49.8),
             vec2(420.0, 240.0),
         ];
-        for scale in [1.0, MESSAGES_SCALE, 2.0] {
+        for scale in [1.0, messages_scale(), 2.0] {
             for size in sizes {
                 let rect = Rect::from_min_size(pos2(12.5, 40.25), size);
                 for tail in [None, Some(Side::Left), Some(Side::Right)] {
@@ -2649,14 +2652,22 @@ mod tests {
 
     /// The balloon grows with the text it holds: at twice the scale, a body
     /// twice the size has a tail reaching twice as far and four times the
-    /// area. MultiZap's scale is its text size over Messages' 13 points.
+    /// area. MultiZap's scale is its text size over Messages' 13 points, and
+    /// follows the size Settings give messages' text.
     #[test]
     fn messages_balloons_scale_with_text_size() {
-        assert_eq!(MESSAGES_SCALE, MESSAGE_TEXT_SIZE / MESSAGES_TEXT_SIZE);
         assert_eq!(
-            MESSAGES_BUBBLE_RADIUS,
-            (balloon::PILL_RADIUS * MESSAGES_SCALE).round() as u8
+            messages_scale(),
+            theme::MESSAGE_TEXT_SIZE / MESSAGES_TEXT_SIZE
         );
+        assert_eq!(messages_bubble_radius(), 15);
+        theme::set_message_text_size(19.5);
+        assert_eq!(messages_scale(), 19.5 / MESSAGES_TEXT_SIZE);
+        assert_eq!(
+            messages_bubble_radius(),
+            (balloon::PILL_RADIUS * 19.5 / MESSAGES_TEXT_SIZE).round() as u8
+        );
+        theme::set_message_text_size(theme::MESSAGE_TEXT_SIZE);
         for (rect, tail) in balloons(1.0).into_iter().zip([Some(Side::Right), None]) {
             let small = messages_balloon(rect, tail, 1.0);
             let big = messages_balloon(Rect::from_min_size(rect.min, rect.size() * 2.0), tail, 2.0);
@@ -2679,7 +2690,7 @@ mod tests {
         let palette = Palette::messages();
         let rect = Rect::from_min_size(pos2(100.0, 100.0), vec2(200.0, 34.0));
         for tail in [Some(Side::Right), Some(Side::Left), None] {
-            let outline = messages_balloon(rect, tail, MESSAGES_SCALE);
+            let outline = messages_balloon(rect, tail, messages_scale());
             let area = |a: egui::Pos2, b: egui::Pos2, c: egui::Pos2| {
                 ((b - a).x * (c - a).y - (b - a).y * (c - a).x).abs() / 2.0
             };

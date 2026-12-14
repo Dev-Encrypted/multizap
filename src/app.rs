@@ -532,6 +532,13 @@ pub struct App {
     pub account_rename: String,
     pub palette: Palette,
     pub custom_themes: theme::Catalog,
+    /// The font families installed on this computer, read whenever their
+    /// list is opened.
+    pub installed_fonts: crate::local_fonts::Installed,
+    /// What the installed fonts' search field holds.
+    pub font_search: String,
+    /// The face of one's own the settings choose, read off this thread.
+    font_loader: crate::local_fonts::Loader,
     applied_dark: Option<bool>,
     /// Reveals a new palette from the middle of the window outwards.
     theme_transition: fastframe_theme::Transition,
@@ -545,6 +552,10 @@ pub struct App {
     /// Whether the palette applied last came from that draft, so the change
     /// back to the saved theme is not revealed either.
     draft_applied: bool,
+    /// Whether a quick colour changed since the palette was applied: picked
+    /// as the colour picker is dragged, it switches at once, as the editor's
+    /// changes do.
+    quick_colors_changed: bool,
     /// The theme file being written or deleted.
     pub theme_files: crate::theme_editor::Files,
     zoom_applied: bool,
@@ -645,6 +656,11 @@ pub struct App {
     pub actions: Vec<Action>,
     /// Actions queued by a backend event, applied on that account after the frame.
     deferred_account_actions: Vec<(AccountId, Action)>,
+    /// The start page (`Settings::start_page`) still to be opened in every
+    /// account: by the first frame that may, since the app lock holds it
+    /// until the window is unlocked. Nothing is remembered as the last page
+    /// meanwhile.
+    start_page_pending: bool,
     /// Set while the events of an account that is not on screen are being
     /// applied: they update that account only, never the window's composer,
     /// dialogs, playback, or read state.
@@ -1431,11 +1447,16 @@ impl App {
     ) -> Self {
         // The system's appearance is unknown before the first frame: start
         // dark, as before, until `apply_theme` resolves it.
-        let palette = settings.palette_for(settings.theme != ThemeChoice::Light);
+        let palette = settings.painted_palette(settings.theme != ThemeChoice::Light);
         let locale = crate::i18n::resolve(settings.interface_language);
+        // Views read the size of messages' text as they read the font.
+        crate::theme::set_message_text_size(settings.message_text_size);
         // With a password set, MultiZap starts locked.
         let app_lock = crate::app_lock::AppLock::new(settings.app_lock_hash.is_some());
         let tray_lockable = settings.app_lock_hash.is_some();
+        // Chats is where every account starts anyway.
+        let start_page_pending =
+            settings.start_page.resolve(settings.last_page) != crate::model::HomePage::Chats;
         // No account is linked yet at start: the link comes up later, and
         // `beside_index` waits for it before the pane is drawn. Dropping the
         // pane here would lose it at the next save.
@@ -1472,11 +1493,15 @@ impl App {
             account_rename: String::new(),
             palette,
             custom_themes: theme::Catalog::default(),
+            installed_fonts: crate::local_fonts::Installed::default(),
+            font_search: String::new(),
+            font_loader: crate::local_fonts::Loader::default(),
             applied_dark: None,
             theme_transition: fastframe_theme::Transition::default(),
             reveal_theme_changes: !cfg!(test),
             theme_editor: None,
             draft_applied: false,
+            quick_colors_changed: false,
             theme_files: crate::theme_editor::Files::default(),
             zoom_applied: false,
             wallpaper_image: crate::wallpaper::CustomImage::default(),
@@ -1515,6 +1540,7 @@ impl App {
             toasts: Vec::new(),
             actions: Vec::new(),
             deferred_account_actions: Vec::new(),
+            start_page_pending,
             events_hidden: false,
             update: None,
             last_update_check: None,
@@ -2304,12 +2330,12 @@ impl App {
     /// What the conversation shows behind its bubbles, for the chat and the
     /// wallpaper preview alike.
     pub fn wallpaper(&self) -> crate::wallpaper::Look {
-        let mut color = self.settings.wallpaper_background(&self.palette);
+        let mut fill = self.settings.wallpaper_fill(&self.palette);
         if self.palette.vibrant() {
-            color = self.palette.vibrant_chat(color);
+            fill = fill.map(|color| self.palette.vibrant_chat(color));
         }
         crate::wallpaper::Look {
-            color,
+            fill,
             // Messages draws its conversations on a plain background.
             doodles: self.settings.show_wallpaper
                 && self.palette.bubbles != crate::theme::BubbleStyle::Messages,
@@ -2879,7 +2905,7 @@ impl App {
         // Colour emoji in labels, menus, tooltips and text fields; message
         // bodies paint their own over placeholders, which it leaves alone.
         ctx.add_plugin(crate::emoji::plugin());
-        crate::theme::set_font(ctx, self.settings.font);
+        crate::theme::set_font(ctx, &self.settings.font);
         crate::theme::install(ctx);
         // Zoom stays in the settings, so egui must not change it behind the
         // app's back: the shortcuts below go through `Action::ZoomBy`.
@@ -5361,6 +5387,17 @@ impl App {
             }
             Event::WallpaperImagePicked(Err(error)) => {
                 let message = crate::i18n::gettext(self.locale, "Could not use this image");
+                self.toast_error(format!("{message}: {error}"));
+            }
+            // The font is the window's, not the account's: a switch of
+            // accounts while the system's dialog was open must not lose the
+            // choice, whose import already removed the copy in use.
+            Event::FontFilePicked(Ok(face)) => {
+                self.actions
+                    .push(Action::SetFont(crate::settings::FontChoice::File(face)));
+            }
+            Event::FontFilePicked(Err(error)) => {
+                let message = crate::i18n::gettext(self.locale, "Could not use this font");
                 self.toast_error(format!("{message}: {error}"));
             }
             Event::NotificationSoundPicked { mention, path } => {
@@ -8163,6 +8200,34 @@ impl App {
             .start(self.dirs.config.join("themes"), first, move || waker.wake());
     }
 
+    /// Reads the face of one's own the settings choose, off this thread, and
+    /// draws with it once read. A face that cannot be read (its file gone or
+    /// damaged) gives the interface back to Inter, saved, with one notice.
+    fn follow_font(&mut self, ctx: &egui::Context) {
+        let wanted = self.settings.font.local_face();
+        match self.font_loader.sync(wanted, &self.waker) {
+            None => {}
+            Some(crate::local_fonts::Loaded::Ready(face, font)) => {
+                crate::theme::use_local_font(ctx, &face, font);
+                ctx.request_repaint();
+            }
+            Some(crate::local_fonts::Loaded::Failed(face, error)) => {
+                log::warn!("the chosen interface font could not be read: {error}");
+                if self.settings.font.local_face() == Some(&face) {
+                    self.settings.font = crate::settings::FontChoice::Inter;
+                    crate::theme::set_font(ctx, &self.settings.font);
+                    self.mark_settings_dirty();
+                    let message = crate::i18n::gettext(
+                        self.locale,
+                        "The font {family} could not be loaded, so MultiZap uses Inter.",
+                    )
+                    .replace("{family}", &face.family);
+                    self.toast_error(message);
+                }
+            }
+        }
+    }
+
     fn poll_custom_themes(&mut self) {
         if self.custom_themes.needs_reload() {
             self.load_custom_themes();
@@ -8384,7 +8449,13 @@ impl App {
     /// A draft of the theme in Follow system's slot for its mode goes back
     /// into that slot, so the pair keeps following the system; any other is
     /// chosen as the theme.
+    ///
+    /// The draft started from what was on screen, quick colours included,
+    /// so the file now holds those of its appearance: they are cleared, or
+    /// they would be painted over it a second time, and the window would no
+    /// longer be what the editor showed.
     fn select_saved_theme(&mut self, filename: String, palette: Palette) {
+        *self.settings.quick_colors_mut(palette.dark) = crate::settings::QuickColors::default();
         let saved = theme::CustomTheme { filename, palette };
         let base = fastframe_theme::Base::from_dark(palette.dark);
         let origin = self
@@ -8454,7 +8525,9 @@ impl App {
                     == egui::Theme::Dark
             }
         };
-        let palette = self.settings.palette_for(dark);
+        // The quick colours are in it, so a draft started from it starts
+        // from what is on screen; they are never painted over a draft.
+        let palette = self.settings.painted_palette(dark);
         // The theme editor's draft paints the window while the editor is on
         // screen, in its own base's appearance.
         let draft = self.sync_theme_editor(&palette);
@@ -8470,7 +8543,9 @@ impl App {
             ),
             None => (preference, dark, palette),
         };
-        let drafting = draft.is_some() || std::mem::replace(&mut self.draft_applied, false);
+        let edited = std::mem::take(&mut self.quick_colors_changed);
+        let drafting =
+            edited || draft.is_some() || std::mem::replace(&mut self.draft_applied, false);
         self.draft_applied = draft.is_some();
         if crate::theme::apply_text_rendering_change(ctx) {
             self.applied_dark = None;
@@ -8503,6 +8578,7 @@ impl App {
     }
 
     fn apply_actions(&mut self, ctx: &egui::Context) {
+        self.open_start_page(ctx);
         let mut deferred = std::mem::take(&mut self.deferred_account_actions);
         while !deferred.is_empty() {
             for (id, action) in deferred.drain(..) {
@@ -8522,6 +8598,47 @@ impl App {
         // A frame with no queued action still fixes the opening place, so the
         // first navigation has somewhere to return to.
         self.record_location();
+        self.remember_page();
+    }
+
+    /// Opens the start page in every account, once, as a click on the rail
+    /// would (so the Calls page reads its calls), by the first frame the app
+    /// lock allows.
+    fn open_start_page(&mut self, ctx: &egui::Context) {
+        if !self.start_page_pending || self.app_lock.is_locked() {
+            return;
+        }
+        self.start_page_pending = false;
+        let page = self
+            .settings
+            .start_page
+            .resolve(self.settings.last_page)
+            .page();
+        let accounts: Vec<AccountId> = self
+            .accounts
+            .iter()
+            .map(|account| account.id.clone())
+            .collect();
+        for id in accounts {
+            self.apply_as(&id, Action::Open(page.clone()), ctx);
+        }
+    }
+
+    /// Keeps the rail's top page on screen as the last one used, while the
+    /// window opens on it. Settings and its pages are not one of them, and
+    /// leave the last one as it was.
+    fn remember_page(&mut self) {
+        if self.settings.start_page != crate::settings::StartPage::LastUsed
+            || self.start_page_pending
+        {
+            return;
+        }
+        if let Some(home) = crate::model::HomePage::of(&self.page)
+            && home != self.settings.last_page
+        {
+            self.settings.last_page = home;
+            self.mark_settings_dirty();
+        }
     }
 
     /// Applies `action` as the account `id`, and what applying it queues
@@ -10619,6 +10736,10 @@ impl App {
                     self.new_chat_search.clear();
                     self.new_group = None;
                 }
+                if dialog == Dialog::InstalledFonts {
+                    self.font_search.clear();
+                    self.installed_fonts.read(&self.waker);
+                }
                 if let Dialog::AddGroupMembers(chat) = &dialog {
                     let Some(existing) = self
                         .chat(chat)
@@ -11255,10 +11376,22 @@ impl App {
                 self.apply_theme(ctx);
             }
             Action::SetFont(choice) => {
+                crate::theme::set_font(ctx, &choice);
                 self.settings.font = choice;
                 self.mark_settings_dirty();
-                crate::theme::set_font(ctx, choice);
                 ctx.request_repaint();
+            }
+            Action::PickFontFile => self.backend.send(Command::PickFontFile {
+                folder: self.dirs.font_dir(),
+            }),
+            Action::SetMessageTextSize(size) => {
+                let size = crate::settings::bounded_message_text_size(size);
+                if self.settings.message_text_size != size {
+                    self.settings.message_text_size = size;
+                    crate::theme::set_message_text_size(size);
+                    self.mark_settings_dirty();
+                    ctx.request_repaint();
+                }
             }
             Action::SetCustomTitlebar(custom) => {
                 if self.settings.custom_titlebar != custom {
@@ -11305,6 +11438,15 @@ impl App {
                 if theme.as_ref().is_none_or(Option::is_some)
                     && self.settings.theme_pair.set(base, theme.flatten().as_ref())
                 {
+                    self.mark_settings_dirty();
+                    self.apply_theme(ctx);
+                }
+            }
+            Action::SetQuickColor { color, value } => {
+                let colors = self.settings.quick_colors_mut(self.palette.dark);
+                if colors.get(color) != value {
+                    colors.set(color, value);
+                    self.quick_colors_changed = true;
                     self.mark_settings_dirty();
                     self.apply_theme(ctx);
                 }
@@ -11620,7 +11762,12 @@ impl App {
                 self.login_item.set(enabled, move || waker.wake());
             }
             Action::ZoomBy(delta) => {
-                self.settings.zoom = (self.settings.zoom + delta).clamp(0.6, 2.0);
+                self.settings.zoom = crate::settings::bounded_zoom(self.settings.zoom + delta);
+                self.zoom_applied = false;
+                self.mark_settings_dirty();
+            }
+            Action::SetZoom(zoom) => {
+                self.settings.zoom = crate::settings::bounded_zoom(zoom);
                 self.zoom_applied = false;
                 self.mark_settings_dirty();
             }
@@ -11790,9 +11937,27 @@ impl App {
                     account.set_nickname(&name);
                 }
             }
-            Action::ShowAccountColumn(show) => {
-                if self.settings.show_account_column != show {
-                    self.settings.show_account_column = show;
+            Action::SetAccountColumn(mode) => {
+                if self.settings.account_column != mode {
+                    self.settings.account_column = mode;
+                    self.mark_settings_dirty();
+                }
+            }
+            Action::SetRailLayout(layout) => {
+                if self.settings.rail != layout {
+                    self.settings.rail = layout;
+                    self.mark_settings_dirty();
+                }
+            }
+            Action::SetStartPage(start) => {
+                if self.settings.start_page != start {
+                    self.settings.start_page = start;
+                    self.mark_settings_dirty();
+                }
+            }
+            Action::SetChatDensity(density) => {
+                if self.settings.chat_density != density {
+                    self.settings.chat_density = density;
                     self.mark_settings_dirty();
                 }
             }
@@ -12315,6 +12480,8 @@ impl App {
         self.actions.extend(crate::macos::drain(self.window_hidden));
         self.handle_control_commands();
         self.poll_custom_themes();
+        self.follow_font(ctx);
+        self.installed_fonts.poll();
         self.tick_theme_files();
         let wallpaper = self.account().settings.wallpaper_image.clone();
         self.wallpaper_image.sync(wallpaper.as_deref(), &self.waker);
@@ -14676,6 +14843,7 @@ fn allowed_while_locked(action: &Action) -> bool {
             | Action::Quit
             | Action::ReloadThemes
             | Action::ZoomBy(_)
+            | Action::SetZoom(_)
             | Action::ResetZoom
             | Action::SettingsChanged
             | Action::SetChatSound { .. }
@@ -23757,6 +23925,156 @@ mod tests {
         (app, ctx)
     }
 
+    /// A quick colour paints the appearance on screen at once, with no
+    /// reveal, and is kept for that appearance only; Theme's own takes it
+    /// back.
+    #[test]
+    fn quick_colours_paint_the_appearance_on_screen() {
+        use crate::settings::{QuickColor, Rgb};
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::headless(AppDirs::under(root.path()), Settings::default()).0;
+        let ctx = egui::Context::default();
+        app.reveal_theme_changes = true;
+        app.settings.theme = ThemeChoice::Dark;
+        app.apply_theme(&ctx);
+        assert_eq!(app.palette, Palette::dark());
+
+        let orange = Rgb::new(0xe0, 0x5a, 0x2b);
+        let bubble = Rgb::new(0x13, 0x4e, 0x4a);
+        app.apply(
+            Action::SetQuickColor {
+                color: QuickColor::Accent,
+                value: Some(orange),
+            },
+            &ctx,
+        );
+        app.apply(
+            Action::SetQuickColor {
+                color: QuickColor::BubbleIn,
+                value: Some(bubble),
+            },
+            &ctx,
+        );
+        app.apply_theme(&ctx);
+        assert!(!app.theme_transition.active(), "switched at once");
+        assert_eq!(app.palette.accent, orange.color32());
+        assert_eq!(app.palette.link, orange.color32());
+        assert_eq!(app.palette.bubble_in, bubble.color32());
+        assert_ne!(app.palette.bubble_out, Palette::dark().bubble_out);
+        assert_eq!(app.settings.dark_colors.accent, Some(orange));
+        assert!(app.settings.light_colors.is_empty());
+        assert!(app.settings_dirty);
+
+        // The light appearance keeps its own, here none. A change of theme
+        // is revealed, which a test's frames would hold back.
+        app.reveal_theme_changes = false;
+        app.settings.theme = ThemeChoice::Light;
+        app.apply_theme(&ctx);
+        assert_eq!(app.palette, Palette::light());
+
+        app.settings.theme = ThemeChoice::Dark;
+        app.apply_theme(&ctx);
+        app.apply(
+            Action::SetQuickColor {
+                color: QuickColor::Accent,
+                value: None,
+            },
+            &ctx,
+        );
+        app.apply_theme(&ctx);
+        assert_eq!(app.palette.accent, Palette::dark().accent);
+        assert_eq!(app.palette.bubble_in, bubble.color32());
+        assert_eq!(
+            app.palette,
+            Palette::dark().with_own_colors(None, None, Some(bubble.color32()))
+        );
+    }
+
+    /// The editor starts from what is on screen, quick colours included,
+    /// and they are never painted over its draft; saving puts them in the
+    /// theme file and clears those of its appearance, so the window shows
+    /// what the editor did.
+    #[test]
+    fn saving_a_theme_takes_in_the_quick_colours_of_its_appearance() {
+        use crate::settings::{QuickColor, Rgb};
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::headless(AppDirs::under(root.path()), Settings::default()).0;
+        let ctx = egui::Context::default();
+        app.settings.theme = ThemeChoice::Dark;
+        let orange = Rgb::new(0xe0, 0x5a, 0x2b);
+        let bubble = Rgb::new(0x13, 0x4e, 0x4a);
+        let light_bubble = Rgb::new(0xfe, 0xf9, 0xc3);
+        for (color, value) in [
+            (QuickColor::Accent, orange),
+            (QuickColor::BubbleOut, bubble),
+        ] {
+            app.apply(
+                Action::SetQuickColor {
+                    color,
+                    value: Some(value),
+                },
+                &ctx,
+            );
+        }
+        app.settings.light_colors.bubble_out = Some(light_bubble);
+        app.apply_theme(&ctx);
+        let shown = app.palette;
+        assert_eq!(shown.accent, orange.color32());
+
+        app.apply(Action::Open(Page::Settings), &ctx);
+        app.apply(Action::Open(Page::ThemeEditor), &ctx);
+        app.apply_theme(&ctx);
+        let draft = &app.theme_editor.as_ref().unwrap().draft;
+        let colours = |palette: &Palette| {
+            crate::theme_editor::COLORS
+                .iter()
+                .map(|color| palette.get(color.name))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            colours(&draft.palette()),
+            colours(&shown),
+            "the draft starts from the screen"
+        );
+        assert_eq!(draft.given.get("accent"), Some(&orange.color32()));
+        assert_eq!(draft.given.get("bubble_out"), Some(&bubble.color32()));
+        assert_eq!(colours(&app.palette), colours(&shown));
+
+        // Quick colours never paint over the draft.
+        let green = egui::Color32::from_rgb(0x15, 0x80, 0x3d);
+        app.apply(
+            Action::EditTheme(crate::theme_editor::Edit::Color("bubble_in", green)),
+            &ctx,
+        );
+        app.settings.dark_colors.bubble_in = Some(Rgb::new(1, 2, 3));
+        app.apply_theme(&ctx);
+        assert_eq!(app.palette.bubble_in, green);
+        assert_eq!(
+            app.palette,
+            app.theme_editor.as_ref().unwrap().draft.palette()
+        );
+        app.settings.dark_colors.bubble_in = None;
+
+        app.theme_editor.as_mut().unwrap().draft.name = "Ember".into();
+        let preview = app.theme_editor.as_ref().unwrap().draft.palette();
+        app.apply(Action::SaveTheme { replace: None }, &ctx);
+        settle_theme_files(&mut app, &ctx);
+        let written =
+            std::fs::read_to_string(app.dirs.config.join("themes").join("Ember.json")).unwrap();
+        let saved: Palette = fastframe_theme::parse_palette(&written).unwrap();
+        assert_eq!(saved, preview);
+        assert_eq!(saved.accent, orange.color32());
+        assert_eq!(saved.bubble_out, bubble.color32());
+        assert!(app.settings.dark_colors.is_empty(), "taken into the file");
+        assert_eq!(
+            app.settings.light_colors.bubble_out,
+            Some(light_bubble),
+            "the other appearance keeps its own"
+        );
+        app.apply_theme(&ctx);
+        assert_eq!(app.palette, preview, "the window shows what the editor did");
+    }
+
     /// The draft paints the window only while the editor is on screen; left,
     /// the saved theme comes back and the draft waits, unsaved, for the
     /// editor to open again. A draft left unchanged is not kept.
@@ -26565,6 +26883,79 @@ mod tests {
         app.apply(Action::SetFont(FontChoice::Inter), &ctx);
         assert_eq!(app.settings.font, FontChoice::Inter);
         assert!(crate::theme::inter_chosen());
+    }
+
+    /// A face of one's own that cannot be read, its file gone, gives the
+    /// interface back to Inter, saved, and says so once.
+    #[test]
+    fn a_font_that_cannot_be_read_gives_way_to_inter_once() {
+        use crate::settings::{FontChoice, LocalFace};
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let gone = LocalFace {
+            family: "Gone Sans".into(),
+            path: dir.path().join("gone.ttf"),
+            index: 0,
+        };
+        app.apply(Action::SetFont(FontChoice::File(gone)), &ctx);
+        assert!(matches!(app.settings.font, FontChoice::File(_)));
+        let errors = |app: &App| {
+            app.toasts
+                .iter()
+                .filter(|toast| toast.kind == ToastKind::Error)
+                .count()
+        };
+        for _ in 0..500 {
+            app.follow_font(&ctx);
+            if app.settings.font == FontChoice::Inter {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(app.settings.font, FontChoice::Inter);
+        assert!(crate::theme::inter_chosen());
+        assert_eq!(errors(&app), 1);
+        assert!(
+            app.toasts
+                .iter()
+                .any(|toast| toast.message.contains("Gone Sans"))
+        );
+        for _ in 0..5 {
+            app.follow_font(&ctx);
+        }
+        assert_eq!(errors(&app), 1, "said once");
+    }
+
+    /// The message text size is held to what Settings offer and drawn at
+    /// once; the zoom menu's factors are held as the shortcuts' are.
+    #[test]
+    fn message_text_size_and_zoom_stay_within_bounds() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        assert_eq!(app.settings.message_text_size, theme::MESSAGE_TEXT_SIZE);
+        app.apply(Action::SetMessageTextSize(17.5), &ctx);
+        assert_eq!(app.settings.message_text_size, 17.5);
+        assert_eq!(theme::message_text_size(), 17.5);
+        app.apply(Action::SetMessageTextSize(40.0), &ctx);
+        assert_eq!(app.settings.message_text_size, 20.0);
+        assert_eq!(theme::message_text_size(), 20.0);
+        app.apply(Action::SetMessageTextSize(f32::NAN), &ctx);
+        assert_eq!(app.settings.message_text_size, theme::MESSAGE_TEXT_SIZE);
+        assert_eq!(theme::message_text_size(), theme::MESSAGE_TEXT_SIZE);
+
+        app.apply(Action::SetZoom(1.25), &ctx);
+        assert_eq!(app.settings.zoom, 1.25);
+        app.apply(Action::SetZoom(5.0), &ctx);
+        assert_eq!(app.settings.zoom, 2.0);
+        app.apply(Action::ZoomBy(0.1), &ctx);
+        assert_eq!(app.settings.zoom, 2.0);
+        app.apply(Action::SetZoom(0.1), &ctx);
+        assert_eq!(app.settings.zoom, 0.6);
+        app.apply(Action::ResetZoom, &ctx);
+        assert_eq!(app.settings.zoom, 1.0);
     }
 
     /// A video opens in the viewer at a size worth the room, goes back to
@@ -32087,28 +32478,142 @@ mod tests {
         );
     }
 
-    /// The column of accounts collapses from its header and comes back
-    /// from the switcher, and the choice is a setting, kept across runs.
+    /// The column of accounts turns compact or hides from its header and
+    /// comes back from the switcher, and the choice is a setting, kept
+    /// across runs.
     #[test]
-    fn collapsing_the_account_column_is_remembered() {
+    fn the_account_columns_mode_is_remembered() {
+        use crate::settings::AccountColumn;
         let mut app = app();
         let ctx = egui::Context::default();
-        assert!(app.settings.show_account_column, "shown by default");
-        app.apply(Action::ShowAccountColumn(false), &ctx);
-        assert!(!app.settings.show_account_column);
-        assert!(app.settings_dirty);
+        assert_eq!(
+            app.settings.account_column,
+            AccountColumn::Full,
+            "by default"
+        );
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("settings.json");
-        std::fs::write(&path, serde_json::to_string(&app.settings).unwrap()).unwrap();
-        assert!(
-            !crate::settings::Settings::load(&path).show_account_column,
-            "collapsed at the next start"
-        );
-        app.apply(Action::ShowAccountColumn(true), &ctx);
-        assert!(app.settings.show_account_column);
+        for mode in [
+            AccountColumn::Compact,
+            AccountColumn::Hidden,
+            AccountColumn::Full,
+        ] {
+            app.settings_dirty = false;
+            app.apply(Action::SetAccountColumn(mode), &ctx);
+            assert_eq!(app.settings.account_column, mode);
+            assert!(app.settings_dirty, "{mode:?}");
+            app.settings.save(&path).unwrap();
+            assert_eq!(
+                crate::settings::Settings::load(&path).account_column,
+                mode,
+                "kept at the next start"
+            );
+        }
+        app.settings_dirty = false;
+        app.apply(Action::SetAccountColumn(AccountColumn::Full), &ctx);
+        assert!(!app.settings_dirty, "nothing changed, nothing to save");
         // A settings file from before the column shows it.
         std::fs::write(&path, "{}").unwrap();
-        assert!(crate::settings::Settings::load(&path).show_account_column);
+        assert_eq!(
+            crate::settings::Settings::load(&path).account_column,
+            AccountColumn::Full
+        );
+    }
+
+    /// The rail's layout, the chat list's density and the start page are
+    /// settings, saved when they change.
+    #[test]
+    fn layout_choices_are_settings() {
+        use crate::model::{RailItem, RailLayout};
+        use crate::settings::{ChatDensity, StartPage};
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let layout = RailLayout::default().with_shown(RailItem::Updates, false);
+        app.apply(Action::SetRailLayout(layout.clone()), &ctx);
+        assert_eq!(app.settings.rail, layout);
+        assert!(app.settings_dirty);
+        app.settings_dirty = false;
+        app.apply(Action::SetChatDensity(ChatDensity::Spacious), &ctx);
+        assert_eq!(app.settings.chat_density, ChatDensity::Spacious);
+        assert!(app.settings_dirty);
+        app.settings_dirty = false;
+        app.apply(Action::SetStartPage(StartPage::Updates), &ctx);
+        assert_eq!(app.settings.start_page, StartPage::Updates);
+        assert!(app.settings_dirty);
+    }
+
+    /// The start page opens in every account at start, as the rail would
+    /// open it (the Calls page reads its calls), and waits for the app lock.
+    #[test]
+    fn the_start_page_opens_in_every_account() {
+        use crate::settings::StartPage;
+        let root = tempfile::tempdir().unwrap();
+        let settings = crate::settings::Settings {
+            start_page: StartPage::Calls,
+            app_lock_hash: Some("locked".into()),
+            ..crate::settings::Settings::default()
+        };
+        let (mut app, _events) = App::headless(AppDirs::under(root.path()), settings);
+        let (second, _) = Account::detached(
+            &app.dirs,
+            AccountId::parse("2").unwrap(),
+            crate::settings::AccountSettings::default(),
+        )
+        .unwrap();
+        app.accounts.push(second);
+        let ctx = egui::Context::default();
+        assert!(app.app_lock.is_locked());
+        app.apply_actions(&ctx);
+        assert!(
+            app.accounts
+                .iter()
+                .all(|account| account.page == Page::Chats),
+            "nothing opens behind the lock"
+        );
+        app.app_lock = crate::app_lock::AppLock::new(false);
+        app.apply_actions(&ctx);
+        assert!(
+            app.accounts
+                .iter()
+                .all(|account| account.page == Page::Calls)
+        );
+        assert_eq!(app.active, 0, "the account on screen stays");
+        // Once: a page picked afterwards stays.
+        app.apply(Action::Open(Page::Chats), &ctx);
+        app.apply_actions(&ctx);
+        assert_eq!(app.page, Page::Chats);
+    }
+
+    /// Last used opens where the window was last, kept as it changes among
+    /// the rail's top pages; Settings leaves it as it was.
+    #[test]
+    fn last_used_opens_the_last_page() {
+        use crate::model::HomePage;
+        use crate::settings::StartPage;
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.apply(Action::Open(Page::Updates), &ctx);
+        app.apply_actions(&ctx);
+        assert_eq!(
+            app.settings.last_page,
+            HomePage::Chats,
+            "only kept while Last used is chosen"
+        );
+        app.apply(Action::SetStartPage(StartPage::LastUsed), &ctx);
+        app.apply_actions(&ctx);
+        assert_eq!(app.settings.last_page, HomePage::Updates);
+        app.apply(Action::Open(Page::Communities), &ctx);
+        app.apply_actions(&ctx);
+        assert_eq!(app.settings.last_page, HomePage::Communities);
+        assert!(app.settings_dirty);
+        app.apply(Action::Open(Page::Settings), &ctx);
+        app.apply_actions(&ctx);
+        assert_eq!(app.settings.last_page, HomePage::Communities);
+
+        let root = tempfile::tempdir().unwrap();
+        let (mut next, _events) = App::headless(AppDirs::under(root.path()), app.settings.clone());
+        next.apply_actions(&ctx);
+        assert_eq!(next.page, Page::Communities, "the next start opens there");
     }
 
     #[test]

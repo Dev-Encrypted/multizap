@@ -80,6 +80,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::NewCommunity => {
                     420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
                 }
+                Dialog::InstalledFonts => {
+                    380.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
+                }
                 Dialog::ConfirmReplaceTheme(_) | Dialog::ConfirmDeleteTheme(_) => 380.0,
                 Dialog::ConfirmResetInviteLink(_)
                 | Dialog::ConfirmRemoveMember { .. }
@@ -162,6 +165,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Dialog::CreateCallLink(draft) => create_call_link(app, ui, draft),
                 Dialog::NewCommunity => super::new_community::show(app, ui),
+                Dialog::InstalledFonts => super::settings::installed_fonts(app, ui),
             }
         });
     #[cfg(any(test, feature = "demo"))]
@@ -974,7 +978,7 @@ pub(crate) fn forwardable(chat: &crate::model::Chat) -> bool {
     chat.can_send() && !chat.locked
 }
 
-fn title(ui: &mut egui::Ui, app: &mut App, label: &str) {
+pub(super) fn title(ui: &mut egui::Ui, app: &mut App, label: &str) {
     let palette = app.palette;
     ui.horizontal(|ui| {
         theme::text(ui, label, theme::bold(18.0), palette.text);

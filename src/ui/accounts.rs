@@ -166,9 +166,9 @@ fn menu(app: &mut App, button: &egui::Response) {
                 }
             }
             widgets::menu_separator(ui, &palette);
-            // The way back to the column of accounts once it is collapsed.
+            // The way back to the column of accounts once it is hidden.
             if app.has_several_accounts()
-                && !app.settings.show_account_column
+                && app.settings.account_column == crate::settings::AccountColumn::Hidden
                 && widgets::menu_item(
                     ui,
                     &palette,
@@ -176,7 +176,9 @@ fn menu(app: &mut App, button: &egui::Response) {
                     &gettext(app.locale, "Show accounts"),
                 )
             {
-                app.actions.push(Action::ShowAccountColumn(true));
+                app.actions.push(Action::SetAccountColumn(
+                    crate::settings::AccountColumn::Full,
+                ));
                 ui.close();
             }
             if widgets::menu_item(

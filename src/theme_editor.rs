@@ -777,6 +777,7 @@ mod tests {
                 link: shadow,
                 read: shadow,
                 bubbles: crate::theme::BubbleStyle::Rounded,
+                chosen_bubbles: crate::theme::ChosenBubbles::default(),
             }
         );
         // Grouped in the editor's order, each with words to show.
