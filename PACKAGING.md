@@ -176,8 +176,10 @@ libraries as well as ALSA (`libasound2t64 | libasound2`, the package's name
 before and after the 64-bit time transition) and libpipewire
 (`libpipewire-0.3-0t64 | libpipewire-0.3-0`, `pipewire-libs`). Sound goes to
 PipeWire or PulseAudio directly, so ALSA's PulseAudio plugin is not needed.
-Packaging CI builds both architectures from the published v0.13.1 fixture on
-PRs; release runs use their own tag. Clean Ubuntu, Debian and Fedora containers
+On pushes and PRs, Packaging CI builds both architectures from the newest
+published stable release; until the first release exists it only validates
+`native-packages.yaml` and skips the install and AppImage checks. Release runs
+use their own tag. Clean Ubuntu, Debian and Fedora containers
 install and remove each package, check GUI libraries loaded with `dlopen`, and
 verify desktop and theme assets. Run the same check locally with
 `bash packaging/test-install.sh ubuntu:24.04 /path/to/native-packages-output`. The macOS job selects `macos-universal`

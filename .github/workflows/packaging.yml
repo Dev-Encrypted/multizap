@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Published version (empty tests the published v0.13.1 fixture)
+        description: Published version (empty tests the newest published release)
         type: string
         default: ''
       publish:
@@ -38,7 +38,36 @@ permissions:
   contents: read
 
 jobs:
+  # The release the packages are built from: the one asked for, else the
+  # newest published stable release. Until MultiZap's first there is none,
+  # and native-packages then only validates the configuration, with the
+  # install and AppImage checks skipped. A failed lookup fails the job
+  # rather than skipping them.
+  release:
+    name: Release to package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          WANTED: ${{ inputs.version }}
+        run: |
+          version="$WANTED"
+          if [ -z "$version" ]; then
+            version=$(gh release list --repo "$REPOSITORY" --exclude-drafts --exclude-pre-releases \
+              --limit 1 --json tagName --jq '.[0].tagName // ""')
+          fi
+          if [ -z "$version" ]; then
+            echo "::notice::No published release yet: only the packaging configuration is checked."
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   packaging:
+    needs: release
     permissions:
       contents: write
     # v0.16.1, which also has a step for hosted repositories (apt, dnf and
@@ -46,7 +75,7 @@ jobs:
     uses: crmne/native-packages/.github/workflows/package.yml@76cc4b13f7d7cb02bfe69d520b90623bfe9c1f51 # v0.16.1
     with:
       targets: linux-amd64,linux-arm64
-      version: ${{ inputs.version || 'v0.13.1' }}
+      version: ${{ needs.release.outputs.version }}
       publish: ${{ inputs.publish == true && inputs.version != '' }}
     # The four secrets for the destinations MultiZap may configure (AUR and
     # Homebrew), and nothing else (not `secrets: inherit`). The shared workflow
@@ -101,7 +130,8 @@ jobs:
 
   installation:
     name: Install (${{ matrix.os }}, ${{ matrix.image }})
-    needs: packaging
+    needs: [release, packaging]
+    if: needs.release.outputs.version != ''
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -110,9 +140,9 @@ jobs:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
         # The oldest distributions the releases support (built in Debian 12,
         # needing glibc 2.35) and newer, and openSUSE, whose packages are named
-        # differently from Fedora's. The v0.13.1 fixture that runs without a
-        # version needs glibc 2.39, so Debian 12 is tested on real releases.
-        image: ${{ fromJSON(inputs.version && '["debian:12-slim", "ubuntu:24.04", "debian:13-slim", "fedora:41", "fedora:latest", "opensuse/leap:16.0"]' || '["ubuntu:24.04", "debian:13-slim", "fedora:41", "fedora:latest", "opensuse/leap:16.0"]') }}
+        # differently from Fedora's. Every run packages a MultiZap release, so
+        # Debian 12 is always among them.
+        image: [debian:12-slim, ubuntu:24.04, debian:13-slim, fedora:41, fedora:latest, opensuse/leap:16.0]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -128,7 +158,8 @@ jobs:
   # ALSA as a desktop would. Runners have no FUSE: it unpacks itself to run.
   appimage:
     name: AppImage (${{ matrix.os }})
-    needs: packaging
+    needs: [release, packaging]
+    if: needs.release.outputs.version != ''
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
