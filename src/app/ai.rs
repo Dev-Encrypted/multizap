@@ -16,7 +16,7 @@ use std::sync::{Arc, mpsc};
 
 use zeroize::Zeroizing;
 
-use crate::ai::{AiError, AiProvider, AiReply, AiRequest, AiTask, Runner, transcript};
+use crate::ai::{AiError, AiProvider, AiReply, AiRequest, AiTask, Completion, Runner, transcript};
 use crate::backend::Command;
 use crate::model::{AccountId, Action, AiAction, Chat, ChatId, Dialog};
 
@@ -35,6 +35,9 @@ pub(crate) struct AiView {
     pub(crate) task: AiTask,
     /// The provider's name as the window says it.
     pub(crate) provider: String,
+    /// A message to translate longer than a request reads, of which only
+    /// the beginning was sent.
+    pub(crate) input_cut: bool,
     generation: u64,
     /// The message behind each number of the text sent, `#1` first.
     ids: Vec<String>,
@@ -45,7 +48,12 @@ pub(crate) struct AiView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Answer {
     Waiting,
-    Done(AiReply),
+    /// The answer, and whether the provider stopped it at the most tokens
+    /// allowed, which leaves it unfinished.
+    Done {
+        reply: AiReply,
+        truncated: bool,
+    },
     Failed(AiError),
 }
 
@@ -120,8 +128,8 @@ impl Ai {
     /// tests: neither ever reaches a provider or the keyring.
     #[cfg(any(test, feature = "demo"))]
     pub(crate) fn offline(&mut self) {
-        self.runner.set_caller(Arc::new(|request, _| {
-            Ok(crate::demo::ai_answer(request.task).to_owned())
+        self.runner.set_caller(Arc::new(|request, _, _| {
+            Ok(crate::demo::ai_answer(request.task).into())
         }));
         self.keys = Arc::new(|_, _| Ok(()));
     }
@@ -142,18 +150,22 @@ fn keyring(provider: AiProvider, key: Option<&str>) -> Result<(), String> {
     .map_err(|error| format!("{error:#}"))
 }
 
-/// The answer to `task`, read: the questions found, or the text.
-fn answer_of(task: AiTask, ids: &[String], result: Result<String, AiError>) -> Answer {
-    match result {
-        Err(error) => Answer::Failed(error),
-        Ok(text) if task == AiTask::PendingQuestions => {
-            match crate::ai::parse_questions(&text, ids) {
-                Ok(questions) => Answer::Done(AiReply::Questions(questions)),
-                Err(error) => Answer::Failed(error),
-            }
+/// The answer to `task`, read: the questions found, or the text. Questions
+/// cut short are as good as the JSON left of them: unreadable when it broke.
+fn answer_of(task: AiTask, ids: &[String], result: Result<Completion, AiError>) -> Answer {
+    let Completion { text, truncated } = match result {
+        Ok(completion) => completion,
+        Err(error) => return Answer::Failed(error),
+    };
+    let reply = if task == AiTask::PendingQuestions {
+        match crate::ai::parse_questions(&text, ids) {
+            Ok(questions) => AiReply::Questions(questions),
+            Err(error) => return Answer::Failed(error),
         }
-        Ok(text) => Answer::Done(AiReply::Text(text)),
-    }
+    } else {
+        AiReply::Text(text)
+    };
+    Answer::Done { reply, truncated }
 }
 
 impl App {
@@ -175,6 +187,7 @@ impl App {
             chat_title,
             task,
             provider: self.settings.ai.provider.name(self.locale),
+            input_cut: false,
             generation: self.ai.runner.generation(),
             ids: Vec::new(),
             answer,
@@ -322,16 +335,16 @@ impl App {
         {
             return;
         }
-        let (body, ids) = match &message {
+        let (body, ids, input_cut) = match &message {
             Some(id) => {
-                let Some(text) = self.ai_message_text(&chat, id) else {
+                let Some((text, cut)) = self.ai_message_text(&chat, id) else {
                     return;
                 };
-                (text, Vec::new())
+                (text, Vec::new(), cut)
             }
             None => {
                 let transcript = self.ai_transcript(&found, task);
-                (transcript.text, transcript.ids)
+                (transcript.text, transcript.ids, false)
             }
         };
         // One request at a time, wherever the last one was asked.
@@ -346,6 +359,7 @@ impl App {
             chat,
             task,
             provider: provider.name(self.locale),
+            input_cut,
             generation: self.ai.runner.generation(),
             ids,
             answer: Answer::Waiting,
@@ -395,13 +409,21 @@ impl App {
         transcript::build(messages, &mut namer)
     }
 
-    /// The text of one loaded message to translate, if it has any.
-    fn ai_message_text(&self, chat: &str, id: &str) -> Option<String> {
+    /// The text of one loaded message to translate, if it has any, and
+    /// whether it was cut to what a request reads.
+    fn ai_message_text(&self, chat: &str, id: &str) -> Option<(String, bool)> {
         let message = self.conversations.get(chat)?.message(id)?;
         let lookup = |id: &str, hint: Option<&str>| self.display_name_or(id, hint);
         let mine = self.our_ids();
         let mut namer = transcript::Namer::new(self.locale, &mine, &lookup);
         transcript::message_text(message, &mut namer)
+    }
+
+    /// When the window gives up on the request on its way, which a hidden
+    /// window's clock must wake for: a thread held by the keyring never
+    /// wakes it.
+    pub(super) fn ai_deadline(&self) -> Option<std::time::Instant> {
+        self.ai.runner.deadline()
     }
 
     /// Gives up the request on its way and closes its dialog, wherever it
@@ -460,7 +482,11 @@ impl App {
         let Some(view) = &self.ai.view else {
             return;
         };
-        let Answer::Done(AiReply::Text(text)) = &view.answer else {
+        let Answer::Done {
+            reply: AiReply::Text(text),
+            ..
+        } = &view.answer
+        else {
             return;
         };
         if view.task != AiTask::SuggestReply || view.account != self.account().id {
@@ -593,6 +619,14 @@ mod tests {
         app
     }
 
+    /// A whole answer.
+    fn done(reply: AiReply) -> Answer {
+        Answer::Done {
+            reply,
+            truncated: false,
+        }
+    }
+
     fn start(task: AiTask, chat: &str) -> Action {
         Action::Ai(AiAction::Start {
             task,
@@ -622,7 +656,7 @@ mod tests {
         let gate = Mutex::new(gate);
         let asked = Arc::new(Mutex::new(Vec::new()));
         let seen = asked.clone();
-        app.ai.set_caller(Arc::new(move |request, cancelled| {
+        app.ai.set_caller(Arc::new(move |request, cancelled, _| {
             seen.lock().unwrap().push(request.clone());
             let _ = gate.lock().unwrap().recv();
             if cancelled.load(Ordering::Relaxed) {
@@ -670,7 +704,7 @@ mod tests {
         assert_eq!(app.dialog, Some(Dialog::Ai));
         assert_eq!(
             settle(&mut app),
-            Answer::Done(AiReply::Text(
+            done(AiReply::Text(
                 crate::demo::ai_answer(AiTask::Summarize).into()
             ))
         );
@@ -735,6 +769,28 @@ mod tests {
         assert!(!crate::app::allowed_while_locked(&Action::Ai(
             AiAction::UseReply
         )));
+    }
+
+    /// A request whose thread never comes back, held by the keyring, is
+    /// given up at its deadline, which the hidden window's clock wakes for.
+    #[test]
+    fn a_request_held_past_its_deadline_times_out() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.account_mut().settings.ai.all_chats = true;
+        let (_release, _) = held(&mut app);
+        app.ai.runner.set_timeout(Duration::from_millis(50));
+        let ctx = egui::Context::default();
+        app.apply(start(AiTask::Summarize, ANA), &ctx);
+        let now = Instant::now();
+        assert!(
+            app.next_clock_deadline(now)
+                .is_some_and(|left| left <= Duration::from_millis(50)),
+            "the clock wakes the window for it"
+        );
+        assert_eq!(settle(&mut app), Answer::Failed(AiError::TimedOut));
+        assert!(!app.ai.runner.busy());
+        assert_eq!(app.ai_deadline(), None);
     }
 
     #[test]
@@ -819,10 +875,7 @@ mod tests {
         let ctx = egui::Context::default();
         app.apply(start(AiTask::SuggestReply, ANA), &ctx);
         let suggestion = crate::demo::ai_answer(AiTask::SuggestReply);
-        assert_eq!(
-            settle(&mut app),
-            Answer::Done(AiReply::Text(suggestion.into()))
-        );
+        assert_eq!(settle(&mut app), done(AiReply::Text(suggestion.into())));
         assert_eq!(app.composer, "Hi", "nothing changes before the click");
         app.apply(Action::Ai(AiAction::UseReply), &ctx);
         assert_eq!(app.composer, suggestion);
@@ -868,12 +921,53 @@ mod tests {
         assert!(app.ai.view.is_some(), "the dialog stays to try again");
     }
 
+    /// A message longer than a request reads goes only in part, within the
+    /// same limit as a chat's text, and the dialog says so.
+    #[test]
+    fn a_long_message_is_translated_only_in_part() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.account_mut().settings.ai.all_chats = true;
+        let long = "word ".repeat(transcript::MAX_CHARS / 4);
+        app.conversations
+            .get_mut(ANA)
+            .unwrap()
+            .messages
+            .push(message(ANA, "long", 400, false, &long));
+        let (release, asked) = held(&mut app);
+        let ctx = egui::Context::default();
+        app.apply(
+            Action::Ai(AiAction::Translate {
+                chat: ANA.into(),
+                message: "long".into(),
+            }),
+            &ctx,
+        );
+        release.send(()).unwrap();
+        settle(&mut app);
+        let request = asked.lock().unwrap()[0].clone();
+        let sent = request
+            .user
+            .trim_start_matches("<message>\n")
+            .trim_end_matches("\n</message>");
+        assert!(
+            sent.chars().count() <= transcript::MAX_CHARS,
+            "{} characters",
+            sent.chars().count()
+        );
+        assert!(long.starts_with(sent.trim_end_matches('…').trim_end()));
+        assert!(
+            app.ai.view.as_ref().is_some_and(|view| view.input_cut),
+            "the dialog says only the beginning went"
+        );
+    }
+
     #[test]
     fn a_question_naming_no_message_is_dropped() {
         let root = tempfile::tempdir().unwrap();
         let mut app = app(root.path());
         app.account_mut().settings.ai.all_chats = true;
-        app.ai.set_caller(Arc::new(|_, _| {
+        app.ai.set_caller(Arc::new(|_, _, _| {
             Ok(r#"{"questions": [{"message": 3, "question": "Cake?"},
                 {"message": 40, "question": "Nothing"}]}"#
                 .into())
@@ -882,10 +976,34 @@ mod tests {
         app.apply(start(AiTask::PendingQuestions, ANA), &ctx);
         assert_eq!(
             settle(&mut app),
-            Answer::Done(AiReply::Questions(vec![crate::ai::Question {
+            done(AiReply::Questions(vec![crate::ai::Question {
                 message: "m3".into(),
                 text: "Cake?".into()
             }]))
+        );
+    }
+
+    /// An answer the provider cut at its length limit reaches the dialog
+    /// marked so, with its text.
+    #[test]
+    fn an_answer_cut_at_the_length_limit_is_marked() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.account_mut().settings.ai.all_chats = true;
+        app.ai.set_caller(Arc::new(|_, _, _| {
+            Ok(Completion {
+                text: "Ana asked about".into(),
+                truncated: true,
+            })
+        }));
+        let ctx = egui::Context::default();
+        app.apply(start(AiTask::Summarize, ANA), &ctx);
+        assert_eq!(
+            settle(&mut app),
+            Answer::Done {
+                reply: AiReply::Text("Ana asked about".into()),
+                truncated: true
+            }
         );
     }
 

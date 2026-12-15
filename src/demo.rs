@@ -3284,6 +3284,23 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     crate::ai::AiError::KeyRefused,
                 )),
             ),
+            // A translation of a message too long to send whole, which the
+            // provider cut at its length limit too.
+            "ai-cut" => {
+                ai_dialog_sample(
+                    app,
+                    crate::ai::AiTask::Translate,
+                    Some(crate::app::ai::Answer::Done {
+                        reply: crate::ai::AiReply::Text(
+                            ai_answer(crate::ai::AiTask::Translate).to_owned(),
+                        ),
+                        truncated: true,
+                    }),
+                );
+                if let Some(view) = app.ai.view.as_mut() {
+                    view.input_cut = true;
+                }
+            }
             "ai-consent" => {
                 ai_sample(app);
                 app.account_mut().settings.ai.chats.clear();
@@ -5741,9 +5758,15 @@ fn ai_dialog_sample(
         let text = ai_answer(task).to_owned();
         if task == crate::ai::AiTask::PendingQuestions {
             let questions = crate::ai::parse_questions(&text, &incoming).unwrap_or_default();
-            Answer::Done(AiReply::Questions(questions))
+            Answer::Done {
+                reply: AiReply::Questions(questions),
+                truncated: false,
+            }
         } else {
-            Answer::Done(AiReply::Text(text))
+            Answer::Done {
+                reply: AiReply::Text(text),
+                truncated: false,
+            }
         }
     });
     app.show_ai_sample(task, answer);
@@ -11404,6 +11427,7 @@ mod tests {
             "ai-translation",
             "ai-waiting",
             "ai-error",
+            "ai-cut",
             "ai-consent",
             "ai-menu",
             "ai-settings",

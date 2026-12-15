@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{AiError, AiProvider, AiRequest};
+use super::{AiError, AiProvider, AiRequest, Completion};
 
 /// The Anthropic API version the requests are written for.
 pub const ANTHROPIC_VERSION: &str = "2026-10-21";
@@ -231,14 +231,15 @@ fn clip(text: &str, max: usize) -> String {
     cut
 }
 
-/// The text of an answer from `provider` with HTTP `status`, or why there
-/// is none. `key` is taken out of anything the provider says.
+/// The text of an answer from `provider` with HTTP `status`, and whether it
+/// stopped at the most tokens allowed, or why there is none. `key` is taken
+/// out of anything the provider says.
 pub fn read(
     provider: AiProvider,
     status: u16,
     body: &[u8],
     key: Option<&str>,
-) -> Result<String, AiError> {
+) -> Result<Completion, AiError> {
     let json: Option<Value> = serde_json::from_slice(body).ok();
     if !(200..300).contains(&status) {
         let message = json.as_ref().and_then(|json| provider_message(json, key));
@@ -249,7 +250,8 @@ pub fn read(
         });
     }
     let json = json.ok_or(AiError::Unreadable)?;
-    let text = match provider {
+    // Each provider names stopping at the most tokens allowed its own way.
+    let (text, truncated): (String, bool) = match provider {
         AiProvider::Anthropic => {
             if json["type"] == "error" {
                 return Err(AiError::Provider {
@@ -260,13 +262,14 @@ pub fn read(
             if json["stop_reason"] == "refusal" {
                 return Err(AiError::Refused);
             }
-            json["content"]
+            let text = json["content"]
                 .as_array()
                 .ok_or(AiError::Unreadable)?
                 .iter()
                 .filter(|block| block["type"] == "text")
                 .filter_map(|block| block["text"].as_str())
-                .collect::<String>()
+                .collect();
+            (text, json["stop_reason"] == "max_tokens")
         }
         AiProvider::OpenAi => {
             let choice = &json["choices"][0];
@@ -277,7 +280,7 @@ pub fn read(
             {
                 return Err(AiError::Refused);
             }
-            match &choice["message"]["content"] {
+            let text = match &choice["message"]["content"] {
                 Value::String(text) => text.clone(),
                 // Some servers answer in parts, as they take them.
                 Value::Array(parts) => parts
@@ -285,7 +288,8 @@ pub fn read(
                     .filter_map(|part| part["text"].as_str())
                     .collect(),
                 _ => return Err(AiError::Unreadable),
-            }
+            };
+            (text, choice["finish_reason"] == "length")
         }
         AiProvider::Gemini => {
             if !json["promptFeedback"]["blockReason"].is_null() {
@@ -298,19 +302,23 @@ pub fn read(
             {
                 return Err(AiError::Refused);
             }
-            candidate["content"]["parts"]
+            let text = candidate["content"]["parts"]
                 .as_array()
                 .ok_or(AiError::Unreadable)?
                 .iter()
                 .filter_map(|part| part["text"].as_str())
-                .collect()
+                .collect();
+            (text, candidate["finishReason"] == "MAX_TOKENS")
         }
     };
     let text = text.trim();
     if text.is_empty() {
         return Err(AiError::Unreadable);
     }
-    Ok(text.to_owned())
+    Ok(Completion {
+        text: text.to_owned(),
+        truncated,
+    })
 }
 
 /// What went wrong on the way, without anything of the request: ureq names
@@ -335,10 +343,21 @@ fn direct() -> ureq::Agent {
     ureq::Agent::config_builder().proxy(None).build().into()
 }
 
-/// Sends `request` with `key` and reads the answer: to this computer
-/// directly, elsewhere through the proxy the person set.
-pub fn run(hosts: &Hosts, request: &AiRequest, key: Option<&str>) -> Result<String, AiError> {
+/// Sends `request` with `key` and reads the answer by `deadline`: to this
+/// computer directly, elsewhere through the proxy the person set. The time
+/// the request had before (reading the keyring) counts, so the whole of it
+/// stays within [`TIMEOUT`].
+pub fn run(
+    hosts: &Hosts,
+    request: &AiRequest,
+    key: Option<&str>,
+    deadline: Instant,
+) -> Result<Completion, AiError> {
     let http = build(hosts, request, key)?;
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(AiError::TimedOut);
+    }
     let agent = if is_loopback(&http.url) {
         direct()
     } else {
@@ -349,7 +368,7 @@ pub fn run(hosts: &Hosts, request: &AiRequest, key: Option<&str>) -> Result<Stri
     let mut builder = agent
         .post(&http.url)
         .config()
-        .timeout_global(Some(TIMEOUT))
+        .timeout_global(Some(left))
         .http_status_as_error(false)
         // A redirect would carry the key's header somewhere not chosen.
         .max_redirects(0)
@@ -390,6 +409,16 @@ mod tests {
 
     use super::*;
     use crate::ai::{AiTask, Target};
+
+    /// The text [`super::run`] answers with, given the whole [`TIMEOUT`].
+    fn run(hosts: &Hosts, request: &AiRequest, key: Option<&str>) -> Result<String, AiError> {
+        super::run(hosts, request, key, soon()).map(|answer| answer.text)
+    }
+
+    /// The deadline of a request starting now.
+    fn soon() -> Instant {
+        Instant::now() + TIMEOUT
+    }
 
     /// What the test server received.
     #[derive(Debug)]
@@ -744,6 +773,56 @@ mod tests {
         );
     }
 
+    /// An answer that stopped at the most tokens allowed says so, whichever
+    /// way its provider names it, and keeps its text.
+    #[test]
+    fn an_answer_stopped_at_the_token_limit_is_marked_truncated() {
+        for (provider, whole, cut) in [
+            (
+                AiProvider::Anthropic,
+                r#"{"stop_reason": "end_turn", "content": [{"type": "text", "text": "Done."}]}"#,
+                r#"{"stop_reason": "max_tokens", "content": [{"type": "text", "text": "Done."}]}"#,
+            ),
+            (
+                AiProvider::OpenAi,
+                r#"{"choices": [{"finish_reason": "stop", "message": {"content": "Done."}}]}"#,
+                r#"{"choices": [{"finish_reason": "length", "message": {"content": "Done."}}]}"#,
+            ),
+            (
+                AiProvider::Gemini,
+                r#"{"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "Done."}]}}]}"#,
+                r#"{"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": "Done."}]}}]}"#,
+            ),
+        ] {
+            for (body, truncated) in [(whole, false), (cut, true)] {
+                assert_eq!(
+                    read(provider, 200, body.as_bytes(), None),
+                    Ok(Completion {
+                        text: "Done.".to_owned(),
+                        truncated
+                    }),
+                    "{body}"
+                );
+            }
+        }
+        let (address, _received) = server(
+            200,
+            r#"{"stop_reason": "max_tokens", "content": [{"type": "text", "text": "Half"}]}"#,
+        );
+        assert_eq!(
+            super::run(
+                &hosts(&address),
+                &request(AiProvider::Anthropic, "claude-opus-5-5", ""),
+                Some("k"),
+                soon()
+            ),
+            Ok(Completion {
+                text: "Half".to_owned(),
+                truncated: true
+            })
+        );
+    }
+
     #[test]
     fn a_provider_s_message_is_cut_short() {
         let long = "x".repeat(1_000);
@@ -806,6 +885,39 @@ mod tests {
             .unwrap()
         );
         assert!(!shown.contains("sk-shown-nowhere"), "{shown}");
+    }
+
+    /// The HTTP request has only what is left of the request's time: none
+    /// left sends nothing, and a server that never answers is given up on
+    /// at the deadline, not a whole [`TIMEOUT`] later.
+    #[test]
+    fn the_http_request_has_only_the_time_left() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let request = request(AiProvider::OpenAi, "m", &address);
+        assert_eq!(
+            super::run(&Hosts::default(), &request, None, Instant::now()),
+            Err(AiError::TimedOut)
+        );
+        assert!(listener.accept().is_err(), "nothing was sent");
+        // A server that takes the request and never answers.
+        listener.set_nonblocking(false).unwrap();
+        let held = std::thread::spawn(move || listener.accept().map(|(stream, _)| stream));
+        let started = Instant::now();
+        let result = super::run(
+            &Hosts::default(),
+            &request,
+            None,
+            started + Duration::from_millis(300),
+        );
+        assert_eq!(result, Err(AiError::TimedOut));
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+        drop(held);
     }
 
     #[test]

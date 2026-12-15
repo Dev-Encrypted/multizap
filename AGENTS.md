@@ -1158,7 +1158,9 @@ protocol. These notes are for coding agents and new contributors.
   time, on a thread of its own: the keyring read and the HTTP request never
   run on the interface thread. `providers::run` sends the key only in a
   header, over https or to loopback (which skips the proxy), with no
-  redirects, a 120 s deadline and a 1 MiB answer. `App::poll_ai` (from
+  redirects and a 1 MiB answer, in what is left of the request's 120 s: the
+  deadline runs from its start, keyring read included, and `Runner::poll`
+  gives up at it (`AiError::TimedOut`) even while the thread never returns. `App::poll_ai` (from
   `background_frame`) shows an answer only while its dialog is open, its
   account on screen with the same `unlinks` and the app unlocked; anything
   else drops it, and AI actions are not `allowed_while_locked`. A suggested

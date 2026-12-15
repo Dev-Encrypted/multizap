@@ -2487,7 +2487,9 @@ impl App {
 
     /// How long until the soonest work a hidden tick notices only by reading
     /// the clock: the end of a hidden start's wait for a panel, a debounced
-    /// settings save, and on Windows the next look at the taskbar's colour.
+    /// settings save, on Windows the next look at the taskbar's colour, an
+    /// assistant's call waiting for the archive, and the built-in AI's
+    /// request past which the window gives up on it.
     /// The check for vanished profile pictures is not among them: nothing
     /// draws one while the window is hidden, and the check runs with the
     /// next tick anything else brings.
@@ -2502,11 +2504,17 @@ impl App {
             .map(|checked| checked + TRAY_COLOUR_EVERY);
         #[cfg(not(windows))]
         let tray_colour = None;
-        [tray_wait, settings, tray_colour, self.mcp_deadline()]
-            .into_iter()
-            .flatten()
-            .min()
-            .map(|due| due.saturating_duration_since(now))
+        [
+            tray_wait,
+            settings,
+            tray_colour,
+            self.mcp_deadline(),
+            self.ai_deadline(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+        .map(|due| due.saturating_duration_since(now))
     }
 
     /// Ends a hidden start's wait for a panel: a panel showing the tray item

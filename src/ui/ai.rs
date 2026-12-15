@@ -42,6 +42,7 @@ pub(super) fn result(app: &mut App, ui: &mut egui::Ui) {
         return;
     };
     let task = view.task;
+    let input_cut = view.input_cut;
     let chat = view.chat.clone();
     let answer = view.answer.clone();
     let heading = gettext(locale, "{chat} · by {provider}")
@@ -79,8 +80,25 @@ pub(super) fn result(app: &mut App, ui: &mut egui::Ui) {
                 app.actions.push(Action::CloseDialog);
             }
         }
-        Answer::Done(AiReply::Text(text)) => {
+        Answer::Done {
+            reply: AiReply::Text(text),
+            truncated,
+        } => {
             answer_text(ui, app, &text);
+            if input_cut {
+                notice(
+                    ui,
+                    app,
+                    &gettext(
+                        locale,
+                        "The message is longer than MultiZap sends: only its beginning was \
+                         translated.",
+                    ),
+                );
+            }
+            if truncated {
+                cut_short(ui, app);
+            }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if task == AiTask::SuggestReply {
@@ -118,7 +136,10 @@ pub(super) fn result(app: &mut App, ui: &mut egui::Ui) {
                 );
             }
         }
-        Answer::Done(AiReply::Questions(questions)) => {
+        Answer::Done {
+            reply: AiReply::Questions(questions),
+            truncated,
+        } => {
             if questions.is_empty() {
                 theme::paragraph(
                     ui,
@@ -160,6 +181,9 @@ pub(super) fn result(app: &mut App, ui: &mut egui::Ui) {
                         ui.add_space(8.0);
                     }
                 });
+            if truncated {
+                cut_short(ui, app);
+            }
             ui.add_space(4.0);
             if theme::pill_button(ui, &palette, &gettext(locale, "Close"), false).clicked() {
                 app.actions.push(Action::CloseDialog);
@@ -186,6 +210,25 @@ fn answer_text(ui: &mut egui::Ui, app: &App, text: &str) {
                 .selectable(true),
             );
         });
+}
+
+/// Says the answer above stops where the provider's length limit stopped
+/// it, so the person does not take it for the whole.
+fn cut_short(ui: &mut egui::Ui, app: &App) {
+    notice(
+        ui,
+        app,
+        &gettext(
+            app.locale,
+            "This answer was cut short: it reached the provider's length limit.",
+        ),
+    );
+}
+
+/// A short warning under the answer.
+fn notice(ui: &mut egui::Ui, app: &App, text: &str) {
+    ui.add_space(4.0);
+    theme::paragraph(ui, text, theme::regular(12.5), app.palette.warning);
 }
 
 /// Asks before the built-in AI first reads a chat, naming who will read it.

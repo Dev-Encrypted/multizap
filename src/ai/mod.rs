@@ -15,7 +15,7 @@ pub mod transcript;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -264,6 +264,31 @@ pub struct Question {
     /// The message's id in its chat.
     pub message: String,
     pub text: String,
+}
+
+/// What a provider answered: its text, and whether it stopped at the most
+/// tokens it was allowed, which leaves the text unfinished.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Completion {
+    pub text: String,
+    pub truncated: bool,
+}
+
+impl From<String> for Completion {
+    /// A whole answer.
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            truncated: false,
+        }
+    }
+}
+
+impl From<&str> for Completion {
+    /// A whole answer.
+    fn from(text: &str) -> Self {
+        text.to_owned().into()
+    }
 }
 
 /// What came back, read for the task.
@@ -518,23 +543,30 @@ pub fn parse_questions(text: &str, ids: &[String]) -> Result<Vec<Question>, AiEr
 }
 
 /// What sends a request and reads its answer, on the request's thread:
-/// the keyring and the provider, or a stand-in in tests and the demo.
-pub type Caller = Arc<dyn Fn(&AiRequest, &AtomicBool) -> Result<String, AiError> + Send + Sync>;
+/// the keyring and the provider, or a stand-in in tests and the demo. It is
+/// handed the cancel flag and the deadline the whole request has, keyring
+/// included.
+pub type Caller =
+    Arc<dyn Fn(&AiRequest, &AtomicBool, Instant) -> Result<Completion, AiError> + Send + Sync>;
 
 /// Runs one request at a time, each on a thread of its own, and hands its
 /// answer to the window once. Each request has a generation: starting
 /// another or cancelling moves it on, and an answer from an earlier one is
-/// never handed over.
+/// never handed over. A request has [`providers::TIMEOUT`] from its start,
+/// keyring included: past it the window gives up on it, whether or not its
+/// thread ever comes back.
 pub struct Runner {
     generation: u64,
     pending: Option<Pending>,
     caller: Caller,
+    timeout: Duration,
 }
 
 struct Pending {
     generation: u64,
-    receiver: mpsc::Receiver<Result<String, AiError>>,
+    receiver: mpsc::Receiver<Result<Completion, AiError>>,
     cancelled: Arc<AtomicBool>,
+    deadline: Instant,
 }
 
 impl Default for Runner {
@@ -543,6 +575,7 @@ impl Default for Runner {
             generation: 0,
             pending: None,
             caller: Arc::new(call_provider),
+            timeout: providers::TIMEOUT,
         }
     }
 }
@@ -554,6 +587,7 @@ impl Runner {
     pub fn start(&mut self, request: AiRequest, waker: &Waker) -> u64 {
         self.cancel();
         let generation = self.generation;
+        let deadline = Instant::now() + self.timeout;
         let (sender, receiver) = mpsc::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         let caller = self.caller.clone();
@@ -566,7 +600,7 @@ impl Runner {
             .name("ai-request".into())
             .spawn(move || {
                 let started = Instant::now();
-                let result = caller(&request, &flag);
+                let result = caller(&request, &flag, deadline);
                 if let Err(error) = &result {
                     log::info!(
                         "ai: {} {}: {} after {} ms",
@@ -588,6 +622,7 @@ impl Runner {
             generation,
             receiver,
             cancelled,
+            deadline,
         });
         generation
     }
@@ -601,11 +636,18 @@ impl Runner {
         self.generation += 1;
     }
 
-    /// The answer of the request on its way, once, with its generation.
-    pub fn poll(&mut self) -> Option<(u64, Result<String, AiError>)> {
+    /// The answer of the request on its way, once, with its generation: the
+    /// thread's, or [`AiError::TimedOut`] once its deadline passed without
+    /// one, as a keyring that never answers holds the thread for good.
+    pub fn poll(&mut self) -> Option<(u64, Result<Completion, AiError>)> {
         let pending = self.pending.as_ref()?;
         let result = match pending.receiver.try_recv() {
             Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) if Instant::now() >= pending.deadline => {
+                pending.cancelled.store(true, Ordering::Relaxed);
+                log::info!("ai: gave up on a request past its deadline");
+                Err(AiError::TimedOut)
+            }
             Err(mpsc::TryRecvError::Empty) => return None,
             Err(mpsc::TryRecvError::Disconnected) => Err(AiError::Unreadable),
         };
@@ -619,6 +661,11 @@ impl Runner {
         self.pending.is_some()
     }
 
+    /// When the window gives up on the request on its way, if any.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.pending.as_ref().map(|pending| pending.deadline)
+    }
+
     /// The generation the next answer must carry to be handed over.
     pub fn generation(&self) -> u64 {
         self.generation
@@ -629,10 +676,21 @@ impl Runner {
     pub fn set_caller(&mut self, caller: Caller) {
         self.caller = caller;
     }
+
+    /// Gives each request `timeout` rather than [`providers::TIMEOUT`].
+    #[cfg(test)]
+    pub fn set_timeout(&mut self, timeout: Duration) {
+        self.timeout = timeout;
+    }
 }
 
-/// Reads the provider's key from the keyring and sends the request.
-fn call_provider(request: &AiRequest, cancelled: &AtomicBool) -> Result<String, AiError> {
+/// Reads the provider's key from the keyring and sends the request, in what
+/// is left of the time it has until `deadline`.
+fn call_provider(
+    request: &AiRequest,
+    cancelled: &AtomicBool,
+    deadline: Instant,
+) -> Result<Completion, AiError> {
     let provider = request.target.provider;
     let key = crate::secrets::read(provider.secret())
         .map_err(|error| AiError::Keyring(format!("{error:#}")))?;
@@ -643,6 +701,7 @@ fn call_provider(request: &AiRequest, cancelled: &AtomicBool) -> Result<String, 
         &providers::Hosts::default(),
         request,
         key.as_deref().map(String::as_str),
+        deadline,
     )
 }
 
@@ -839,7 +898,7 @@ mod tests {
     }
 
     /// Waits for the runner's thread to answer.
-    fn answer(runner: &mut Runner) -> (u64, Result<String, AiError>) {
+    fn answer(runner: &mut Runner) -> (u64, Result<Completion, AiError>) {
         let deadline = Instant::now() + std::time::Duration::from_secs(10);
         loop {
             if let Some(answer) = runner.poll() {
@@ -853,7 +912,9 @@ mod tests {
     #[test]
     fn the_runner_hands_over_each_answer_once_with_its_generation() {
         let mut runner = Runner::default();
-        runner.set_caller(Arc::new(|request, _| Ok(format!("{:?}", request.task))));
+        runner.set_caller(Arc::new(|request, _, _| {
+            Ok(format!("{:?}", request.task).into())
+        }));
         let first = runner.start(request(), &Waker::default());
         assert!(runner.busy());
         assert_eq!(answer(&mut runner), (first, Ok("Summarize".into())));
@@ -861,12 +922,51 @@ mod tests {
         assert!(runner.poll().is_none());
     }
 
+    /// The deadline runs from the request's start, keyring included, and
+    /// the window gives up at it even while the thread never comes back.
+    #[test]
+    fn a_request_past_its_deadline_is_given_up_without_its_thread() {
+        let (release, gate) = mpsc::channel::<()>();
+        let gate = std::sync::Mutex::new(gate);
+        let handed = Arc::new(std::sync::Mutex::new(None));
+        let seen = handed.clone();
+        let mut runner = Runner::default();
+        runner.set_timeout(Duration::from_millis(50));
+        runner.set_caller(Arc::new(move |_, _, deadline| {
+            *seen.lock().unwrap() = Some(deadline);
+            // A keyring that holds the thread past the deadline.
+            let _ = gate.lock().unwrap().recv();
+            Ok("late".into())
+        }));
+        let before = Instant::now();
+        let generation = runner.start(request(), &Waker::default());
+        let after = Instant::now();
+        assert_eq!(runner.deadline().map(|due| due > before), Some(true));
+        assert_eq!(answer(&mut runner), (generation, Err(AiError::TimedOut)));
+        assert!(!runner.busy());
+        assert_eq!(runner.deadline(), None);
+        // A loaded machine may start the thread only now.
+        let waited = Instant::now() + Duration::from_secs(10);
+        let deadline = loop {
+            if let Some(deadline) = *handed.lock().unwrap() {
+                break deadline;
+            }
+            assert!(Instant::now() < waited, "the caller has the deadline");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(deadline >= before + Duration::from_millis(50));
+        assert!(deadline <= after + Duration::from_millis(50));
+        release.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(runner.poll().is_none(), "its late answer goes nowhere");
+    }
+
     #[test]
     fn a_cancelled_request_never_answers() {
         let (release, gate) = mpsc::channel::<()>();
         let gate = std::sync::Mutex::new(gate);
         let mut runner = Runner::default();
-        runner.set_caller(Arc::new(move |_, cancelled| {
+        runner.set_caller(Arc::new(move |_, cancelled, _| {
             let _ = gate.lock().unwrap().recv();
             if cancelled.load(Ordering::Relaxed) {
                 Err(AiError::Cancelled)

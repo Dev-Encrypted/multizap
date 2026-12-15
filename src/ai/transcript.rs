@@ -346,9 +346,10 @@ pub fn translatable(content: &Content) -> bool {
     words(content).is_some_and(|text| !text.trim().is_empty())
 }
 
-/// The text of one message to translate, mentions named, or `None` when it
-/// has no text or caption.
-pub fn message_text(message: &Message, namer: &mut Namer<'_>) -> Option<String> {
+/// The text of one message to translate, mentions named, cut to
+/// [`MAX_CHARS`] as a chat's text is, and whether it was cut; `None` when
+/// it has no text or caption.
+pub fn message_text(message: &Message, namer: &mut Namer<'_>) -> Option<(String, bool)> {
     let text = words(&message.content)?;
     let mentions: Vec<crate::markup::Mention> = message
         .mentions
@@ -359,7 +360,11 @@ pub fn message_text(message: &Message, namer: &mut Namer<'_>) -> Option<String> 
         })
         .collect();
     let text = crate::markup::plain(text, &mentions).trim().to_owned();
-    (!text.is_empty()).then_some(text)
+    if text.is_empty() {
+        return None;
+    }
+    let whole = text.chars().count() <= MAX_CHARS;
+    Some((cut(&text, MAX_CHARS), !whole))
 }
 
 #[cfg(test)]
@@ -684,6 +689,29 @@ mod tests {
         let tail = ids(unread_tail(&messages, 2));
         assert_eq!(tail.first().map(String::as_str), Some("a"), "{tail:?}");
         assert_eq!(tail.len(), 4);
+    }
+
+    /// A message to translate keeps to the same budget as a chat's text and
+    /// says when it was cut.
+    #[test]
+    fn a_message_to_translate_is_cut_to_the_budget() {
+        let lookup = lookup;
+        let mut namer = Namer::new(Locale::English, &[ME], &lookup);
+        let short = text("s", ANA, 0, "Hello");
+        assert_eq!(
+            message_text(&short, &mut namer),
+            Some(("Hello".to_owned(), false))
+        );
+        let exact = text("e", ANA, 0, &"z".repeat(MAX_CHARS));
+        assert_eq!(
+            message_text(&exact, &mut namer).map(|(_, cut)| cut),
+            Some(false)
+        );
+        let long = text("l", ANA, 0, &"z".repeat(MAX_CHARS + 1));
+        let (sent, cut) = message_text(&long, &mut namer).unwrap();
+        assert!(cut);
+        assert_eq!(sent.chars().count(), MAX_CHARS);
+        assert!(sent.ends_with('…'));
     }
 
     #[test]

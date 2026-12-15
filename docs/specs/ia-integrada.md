@@ -79,8 +79,14 @@ quando ela envia.
   `https`, exceto loopback, que pode ser `http`. A chave nunca viaja em texto
   aberto pela rede nem na URL: vai em cabeçalho (`x-api-key`,
   `Authorization: Bearer`, `x-goog-api-key`).
-- **Limites.** Prazo de 120 s por pedido, resposta lida até 1 MiB, saída
-  pedida de até 4096 tokens.
+- **Limites.** Prazo de 120 s por pedido, contado do início, leitura do
+  cofre incluída: a requisição HTTP tem só o que sobra, e a janela desiste
+  do pedido no prazo mesmo que a thread não volte. Resposta lida até 1 MiB,
+  saída pedida de até 4096 tokens. Resposta que o provedor parou no limite de
+  tokens (`stop_reason: max_tokens`, `finish_reason: length`,
+  `finishReason: MAX_TOKENS`) aparece com o texto e o aviso de que foi
+  cortada; perguntas pendentes cortadas valem pelo JSON que sobrou, e JSON
+  quebrado é resposta ilegível.
 - **Logs.** Só provedor, tarefa, código HTTP e duração. Nunca texto de
   mensagem, nome, número, chave ou o texto devolvido pelo modelo.
 - **Plataformas.** Linux, Windows e macOS pelo mesmo código; o cofre já tem
@@ -171,7 +177,9 @@ presente, ou `finishReason` entre `SAFETY`, `RECITATION`, `BLOCKLIST`,
 ### 3.4 O que vai ao provedor
 
 - Só mensagens do chat do pedido, já carregadas na janela, até 200
-  mensagens ou 60 000 caracteres, ficando com as mais recentes.
+  mensagens ou 60 000 caracteres, ficando com as mais recentes. A tradução
+  manda só a sua mensagem, cortada nos mesmos 60 000 caracteres, e o
+  diálogo avisa quando só o começo foi traduzido.
 - Cada linha: `#n [dd/mm hh:mm] Nome: texto`. `n` é o número que o
   MultiZap dá à mensagem naquele pedido (para as perguntas pendentes); a
   hora é a local.

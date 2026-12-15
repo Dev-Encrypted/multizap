@@ -53,12 +53,14 @@ each with **Remove**. Locked chats are never offered.
 - **Translate** translates the message into the language MultiZap is shown
   in.
 
-The answer opens in a window with **Copy**. Closing it, switching accounts or
-locking the app drops a request still on its way.
+The answer opens in a window with **Copy**. When the provider stops an answer
+at its length limit, the window says it was cut short. Closing it, switching
+accounts or locking the app drops a request still on its way.
 
 What is sent, and only when you ask: the messages of that chat that are
 loaded in the window, the latest 200 at most (a translation sends only its
-message), with who wrote them and when. People with no saved name go as
+message, and only the beginning of a very long one, which the window says),
+with who wrote them and when. People with no saved name go as
 "Unnamed contact" and a number, never their phone number. Pictures, videos
 and voice messages go only as a mark saying one was there. What the provider
 does with them is under its terms and your account with it; see
