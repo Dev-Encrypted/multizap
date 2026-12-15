@@ -8794,16 +8794,20 @@ mod tests {
         assert_eq!(app.message_cursor.get(&chat), Some(&target));
     }
 
-    /// A new window asks for the focus once, on its first frame (#755).
+    /// A new window asks for the focus once, as soon as it is on screen
+    /// (#755, #1374): a request made while winit still sees it hidden, as
+    /// on X11 during the first frame, would go nowhere.
     #[test]
-    fn a_new_window_asks_for_the_focus_once() {
+    fn a_new_window_asks_for_the_focus_once_it_is_shown() {
         let mut app = app();
         let ctx = egui::Context::default();
         app.attach(&ctx);
-        let mut asks = || {
+        let made = std::time::Instant::now();
+        let asks = |app: &mut App, shown: Option<bool>, after: u64| {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 let ctx = ui.ctx().clone();
                 app.background_frame(&ctx);
+                app.ask_for_focus(&ctx, shown, made + std::time::Duration::from_millis(after));
                 app.frame_ui(ui);
             });
             output.textures_delta.clear();
@@ -8811,8 +8815,38 @@ mod tests {
                 .commands
                 .contains(&egui::ViewportCommand::Focus)
         };
-        assert!(asks());
-        assert!(!asks());
+        assert!(!asks(&mut app, Some(false), 0), "not before it is shown");
+        assert!(!asks(&mut app, Some(false), 15));
+        assert!(asks(&mut app, Some(true), 30), "once it is shown");
+        assert!(!asks(&mut app, Some(true), 45), "and only once");
+
+        // Where winit cannot tell (Wayland), it asks at once.
+        app.attach(&ctx);
+        assert!(asks(&mut app, None, 0));
+        assert!(!asks(&mut app, None, 15));
+    }
+
+    /// A window that is never shown (the window manager put it on another
+    /// workspace) gives up instead of taking the focus whenever it appears.
+    #[test]
+    fn a_window_never_shown_stops_waiting_to_ask_for_the_focus() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let made = std::time::Instant::now();
+        let mut asks = |shown: Option<bool>, after: u64| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let at = made + std::time::Duration::from_millis(after);
+                app.ask_for_focus(ui.ctx(), shown, at);
+            });
+            output.textures_delta.clear();
+            output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Focus)
+        };
+        assert!(!asks(Some(false), 0));
+        assert!(!asks(Some(false), 2_500), "waited long enough");
+        assert!(!asks(Some(true), 2_600), "shown later, it asks for nothing");
     }
 
     /// A clip playing on from another chat keeps a bar of controls there.

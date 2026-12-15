@@ -881,6 +881,8 @@ impl Shell {
         }
         app.background_frame(ctx);
         app.window_logic(ctx);
+        let shown = frame.winit_window().and_then(|window| window.is_visible());
+        app.ask_for_focus(ctx, shown, std::time::Instant::now());
         #[cfg(all(unix, not(target_os = "macos")))]
         self.links.drive(ctx, frame);
         #[cfg(target_os = "windows")]

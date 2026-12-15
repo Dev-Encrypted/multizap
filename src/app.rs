@@ -768,8 +768,9 @@ pub struct App {
     dock: Option<fastframe_tray::Dock>,
     /// The unread level the tray icon shows (`util::tray_badge_level`).
     tray_badge: u32,
-    /// A new window asks for the focus with its first frame.
-    wants_focus: bool,
+    /// When the window waiting to ask for the focus was made
+    /// (`ask_for_focus`).
+    wants_focus: Option<Instant>,
     /// A new window that should open maximized and has not shown it yet.
     pending_maximize: Option<PendingMaximize>,
     /// When the wheel last switched account.
@@ -1174,6 +1175,11 @@ fn cycled(active: usize, len: usize, step: i8) -> Option<usize> {
 
 /// How long a hidden start waits for a panel to show the tray item.
 const TRAY_WAIT: Duration = Duration::from_secs(30);
+
+/// How long a new window waits to be on screen before asking for the focus
+/// (`App::ask_for_focus`), and how often it looks meanwhile.
+const FOCUS_WAIT: Duration = Duration::from_secs(2);
+const FOCUS_LOOK: Duration = Duration::from_millis(20);
 
 /// How long changed settings wait before they are saved, so a burst of
 /// changes is written once.
@@ -1607,7 +1613,7 @@ impl App {
             tray_failed: false,
             dock: None,
             tray_badge: 0,
-            wants_focus: false,
+            wants_focus: None,
             pending_maximize: None,
             account_wheeled: None,
             tray_colour_checked: None,
@@ -2645,6 +2651,8 @@ impl App {
                 ControlCommand::ReloadThemes => self.actions.push(Action::ReloadThemes),
                 ControlCommand::Quit => self.actions.push(Action::Quit),
                 ControlCommand::Ping => {}
+                // For the window the launch's request is about to show.
+                ControlCommand::Activation(token) => self.window_activation.set(Some(token)),
                 ControlCommand::OpenInvite(code) => {
                     self.actions.push(Action::ShowWindow);
                     self.actions
@@ -2910,7 +2918,7 @@ impl App {
         }
         // A window is here, so a hidden start's wait for a panel is over.
         self.tray_wait = None;
-        self.wants_focus = true;
+        self.wants_focus = Some(Instant::now());
         // egui reads macOS's maximized state only at creation, where the
         // builder's request is enough.
         self.pending_maximize = (!cfg!(target_os = "macos") && self.settings.window_maximized)
@@ -13776,13 +13784,35 @@ impl App {
         }
     }
 
+    /// A new window asks for the focus once it is on screen, since some
+    /// window managers leave it behind the app in use (#755, #1374). eframe
+    /// shows a window only after painting its first frame, and winit ignores
+    /// a request made before it sees the window shown: on X11 a window is not
+    /// shown for winit until the server reports it viewable, after that
+    /// frame's request has gone nowhere. `shown` is winit's
+    /// `Window::is_visible`: `None` where it cannot tell (Wayland, where only
+    /// an activation token brings a window forward), which asks at once. A
+    /// window not shown within `FOCUS_WAIT` (put on another workspace) asks
+    /// for nothing.
+    pub fn ask_for_focus(&mut self, ctx: &egui::Context, shown: Option<bool>, now: Instant) {
+        let Some(made) = self.wants_focus else {
+            return;
+        };
+        if shown == Some(false) {
+            if now.saturating_duration_since(made) < FOCUS_WAIT {
+                ctx.request_repaint_after(FOCUS_LOOK);
+            } else {
+                self.wants_focus = None;
+            }
+            return;
+        }
+        self.wants_focus = None;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
     pub fn frame_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let ctx = &ctx;
-        // Some window managers leave a new window behind the last app (#755).
-        if std::mem::take(&mut self.wants_focus) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-        }
         self.settle_pending_reply();
         self.as_beside(|app| app.settle_pending_reply());
         self.copy_rows
@@ -23130,6 +23160,37 @@ mod tests {
             assert!(!app.reopen);
             assert_eq!(app.take_window_activation(), None);
         }
+    }
+
+    /// Another launch's activation token, handed over just before its
+    /// request, goes to the window made for that request (#1374): a window
+    /// brought back from the tray, or remade on Wayland, takes it once.
+    #[test]
+    fn a_later_launchs_token_activates_the_window_it_asked_for() {
+        let ctx = egui::Context::default();
+        let token = |text: &str| crate::notify::ActivationToken::new(text.into());
+        let launch = |app: &mut App, text: &str| {
+            app.control_commands = Some(std::sync::Arc::new(std::sync::Mutex::new(vec![
+                ControlCommand::Activation(token(text)),
+                ControlCommand::Show,
+            ])));
+            app.handle_control_commands();
+            app.apply_actions(&ctx);
+        };
+
+        let mut app = app();
+        app.window_hidden = true;
+        launch(&mut app, "from-the-tray");
+        assert!(app.wants_show);
+        assert_eq!(app.take_window_activation(), Some(token("from-the-tray")));
+        assert_eq!(app.take_window_activation(), None, "used once");
+
+        let mut app = self::app();
+        app.window_hidden = false;
+        app.wayland = true;
+        launch(&mut app, "reopen");
+        assert!(app.reopen);
+        assert_eq!(app.take_window_activation(), Some(token("reopen")));
     }
 
     /// The title bar choice is saved and, because decorations are fixed when

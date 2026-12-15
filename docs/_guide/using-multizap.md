@@ -1244,7 +1244,12 @@ do: click the Dock icon to reopen the window, and turn off **Show in the menu
 bar** if you do not want the menu bar icon. With the icon, click it to open its
 menu, then choose **Show or hide MultiZap**. On Linux and Windows, click the tray icon to reopen it, and click it
 again to hide a window that is in front. Launching the
-app again reopens the window on every platform. To quit, use **Quit** in the
+app again reopens the window on every platform, in front and ready for
+typing: on Windows the new launch lets the running copy take the foreground,
+and on Linux it hands over the activation token the launcher gave it. A new
+window asks for the focus as soon as it is on screen, since some window
+managers (Cinnamon among them) would otherwise leave it behind the app in
+use. To quit, use **Quit** in the
 tray menu, or **Quit** in the Dock icon's menu on macOS, or on Linux **Quit MultiZap** in the
 launcher's right-click menu (KDE Plasma's task manager and application menu,
 GNOME's Dash). `Ctrl+Q` (`Command+Q` on macOS) also quits. Adding Alt does

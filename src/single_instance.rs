@@ -10,6 +10,11 @@
 //! ZapFast running beside it could hold: it never had copies from before the
 //! lock to answer there. A second lock in the state directory guards the
 //! linked accounts themselves, for the case the channel cannot be served.
+//!
+//! A launch that brings the running copy's window forward first hands it
+//! what lets that window take the focus: the desktop gives it to the launch
+//! the person just started, not to a copy running in the background (see
+//! [`Prelude`]).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -21,6 +26,12 @@ use std::sync::{Arc, Mutex};
 const NAME: &str = "fastsapp";
 /// What MultiZap answers a request it takes: `fastsapp:ok` on the wire.
 const OK: &str = "ok";
+/// Asks the running copy for its process id, which it answers with and
+/// queues nothing: see [`Prelude::ProcessId`].
+const PID: &str = "pid";
+/// The longest activation token passed on. Startup ids and xdg-activation
+/// tokens are far shorter.
+const TOKEN_LIMIT: usize = 512;
 
 pub enum Outcome {
     /// This process owns the instance guard.
@@ -50,6 +61,9 @@ pub enum ControlCommand {
     OpenChat(crate::target::Request),
     /// Opens the invite dialog for the group a link named.
     OpenInvite(String),
+    /// The activation token the launcher gave a later launch, for the window
+    /// that launch is about to ask for: sent just before its request.
+    Activation(crate::notify::ActivationToken),
 }
 
 type Queue = Arc<Mutex<Vec<ControlCommand>>>;
@@ -88,9 +102,44 @@ fn slot(dir: &Path) -> fastframe_instance::Slot {
 /// lock beside the linked accounts (`AppDirs::session_lock_file`) keeps such
 /// a launch from opening the same sessions: it stops as unanswered.
 pub fn acquire(dirs: &crate::paths::AppDirs, waker: &crate::backend::Waker, verb: &str) -> Outcome {
+    // A hidden start only asks whether a copy runs and brings nothing forward.
+    let prelude = (verb != "ping").then(Prelude::for_this_launch).flatten();
+    acquire_with(dirs, waker, verb, prelude)
+}
+
+/// [`acquire`], with what is handed over before `verb` given.
+fn acquire_with(
+    dirs: &crate::paths::AppDirs,
+    waker: &crate::backend::Waker,
+    verb: &str,
+    prelude: Option<Prelude>,
+) -> Outcome {
     let dir = dirs.runtime.as_path();
     let commands = Queue::default();
-    let claim = match claim(dir, verb, &commands, waker) {
+    // The prelude goes first, through the same claim, so a launch that finds
+    // no copy running becomes it at once and pays no extra request.
+    let first = match prelude {
+        None => claim(dir, verb, &commands, waker),
+        Some(prelude) => match claim(dir, &prelude.request(), &commands, waker) {
+            fastframe_instance::Claim::Running(reply) => {
+                prelude.answered(&reply);
+                match send(dir, verb) {
+                    Sent::Taken => return Outcome::Surfaced,
+                    Sent::Older => {
+                        return fall_back(verb, || matches!(send(dir, "show"), Sent::Taken));
+                    }
+                    // It ended between the two requests: start as the next.
+                    Sent::NotRunning => claim(dir, verb, &commands, waker),
+                    Sent::Failed(_) => return Outcome::Unanswered,
+                }
+            }
+            first @ fastframe_instance::Claim::First(_) => first,
+            // A copy from before the prelude declines it (or, from before
+            // declining, says nothing): it gets the request as before.
+            _ => claim(dir, verb, &commands, waker),
+        },
+    };
+    let claim = match first {
         fastframe_instance::Claim::First(claim) => claim,
         fastframe_instance::Claim::Running(_) => return Outcome::Surfaced,
         // The copy declined the verb, or ignored it as copies from before
@@ -165,6 +214,9 @@ fn claim(
 ) -> fastframe_instance::Claim {
     let (commands, waker) = (Arc::clone(commands), waker.clone());
     slot(dir).claim(verb, move |request| {
+        if request == PID {
+            return Some(std::process::id().to_string());
+        }
         let command = parse(request)?;
         commands
             .lock()
@@ -173,6 +225,100 @@ fn claim(
         waker.wake();
         Some(OK.to_owned())
     })
+}
+
+/// What a launch hands the running copy just before a request that brings
+/// its window forward. Desktops give the focus to what the person just
+/// started, which is this launch, not to a copy running in the background,
+/// so the window that copy shows would open behind the one in use, or only
+/// flash on the taskbar. A copy from before the prelude declines it, and
+/// the request goes on as before.
+#[derive(Debug, PartialEq, Eq)]
+enum Prelude {
+    /// Windows: asks the running copy's process id and lets that process
+    /// take the foreground (`AllowSetForegroundWindow`), which this launch
+    /// may do as the process the person started, until their next input.
+    ProcessId,
+    /// Linux: the activation token the launcher gave this launch
+    /// (xdg-activation on Wayland, a startup id on X11), for the window the
+    /// running copy shows: the compositor focuses a window made with it, and
+    /// the launcher's busy cursor ends once that window is up.
+    Activation(String),
+}
+
+impl Prelude {
+    /// This platform's prelude for this launch, if it has one. macOS has
+    /// none: opening the app again from the Finder or the Dock starts no
+    /// second copy, the system activates the running one, and a launch from
+    /// a terminal is not the active app, so it has no activation to give.
+    fn for_this_launch() -> Option<Self> {
+        if cfg!(windows) {
+            Some(Self::ProcessId)
+        } else if cfg!(target_os = "linux") {
+            launch_token().map(Self::Activation)
+        } else {
+            None
+        }
+    }
+
+    /// The request that carries it.
+    fn request(&self) -> String {
+        match self {
+            Self::ProcessId => PID.to_owned(),
+            Self::Activation(token) => format!("activation {token}"),
+        }
+    }
+
+    /// Acts on the running copy's reply.
+    fn answered(&self, reply: &str) {
+        match self {
+            Self::ProcessId => {
+                if let Some(pid) = running_pid(reply) {
+                    allow_foreground(pid);
+                }
+            }
+            Self::Activation(_) => {}
+        }
+    }
+}
+
+/// The running copy's process id in its reply to [`PID`], unless it is this
+/// process (a test holding both ends) or not one at all.
+fn running_pid(reply: &str) -> Option<u32> {
+    reply
+        .parse::<u32>()
+        .ok()
+        .filter(|&pid| pid != 0 && pid != std::process::id())
+}
+
+/// Lets `pid` take the foreground until the person's next input. Nothing to
+/// do when Windows refuses: the window then opens as it did before.
+fn allow_foreground(pid: u32) {
+    #[cfg(windows)]
+    {
+        // SAFETY: takes a plain process id and touches no memory of ours.
+        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid) };
+    }
+    #[cfg(not(windows))]
+    let _ = pid;
+}
+
+/// The activation token the launcher put in this launch's environment, read
+/// as the window it would have opened reads it.
+fn launch_token() -> Option<String> {
+    ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|token| !token.is_empty())
+        .filter(|token| is_activation_token(token))
+}
+
+/// Whether `token` may travel on the channel: one word of printable ASCII,
+/// which every launcher's tokens are, and short.
+fn is_activation_token(token: &str) -> bool {
+    !token.is_empty()
+        && token.len() <= TOKEN_LIMIT
+        && token.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 /// What became of a request [`send`] made of the running copy.
@@ -219,6 +365,11 @@ fn sent(result: std::io::Result<()>) -> Sent {
 fn parse(verb: &str) -> Option<ControlCommand> {
     if let Some(request) = verb.strip_prefix("open ") {
         return crate::target::Request::from_verb(request).map(ControlCommand::OpenChat);
+    }
+    if let Some(token) = verb.strip_prefix("activation ") {
+        return is_activation_token(token).then(|| {
+            ControlCommand::Activation(crate::notify::ActivationToken::new(token.to_owned()))
+        });
     }
     if let Some(code) = verb.strip_prefix("invite ") {
         // Held to the rule a clicked link meets, not trusted as it arrives.
@@ -268,6 +419,25 @@ mod tests {
         assert_eq!(parse("open 20123456789@lid"), None);
         assert_eq!(parse("open"), None);
         assert_eq!(parse("quit"), Some(ControlCommand::Quit));
+        assert_eq!(
+            parse("activation cinnamon-launcher-1234-host-multizap-0_TIME5678"),
+            Some(ControlCommand::Activation(
+                crate::notify::ActivationToken::new(
+                    "cinnamon-launcher-1234-host-multizap-0_TIME5678".into()
+                )
+            ))
+        );
+        // One word of printable ASCII, and short, or nothing.
+        assert_eq!(parse("activation "), None);
+        assert_eq!(parse("activation two words"), None);
+        assert_eq!(parse("activation caf\u{e9}"), None);
+        assert!(parse(&format!("activation {}", "a".repeat(TOKEN_LIMIT))).is_some());
+        assert_eq!(
+            parse(&format!("activation {}", "a".repeat(TOKEN_LIMIT + 1))),
+            None
+        );
+        // Answered by the channel itself, never queued.
+        assert_eq!(parse(PID), None);
         assert_eq!(parse("GET / HTTP/1.1"), None);
         assert_eq!(parse("frobnicate"), None);
         assert_eq!(parse(""), None);
@@ -293,13 +463,152 @@ mod tests {
         }) else {
             panic!("the older copy takes the slot");
         };
-        let outcome = acquire(&dirs, &crate::backend::Waker::default(), INVITE);
+        let outcome = acquire_with(&dirs, &crate::backend::Waker::default(), INVITE, None);
         assert!(matches!(outcome, Outcome::Outdated));
         assert_eq!(
             *seen.lock().unwrap(),
             vec![INVITE.to_owned(), "show".to_owned()]
         );
         drop(older);
+    }
+
+    /// A launch that brings the window forward first asks the running copy
+    /// for its process id, which it answers without queueing anything, then
+    /// hands over its request.
+    #[test]
+    fn the_running_copy_names_its_process_before_the_request() {
+        let home = tempfile::tempdir().unwrap();
+        let dirs = crate::paths::AppDirs::under(home.path());
+        let waker = crate::backend::Waker::default();
+        let Outcome::Only(first) = acquire_with(&dirs, &waker, "show", Some(Prelude::ProcessId))
+        else {
+            panic!("with no copy running, the prelude's claim makes this one it");
+        };
+        assert_eq!(
+            slot(&dirs.runtime).send(PID).unwrap(),
+            std::process::id().to_string()
+        );
+        assert!(
+            first.commands().lock().unwrap().is_empty(),
+            "nothing queued"
+        );
+
+        assert!(matches!(
+            acquire_with(&dirs, &waker, "show", Some(Prelude::ProcessId)),
+            Outcome::Surfaced
+        ));
+        assert!(matches!(
+            acquire_with(&dirs, &waker, INVITE, Some(Prelude::ProcessId)),
+            Outcome::Surfaced
+        ));
+        assert_eq!(
+            *first.commands().lock().unwrap(),
+            vec![
+                ControlCommand::Show,
+                ControlCommand::OpenInvite("AbCdEf1234567890XyZ".into())
+            ]
+        );
+    }
+
+    /// The launcher's activation token reaches the running copy just before
+    /// the request whose window it is for.
+    #[test]
+    fn the_launch_token_goes_just_before_the_request() {
+        let home = tempfile::tempdir().unwrap();
+        let dirs = crate::paths::AppDirs::under(home.path());
+        let waker = crate::backend::Waker::default();
+        let Outcome::Only(first) = acquire_with(&dirs, &waker, "ping", None) else {
+            panic!("the first launch takes the slot");
+        };
+        let token = "gnome-shell/MultiZap/4321-1-host_TIME99";
+        let outcome = acquire_with(
+            &dirs,
+            &waker,
+            "show",
+            Some(Prelude::Activation(token.to_owned())),
+        );
+        assert!(matches!(outcome, Outcome::Surfaced));
+        assert_eq!(
+            *first.commands().lock().unwrap(),
+            vec![
+                ControlCommand::Activation(crate::notify::ActivationToken::new(token.to_owned())),
+                ControlCommand::Show,
+            ]
+        );
+    }
+
+    /// A copy from before the prelude declines it and gets the request as
+    /// before; one too old for the request too is brought forward.
+    #[test]
+    fn a_copy_that_declines_the_prelude_gets_the_request_as_before() {
+        let home = tempfile::tempdir().unwrap();
+        let dirs = crate::paths::AppDirs::under(home.path());
+        let seen = Seen::default();
+        let record = Arc::clone(&seen);
+        let fastframe_instance::Claim::First(older) =
+            slot(&dirs.runtime).claim("show", move |request| {
+                record.lock().unwrap().push(request.to_owned());
+                matches!(request, "show" | "ping").then(|| OK.to_owned())
+            })
+        else {
+            panic!("the older copy takes the slot");
+        };
+        let waker = crate::backend::Waker::default();
+        assert!(matches!(
+            acquire_with(&dirs, &waker, "show", Some(Prelude::ProcessId)),
+            Outcome::Surfaced
+        ));
+        let activation = Prelude::Activation("token".to_owned());
+        assert!(matches!(
+            acquire_with(&dirs, &waker, INVITE, Some(activation)),
+            Outcome::Outdated
+        ));
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![
+                PID.to_owned(),
+                "show".to_owned(),
+                "activation token".to_owned(),
+                INVITE.to_owned(),
+                "show".to_owned(),
+            ]
+        );
+        drop(older);
+    }
+
+    /// Only another process is let take the foreground.
+    #[test]
+    fn only_another_process_is_named() {
+        let other = std::process::id().wrapping_add(1).max(1);
+        assert_eq!(running_pid(&other.to_string()), Some(other));
+        assert_eq!(running_pid(&std::process::id().to_string()), None);
+        assert_eq!(running_pid("0"), None);
+        assert_eq!(running_pid("ok"), None);
+        assert_eq!(running_pid("-1"), None);
+        assert_eq!(running_pid(""), None);
+    }
+
+    /// A hidden start hands nothing over before its `ping`.
+    #[test]
+    fn a_hidden_start_brings_nothing_forward() {
+        let home = tempfile::tempdir().unwrap();
+        let dirs = crate::paths::AppDirs::under(home.path());
+        let seen = Seen::default();
+        let record = Arc::clone(&seen);
+        let fastframe_instance::Claim::First(running) =
+            slot(&dirs.runtime).claim("show", move |request| {
+                record.lock().unwrap().push(request.to_owned());
+                Some(OK.to_owned())
+            })
+        else {
+            panic!("the running copy takes the slot");
+        };
+        assert!(matches!(
+            acquire(&dirs, &crate::backend::Waker::default(), "ping"),
+            Outcome::Surfaced
+        ));
+        assert_eq!(*seen.lock().unwrap(), vec!["ping".to_owned()]);
+        drop(running);
     }
 
     /// A copy that closes the connection on a verb it does not know, without
@@ -331,7 +640,7 @@ mod tests {
                 record.lock().unwrap().push(line);
             }
         });
-        let outcome = acquire(&dirs, &crate::backend::Waker::default(), INVITE);
+        let outcome = acquire_with(&dirs, &crate::backend::Waker::default(), INVITE, None);
         assert!(matches!(outcome, Outcome::Outdated));
         let seen = seen.lock().unwrap();
         assert_eq!(seen.last().map(String::as_str), Some("fastsapp:show"));

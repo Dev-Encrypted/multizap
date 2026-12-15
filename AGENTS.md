@@ -846,6 +846,17 @@ protocol. These notes are for coding agents and new contributors.
   the channel, so `acquire` also holds `AppDirs::session_lock_file` in the
   state directory beside the linked accounts: a launch that finds it held
   stops as unanswered and never opens the same sessions.
+  A launch that shows the window first hands the running copy a prelude
+  through the same claim (`single_instance::Prelude`): on Windows the `pid`
+  request, answered with the copy's process id and queuing nothing, so the
+  launch the person started can `AllowSetForegroundWindow` it; on Linux
+  `activation <token>`, the launcher's `XDG_ACTIVATION_TOKEN` or
+  `DESKTOP_STARTUP_ID`, which becomes the next window's activation token as a
+  notification click's does. A hidden start's `ping` has none, and a copy
+  that declines the prelude gets the request as before. A new window asks
+  for the focus once winit sees it shown (`App::ask_for_focus`, from
+  `Window::is_visible` in `main`'s window logic): asked during the first
+  frame, X11 ignores it, since eframe maps the window only after that frame.
   `src/notify.rs` sends desktop notifications
   for `Event::Incoming` (live messages from others, not history) when the
   reader is away from that chat; a click carries the chat and the message
