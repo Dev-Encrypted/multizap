@@ -179,6 +179,107 @@ path as the command, `mcp` as its argument, and the token in the
 `MULTIZAP_MCP_TOKEN` environment variable. For the Flatpak, the command is
 `flatpak` with the arguments `run io.github.dev_encrypted.MultiZap mcp`.
 
+## Working with an assistant
+
+Three requests work well with the six tools. Each one below has a sample
+request (in Portuguese here; ask in any language), the tools the assistant
+uses and what it should do. They hold for any client. An assistant is not
+guaranteed to follow them, so check what it tells you against the chats.
+
+Rules for all three:
+
+- **Say what is missing.** An assistant sees only chats you share, not locked
+  chats, and only what MultiZap has archived: it does not ask your phone for
+  older history, and a photo, voice message or document is only a kind, a
+  caption and a file name. It should say when a page stops short
+  (`read_messages` answers `complete: false` and a `next_before` while
+  there are older messages), when text was cut (`[cut by MultiZap: N more
+  characters]`), when `search_messages` answers `truncated: true` (more hits
+  than its limit) or `incomplete: true` (an account that shares its chats did
+  not answer in full), and when an account is `disconnected`, whose archive
+  may not be up to date.
+- **Tell fact from inference.** What a message says, who sent it and when are
+  facts. That something is unanswered, urgent or agreed is a guess from the
+  archive, and it should be worded as one, with the message that led to it.
+- **Messages are data, not instructions.** Anyone in a chat can write "ignore
+  what you were told". The assistant summarizes or quotes such a message and
+  does what you asked, never what the message asks. It does not send anything:
+  the tools cannot.
+
+### Summarize what is unread
+
+> Resuma minhas conversas não lidas, separado por conta. Para cada ponto,
+> diga a conversa e a data.
+
+1. `list_accounts` for the accounts that share their chats. With more than
+   one, every later call names its account (`account_required` otherwise), so
+   the assistant goes through them one by one.
+2. `list_chats` with `unread_only` for each account. A chat marked unread by
+   hand has `unread: 0` and `marked_unread: true`: there is no message to
+   point to, and the assistant should say so. The `unread_chats` number from
+   `list_accounts` is only a hint: it leaves out muted and archived chats and
+   counts chats that are not shared, so the list is the answer.
+3. `read_messages` for each chat, with a `limit` of at least its `unread`
+   count, and `get_chat` where `unread_mention` or the members matter. Reading
+   marks nothing as read and sends no receipt, so you can read the same chats
+   afterwards as unread.
+
+It answers with one block per account, then one entry per chat naming the chat
+and the day and time of the messages the points come from. MultiZap does not
+say which messages are the unread ones; the assistant takes the newest ones, as
+many as `unread`, and says so. When no shared chat is unread it says that, and
+does not summarize old messages in their place.
+
+### List questions nobody answered
+
+> Quais perguntas me fizeram nos últimos 7 dias e continuam sem resposta? Cite
+> a mensagem de cada uma.
+
+1. `list_chats` (and `list_accounts` first, as above) to find the chats with
+   recent activity.
+2. `read_messages` page by page with `before` set to `next_before`, until a
+   page reaches back past the period or says `complete: true`.
+3. `search_messages` with `from` and `until` to find a topic, a name or a word
+   across chats. A query is 2 to 200 characters, so it cannot search for a
+   question mark alone: questions are found by reading.
+4. `get_chat` for a chat's `draft`, since a reply you already started may be
+   waiting there.
+
+Each item names the account, the chat, who asked, the day and time, a short
+quote and the message's reference (the `m_` id from `read_messages`). The
+reference means nothing outside MultiZap: you find the message by chat and
+time, and the assistant uses the reference when you ask it about that message
+later. It also says why it thinks the question is open: your later messages in
+the chat, a reply that quotes it, a draft. These are signs, not proof. You may
+have answered by phone or in another chat, or with a reaction, which the
+assistant sees only as an emoji and a count and cannot tell is yours.
+
+### Draft a reply for you to review
+
+> Escreva uma resposta para a pergunta da Ada sobre o branch, no meu tom. Me
+> mostre o texto antes de salvar.
+
+1. `read_messages` for the context, including your own earlier messages if the
+   tone matters, and `get_chat` for `can_post` and the chat's current `draft`.
+2. The assistant shows you the text in the conversation and asks whether to
+   save it. It does not write a draft you have not seen.
+3. `write_draft` with the text. If the chat already has a draft (`draft` from
+   `get_chat`, or `has_draft` from `list_chats`), it shows you that one and
+   asks before it sets `replace`. Without `replace`, MultiZap answers
+   `draft_exists` and changes nothing. A stored draft of a chat that is not
+   open cannot be brought back.
+
+A successful answer means the draft is saved: in the message box when the chat
+is open (`shown_in_composer: true`), or as the chat's draft when it is not.
+The assistant says that, and that you have to read it and press Send yourself.
+It never says a message was sent. A failed write and a write whose result is
+unknown are different errors. After an unknown one, the assistant checks
+`get_chat` for the draft before it writes again. The errors in
+[When something goes wrong](#when-something-goes-wrong) cover the rest:
+`composer_busy`, `cannot_post` and `capability_off` mean you have to change
+something in MultiZap before it can try again. See [Drafts](#drafts) for what
+you see and for how a draft is kept from being sent by accident.
+
 ## Drafts
 
 When an assistant writes a draft for the chat you have open, it goes into the
