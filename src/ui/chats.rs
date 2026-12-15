@@ -4137,4 +4137,295 @@ mod tests {
         assert!(center.x + width / 2.0 <= rail.right(), "{width} too wide");
         assert!(center.y - 10.0 >= rail.top(), "the badge fits its cell");
     }
+
+    /// The text of every galley a frame painted, in paint order.
+    fn painted_texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
+        fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, out)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for clipped in shapes {
+            texts(&clipped.shape, &mut out);
+        }
+        out
+    }
+
+    /// Draws the chat list, which shows the search's results while one is
+    /// typed, in a 360 point wide view `height` points tall.
+    fn list_frame(
+        app: &mut App,
+        ctx: &egui::Context,
+        height: f32,
+        events: Vec<egui::Event>,
+    ) -> Vec<String> {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(360.0, height))),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                super::search_keyboard(app, ui);
+                // The search field the keys belong to, out of the list's way.
+                let mut typed = app.search.clone();
+                let mut field = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(
+                    egui::pos2(-100.0, -100.0),
+                    vec2(40.0, 20.0),
+                )));
+                field.add(
+                    egui::TextEdit::singleline(&mut typed).id(super::super::pane_id("chat-search")),
+                );
+                let id = ui.make_persistent_id(egui::IdSalt::new("search-results"));
+                let offset = egui::scroll_area::State::load(ui.ctx(), id)
+                    .map_or(0.0, |state| state.clamped_offset().y);
+                ui.ctx().data_mut(|data| {
+                    data.insert_temp(egui::Id::unique("test-results-offset"), offset)
+                });
+                list(app, ui)
+            },
+        );
+        output.textures_delta.clear();
+        painted_texts(&output.shapes)
+    }
+
+    /// The scroll offset of the search results' area as `list_frame` found it
+    /// before drawing.
+    fn results_offset(ctx: &egui::Context) -> f32 {
+        ctx.data(|data| data.get_temp::<f32>(egui::Id::unique("test-results-offset")))
+            .unwrap_or_default()
+    }
+
+    fn search_hit(chat: &str, id: &str, text: &str) -> Message {
+        Message {
+            id: id.into(),
+            chat: chat.into(),
+            sender: chat.into(),
+            sender_name: None,
+            from_me: false,
+            timestamp: 100,
+            content: crate::model::Content::text(text),
+            status: crate::model::Delivery::None,
+            delivered_at: None,
+            read_at: None,
+            quoted: None,
+            reactions: Vec::new(),
+            history_order: None,
+            edited: false,
+            mentions: Vec::new(),
+            forwarded: false,
+            thumbnail: None,
+        }
+    }
+
+    /// Chats, message hits and contacts as the results list them: the chats
+    /// the list would show for the search (pinned first), then the messages,
+    /// then people with no chat, each under its heading.
+    #[test]
+    fn search_results_list_chats_messages_and_contacts_in_order() {
+        let (_directory, mut app, ids, ctx) = rail_app(40);
+        app.chats[17].pinned = true;
+        app.chats[17].pinned_at = 5;
+        app.search = "Chat".into();
+        app.search_hits = vec![
+            search_hit(&ids[30], "m1", "Say hello"),
+            search_hit(&ids[4], "m2", "Say goodbye"),
+        ];
+        app.contacts.insert(
+            "491700009999@s.whatsapp.net".into(),
+            Contact {
+                id: "491700009999@s.whatsapp.net".into(),
+                full_name: Some("Chat Contact".into()),
+                first_name: None,
+                push_name: None,
+                saved: true,
+            },
+        );
+        let titles: Vec<String> = app
+            .visible_chats()
+            .into_iter()
+            .map(|chat| app.chat_title(chat))
+            .collect();
+        assert_eq!(titles.len(), 40);
+        assert_eq!(titles[0], "Chat 017", "the pinned chat comes first");
+        let mut expected = vec!["Chats".to_owned()];
+        expected.extend(titles.iter().cloned());
+        expected.extend(
+            [
+                "Messages",
+                "Chat 030",
+                "Chat 004",
+                "Contacts",
+                "Chat Contact",
+            ]
+            .map(String::from),
+        );
+
+        let shown = list_frame(&mut app, &ctx, 4000.0, Vec::new());
+        let shown: Vec<String> = shown
+            .into_iter()
+            .filter(|text| {
+                text.starts_with("Chat ") && !text.contains("hello")
+                    || ["Chats", "Messages", "Contacts"].contains(&text.as_str())
+            })
+            .collect();
+        assert_eq!(shown, expected);
+    }
+
+    /// Only the rows in the view are drawn, whatever the number of results,
+    /// and scrolling brings the next ones.
+    #[test]
+    fn search_results_draw_the_rows_in_view_and_follow_the_scroll() {
+        const VIEW: f32 = 240.0;
+        let (_directory, mut app, ids, ctx) = rail_app(300);
+        app.search = "Chat".into();
+        let titles = |shown: &[String]| -> Vec<String> {
+            shown
+                .iter()
+                .filter(|text| text.starts_with("Chat "))
+                .cloned()
+                .collect()
+        };
+        let first = titles(&list_frame(&mut app, &ctx, VIEW, Vec::new()));
+        assert!(!first.is_empty() && first.len() < 12, "{first:?}");
+        assert_eq!(first[0], "Chat 000");
+        for (index, title) in first.iter().enumerate() {
+            assert_eq!(*title, format!("Chat {index:03}"));
+        }
+
+        // A reader scrolls down 3,000 points: the rows there are drawn, the
+        // ones passed are not.
+        let height = RowGeometry::of(app.settings.chat_density).height;
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -3000.0),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+        };
+        list_frame(
+            &mut app,
+            &ctx,
+            VIEW,
+            vec![egui::Event::PointerMoved(egui::pos2(100.0, 100.0)), wheel],
+        );
+        let mut now = Vec::new();
+        for _ in 0..60 {
+            now = titles(&list_frame(&mut app, &ctx, VIEW, Vec::new()));
+        }
+        let offset = results_offset(&ctx);
+        assert!(offset > 2000.0, "the results scrolled: {offset}");
+        let row = (offset / height) as usize;
+        assert!(!now.is_empty() && now.len() < 12, "{now:?}");
+        assert!(
+            now.iter().any(|title| *title == format!("Chat {row:03}")
+                || *title == format!("Chat {:03}", row + 1)),
+            "row {row} is in view: {now:?}"
+        );
+        assert!(!now.contains(&"Chat 000".to_owned()));
+
+        // A chat far down that the arrows reached is drawn, scrolled to, and
+        // its request is consumed.
+        app.scroll_chat_into_view = Some(ids[5].clone());
+        for _ in 0..60 {
+            now = titles(&list_frame(&mut app, &ctx, VIEW, Vec::new()));
+        }
+        assert!(app.scroll_chat_into_view.is_none(), "reveal was consumed");
+        assert!(now.contains(&"Chat 005".to_owned()), "{now:?}");
+    }
+
+    /// A screen reader gets every result, the rows out of view included.
+    #[test]
+    fn search_results_out_of_view_are_still_announced() {
+        let (_directory, mut app, _ids, ctx) = rail_app(60);
+        app.search = "Chat".into();
+        ctx.enable_accesskit();
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(360.0, 240.0))),
+                ..Default::default()
+            },
+            |ui| list(&mut app, ui),
+        );
+        output.textures_delta.clear();
+        let tree = output
+            .platform_output
+            .accesskit_update
+            .expect("accessibility tree");
+        let labels: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter_map(|(_, node)| node.label())
+            .filter(|label| label.starts_with("Chat "))
+            .map(str::to_owned)
+            .collect();
+        for index in 0..60 {
+            let expected = format!("Chat {index:03}, ");
+            assert!(
+                labels.iter().any(|label| label.starts_with(&expected)),
+                "{expected} missing: {labels:?}"
+            );
+        }
+        assert_eq!(labels.len(), 60);
+    }
+
+    /// The arrows walk the results, the row reached scrolls into view and
+    /// highlights, and Enter opens it and leaves the search.
+    #[test]
+    fn arrows_walk_search_results_past_the_view_and_enter_opens_one() {
+        const VIEW: f32 = 240.0;
+        let (_directory, mut app, ids, ctx) = rail_app(40);
+        app.search = "Chat".into();
+        let field = super::super::pane_id("chat-search");
+        ctx.memory_mut(|memory| memory.request_focus(field));
+        list_frame(&mut app, &ctx, VIEW, Vec::new());
+        list_frame(&mut app, &ctx, VIEW, Vec::new());
+        let down = || {
+            vec![egui::Event::Key {
+                key: Key::ArrowDown,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]
+        };
+        for (step, id) in ids.iter().enumerate().take(12) {
+            list_frame(&mut app, &ctx, VIEW, down());
+            assert_eq!(app.search_selected.as_ref(), Some(id));
+            // The row is revealed, as the scroll animates, in the frames after.
+            let mut shown = Vec::new();
+            for _ in 0..30 {
+                shown = list_frame(&mut app, &ctx, VIEW, Vec::new());
+            }
+            assert!(
+                shown.contains(&format!("Chat {step:03}")),
+                "step {step}: {shown:?}"
+            );
+            assert!(app.scroll_chat_into_view.is_none());
+        }
+        let offset = results_offset(&ctx);
+        assert!(offset > 0.0, "the results followed the arrows: {offset}");
+        list_frame(
+            &mut app,
+            &ctx,
+            VIEW,
+            vec![egui::Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(
+            app.actions.contains(&Action::OpenChat(ids[11].clone())),
+            "{:?} {:?}",
+            app.actions,
+            app.search_selected
+        );
+        assert!(app.actions.contains(&Action::Search(String::new())));
+    }
 }

@@ -1058,5 +1058,109 @@ fn perf_forward_picker() {
     println!("PERF-END forward-picker");
 }
 
+/// Wall time of each of `n` frames, after `warm_up` more that are not kept;
+/// `events` makes the input of frame `i`.
+fn timed_frames(
+    h: &mut Harness,
+    warm_up: usize,
+    n: usize,
+    mut events: impl FnMut(usize) -> Vec<egui::Event>,
+) -> Vec<f64> {
+    for i in 0..warm_up {
+        h.frame(events(i));
+        h.time += VSYNC;
+    }
+    let mut walls = Vec::with_capacity(n);
+    for i in 0..n {
+        walls.push(h.frame(events(warm_up + i)).wall);
+        h.time += VSYNC;
+    }
+    walls
+}
+
+/// Prints the median and 95th percentile of `walls`, in milliseconds.
+fn wall_stats(label: &str, mut walls: Vec<f64>) {
+    walls.sort_by(f64::total_cmp);
+    let n = walls.len();
+    println!(
+        "PERF\t{label}\tn={n}\twall_median_ms={:.3}\twall_p95_ms={:.3}\twall_max_ms={:.3}",
+        walls[n / 2],
+        walls[(n * 95 / 100).min(n - 1)],
+        walls[n - 1],
+    );
+}
+
+/// The chat list's search over 1,500 one-to-one chats and 400 groups of 256
+/// members, with the 50 message hits the worker returns at most: frames at
+/// rest and scrolling through the results, for a search that matches only
+/// the groups and one that matches every chat, with the list as it is
+/// without a search as the floor. The second run leaves one group in ten
+/// unnamed, as a first sync does, so each of those is titled by joining its
+/// members' names.
+#[test]
+#[ignore = "performance measurement, run by hand"]
+fn perf_chat_search() {
+    println!("PERF-BEGIN chat-search");
+    for (run, unnamed) in [("named", false), ("some-unnamed", true)] {
+        let mut app = app();
+        grow(&mut app, 1500, 0, 0, false);
+        let people: Vec<String> = (0..256)
+            .map(|n| format!("4916{n:08}@s.whatsapp.net"))
+            .collect();
+        for n in 0..400 {
+            let name = if unnamed && n % 10 == 0 {
+                String::new()
+            } else {
+                format!("Synthetic group {n}")
+            };
+            let mut chat = Chat::new(format!("1203630000{n:05}@g.us"), name);
+            chat.participants = people.clone();
+            chat.last_activity = 1_700_000_000 - n as i64 * 31;
+            app.chats.push(chat);
+        }
+        let template = app.conversations[SAMPLES[0].id]
+            .messages
+            .iter()
+            .find(|m| matches!(m.content, Content::Text { .. }))
+            .cloned()
+            .expect("a text message");
+        let hits: Vec<Message> = (0..50)
+            .map(|n| {
+                let mut hit = template.clone();
+                hit.id = format!("hit-{n}");
+                hit.chat = format!("4915{n:08}@s.whatsapp.net");
+                hit
+            })
+            .collect();
+        let mut h = Harness::with_app(app, true);
+        h.settle();
+        for (label, query) in [
+            ("no-search", ""),
+            ("groups", "Synthetic group"),
+            ("every-chat", "synthetic"),
+        ] {
+            h.app.search = query.to_owned();
+            h.app.search_hits = if query.is_empty() {
+                Vec::new()
+            } else {
+                hits.clone()
+            };
+            let rows = h.app.visible_chats().len();
+            println!(
+                "CHAT-SEARCH\t{run}/{label}\tchats={rows}\thits={}",
+                hits.len()
+            );
+            let rest = timed_frames(&mut h, 8, 60, |_| Vec::new());
+            wall_stats(&format!("chat-search/{run}/{label}/rest"), rest);
+            // Down 80 frames of 160 points and back up: about 180 rows.
+            let scrolled = timed_frames(&mut h, 4, 160, |i| {
+                wheel(OVER_LIST, if i % 160 < 80 { -160.0 } else { 160.0 })
+            });
+            wall_stats(&format!("chat-search/{run}/{label}/scroll"), scrolled);
+        }
+    }
+    println!("PERF-END chat-search");
+}
+
 /// Over the Forward dialog's recipients.
 const OVER_DIALOG: egui::Pos2 = egui::pos2(590.0, 450.0);
