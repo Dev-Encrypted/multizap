@@ -5099,4 +5099,37 @@ mod tests {
         assert!(!after.contains(&gone), "{after:?}");
         assert_eq!(after.len(), 3);
     }
+
+    /// One account answering nothing while another never answered is no
+    /// proof that nothing matches: the hits found go out, saying the search
+    /// is incomplete, so an assistant does not take a silent account for
+    /// an empty one.
+    #[test]
+    fn a_search_one_account_missed_says_it_is_incomplete() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let _commands = add_second_account(&mut app, root.path());
+        let asked = |app: &App, index: usize, answer: Answered| Searched {
+            account: app.accounts[index].id.clone(),
+            unlinks: app.accounts[index].unlinks,
+            waiting: mpsc::channel().1,
+            chats: vec![ANA.into()],
+            answer: Some(answer),
+        };
+        let searched = vec![
+            asked(
+                &app,
+                0,
+                Answered::Archive(McpAnswer::Hits {
+                    messages: vec![],
+                    truncated: false,
+                }),
+            ),
+            asked(&app, 1, Answered::Archive(McpAnswer::TimedOut)),
+        ];
+        let out = ok(app.mcp_hits(CLIENT, 25, "fixture", None, searched));
+        assert_eq!(out["hits"], serde_json::json!([]));
+        assert_eq!(out["truncated"], false, "nothing was left out by the limit");
+        assert_eq!(out["incomplete"], true, "an account did not answer: {out}");
+    }
 }
