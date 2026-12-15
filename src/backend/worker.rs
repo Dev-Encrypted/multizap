@@ -8459,21 +8459,35 @@ impl Worker {
                 }
             }
             // One written for a link that has since ended would bring its
-            // text into the next link's archive.
+            // text into the next link's archive. The window hears how it
+            // went: it tells the assistant only once the archive holds it.
             Command::AssistantDraft {
                 chat,
                 text,
                 unlinks,
-            } if self.same_link(unlinks) => {
-                let at = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|elapsed| elapsed.as_secs() as i64)
-                    .unwrap_or_default();
-                if let Err(error) = self.archive.set_assistant_draft(&chat, &text, at) {
-                    log::warn!("could not store an assistant's draft: {error}");
+                reply,
+            } => {
+                let stored = if self.same_link(unlinks) {
+                    let at = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|elapsed| elapsed.as_secs() as i64)
+                        .unwrap_or_default();
+                    match self.archive.set_assistant_draft(&chat, &text, at) {
+                        Ok(()) => crate::backend::DraftStored::Stored,
+                        Err(error) => {
+                            log::warn!("could not store an assistant's draft: {error}");
+                            crate::backend::DraftStored::Failed
+                        }
+                    }
+                } else {
+                    crate::backend::DraftStored::OtherLink
+                };
+                if let Some(reply) = reply
+                    && reply.send(stored).is_ok()
+                {
+                    self.waker.wake();
                 }
             }
-            Command::AssistantDraft { .. } => {}
             Command::DraftReviewed { chat } => {
                 if let Err(error) = self.archive.unmark_assistant_draft(&chat) {
                     log::warn!("could not mark a draft reviewed: {error}");
@@ -21230,6 +21244,7 @@ mod tests {
                 chat: chat.into(),
                 text: written.into(),
                 unlinks: 0,
+                reply: None,
             })
             .await;
         assert_eq!(
@@ -21264,6 +21279,7 @@ mod tests {
                 chat: chat.into(),
                 text: written.into(),
                 unlinks: 0,
+                reply: None,
             })
             .await;
         worker
@@ -21288,6 +21304,7 @@ mod tests {
                 chat: chat.into(),
                 text: "Read https://example.com/fixture".into(),
                 unlinks: 0,
+                reply: None,
             })
             .await;
         // The marks' column is gone, so reading them fails.
@@ -21309,6 +21326,94 @@ mod tests {
         );
     }
 
+    /// The window hears how storing an assistant's draft went: stored, the
+    /// archive refused it (and holds what it held), or it was stamped with
+    /// a link that has since ended (and nothing was written).
+    #[tokio::test]
+    async fn an_assistant_s_draft_says_how_storing_it_went() {
+        let (mut worker, _events, _, _) = receipt_tests::worker();
+        let chat = "15550000002@s.whatsapp.net";
+        worker.archive.ensure_chat(chat, "Ana").unwrap();
+        async fn ask(worker: &mut Worker, text: &str, unlinks: u64) -> crate::backend::DraftStored {
+            let (reply, heard) = std::sync::mpsc::channel();
+            worker
+                .handle_command(Command::AssistantDraft {
+                    chat: "15550000002@s.whatsapp.net".into(),
+                    text: text.into(),
+                    unlinks,
+                    reply: Some(reply),
+                })
+                .await;
+            heard.try_recv().expect("an answer")
+        }
+        assert_eq!(
+            ask(&mut worker, "See you at 8", 0).await,
+            crate::backend::DraftStored::Stored
+        );
+        assert_eq!(
+            marked_drafts(&worker),
+            [(chat.to_owned(), "See you at 8".to_owned())]
+        );
+        assert_eq!(
+            ask(&mut worker, "Other link", 1).await,
+            crate::backend::DraftStored::OtherLink
+        );
+        assert_eq!(
+            marked_drafts(&worker),
+            [(chat.to_owned(), "See you at 8".to_owned())],
+            "nothing written"
+        );
+        // The archive refuses every write to drafts from now on.
+        worker.archive.execute_for_tests(
+            "CREATE TRIGGER refuse_drafts BEFORE UPDATE ON drafts \
+             BEGIN SELECT RAISE(FAIL, 'fixture'); END",
+        );
+        assert_eq!(
+            ask(&mut worker, "See you at 9", 0).await,
+            crate::backend::DraftStored::Failed
+        );
+        assert_eq!(
+            marked_drafts(&worker),
+            [(chat.to_owned(), "See you at 8".to_owned())],
+            "as it was"
+        );
+    }
+
+    /// A stored draft is read back after a restart with its text and mark
+    /// together.
+    #[tokio::test]
+    async fn an_assistant_s_draft_comes_back_marked_after_a_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("fixture.db");
+        let key = [37; 32];
+        let chat = "15550000002@s.whatsapp.net";
+        let written = "Read https://example.com/fixture";
+        {
+            let (mut worker, _events, _, _) = receipt_tests::worker();
+            worker.archive = crate::archive::Archive::open_encrypted_for_test(&path, &key).unwrap();
+            worker.archive.ensure_chat(chat, "Ana").unwrap();
+            let (reply, heard) = std::sync::mpsc::channel();
+            worker
+                .handle_command(Command::AssistantDraft {
+                    chat: chat.into(),
+                    text: written.into(),
+                    unlinks: 0,
+                    reply: Some(reply),
+                })
+                .await;
+            assert_eq!(heard.try_recv(), Ok(crate::backend::DraftStored::Stored));
+        }
+        let archive = crate::archive::Archive::open_encrypted_for_test(&path, &key).unwrap();
+        assert_eq!(
+            archive.drafts().unwrap(),
+            [crate::archive::Draft {
+                chat: chat.to_owned(),
+                text: written.to_owned(),
+                assistant: true,
+            }]
+        );
+    }
+
     /// What the window stamped under a link that has since ended is dropped:
     /// an assistant's draft and an access log entry never reach the archive
     /// the logout cleared, even when they were queued behind the logout and
@@ -21322,6 +21427,7 @@ mod tests {
             chat: chat.into(),
             text: "See you at 8".into(),
             unlinks,
+            reply: None,
         };
         let log = |unlinks| Command::McpLogAccess {
             access: crate::archive::mcp_access::Access {

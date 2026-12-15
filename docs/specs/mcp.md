@@ -459,8 +459,8 @@ defesa em profundidade: a página só volta de um chat registrado e destrancado
 os registrados e destrancados.
 
 **Verificação na entrega.** `read_messages` e `search_messages` esperam o
-arquivo, e o que valia ao chegar o pedido pode não valer quando a resposta
-ficar pronta. Cada pedido guarda a contagem de desvínculos da conta
+arquivo, e `write_draft` espera o worker confirmar que gravou (4.6); o que
+valia ao chegar o pedido pode não valer quando a resposta ficar pronta. Cada pedido guarda a contagem de desvínculos da conta
 (`Account::unlinks`) e, na entrega, o `App` confere de novo, com as
 configurações vivas:
 
@@ -843,7 +843,9 @@ por chat:
    instrução SQL (`Archive::set_assistant_draft`), e são lidos juntos
    (`Archive::drafts`): o arquivo nunca guarda o texto sem a marca. Se a leitura
    falha, o worker não manda nenhum rascunho à janela, já que um sem a marca
-   passaria por texto da pessoa. Um arquivo antigo, sem a coluna, a ganha na
+   passaria por texto da pessoa. O comando leva um canal de resposta
+   (`DraftStored`), e a ferramenta só responde sucesso depois que o worker
+   diz que gravou; ver "Confirmação" abaixo. Um arquivo antigo, sem a coluna, a ganha na
    migração, com os rascunhos sem marca. Quando o telefone limpa o chat
    (`Event::ChatCleared`), o compositor que ainda tem o texto intocado do
    assistente mantém a marca, e o arquivo, que a limpeza esvaziou, recebe de
@@ -884,6 +886,49 @@ Saída:
 {"replaced": false, "shown_in_composer": true}
 ```
 
+**Confirmação.** O `App` põe o texto no compositor ou no rascunho guardado na
+hora, como acima, mas só responde depois que o worker da conta confirma que
+gravou texto e marca juntos (`Command::AssistantDraft` com `reply`, a mesma
+espera sem bloqueio da página e da busca: um `Work` em `Server::pending`,
+conferido a cada quadro em `serve_mcp`, com o prazo `ARCHIVE_WAIT`, 25 s). A
+janela nunca bloqueia. O comando é posto na fila antes de qualquer mudança na
+memória, e as respostas possíveis são:
+
+- **Gravado** (`DraftStored::Stored`): sucesso, com a saída acima.
+- **Falha confirmada**: a fila do worker não aceitou o comando
+  (`Backend::queue` falso, o worker já não existe), e então nada muda na
+  memória; ou o worker respondeu `DraftStored::Failed`, a gravação falhou e
+  o arquivo ficou como estava. Responde `draft_not_saved`. No segundo caso o
+  `App` desfaz o que pôs na memória (`take_draft_back`) só se o compositor ou
+  o rascunho daquele chat ainda tem exatamente o texto do assistente e a
+  marca dele (ninguém editou nem clicou): volta o que havia antes (texto,
+  menções, a marca de um assistente anterior, o texto de um link), e o
+  arquivo recebe isso de novo, porque sair do chat no meio tempo grava o
+  rascunho sem marca. Texto que a pessoa editou ou olhou fica como está.
+- **Resultado incerto**: o prazo acabou, ou o worker sumiu sem responder
+  depois de aceitar o comando. O arquivo pode ter o rascunho ou não.
+  Responde `draft_outcome_unknown`, sem desfazer nem gravar de novo; a
+  mensagem manda ler o rascunho com `get_chat` antes de escrever outra vez.
+- **Outro vínculo** (`DraftStored::OtherLink`): o worker já tinha anunciado
+  um logout e descartou o comando sem gravar. Responde `account_not_found`,
+  sem registro, como toda chamada cujo vínculo acabou; o desvínculo, que a
+  janela recebe em seguida, limpa os rascunhos da conta.
+
+A resposta vale pelo que vale na entrega (3.5): trava do app, conta (mesmo
+vínculo, ainda compartilhada e vinculada), capacidade de rascunho e chat
+ainda compartilhado. Se algo disso mudou, a resposta é o erro
+correspondente, e o desfazer acima acontece do mesmo jeito quando a gravação
+falhou. A chamada é registrada na entrega, com o resultado, exceto quando o
+vínculo mudou. Trocar de conta no meio tempo não muda nada disso: a resposta
+é da conta em que o rascunho foi escrito, e o texto, que a troca guardou
+entre os rascunhos dela, é procurado onde estiver.
+
+Um rascunho já está no chat quando a chamada espera, então ele é levado até
+o fim mesmo sem quem leia a resposta: quando a conexão fecha, o token é
+trocado ou revogado, ou o canal fecha, a página e a busca que esperavam são
+largadas como antes, mas o rascunho continua esperando o worker, sem resposta
+(`Pending::unheard`), para ser desfeito se a gravação falhar.
+
 ### 4.7 Erros
 
 | `code` | Quando |
@@ -903,6 +948,8 @@ Saída:
 | `invalid_params` | argumento fora dos limites, cursor inválido, ou cursor cuja mensagem o chat já não tem |
 | `timeout` | o app não respondeu em 30 s, ou a busca passou do seu prazo e foi parada |
 | `internal` | o app não conseguiu ler o arquivo da conta |
+| `draft_not_saved` | o rascunho não foi gravado (a fila do worker recusou, ou a gravação falhou); o app o tirou do chat, a não ser que a pessoa já o tivesse mudado (4.6) |
+| `draft_outcome_unknown` | o worker não confirmou a gravação a tempo: o rascunho pode estar no chat ou não; ler com `get_chat` antes de escrever de novo (4.6) |
 
 ## 5. Configurações
 
@@ -1172,6 +1219,20 @@ Unidade e integração, em `cargo test`:
    uma leitura que não acha as marcas não manda rascunho nenhum à janela; a
    limpeza do chat pelo telefone não tira a marca do texto que o compositor
    ainda tem, sem prévia nem envio por um Enter segurado.
+   Confirmação: sucesso só depois de o worker dizer que gravou, e o registro
+   só na entrega; fila do worker fechada responde `draft_not_saved` sem tocar
+   no chat; gravação recusada pelo arquivo (um gatilho de teste no banco)
+   responde `Failed` no worker e `draft_not_saved` no app, que devolve o que
+   o chat tinha (compositor aberto, rascunho guardado, rascunho anterior de
+   assistente com a marca) e o grava de novo; texto editado ou clicado pela
+   pessoa antes da resposta fica; prazo esgotado ou worker que some sem
+   responder dá `draft_outcome_unknown` sem desfazer nem regravar; troca de
+   conta durante a espera responde pela conta do rascunho e desfaz entre os
+   rascunhos dela, sem tocar na outra; desvínculo durante a espera, ou um
+   worker que descarta o comando por outro vínculo, dá `account_not_found`
+   sem registro e sem tocar no rascunho do vínculo seguinte; um rascunho
+   cuja conexão fechou, ou cujo token foi revogado, ainda é desfeito; depois
+   de reiniciar, texto e marca voltam juntos de `Archive::drafts`.
 6. Worker: página e busca com o mesmo resultado que a interface recebe, busca
    restrita ao conjunto de chats, menções como `@Nome`, limite de 2 MiB;
    `Archive::shared_messages` de um chat trancado depois da autorização do app

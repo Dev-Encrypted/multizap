@@ -274,6 +274,8 @@ The tools answer the assistant with a short code it can explain to you:
 | `cannot_post` | Nobody can post in that chat from this account. |
 | `composer_busy` | You are recording, have attachments waiting, or are editing in that chat. |
 | `draft_exists` | The chat already has a draft. |
+| `draft_not_saved` | MultiZap could not store the draft, so it took it back out of the message box, unless you had already changed it. |
+| `draft_outcome_unknown` | MultiZap did not confirm in time that it stored the draft. It may be there or not; the assistant should look before writing again. |
 | `timeout` | MultiZap did not answer within 30 seconds, or a search ran too long and was stopped. Narrow it to a chat or a few days. |
 
 Claude Desktop writes what `multizap mcp` reports to

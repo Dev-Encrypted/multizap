@@ -291,11 +291,13 @@ pub enum Command {
     /// mark go in together, so the archive never holds the text without the
     /// mark and its link waits for the person, after a restart too.
     /// `unlinks` is `Account::unlinks` when it was written: the worker drops
-    /// one from a link that has since ended (`Worker::same_link`).
+    /// one from a link that has since ended (`Worker::same_link`). `reply`,
+    /// when there is one, hears how it went, waking the window.
     AssistantDraft {
         chat: ChatId,
         text: String,
         unlinks: u64,
+        reply: Option<std::sync::mpsc::Sender<DraftStored>>,
     },
     /// The person looked at the chat's draft: its mark as an assistant's goes.
     DraftReviewed {
@@ -1521,6 +1523,18 @@ pub enum McpAnswer {
     TimedOut,
 }
 
+/// The worker's word on a [`Command::AssistantDraft`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DraftStored {
+    /// The text and its mark are in the archive.
+    Stored,
+    /// The archive refused the write, which left it as it was.
+    Failed,
+    /// It was stamped with a link that has since ended, and was dropped
+    /// unwritten.
+    OtherLink,
+}
+
 #[derive(Debug)]
 pub enum Event {
     Blocklist {
@@ -2286,6 +2300,17 @@ impl Backend {
 
     pub fn is_offline(&self) -> bool {
         self.offline
+    }
+
+    /// Queues `command` as [`Backend::send`] does, saying whether the
+    /// worker's queue took it: false while offline or once the worker is
+    /// gone, when nothing will ever read it.
+    pub fn queue(&self, command: Command) -> bool {
+        if self.offline {
+            self.send(command);
+            return false;
+        }
+        self.commands.send(command).is_ok()
     }
 
     /// Queue runtime work, or handle local preview work in an offline demo.

@@ -6323,6 +6323,7 @@ impl App {
                 chat: id.to_owned(),
                 text: self.composer.clone(),
                 unlinks: self.unlinks,
+                reply: None,
             });
         } else {
             self.assistant_drafts.remove(id);

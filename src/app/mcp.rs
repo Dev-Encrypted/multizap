@@ -13,7 +13,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::archive::mcp_access::Access;
-use crate::backend::{Command, LinkStatus, McpAnswer, McpBefore, McpQuery};
+use crate::backend::{Command, DraftStored, LinkStatus, McpAnswer, McpBefore, McpQuery};
 use crate::mcp::channel::{Caller, Channel, Incoming};
 use crate::mcp::policy::{self, CARD_WITHOUT_NAME, Capability, ChatRefs, card_name, is_number};
 use crate::mcp::protocol::{
@@ -129,6 +129,9 @@ struct Pending {
     connection: u64,
     /// Says when the connection closed, which drops the call unanswered.
     caller: Caller,
+    /// Its channel or its token is gone: nobody hears the answer, which a
+    /// draft still waits for (`App::drop_mcp_calls`).
+    unheard: bool,
     id: u64,
     client: String,
     deadline: Instant,
@@ -153,6 +156,36 @@ enum Work {
         chat: Option<ChatId>,
         accounts: Vec<Searched>,
     },
+    /// A draft already in the chat, until the worker says it stored it.
+    Draft(DraftWritten),
+}
+
+/// A draft written into a chat's composer or stored draft, whose storing
+/// the account's worker has yet to confirm.
+struct DraftWritten {
+    account: AccountId,
+    /// The account's unlink count when it was written.
+    unlinks: u64,
+    chat: ChatId,
+    /// The text as the assistant wrote it.
+    text: String,
+    /// What the chat held before, which a draft the archive refused gives
+    /// back.
+    before: DraftBefore,
+    out: DraftOut,
+    waiting: mpsc::Receiver<DraftStored>,
+}
+
+/// What a chat's composer, or its stored draft, held before an assistant's
+/// draft took its place.
+#[derive(Default)]
+struct DraftBefore {
+    text: String,
+    mentions: Vec<super::ComposerMention>,
+    /// An earlier assistant's text there, while it was still untouched.
+    assistant: Option<String>,
+    /// The link's text the open composer held, while it was one.
+    prefilled: Option<(ChatId, String)>,
 }
 
 /// One account a search asked.
@@ -247,6 +280,25 @@ fn search_too_long() -> ToolError {
     error(
         ErrorCode::Timeout,
         "The search took too long and was stopped. Narrow it with chat, from or until, or a longer query.",
+    )
+}
+
+/// The worker said the archive did not store the draft, or there was no
+/// worker to ask.
+fn draft_not_saved() -> ToolError {
+    error(
+        ErrorCode::DraftNotSaved,
+        "MultiZap could not store the draft, so it is not in the chat, unless the person had \
+         already changed it there. Tell the person, and try again later.",
+    )
+}
+
+/// The worker did not say in time whether it stored the draft.
+fn draft_outcome_unknown() -> ToolError {
+    error(
+        ErrorCode::DraftOutcomeUnknown,
+        "MultiZap did not confirm in time that it stored the draft: it may be in the chat or \
+         not. Call get_chat to see the chat's draft before writing again.",
     )
 }
 
@@ -387,8 +439,18 @@ impl App {
 
     /// Closes the channel, and with it every connection and its files.
     pub(super) fn stop_mcp(&mut self) {
-        self.mcp.pending.clear();
+        self.drop_mcp_calls();
         self.mcp.channel = None;
+    }
+
+    /// Drops the calls waiting for an archive, unanswered, as their channel
+    /// or token goes. A draft already in a chat is seen through without an
+    /// answer: one the archive refuses must still be taken back.
+    fn drop_mcp_calls(&mut self) {
+        self.mcp.pending.retain_mut(|call| {
+            call.unheard = true;
+            matches!(call.work, Work::Draft(_))
+        });
     }
 
     /// The active account was unlinked: what was shared with assistants was
@@ -431,7 +493,7 @@ impl App {
         let Some(verifier) = self.settings.mcp_token_hash.clone() else {
             // Dropping the channel closes it, and it says so in the log.
             self.mcp.channel = None;
-            self.mcp.pending.clear();
+            self.drop_mcp_calls();
             return;
         };
         let enabled = self
@@ -477,6 +539,7 @@ impl App {
             Step::Wait(work) => self.mcp.pending.push(Pending {
                 connection,
                 caller,
+                unheard: false,
                 id: request.id,
                 client,
                 deadline: Instant::now() + ARCHIVE_WAIT,
@@ -1228,14 +1291,26 @@ impl App {
                 return Err(error);
             }
         };
-        let answer = self.mcp_draft(ctx, index, &chat, client, args);
-        let answer = answer.map(|out| (serde_json::to_value(out).expect("a draft serializes"), 1));
-        self.finish_mcp(index, client, "write_draft", Some(&chat.id), answer)
+        match self.mcp_draft(ctx, index, &chat, client, args) {
+            Ok(written) => Ok(Step::Wait(Work::Draft(written))),
+            Err(error) => {
+                self.log_mcp(
+                    index,
+                    client,
+                    "write_draft",
+                    Some(&chat.id),
+                    Err(error.code),
+                );
+                Err(error)
+            }
+        }
     }
 
     /// Writes the draft as `docs/specs/mcp.md` 4.6 says: into the composer
     /// while the chat is open in a pane, else into its stored draft, and to
-    /// the archive either way, never sending anything.
+    /// the archive either way, never sending anything. The call is answered
+    /// once the worker says the archive holds it (`settle_draft`); a worker
+    /// that cannot take it leaves the chat as it was.
     fn mcp_draft(
         &mut self,
         ctx: &egui::Context,
@@ -1243,7 +1318,7 @@ impl App {
         chat: &Chat,
         client: &str,
         args: WriteDraftArgs,
-    ) -> Result<DraftOut, ToolError> {
+    ) -> Result<DraftWritten, ToolError> {
         if args.text.trim().is_empty() {
             return Err(invalid("text must not be empty."));
         }
@@ -1297,6 +1372,45 @@ impl App {
         }
         let text = args.text;
         let undoable = !self.window_hidden;
+        let before = DraftBefore {
+            text: existing,
+            mentions: if open {
+                account.composer_mentions.clone()
+            } else {
+                account
+                    .draft_mentions
+                    .get(&chat.id)
+                    .cloned()
+                    .unwrap_or_default()
+            },
+            assistant: account.assistant_drafts.get(&chat.id).cloned(),
+            prefilled: if open {
+                account.prefilled.clone()
+            } else {
+                None
+            },
+        };
+        // The archive stores the text and its mark together, for this link
+        // only. Asked before anything changes here: a worker that is gone
+        // stores nothing, and then the chat stays as it was.
+        let (reply, waiting) = mpsc::channel();
+        #[cfg(any(test, feature = "demo"))]
+        let demo = account.backend.is_offline();
+        #[cfg(not(any(test, feature = "demo")))]
+        let demo = false;
+        if demo {
+            // An offline demo has no worker, and stores nothing.
+            let _ = reply.send(DraftStored::Stored);
+        }
+        let queued = account.backend.queue(Command::AssistantDraft {
+            chat: chat.id.clone(),
+            text: text.clone(),
+            unlinks: account.unlinks,
+            reply: Some(reply),
+        });
+        if !queued && !demo {
+            return Err(draft_not_saved());
+        }
         // An account in no pane is not `live`: its composer text was parked
         // among its drafts when it left its pane, so the draft goes there
         // and comes back into the composer when the account does.
@@ -1309,14 +1423,8 @@ impl App {
             }
             // Nobody has looked at it yet: no link in it is previewed, here
             // or after a restart, until the person edits it or clicks the
-            // composer. The archive stores the text and this mark together,
-            // for this link only.
+            // composer.
             app.assistant_drafts.insert(chat.id.clone(), text.clone());
-            app.backend.send(Command::AssistantDraft {
-                chat: chat.id.clone(),
-                text,
-                unlinks: app.unlinks,
-            });
         });
         if open && undoable {
             self.toast(
@@ -1324,10 +1432,134 @@ impl App {
                     .replace("{client}", client),
             );
         }
-        Ok(DraftOut {
-            replaced,
-            shown_in_composer: open,
+        Ok(DraftWritten {
+            account: self.accounts[index].id.clone(),
+            unlinks: self.accounts[index].unlinks,
+            chat: chat.id.clone(),
+            text,
+            before,
+            out: DraftOut {
+                replaced,
+                shown_in_composer: open,
+            },
+            waiting,
         })
+    }
+
+    /// The answer to `write_draft` once the worker has said how storing the
+    /// draft went, or `stored` is `None` as it did not say in time. A draft
+    /// the archive refused is taken back where the chat still holds it as
+    /// written; one whose fate is not known stays, as the archive may hold
+    /// it. The answer goes out under what holds now, as a page's does.
+    fn settle_draft(
+        &mut self,
+        written: &mut DraftWritten,
+        stored: Option<DraftStored>,
+        client: &str,
+    ) -> Outcome {
+        // The worker dropped it, as its link had ended, which the window
+        // may not have heard yet: answered as any call its link outlived,
+        // and not logged. Unlinking clears the chat's draft here too.
+        if stored == Some(DraftStored::OtherLink) {
+            return Outcome::Error(account_not_found());
+        }
+        let same_link = self
+            .accounts
+            .iter()
+            .position(|held| held.id == written.account && held.unlinks == written.unlinks);
+        if stored == Some(DraftStored::Failed)
+            && let Some(index) = same_link
+        {
+            self.take_draft_back(index, written);
+        }
+        let answer = self
+            .mcp_still(&written.account, written.unlinks, Capability::Draft)
+            .and_then(|index| {
+                if self.mcp_still_covers(index, &written.chat) {
+                    Ok(())
+                } else {
+                    Err(not_found())
+                }
+            })
+            .and_then(|()| match stored {
+                Some(DraftStored::Stored) => Ok(written.out),
+                Some(DraftStored::Failed) => Err(draft_not_saved()),
+                Some(DraftStored::OtherLink) => Err(account_not_found()),
+                None => Err(draft_outcome_unknown()),
+            });
+        // Nor is one logged in an account whose link it outlived.
+        if let Some(index) = same_link {
+            let outcome = answer.as_ref().map(|_| 1).map_err(|e| e.code);
+            let chat = written.chat.clone();
+            self.log_mcp(index, client, "write_draft", Some(&chat), outcome);
+        }
+        match answer {
+            Ok(out) => Outcome::Ok(serde_json::to_value(out).expect("a draft serializes")),
+            Err(error) => Outcome::Error(error),
+        }
+    }
+
+    /// Gives a chat back what it held before a draft the archive refused,
+    /// while it still holds the draft exactly as written and nobody has
+    /// looked at it: kept, it would be stored later without its mark, or
+    /// lost at the next start. Text the person edited or clicked since is
+    /// theirs and stays. The archive gets what the chat holds again, since
+    /// leaving the chat meanwhile stores its draft.
+    fn take_draft_back(&mut self, index: usize, written: &mut DraftWritten) {
+        let live = index == self.active || self.beside_index() == Some(index);
+        let before = std::mem::take(&mut written.before);
+        let (chat, text) = (written.chat.as_str(), written.text.as_str());
+        self.run_as(index, |app| {
+            let open = live && app.open_chat.as_deref() == Some(chat);
+            let held = if open {
+                Some(&app.composer)
+            } else {
+                app.drafts.get(chat)
+            };
+            let untouched = held.is_some_and(|held| held == text)
+                && app
+                    .assistant_drafts
+                    .get(chat)
+                    .is_some_and(|mark| mark == text);
+            if !untouched {
+                return;
+            }
+            let prefill = open
+                && before
+                    .prefilled
+                    .as_ref()
+                    .is_some_and(|(of, link)| of == chat && *link == before.text);
+            if open {
+                app.composer = before.text.clone();
+                app.composer_mentions = before.mentions;
+                app.prefilled = before.prefilled;
+            } else if before.text.trim().is_empty() {
+                app.drafts.remove(chat);
+                app.draft_mentions.remove(chat);
+            } else {
+                app.drafts.insert(chat.to_owned(), before.text.clone());
+                app.draft_mentions.insert(chat.to_owned(), before.mentions);
+            }
+            match &before.assistant {
+                Some(mark) => app.assistant_drafts.insert(chat.to_owned(), mark.clone()),
+                None => app.assistant_drafts.remove(chat),
+            };
+            // A link's text is not stored as a draft, as leaving the chat
+            // would not store it either.
+            if prefill {
+                return;
+            }
+            if before.assistant.as_ref() == Some(&before.text) {
+                app.backend.send(Command::AssistantDraft {
+                    chat: chat.to_owned(),
+                    text: before.text,
+                    unlinks: app.unlinks,
+                    reply: None,
+                });
+            } else {
+                app.store_draft(chat, &before.text);
+            }
+        });
     }
 
     /// Replaces the active account's composer text, without taking the
@@ -1379,12 +1611,16 @@ impl App {
             return;
         }
         for mut call in std::mem::take(&mut self.mcp.pending) {
-            if call.caller.gone() {
+            // A draft is already in its chat: it is seen through unheard,
+            // as one the archive refuses must still be taken back.
+            let heard = !call.unheard && !call.caller.gone();
+            if !heard && !matches!(call.work, Work::Draft(_)) {
                 continue;
             }
             let late = now >= call.deadline;
             match self.settle_mcp_work(&mut call.work, &call.client, late) {
-                Some(outcome) => self.reply_mcp(call.connection, call.id, outcome),
+                Some(outcome) if heard => self.reply_mcp(call.connection, call.id, outcome),
+                Some(_) => {}
                 None => self.mcp.pending.push(call),
             }
         }
@@ -1484,6 +1720,16 @@ impl App {
                 let (limit, chat) = (*limit, chat.clone());
                 let searched = std::mem::take(accounts);
                 Some(self.mcp_hits(client, limit, needle, chat.as_deref(), searched))
+            }
+            Work::Draft(written) => {
+                let stored = match written.waiting.try_recv() {
+                    Ok(stored) => Some(stored),
+                    Err(mpsc::TryRecvError::Empty) if !late => return None,
+                    // Out of time, or the worker went before it said: the
+                    // archive may hold the draft or not.
+                    Err(_) => None,
+                };
+                Some(self.settle_draft(written, stored, client))
             }
         }
     }
@@ -2051,7 +2297,7 @@ impl App {
                 if let Some(channel) = &self.mcp.channel {
                     channel.set_verifier(verifier.clone());
                 }
-                self.mcp.pending.clear();
+                self.drop_mcp_calls();
                 self.settings.mcp_token_hash = Some(verifier);
                 self.settings.mcp_token_created = Some(crate::util::now());
                 self.mcp_refs();
@@ -2994,11 +3240,7 @@ mod tests {
             ErrorCode::DraftExists,
             "the person's text stays"
         );
-        let Step::Done(outcome) = app.answer_mcp(&ctx, CLIENT, draft(&ana, "See you at 8", true))
-        else {
-            panic!("a draft is written at once");
-        };
-        let out = ok(outcome);
+        let out = answer_now(&mut app, &ctx, draft(&ana, "See you at 8", true));
         assert_eq!(
             out,
             serde_json::json!({"replaced": true, "shown_in_composer": true})
@@ -3274,12 +3516,42 @@ mod tests {
     }
 
     /// Answers `call` between two frames, as `background_frame` does before
-    /// the interface draws.
+    /// the interface draws: a draft is in its chat at once, and the sample
+    /// account's offline worker stores it at once.
     fn answer_now(app: &mut App, ctx: &egui::Context, call: Call) -> serde_json::Value {
         match app.answer_mcp(ctx, CLIENT, call) {
             Step::Done(outcome) => ok(outcome),
-            Step::Wait(_) => panic!("a draft is written at once"),
+            Step::Wait(mut work) => ok(app
+                .settle_mcp_work(&mut work, CLIENT, false)
+                .expect("the offline worker stores it at once")),
         }
+    }
+
+    /// [`answer_now`], with `worker` answering for the second account: it
+    /// says it stored every draft that reached it, and hands back what did.
+    fn answer_in(
+        app: &mut App,
+        ctx: &egui::Context,
+        call: Call,
+        worker: &mut tokio::sync::mpsc::UnboundedReceiver<Command>,
+    ) -> (serde_json::Value, Vec<Command>) {
+        let mut work = match app.answer_mcp(ctx, CLIENT, call) {
+            Step::Done(outcome) => return (ok(outcome), commands_of(worker)),
+            Step::Wait(work) => work,
+        };
+        let commands = commands_of(worker);
+        for command in &commands {
+            if let Command::AssistantDraft {
+                reply: Some(reply), ..
+            } = command
+            {
+                reply.send(DraftStored::Stored).unwrap();
+            }
+        }
+        let outcome = app
+            .settle_mcp_work(&mut work, CLIENT, false)
+            .expect("the worker answered");
+        (ok(outcome), commands)
     }
 
     /// An Enter already on its way when an assistant's draft replaced the
@@ -3392,7 +3664,7 @@ mod tests {
         assert!(app.assistant_text_untouched(ANA), "and its mark");
         assert!(app.backend.take_demo_commands().iter().any(|command| matches!(
             command,
-            Command::AssistantDraft { chat, text, unlinks: 0 } if chat == ANA && text == TEXT
+            Command::AssistantDraft { chat, text, unlinks: 0, .. } if chat == ANA && text == TEXT
         )));
         for time in [0.2, 0.3, 1.5, 3.0] {
             window_frame(&mut app, &ctx, time, false, vec![enter()]);
@@ -3434,7 +3706,7 @@ mod tests {
         window_frame(&mut app, &ctx, 0.0, true, vec![]);
         assert!(app.beside_shown, "the pane is drawn");
         let call = draft_in(&mut app, "2", ANA, "See you at 8", true);
-        let out = answer_now(&mut app, &ctx, call);
+        let (out, _) = answer_in(&mut app, &ctx, call, &mut second);
         assert_eq!(out["shown_in_composer"], true);
         commands_of(&mut second);
         window_frame(&mut app, &ctx, 0.1, true, tap_enter());
@@ -3585,7 +3857,7 @@ mod tests {
             let (_, send) = icon_button(&ctx, "Send");
             window_frame(&mut app, &ctx, 0.1, beside, pointer(send, true));
             let call = draft_in(&mut app, account, ANA, "See you at 8", true);
-            answer_now(&mut app, &ctx, call);
+            answer_in(&mut app, &ctx, call, &mut second);
             app.backend.take_demo_commands();
             commands_of(&mut second);
             // The draft is drawn, and only then is the button let go.
@@ -3680,7 +3952,7 @@ mod tests {
             };
             if case != "restart" {
                 let call = draft_in(&mut app, account, ANA, TEXT, false);
-                let out = answer_now(&mut app, &ctx, call);
+                let (out, _) = answer_in(&mut app, &ctx, call, &mut second);
                 assert_eq!(out["shown_in_composer"], false, "{case}");
             }
             settle(&mut app, &ctx, beside);
@@ -3773,7 +4045,7 @@ mod tests {
         for case in ["chat", "account", "beside"] {
             let root = tempfile::tempdir().unwrap();
             let mut app = app(root.path());
-            let _second = add_second_account(&mut app, root.path());
+            let mut second = add_second_account(&mut app, root.path());
             let ctx = egui::Context::default();
             app.attach(&ctx);
             app.open_chat(GROUP.into());
@@ -3809,7 +4081,7 @@ mod tests {
                 }
             };
             let call = draft_in(&mut app, account, ANA, "See you at 8", true);
-            let out = answer_now(&mut app, &ctx, call);
+            let (out, _) = answer_in(&mut app, &ctx, call, &mut second);
             assert_eq!(out["shown_in_composer"], true, "{case}");
             let index = if account == "1" { 0 } else { 1 };
             assert_eq!(app.accounts[index].composer, "See you at 8", "{case}");
@@ -3845,7 +4117,7 @@ mod tests {
             "the parked text is a draft"
         );
         let call = draft_in(&mut app, "2", ANA, "See you at 8", true);
-        let out = answer_now(&mut app, &ctx, call);
+        let (out, commands) = answer_in(&mut app, &ctx, call, &mut second);
         assert_eq!(
             out,
             serde_json::json!({"replaced": true, "shown_in_composer": false})
@@ -3859,7 +4131,6 @@ mod tests {
         assert_eq!(app.composer, "typed in the first");
         assert!(!app.assistant_text_untouched(GROUP));
         // Stored once, the text with its mark, and stamped with the link.
-        let commands = commands_of(&mut second);
         assert!(
             !commands
                 .iter()
@@ -3867,7 +4138,7 @@ mod tests {
         );
         assert!(commands.iter().any(|command| matches!(
             command,
-            Command::AssistantDraft { chat, text, unlinks: 0 }
+            Command::AssistantDraft { chat, text, unlinks: 0, .. }
                 if chat == ANA && text == "See you at 8"
         )));
         app.switch_account(&AccountId::parse("2").unwrap());
@@ -5344,8 +5615,360 @@ mod tests {
         app.backend = backend;
         drop(receiver);
         let outcome = run(&mut app, draft(&ana, "Fixture", false));
-        assert!(matches!(outcome, Outcome::Error(_)), "{outcome:?}");
+        assert_eq!(code(outcome), ErrorCode::DraftNotSaved);
         assert!(!app.drafts.contains_key(ANA), "the chat stays as it was");
         assert!(!app.assistant_drafts.contains_key(ANA));
+    }
+
+    /// The active account's commands, from now on, go to the receiver
+    /// returned: a worker the test answers for.
+    fn recorded(app: &mut App) -> tokio::sync::mpsc::UnboundedReceiver<Command> {
+        let (backend, commands) = crate::backend::Backend::recording();
+        app.account_mut().backend = backend;
+        commands
+    }
+
+    /// The reply each draft among `commands` waits for, and the rest.
+    fn draft_replies(commands: Vec<Command>) -> (Vec<mpsc::Sender<DraftStored>>, Vec<Command>) {
+        let mut replies = Vec::new();
+        let mut rest = Vec::new();
+        for command in commands {
+            match command {
+                Command::AssistantDraft {
+                    reply: Some(reply), ..
+                } => replies.push(reply),
+                other => rest.push(other),
+            }
+        }
+        (replies, rest)
+    }
+
+    /// The outcomes logged among `commands`.
+    fn logged(commands: &[Command]) -> Vec<&str> {
+        commands
+            .iter()
+            .filter_map(|command| match command {
+                Command::McpLogAccess { access, .. } => Some(access.outcome.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Starts a draft that waits for its worker.
+    fn waiting_draft(app: &mut App, ctx: &egui::Context, call: Call) -> Work {
+        match app.answer_mcp(ctx, CLIENT, call) {
+            Step::Wait(work) => work,
+            Step::Done(outcome) => panic!("answered before the worker: {outcome:?}"),
+        }
+    }
+
+    /// `write_draft` is answered once the worker says the archive holds the
+    /// text with its mark, and not before; the draft is in the chat from
+    /// the start, and the call is logged once answered.
+    #[test]
+    fn a_draft_is_answered_once_the_archive_holds_it() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        let mut commands = recorded(&mut app);
+        let ctx = egui::Context::default();
+        app.open_chat = Some(ANA.into());
+        app.composer = "Hi".into();
+        let mut work = waiting_draft(&mut app, &ctx, draft(&ana, "See you at 8", true));
+        assert_eq!(app.composer, "See you at 8", "in the chat at once");
+        assert!(app.assistant_text_untouched(ANA));
+        assert!(app.settle_mcp_work(&mut work, CLIENT, false).is_none());
+        let (mut replies, rest) = draft_replies(commands_of(&mut commands));
+        assert_eq!(replies.len(), 1);
+        assert!(logged(&rest).is_empty(), "not logged before it is answered");
+        replies.remove(0).send(DraftStored::Stored).unwrap();
+        assert_eq!(
+            ok(app.settle_mcp_work(&mut work, CLIENT, false).unwrap()),
+            serde_json::json!({"replaced": true, "shown_in_composer": true})
+        );
+        assert_eq!(logged(&commands_of(&mut commands)), ["ok"]);
+        assert_eq!(app.composer, "See you at 8");
+    }
+
+    /// A draft the archive refused is taken back while the chat holds it as
+    /// written: what was there comes back, in the composer or among the
+    /// drafts, with an earlier assistant's mark, and goes to the archive
+    /// again. The assistant hears `draft_not_saved`.
+    #[test]
+    fn a_draft_the_archive_refuses_is_taken_back() {
+        for case in ["open", "closed", "closed, an assistant's before"] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ana = reference(&mut app, ANA);
+            let mut commands = recorded(&mut app);
+            let ctx = egui::Context::default();
+            match case {
+                "open" => {
+                    app.open_chat = Some(ANA.into());
+                    app.composer = "Hi".into();
+                }
+                "closed" => {}
+                _ => {
+                    app.drafts.insert(ANA.into(), "Earlier".into());
+                    app.assistant_drafts.insert(ANA.into(), "Earlier".into());
+                }
+            }
+            let mut work = waiting_draft(&mut app, &ctx, draft(&ana, "See you at 8", true));
+            let (replies, _) = draft_replies(commands_of(&mut commands));
+            replies[0].send(DraftStored::Failed).unwrap();
+            assert_eq!(
+                code(app.settle_mcp_work(&mut work, CLIENT, false).unwrap()),
+                ErrorCode::DraftNotSaved,
+                "{case}"
+            );
+            let commands = commands_of(&mut commands);
+            assert_eq!(logged(&commands), ["draft_not_saved"], "{case}");
+            match case {
+                "open" => {
+                    assert_eq!(app.composer, "Hi");
+                    assert!(!app.assistant_drafts.contains_key(ANA));
+                    assert!(commands.iter().any(|command| matches!(
+                        command,
+                        Command::SaveDraft { chat, text } if chat == ANA && text == "Hi"
+                    )));
+                }
+                "closed" => {
+                    assert!(!app.drafts.contains_key(ANA));
+                    assert!(!app.assistant_drafts.contains_key(ANA));
+                    assert!(commands.iter().any(|command| matches!(
+                        command,
+                        Command::SaveDraft { chat, text } if chat == ANA && text.is_empty()
+                    )));
+                }
+                _ => {
+                    assert_eq!(app.drafts.get(ANA).map(String::as_str), Some("Earlier"));
+                    assert_eq!(
+                        app.assistant_drafts.get(ANA).map(String::as_str),
+                        Some("Earlier"),
+                        "with its mark"
+                    );
+                    assert!(commands.iter().any(|command| matches!(
+                        command,
+                        Command::AssistantDraft { chat, text, reply: None, .. }
+                            if chat == ANA && text == "Earlier"
+                    )));
+                }
+            }
+        }
+    }
+
+    /// What the person did to the draft before the archive refused it is
+    /// theirs: text they edited, or a composer they clicked, stays.
+    #[test]
+    fn a_draft_the_person_touched_stays_when_the_archive_refuses_it() {
+        for case in ["edited", "clicked"] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ana = reference(&mut app, ANA);
+            let mut commands = recorded(&mut app);
+            let ctx = egui::Context::default();
+            app.open_chat = Some(ANA.into());
+            let mut work = waiting_draft(&mut app, &ctx, draft(&ana, "See you at 8", false));
+            if case == "edited" {
+                app.composer = "See you at 8, I hope".into();
+            } else {
+                app.apply(crate::model::Action::ReviewAssistantDraft(ANA.into()), &ctx);
+            }
+            let (replies, _) = draft_replies(commands_of(&mut commands));
+            replies[0].send(DraftStored::Failed).unwrap();
+            assert_eq!(
+                code(app.settle_mcp_work(&mut work, CLIENT, false).unwrap()),
+                ErrorCode::DraftNotSaved
+            );
+            let kept = if case == "edited" {
+                "See you at 8, I hope"
+            } else {
+                "See you at 8"
+            };
+            assert_eq!(app.composer, kept, "{case}");
+            let commands = commands_of(&mut commands);
+            assert!(
+                !commands
+                    .iter()
+                    .any(|command| matches!(command, Command::SaveDraft { .. })),
+                "{case}: {commands:?}"
+            );
+        }
+    }
+
+    /// A worker that does not say in time, or goes without saying, leaves
+    /// the draft where it is, as the archive may hold it, and the assistant
+    /// hears that nobody knows: never a success, never a second write.
+    #[test]
+    fn a_draft_not_confirmed_in_time_stays_and_says_so() {
+        for case in ["late", "gone"] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ana = reference(&mut app, ANA);
+            let mut commands = recorded(&mut app);
+            let ctx = egui::Context::default();
+            let mut work = waiting_draft(&mut app, &ctx, draft(&ana, "See you at 8", false));
+            let late = case == "late";
+            let (replies, _) = draft_replies(commands_of(&mut commands));
+            if !late {
+                drop(replies);
+            }
+            assert_eq!(
+                code(app.settle_mcp_work(&mut work, CLIENT, late).unwrap()),
+                ErrorCode::DraftOutcomeUnknown,
+                "{case}"
+            );
+            assert_eq!(
+                app.drafts.get(ANA).map(String::as_str),
+                Some("See you at 8"),
+                "{case}"
+            );
+            assert!(app.assistant_drafts.contains_key(ANA), "{case}");
+            let commands = commands_of(&mut commands);
+            assert_eq!(logged(&commands), ["draft_outcome_unknown"], "{case}");
+            assert!(
+                !commands.iter().any(|command| matches!(
+                    command,
+                    Command::AssistantDraft { .. } | Command::SaveDraft { .. }
+                )),
+                "{case}: {commands:?}"
+            );
+        }
+    }
+
+    /// Switching accounts while the worker has not answered parks the draft
+    /// among the account's drafts: the answer still goes to the account it
+    /// was written in, a refusal takes it back there, and the account now
+    /// on screen is left alone.
+    #[test]
+    fn a_draft_follows_its_account_through_a_switch() {
+        for stored in [DraftStored::Stored, DraftStored::Failed] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let mut commands = recorded(&mut app);
+            let _second = add_second_account(&mut app, root.path());
+            let ctx = egui::Context::default();
+            app.open_chat(ANA.into());
+            app.composer = "Hi".into();
+            let call = draft_in(&mut app, "1", ANA, "See you at 8", true);
+            let mut work = waiting_draft(&mut app, &ctx, call);
+            app.switch_account(&AccountId::parse("2").unwrap());
+            app.composer = "typed in the second".into();
+            assert_eq!(
+                app.accounts[0].drafts.get(ANA).map(String::as_str),
+                Some("See you at 8"),
+                "parked among its drafts"
+            );
+            let (replies, _) = draft_replies(commands_of(&mut commands));
+            replies[0].send(stored).unwrap();
+            let outcome = app.settle_mcp_work(&mut work, CLIENT, false).unwrap();
+            let first = &app.accounts[0];
+            if stored == DraftStored::Stored {
+                assert_eq!(ok(outcome)["shown_in_composer"], true);
+                assert_eq!(
+                    first.drafts.get(ANA).map(String::as_str),
+                    Some("See you at 8")
+                );
+            } else {
+                assert_eq!(code(outcome), ErrorCode::DraftNotSaved);
+                assert_eq!(first.drafts.get(ANA).map(String::as_str), Some("Hi"));
+                assert!(!first.assistant_drafts.contains_key(ANA));
+                assert!(commands_of(&mut commands).iter().any(|command| matches!(
+                    command,
+                    Command::SaveDraft { chat, text } if chat == ANA && text == "Hi"
+                )));
+            }
+            assert_eq!(
+                app.composer, "typed in the second",
+                "the second is left alone"
+            );
+            assert!(app.accounts[1].drafts.is_empty());
+        }
+    }
+
+    /// Unlinking while the worker has not answered ends the call as any
+    /// call its link outlived: `account_not_found`, nothing logged, and the
+    /// next link's chat untouched. So does a worker that dropped the draft
+    /// because it had already logged out.
+    #[test]
+    fn a_draft_whose_link_ended_meanwhile_is_not_claimed() {
+        for stored in [
+            DraftStored::Stored,
+            DraftStored::Failed,
+            DraftStored::OtherLink,
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ana = reference(&mut app, ANA);
+            let mut commands = recorded(&mut app);
+            let ctx = egui::Context::default();
+            let mut work = waiting_draft(&mut app, &ctx, draft(&ana, "See you at 8", false));
+            let (replies, _) = draft_replies(commands_of(&mut commands));
+            if stored != DraftStored::OtherLink {
+                app.handle_link(LinkStatus::LoggedOut, true);
+                assert!(app.drafts.is_empty());
+                // The next link files a draft of its own in the same chat.
+                app.drafts.insert(ANA.into(), "See you at 8".into());
+            }
+            commands_of(&mut commands);
+            replies[0].send(stored).unwrap();
+            assert_eq!(
+                code(app.settle_mcp_work(&mut work, CLIENT, false).unwrap()),
+                ErrorCode::AccountNotFound,
+                "{stored:?}"
+            );
+            let commands = commands_of(&mut commands);
+            assert!(logged(&commands).is_empty(), "{stored:?}: {commands:?}");
+            if stored != DraftStored::OtherLink {
+                assert_eq!(
+                    app.drafts.get(ANA).map(String::as_str),
+                    Some("See you at 8"),
+                    "{stored:?}: the next link's draft stays"
+                );
+                assert!(commands.is_empty(), "{stored:?}: {commands:?}");
+            }
+        }
+    }
+
+    /// A draft is seen through after its client left, or its token went:
+    /// one the archive refuses is still taken back, with nobody to answer,
+    /// while a read is dropped as before.
+    #[test]
+    fn a_draft_is_taken_back_with_nobody_left_to_answer() {
+        for case in ["client left", "token revoked"] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ana = reference(&mut app, ANA);
+            let mut commands = recorded(&mut app);
+            let ctx = egui::Context::default();
+            let left = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let work = waiting_draft(&mut app, &ctx, draft(&ana, "See you at 8", false));
+            let search = match app.answer_mcp(&ctx, CLIENT, search("hello")) {
+                Step::Wait(work) => work,
+                Step::Done(outcome) => panic!("answered {outcome:?}"),
+            };
+            for work in [work, search] {
+                app.mcp.pending.push(Pending {
+                    connection: 1,
+                    caller: Caller::for_tests(std::sync::Arc::clone(&left)),
+                    unheard: false,
+                    id: 1,
+                    client: CLIENT.into(),
+                    deadline: Instant::now() + ARCHIVE_WAIT,
+                    work,
+                });
+            }
+            if case == "client left" {
+                left.store(true, std::sync::atomic::Ordering::Relaxed);
+            } else {
+                app.stop_mcp();
+                assert_eq!(app.mcp.pending.len(), 1, "only the draft is kept");
+            }
+            let (replies, _) = draft_replies(commands_of(&mut commands));
+            replies[0].send(DraftStored::Failed).unwrap();
+            app.finish_mcp_calls(Instant::now());
+            assert!(app.mcp.pending.is_empty(), "{case}");
+            assert!(!app.drafts.contains_key(ANA), "{case}: taken back");
+        }
     }
 }

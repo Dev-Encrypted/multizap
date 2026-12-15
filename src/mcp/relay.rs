@@ -403,9 +403,12 @@ pub fn tools() -> Vec<Tool> {
         Tool::new(
             "write_draft",
             "Write a draft into a shared chat's message box in MultiZap, for the person to \
-             review and send themselves. Nothing is sent: only the person can send it. If the \
-             chat already has a draft this fails, unless replace is set; read that draft with \
-             get_chat and ask the person before replacing it.",
+             review and send themselves. Nothing is sent: only the person can send it. It \
+             succeeds only once MultiZap has stored the draft. If the chat already has a draft \
+             this fails, unless replace is set; read that draft with get_chat, show it to the \
+             person and ask before replacing it. draft_not_saved means the draft is not there; \
+             draft_outcome_unknown means it may or may not be, so read the chat's draft with \
+             get_chat before writing again.",
             plain(schema_for_type::<WriteDraftArgs>()),
         )
         .with_title("Write draft")

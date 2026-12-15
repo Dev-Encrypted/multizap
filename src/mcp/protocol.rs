@@ -243,6 +243,12 @@ pub enum ErrorCode {
     Timeout,
     /// MultiZap could not read its archive.
     Internal,
+    /// MultiZap could not store the draft, and took it back out of the chat
+    /// unless the person had changed it there.
+    DraftNotSaved,
+    /// MultiZap did not confirm in time whether it stored the draft: it may
+    /// be in the chat or not.
+    DraftOutcomeUnknown,
 }
 
 fn yes() -> bool {

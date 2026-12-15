@@ -200,6 +200,12 @@ impl Caller {
     pub fn gone(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
+
+    /// A caller whose connection closes when `gone` is set.
+    #[cfg(test)]
+    pub(crate) fn for_tests(gone: Arc<AtomicBool>) -> Self {
+        Self(gone)
+    }
 }
 
 /// One connected client, as the settings page shows it.

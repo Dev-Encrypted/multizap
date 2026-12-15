@@ -1083,7 +1083,12 @@ protocol. These notes are for coding agents and new contributors.
   `no_tool_reaches_whatsapp` check every tool. `write_draft` fills the open
   chat's composer (with an undo notice) or the stored draft, never sends a
   typing notice, never replaces a draft unless asked to, and refuses while the
-  composer is recording, editing or holding attachments. While the composer
+  composer is recording, editing or holding attachments. It answers only once
+  the worker says the archive holds text and mark (`DraftStored`, waited for
+  like a page): a refused write answers `draft_not_saved` and takes the draft
+  back while it is still untouched, no word in time answers
+  `draft_outcome_unknown` and leaves it, and a draft is seen through even
+  after its connection or token goes. While the composer
   holds an assistant's text untouched (`App::assistant_text_untouched`),
   every way it sends (Enter in the field; Enter, Space or a click on Send,
   which egui turns into a click on every repeat; the attachment review's
