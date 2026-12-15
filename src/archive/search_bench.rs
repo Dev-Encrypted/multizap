@@ -63,10 +63,11 @@ fn media(mime: &str, size: u64) -> Media {
 }
 
 /// The `n`th message of a synthetic archive spread over `chats` chats, with
-/// the raw protobuf the archive keeps beside it. Every twentieth is a photo
-/// and another a video, both with a stored preview; then a document, replies
-/// (from the same chat and from another one), a mention, an edit, a contact
-/// card, a message deleted for everyone, and text with accents. Every text
+/// the raw protobuf the archive keeps beside it. In each chat every
+/// twentieth is a photo and another a video, both with a stored preview;
+/// then a document, replies (from the same chat and from another one), a
+/// mention, an edit, a contact card, a message deleted for everyone, and
+/// text with accents. Every text
 /// holds "mensagem", a third "reunião", one in a thousand "xilofone".
 pub(crate) fn synthetic_message(n: usize, chats: usize) -> (Message, Vec<u8>) {
     let index = n % chats;
@@ -118,7 +119,9 @@ pub(crate) fn synthetic_message(n: usize, chats: usize) -> (Message, Vec<u8>) {
         thumbnail: None,
     };
     let mut raw_len = 180 + n % 120;
-    match n % 20 {
+    // By round rather than by message, so every chat gets every kind.
+    let kind = (n / chats) % 20;
+    match kind {
         0 => {
             message.content = Content::Image {
                 caption: Some(format!("Foto da {topic}, mensagem {n}")),
@@ -150,7 +153,7 @@ pub(crate) fn synthetic_message(n: usize, chats: usize) -> (Message, Vec<u8>) {
         }
         2 | 3 => {
             message.quoted = Some(Quoted {
-                chat: (n % 20 == 3).then(|| synthetic_chat((index + 4) % chats)),
+                chat: (kind == 3).then(|| synthetic_chat((index + 4) % chats)),
                 id: format!("3EB0{:012X}", n.saturating_sub(chats)),
                 sender: format!("1202666{:05}@s.whatsapp.net", n % 7),
                 sender_name: Some("Pessoa citada".into()),
