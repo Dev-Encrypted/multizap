@@ -229,25 +229,25 @@ Azure Artifact Signing through native-packages: `windows.signing` in
 `multizap.exe` before the zip and the MSI pack it, and `native-packages build`
 signs the MSI before recording its checksum. Each signature is SHA-256
 Authenticode with Microsoft's RFC 3161 timestamp, checked to be `Valid` and the
-configured publisher's before anything is attested or uploaded (see
-native-packages'
+configured publisher's (when one is set) before anything is attested or
+uploaded (see native-packages'
 [Windows code signing](https://github.com/crmne/native-packages/blob/v0.16.1/docs/_guides/windows-signing.md)).
 
-**Before defining any `AZURE_*` variable, replace ZapFast's values**, which are
-not MultiZap's:
+**Before defining any `AZURE_*` variable**, set up what is MultiZap's own:
 
-- `windows.signing.publisher` in `native-packages.yaml` is still
-  **PlentyLabs UG (haftungsbeschränkt) & Co. KG**, the publisher of ZapFast's
-  maintainer. It must be the exact subject of the certificate profile MultiZap's
-  own Artifact Signing account issues, or the signature check fails.
+- `windows.signing` in `native-packages.yaml` names no `publisher`, because
+  MultiZap has no certificate profile yet. Once it has one, add
+  `publisher:` with the exact subject of that profile: native-packages then
+  checks that every signature names it, which catches a wrong profile before
+  release. Without it the signature is still checked to be `Valid`.
 - The Entra app's federated credential must trust MultiZap's repository and its
   `windows-signing` environment, as GitHub's immutable subject
   `repo:<owner>@<owner id>/multizap@<repository id>:environment:windows-signing`.
-  ZapFast's subject names `crmne`'s repository, not this one, and a trust copied
-  from it would sign for the wrong repository or never match.
+  A trust copied from another project's repository would sign for the wrong
+  repository or never match.
 - The Azure account, its endpoint, certificate profile and identity validation
-  are the owner's to create. ZapFast's account (`plentylabs`, West Europe) is
-  shared by its maintainer's apps and is not available to MultiZap.
+  are the owner's to create. ZapFast's account belongs to its maintainer and is
+  not available to MultiZap.
 
 No secret is involved. The Windows build jobs run in this repository's
 `windows-signing` environment, which should deploy only from `v*` tags, and sign

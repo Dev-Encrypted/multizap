@@ -105,10 +105,10 @@ cannot accept that risk.
 MultiZap connects through
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust), which grew out
 of the [whatsmeow](https://github.com/tulir/whatsmeow) lineage. WhatsApp
-Web defines the companion-device model. MultiZap is a sibling of
-[Spotifast](https://spotifast.rocks), a native client for Spotify. Both are
-built on [fastframe](https://fastframe.dev), the shared foundation for native
-Rust apps built with [egui](https://www.egui.rs).
+Web defines the companion-device model. MultiZap shares its foundation with
+[Spotifast](https://spotifast.rocks), a native client for Spotify by the author
+of ZapFast. Both are built on [fastframe](https://fastframe.dev), the shared
+foundation for native Rust apps built with [egui](https://www.egui.rs).
 
 MultiZap is an independent project, not affiliated with or endorsed by
 WhatsApp LLC or Meta. WhatsApp is a trademark of WhatsApp LLC.

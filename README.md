@@ -135,8 +135,8 @@ tracked notifications. OS permissions and notification presentation still apply.
 ## More native apps
 
 **Want Spotify just as fast and native?** [Spotifast](https://spotifast.rocks)
-is MultiZap's sibling. Both are built on
-[fastframe](https://fastframe.dev).
+is a native Spotify client by the author of ZapFast. It and MultiZap are
+built on [fastframe](https://fastframe.dev).
 
 ## Acknowledgements
 

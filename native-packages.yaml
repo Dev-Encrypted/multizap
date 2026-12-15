@@ -119,14 +119,14 @@ nfpm:
     buildhost: github-actions
 # Windows code and installers are signed through Azure Artifact Signing when
 # the windows-signing environment provides the account (PACKAGING.md, "Windows
-# signing"). The publisher below is ZapFast's maintainer's, not MultiZap's:
-# replace it with the subject of MultiZap's own certificate profile before
-# defining any AZURE_* variable. Without them releases build unsigned.
+# signing"). MultiZap has no certificate profile yet, so no publisher is named:
+# once its own profile exists, add `publisher:` with that profile's exact
+# subject so a signature from the wrong profile fails the build. Without the
+# AZURE_* variables releases build unsigned.
 windows:
   signing:
     provider: azure-artifact-signing
     description: MultiZap
-    publisher: PlentyLabs UG (haftungsbeschränkt) & Co. KG
 targets:
   macos-universal:
     platform: macos
