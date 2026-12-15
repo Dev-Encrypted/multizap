@@ -385,7 +385,8 @@ pub struct AccountOut {
     /// The name MultiZap shows for the account.
     pub name: String,
     pub status: LinkState,
-    /// Chats with unread messages, as MultiZap counts them.
+    /// Shared chats with unread messages, archived ones too: as many as
+    /// list_chats lists with unread_only.
     pub unread_chats: u32,
     pub capabilities: Capabilities,
     /// Whether every chat is shared, or only those the person chose.

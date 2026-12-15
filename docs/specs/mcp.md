@@ -574,7 +574,12 @@ Contas com o MCP ligado. Sem argumentos.
 
 `name` é o apelido local, ou o nome do perfil, ou "Account" e o id local da
 conta (por exemplo "Account 1"); nunca o número, e um nome que é só um número
-conta como sem nome. `capabilities.search` é falso quando a leitura está
+conta como sem nome. `unread_chats` conta só os chats que a IA vê
+(compartilhados e destrancados) que parecem não lidos, arquivados e
+silenciados inclusive: o mesmo que `list_chats` lista com `unread_only`. Não
+é o contador da janela e da bandeja (`Account::unread_chat_count`), que conta
+também os chats não compartilhados e diria à IA quantos deles têm
+novidade. `capabilities.search` é falso quando a leitura está
 desligada, mesmo com a busca marcada: a escolha fica guardada para quando a
 leitura voltar. `status` vem do
 `LinkStatus`: `connected`; `connecting` (também `Starting`); `disconnected`
@@ -1197,6 +1202,8 @@ Unidade e integração, em `cargo test`:
    `AssistantDraft` e `McpLogAccess` carimbados com o vínculo anterior, também
    quando já processou o logout e a interface ainda não.
    Citação de outro chat: sai só se esse chat está compartilhado e destrancado.
+   `unread_chats` de `list_accounts` é o que `list_chats` com `unread_only`
+   lista, sem chat não compartilhado nem trancado.
 4. Referências opacas: estáveis, distintas entre contas, resolvíveis, e sem o
    número do JID; as de mensagem (`m_`) e o rótulo de pessoa sem nome também.
    Nenhum número de telefone nem id com JID em nenhum campo de nenhuma

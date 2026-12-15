@@ -342,8 +342,9 @@ pub fn tools() -> Vec<Tool> {
         Tool::new(
             "list_accounts",
             "List the WhatsApp accounts in MultiZap that share their chats with assistants, \
-             with what each one allows. An account's id goes in the other tools' account \
-             argument, which may be left out while only one account is listed.",
+             with what each one allows and how many of its shared chats are unread. An \
+             account's id goes in the other tools' account argument, which may be left out \
+             while only one account is listed.",
             Arc::new(no_arguments),
         )
         .with_title("List accounts")

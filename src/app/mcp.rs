@@ -751,7 +751,7 @@ impl App {
                     account: account.id.0.clone(),
                     name: mcp_account_name(account, self.locale),
                     status: link_state(&account.link),
-                    unread_chats: account.unread_chat_count(),
+                    unread_chats: mcp_unread_chats(account),
                     capabilities: access.capabilities(),
                     scope: access.scope(),
                 }
@@ -2387,6 +2387,20 @@ fn mcp_account_name(account: &crate::account::Account, locale: crate::i18n::Loca
 
 /// A message's reactions, counted by emoji in the order first given; past
 /// [`REACTIONS_MAX`] distinct ones the rest are left out.
+/// The chats of `account` an assistant sees that look unread, archived ones
+/// too: what `list_chats` lists with `unread_only`. Never the window's own
+/// count (`Account::unread_chat_count`), which counts chats left unshared
+/// and so would tell of them.
+fn mcp_unread_chats(account: &crate::account::Account) -> u32 {
+    let access = &account.settings.mcp;
+    let unread = account
+        .chats
+        .iter()
+        .filter(|chat| access.covers(chat) && chat.looks_unread())
+        .count();
+    u32::try_from(unread).unwrap_or(u32::MAX)
+}
+
 fn reactions(message: &Message) -> Vec<ReactionOut> {
     let mut out: Vec<ReactionOut> = Vec::new();
     for reaction in &message.reactions {
