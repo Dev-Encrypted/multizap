@@ -8,7 +8,13 @@ nav_order: 2
 
 MultiZap is a WhatsApp client that runs on your computer. It has no server, no
 account system and no telemetry of its own. Your messages go between this
-computer and WhatsApp, and nowhere else. This page says what that means in
+computer and WhatsApp, and nowhere else, with one exception that only you can
+switch on: an [AI assistant]({{ '/ai-assistants/' | relative_url }}) that you
+connect. It is off until you turn it on, for an account and then for the chats
+you choose. Then the messages and unsent drafts of those chats, which can hold
+personal data, are handed to the AI client you set up, and a hosted client
+sends them on to the company that runs it. MultiZap has no agreement with any
+such provider and never talks to one itself. This page says what that means in
 practice: what stays here, which connections the app makes and when, and how to
 remove your data. It describes what MultiZap's code does, and it is kept in
 step with the code.
