@@ -34,6 +34,11 @@ use super::App;
 /// wait, so the client hears why rather than a bare timeout.
 const ARCHIVE_WAIT: Duration = Duration::from_secs(25);
 
+/// How long quitting waits for the worker to say how storing a draft went:
+/// one it refused is taken back while the worker can still store what the
+/// chat held before.
+const QUIT_DRAFT_WAIT: Duration = Duration::from_secs(2);
+
 /// The most calls a frame answers. The rest wait, in order, for the frames
 /// after, so a client asking a lot never holds up the window's drawing.
 const CALLS_PER_FRAME: usize = 4;
@@ -450,6 +455,22 @@ impl App {
     pub(super) fn stop_mcp(&mut self) {
         self.drop_mcp_calls();
         self.mcp.channel = None;
+    }
+
+    /// Quitting: sees the drafts still waiting for their worker through for
+    /// at most `QUIT_DRAFT_WAIT`, after `stop_mcp` let every other call go.
+    /// One the archive refuses is taken back, and what the chat held goes to
+    /// the archive before the worker stops; one not confirmed by then stays
+    /// as written, as one not confirmed in time does.
+    pub(super) fn settle_mcp_drafts(&mut self) {
+        let until = Instant::now() + QUIT_DRAFT_WAIT;
+        loop {
+            self.finish_mcp_calls(Instant::now());
+            if self.mcp.pending.is_empty() || Instant::now() >= until {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// Drops the calls waiting for an archive, unanswered, as their channel
@@ -1529,8 +1550,14 @@ impl App {
             .position(|held| held.id == written.account && held.unlinks == written.unlinks);
         if stored == Some(DraftStored::Failed)
             && let Some(index) = same_link
+            && self.take_draft_back(index, written)
         {
-            self.take_draft_back(index, written);
+            // Its notice would announce a draft that is no longer there.
+            let notice = crate::i18n::gettext(self.locale, "Draft written by {client}")
+                .replace("{client}", client);
+            self.toasts.retain(|toast| {
+                toast.kind != crate::model::ToastKind::Info || toast.message != notice
+            });
         }
         let answer = self
             .mcp_still(&written.account, written.unlinks, Capability::Draft)
@@ -1564,8 +1591,8 @@ impl App {
     /// looked at it: kept, it would be stored later without its mark, or
     /// lost at the next start. Text the person edited or clicked since is
     /// theirs and stays. The archive gets what the chat holds again, since
-    /// leaving the chat meanwhile stores its draft.
-    fn take_draft_back(&mut self, index: usize, written: &mut DraftWritten) {
+    /// leaving the chat meanwhile stores its draft. Says whether it did.
+    fn take_draft_back(&mut self, index: usize, written: &mut DraftWritten) -> bool {
         let live = self.composer_held(index);
         let before = std::mem::take(&mut written.before);
         let (chat, text) = (written.chat.as_str(), written.text.as_str());
@@ -1585,7 +1612,7 @@ impl App {
                     .get(chat)
                     .is_some_and(|mark| mark == text);
             if !untouched {
-                return;
+                return false;
             }
             // A link's text the composer held, whether or not the chat is
             // still open: it is not a draft, and the chat's stored draft
@@ -1617,7 +1644,7 @@ impl App {
             // Behind a link's text in the open chat nothing was stored over
             // the chat's draft, which the archive still holds.
             if prefill && open {
-                return;
+                return true;
             }
             if before.assistant.as_ref() == Some(&stored) {
                 app.backend.send(Command::AssistantDraft {
@@ -1629,7 +1656,8 @@ impl App {
             } else {
                 app.store_draft(chat, &stored);
             }
-        });
+            true
+        })
     }
 
     /// Replaces the active account's composer text, without taking the
@@ -5799,6 +5827,12 @@ mod tests {
                 }
             }
             let mut work = waiting_draft(&mut app, &ctx, draft(&ana, "See you at 8", true));
+            let notice = |app: &App| {
+                app.toasts
+                    .iter()
+                    .any(|toast| toast.message.starts_with("Draft written by"))
+            };
+            assert_eq!(notice(&app), case == "open", "{case}: its notice");
             let (replies, _) = draft_replies(commands_of(&mut commands));
             replies[0].send(DraftStored::Failed).unwrap();
             assert_eq!(
@@ -5806,6 +5840,7 @@ mod tests {
                 ErrorCode::DraftNotSaved,
                 "{case}"
             );
+            assert!(!notice(&app), "{case}: no notice of a draft taken back");
             let commands = commands_of(&mut commands);
             assert_eq!(logged(&commands), ["draft_not_saved"], "{case}");
             match case {
@@ -5846,7 +5881,7 @@ mod tests {
     /// theirs: text they edited, or a composer they clicked, stays.
     #[test]
     fn a_draft_the_person_touched_stays_when_the_archive_refuses_it() {
-        for case in ["edited", "clicked"] {
+        for case in ["edited", "clicked", "typed back"] {
             let root = tempfile::tempdir().unwrap();
             let mut app = app(root.path());
             let ana = reference(&mut app, ANA);
@@ -5854,10 +5889,20 @@ mod tests {
             let ctx = egui::Context::default();
             app.open_chat = Some(ANA.into());
             let mut work = waiting_draft(&mut app, &ctx, draft(&ana, "See you at 8", false));
-            if case == "edited" {
-                app.composer = "See you at 8, I hope".into();
-            } else {
-                app.apply(crate::model::Action::ReviewAssistantDraft(ANA.into()), &ctx);
+            match case {
+                "edited" => app.composer = "See you at 8, I hope".into(),
+                "clicked" => {
+                    app.apply(crate::model::Action::ReviewAssistantDraft(ANA.into()), &ctx);
+                }
+                // Typed into, then back to what the assistant wrote: the
+                // text reads the same, but the person has worked on it.
+                _ => app.apply(
+                    crate::model::Action::Composing {
+                        chat: ANA.into(),
+                        composing: true,
+                    },
+                    &ctx,
+                ),
             }
             let (replies, _) = draft_replies(commands_of(&mut commands));
             replies[0].send(DraftStored::Failed).unwrap();
@@ -6054,6 +6099,46 @@ mod tests {
             app.finish_mcp_calls(Instant::now());
             assert!(app.mcp.pending.is_empty(), "{case}");
             assert!(!app.drafts.contains_key(ANA), "{case}: taken back");
+        }
+    }
+
+    /// Quitting sees a draft still waiting for its worker through: one the
+    /// archive refuses is taken back before the worker stops, and one never
+    /// answered holds quitting up only for a moment.
+    #[test]
+    fn quitting_takes_back_a_draft_the_archive_refuses() {
+        for case in ["refused", "unanswered"] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = app(root.path());
+            let ana = reference(&mut app, ANA);
+            let mut commands = recorded(&mut app);
+            let ctx = egui::Context::default();
+            app.drafts.insert(ANA.into(), "Mine".into());
+            let work = waiting_draft(&mut app, &ctx, draft(&ana, "See you at 8", true));
+            keep_waiting(&mut app, work);
+            let (replies, _) = draft_replies(commands_of(&mut commands));
+            if case == "refused" {
+                replies[0].send(DraftStored::Failed).unwrap();
+            }
+            app.stop_mcp();
+            let started = Instant::now();
+            app.settle_mcp_drafts();
+            assert!(started.elapsed() < QUIT_DRAFT_WAIT + Duration::from_secs(2));
+            if case == "refused" {
+                assert!(app.mcp.pending.is_empty());
+                assert_eq!(app.drafts.get(ANA).map(String::as_str), Some("Mine"));
+                assert!(commands_of(&mut commands).iter().any(|command| matches!(
+                    command,
+                    Command::SaveDraft { chat, text } if chat == ANA && text == "Mine"
+                )));
+            } else {
+                assert!(started.elapsed() >= QUIT_DRAFT_WAIT, "it waited");
+                assert_eq!(
+                    app.drafts.get(ANA).map(String::as_str),
+                    Some("See you at 8"),
+                    "not known to be refused, it stays"
+                );
+            }
         }
     }
 

@@ -9377,6 +9377,10 @@ impl App {
             Action::ReviewAssistantDraft(chat) => self.review_assistant_draft(chat),
             Action::Composing { chat, composing } => {
                 if composing {
+                    // A keystroke in what an assistant wrote is the person
+                    // looking at it: typed back to what it was, it is theirs
+                    // all the same.
+                    self.review_assistant_draft(chat);
                     self.note_keystroke();
                 } else {
                     self.stop_composing(&chat);
@@ -14499,6 +14503,7 @@ impl App {
 
     pub fn shutdown(&mut self) {
         self.stop_mcp();
+        self.settle_mcp_drafts();
         self.call_tones.set(None);
         // The settings mark a key only once the keyring holds it.
         self.settle_ai_key();
