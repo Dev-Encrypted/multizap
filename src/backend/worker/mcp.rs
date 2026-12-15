@@ -454,6 +454,193 @@ mod tests {
         assert_eq!(ids(&messages), ["m297", "m298", "m299"]);
     }
 
+    /// `message` as an assistant's answer is built from it: without the
+    /// stored preview and the delivery times, which `mcp_message` never
+    /// reads.
+    fn as_answered(mut message: Message) -> Message {
+        message.thumbnail = None;
+        message.delivered_at = None;
+        message.read_at = None;
+        message
+    }
+
+    /// What an assistant reads of a message is what the window reads of it,
+    /// as `as_answered` keeps it, with a quote from another chat only while
+    /// that chat is filed and not locked. On a varied archive (photos and
+    /// videos with stored previews, documents, replies from the same chat
+    /// and from others, mentions, edits, cards, messages deleted for
+    /// everyone, reactions, accents), every search and page answers the
+    /// messages the window's own reads give, in their order, with the same
+    /// `truncated` and `complete`.
+    #[test]
+    fn an_assistant_reads_what_the_window_reads() {
+        use crate::archive::search_bench::{fill, synthetic_chat, synthetic_message};
+        const CHATS: usize = 8;
+        let (mut worker, _events, _inbox, _wa) = receipt_tests::worker();
+        fill(&worker.archive, 0, 640, CHATS);
+        // Chat 1 quotes chat 5, locked, and chat 3 quotes chat 7, whose
+        // messages stay with no chat filed for them.
+        worker.archive.set_locked(&synthetic_chat(5), true).unwrap();
+        worker.archive.execute_for_tests(&format!(
+            "DELETE FROM chats WHERE id = '{}'",
+            synthetic_chat(7)
+        ));
+        let (gone, _) = synthetic_message(41, CHATS);
+        assert!(worker.archive.delete_message(&gone.chat, &gone.id).unwrap());
+        for n in [81, 82, 121] {
+            let (row, _) = synthetic_message(n, CHATS);
+            for (who, emoji) in [("1202666000001@s.whatsapp.net", "👍"), ("me", "❤️")] {
+                worker
+                    .archive
+                    .set_reaction(&row.chat, &row.id, who, who == "me", emoji)
+                    .unwrap();
+            }
+        }
+        let filed = |worker: &Worker, chat: &str| -> bool {
+            worker
+                .archive
+                .chat(chat)
+                .unwrap()
+                .is_some_and(|chat| !chat.locked)
+        };
+        // The window's copy of a message, as the assistant's answer has it.
+        let expected = |worker: &Worker, chat: &str, id: &str| {
+            let mut row = worker.archive.message(chat, id).unwrap().unwrap();
+            if row
+                .quoted
+                .as_ref()
+                .and_then(|quoted| quoted.chat.as_deref())
+                .is_some_and(|source| source != chat && !filed(worker, source))
+            {
+                row.quoted = None;
+            }
+            worker.polish(&mut row);
+            as_answered(row)
+        };
+        let mut kept_back = 0;
+        let mut previews = 0;
+
+        // Searches: every chat but chat 6 shared, the locked and the
+        // unfiled among them, with the window's search of each chat as the
+        // reference. Chat 2 quotes chat 6, which is filed and not locked:
+        // whether it is shared is the app's to decide, so the quote comes.
+        let shared: Vec<String> = (0..CHATS)
+            .filter(|&index| index != 6)
+            .map(synthetic_chat)
+            .collect();
+        let day = 7 * 640 / 3;
+        for needle in [
+            "mensagem",
+            "REUNIAO",
+            "xilofone",
+            "orcamento",
+            "sábado",
+            "98888",
+            "@5511",
+            "citada",
+        ] {
+            for limit in [1, 7, 50, 1_000] {
+                for (from, until) in [
+                    (None, None),
+                    (Some(1_700_000_000 + day), Some(1_700_000_000 + 2 * day)),
+                ] {
+                    let McpAnswer::Hits {
+                        messages,
+                        truncated,
+                    } = ask(
+                        &mut worker,
+                        McpQuery::Search {
+                            chats: shared.clone(),
+                            needle: needle.into(),
+                            from,
+                            until,
+                            limit,
+                            deadline: later(),
+                        },
+                    )
+                    else {
+                        panic!("hits");
+                    };
+                    let key = crate::mcp::search::key(needle);
+                    let mut window: Vec<Message> = shared
+                        .iter()
+                        .filter(|chat| filed(&worker, chat))
+                        .flat_map(|chat| {
+                            worker
+                                .archive
+                                .search_chat_messages(chat, needle, from, until, 100_000)
+                                .unwrap()
+                        })
+                        .filter(|row| crate::mcp::search::read_text(&row.content).contains(&key))
+                        .collect();
+                    // Every synthetic message has a second of its own.
+                    window.sort_by_key(|row| std::cmp::Reverse(row.timestamp));
+                    assert_eq!(truncated, window.len() > limit, "{needle} {limit} {from:?}");
+                    window.truncate(limit);
+                    assert_eq!(ids(&messages), ids(&window), "{needle} {limit} {from:?}");
+                    for message in messages {
+                        let reference = expected(&worker, &message.chat, &message.id);
+                        let stored = worker
+                            .archive
+                            .message(&message.chat, &message.id)
+                            .unwrap()
+                            .unwrap();
+                        kept_back +=
+                            usize::from(reference.quoted.is_none() && stored.quoted.is_some());
+                        previews += usize::from(stored.thumbnail.is_some());
+                        assert_eq!(as_answered(message), reference);
+                    }
+                }
+            }
+        }
+
+        // Pages: each shared chat paged back to its start with the
+        // assistant's cursor, beside the window's own pages.
+        for chat in &shared {
+            let page = |before| McpQuery::Page {
+                chat: chat.clone(),
+                before,
+                limit: 30,
+                deadline: later(),
+            };
+            if !filed(&worker, chat) {
+                assert_eq!(ask(&mut worker, page(None)), McpAnswer::NoChat);
+                continue;
+            }
+            let mut cursor: Option<Message> = None;
+            loop {
+                let McpAnswer::Page { messages, complete } =
+                    ask(&mut worker, page(cursor.as_ref().map(before)))
+                else {
+                    panic!("a page");
+                };
+                let mut window = worker
+                    .archive
+                    .messages(
+                        chat,
+                        cursor.as_ref().map(|row| (row.timestamp, row.id.as_str())),
+                        31,
+                    )
+                    .unwrap();
+                assert_eq!(complete, window.len() <= 30);
+                if !complete {
+                    window.remove(0);
+                }
+                assert_eq!(ids(&messages), ids(&window));
+                for message in &messages {
+                    let reference = expected(&worker, chat, &message.id);
+                    assert_eq!(as_answered(message.clone()), reference);
+                }
+                if complete {
+                    break;
+                }
+                cursor = messages.into_iter().next();
+            }
+        }
+        assert!(kept_back > 0, "the sample holds quotes kept back");
+        assert!(previews > 0, "the sample's hits hold stored previews");
+    }
+
     #[test]
     fn the_access_log_files_lists_and_clears() {
         let (worker, _events, _inbox, _wa) = receipt_tests::worker();
