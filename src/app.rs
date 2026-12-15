@@ -15125,6 +15125,8 @@ fn notification_eligible(chat: &Chat, now: i64, message_at: i64) -> bool {
     now - message_at <= 60
 }
 
+#[cfg(test)]
+mod burst_bench;
 mod calls;
 pub(crate) mod mcp;
 pub use calls::CallPerson;

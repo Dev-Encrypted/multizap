@@ -45,6 +45,8 @@ mod bot_replies;
 mod calls;
 #[cfg(test)]
 mod catch_up_bench;
+#[cfg(test)]
+pub(crate) use catch_up_bench::{catch_up_window_events, status_view_window_events};
 mod channel_pictures;
 mod channel_publishing;
 mod chat_export;
