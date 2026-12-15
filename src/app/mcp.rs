@@ -1638,7 +1638,7 @@ impl App {
     /// text back. Only a gesture begun after the composer has drawn the new
     /// text sends it (`ui::send_gate`): a key or click already on its way
     /// was meant for what it held before.
-    fn put_in_composer(&mut self, ctx: &egui::Context, text: String, undoable: bool) {
+    pub(super) fn put_in_composer(&mut self, ctx: &egui::Context, text: String, undoable: bool) {
         if undoable {
             // The history belongs to this composer's owner (account, chat,
             // edit), which may have changed since it was last drawn: settle

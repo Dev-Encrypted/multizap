@@ -66,3 +66,5 @@ src/theme_editor.rs
 src/ui/theme_editor.rs
 src/ai/mod.rs
 src/ai/transcript.rs
+src/app/ai.rs
+src/ui/ai.rs

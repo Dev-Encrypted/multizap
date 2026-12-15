@@ -847,6 +847,9 @@ pub struct App {
     /// The AI assistants' MCP server: its channel, the calls waiting for an
     /// archive, and what its settings page shows.
     pub(crate) mcp: mcp::Server,
+    /// The built-in AI: the request on its way, what its dialog shows, and
+    /// a key being saved.
+    pub(crate) ai: ai::Ai,
     /// Chats and messages from clicked notifications, with their tokens.
     notification_opens: std::sync::Arc<std::sync::Mutex<Vec<crate::notify::Click>>>,
     /// The activation token of the latest clicked notification, kept for the
@@ -1673,6 +1676,7 @@ impl App {
             reopen: false,
             control_commands: None,
             mcp: mcp::Server::default(),
+            ai: ai::Ai::default(),
             notification_opens: Default::default(),
             window_activation: Default::default(),
             notifications: Default::default(),
@@ -6100,8 +6104,10 @@ impl App {
                 self.unsent_voice = None;
                 self.unlinks += 1;
                 self.backend.send(Command::Unlinked);
-                // And so did what it shared with AI assistants.
+                // And so did what it shared with AI assistants, and what
+                // the built-in AI may read.
                 self.forget_mcp_sharing();
+                self.forget_ai_access();
                 // So do the status feed, its viewer and the composer's draft.
                 self.statuses.clear();
                 self.statuses_loaded = false;
@@ -6152,6 +6158,7 @@ impl App {
             // is their choice for the link they are making.
             LinkStatus::Unlinked { .. } if !matches!(self.link, LinkStatus::Unlinked { .. }) => {
                 self.forget_mcp_sharing();
+                self.forget_ai_access();
             }
             LinkStatus::Failed(message) => self.toast_error(message.clone()),
             _ => {}
@@ -8930,6 +8937,7 @@ impl App {
         }
         match action {
             Action::Mcp(action) => self.apply_mcp(action),
+            Action::Ai(action) => self.apply_ai(action, ctx),
             Action::FetchBlocklist => self.backend.send(Command::FetchBlocklist),
             Action::SetBlocked { chat, blocked } => {
                 if self.is_connected() && self.blocklist.editable() {
@@ -12682,6 +12690,8 @@ impl App {
         // unlink an account or take a choice back: assistants are answered
         // under what holds now.
         self.serve_mcp(ctx);
+        // The built-in AI's answer, likewise, only under what holds now.
+        self.poll_ai();
         self.sync_chat_export_permission();
         self.sync_prefetch();
         self.hold_media();
@@ -15149,6 +15159,7 @@ fn notification_eligible(chat: &Chat, now: i64, message_at: i64) -> bool {
     now - message_at <= 60
 }
 
+pub(crate) mod ai;
 #[cfg(test)]
 mod burst_bench;
 mod calls;

@@ -3213,6 +3213,12 @@ pub enum Dialog {
     /// The font families installed on this computer, to draw the interface
     /// with one.
     InstalledFonts,
+    /// What the built-in AI was asked, while it answers and once it has
+    /// (`App::ai`, `docs/specs/ia-integrada.md`).
+    Ai,
+    /// Asks before the built-in AI first reads a chat, naming the provider:
+    /// allowed, the request goes on.
+    AiConsent(AiAction),
 }
 
 /// One recipient's receipts for one of our group messages.
@@ -4300,6 +4306,35 @@ pub enum Action {
     ClearPending,
     /// What the AI assistants page asks of the MCP server.
     Mcp(McpAction),
+    /// What the built-in AI's menus, dialogs and settings ask.
+    Ai(AiAction),
+}
+
+/// What the built-in AI's views ask (`docs/specs/ia-integrada.md`), for the
+/// account whose pane asked. Nothing here reaches WhatsApp.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AiAction {
+    /// Summarizes `chat`, suggests a reply in it or lists the questions
+    /// waiting there, as `task` says.
+    Start {
+        task: crate::ai::AiTask,
+        chat: ChatId,
+    },
+    /// Translates one message of `chat` into the interface's language.
+    Translate { chat: ChatId, message: String },
+    /// Lets the built-in AI read `chat`, or no longer.
+    Allow { chat: ChatId, allowed: bool },
+    /// Lets it read every chat of the account but locked ones, or only those
+    /// allowed one by one.
+    AllowAll(bool),
+    /// Puts the suggested reply in the open chat's composer, as an
+    /// assistant's draft: only a fresh gesture sends it.
+    UseReply,
+    /// Saves the key typed in Settings for the chosen provider. The key
+    /// stays in `App::ai` until it goes to the keyring, never in an action.
+    SaveKey,
+    /// Deletes the chosen provider's key from the keyring.
+    ForgetKey,
 }
 
 /// What the AI assistants page asks of the MCP server

@@ -2,6 +2,7 @@
 
 pub mod account_column;
 pub mod accounts;
+pub mod ai;
 pub mod assistants;
 mod attachment_preview;
 pub mod beside;

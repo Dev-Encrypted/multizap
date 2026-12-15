@@ -88,6 +88,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 | Dialog::ConfirmRemoveMember { .. }
                 | Dialog::ConfirmJoinCallLink { .. }
                 | Dialog::CreateCallLink(_) => 380.0,
+                Dialog::Ai => 480.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0)),
+                Dialog::AiConsent(_) => 380.0,
             });
             ui.spacing_mut().item_spacing.y = 8.0;
             match dialog {
@@ -166,6 +168,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::CreateCallLink(draft) => create_call_link(app, ui, draft),
                 Dialog::NewCommunity => super::new_community::show(app, ui),
                 Dialog::InstalledFonts => super::settings::installed_fonts(app, ui),
+                Dialog::Ai => super::ai::result(app, ui),
+                Dialog::AiConsent(asked) => super::ai::consent(app, ui, asked),
             }
         });
     #[cfg(any(test, feature = "demo"))]

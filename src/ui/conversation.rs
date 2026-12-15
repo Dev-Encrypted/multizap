@@ -9,13 +9,14 @@ use egui::{
     Rect, Sense, Stroke, Vec2, pos2, vec2,
 };
 
+use crate::ai::AiTask;
 use crate::animation;
 use crate::app::{App, Conversation, JumpHighlight, KeyScroll, LinkPreviewState, RowHeight};
 use crate::geo::Spot;
 use crate::markup;
 use crate::model::{
-    Action, Chat, ChatActivity, ChatId, Content, Delivery, Dialog, LinkPreview, Media, MediaState,
-    Message, PickerTab, Scroll,
+    Action, AiAction, Chat, ChatActivity, ChatId, Content, Delivery, Dialog, LinkPreview, Media,
+    MediaState, Message, PickerTab, Scroll,
 };
 use crate::theme::{self, Icon, Palette};
 use crate::wallpaper;
@@ -348,6 +349,36 @@ const VEIL_STEPS: usize = 8;
 /// The veil over a vibrant header's frost: the palette's at the top, then
 /// easing to nothing over the bottom `ease` points of `rect` along the same
 /// curve as the frost, so the messages under it never stop at a line.
+/// The built-in AI's entries in the header's More menu, while the account
+/// offers it in this chat (`ui::ai::offered`). Nothing is sent from here:
+/// each asks first when the chat was never allowed.
+fn ai_items(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
+    if !super::ai::offered(app, chat) {
+        return;
+    }
+    ui.separator();
+    let start = |task| {
+        Action::Ai(AiAction::Start {
+            task,
+            chat: chat.id.clone(),
+        })
+    };
+    let summarize = crate::i18n::gettext(app.locale, "Summarize with AI");
+    if super::menu::item(ui, Some(Icon::FileText), summarize.as_ref()) {
+        app.actions.push(start(AiTask::Summarize));
+    }
+    if chat.can_write() {
+        let suggest = crate::i18n::gettext(app.locale, "Suggest a reply with AI");
+        if super::menu::item(ui, Some(Icon::SquarePen), suggest.as_ref()) {
+            app.actions.push(start(AiTask::SuggestReply));
+        }
+    }
+    let questions = crate::i18n::gettext(app.locale, "Pending questions with AI");
+    if super::menu::item(ui, Some(Icon::ListChecks), questions.as_ref()) {
+        app.actions.push(start(AiTask::PendingQuestions));
+    }
+}
+
 fn header_veil(palette: &Palette, rect: Rect, ease: f32) -> egui::Shape {
     let top = palette.vibrant_header(palette.chat);
     let start = rect.bottom() - ease;
@@ -827,6 +858,7 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                         chat.id.clone(),
                                     )));
                             }
+                            ai_items(app, ui, chat);
                             ui.separator();
                             if chat.can_leave(&app.our_ids())
                                 && super::menu::item(ui, Some(Icon::LogOut), leave_label.as_ref())
@@ -2914,6 +2946,9 @@ struct View<'a> {
     copy_rows: Option<&'a std::sync::Mutex<Vec<crate::transcript::Row>>>,
     /// How far this chat's downloading attachments have got, by message.
     download_progress: Option<&'a HashMap<String, u8>>,
+    /// Whether a message's menu offers the built-in AI's translation
+    /// (`ui::ai::offered`).
+    ai: bool,
 }
 
 impl View<'_> {
@@ -3445,6 +3480,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         copy_rows: (!app.selection.as_ref().is_some_and(|(id, _)| *id == chat.id))
             .then_some(app.copy_rows.as_ref()),
         download_progress: app.download_progress.get(&chat.id),
+        ai: super::ai::offered(app, chat),
     };
     let mut actions = Vec::new();
     let mut anchored = false;
@@ -8083,6 +8119,7 @@ pub(crate) fn list_menu(
         starred: marks.starred.then_some(&stars),
         pins: app.pins.get(&message.chat),
         pin_notices: &[],
+        ai: false,
     };
     context_menu(ui, &view, message, MenuOrigin::List, actions);
 }
@@ -8478,6 +8515,21 @@ fn context_menu(
     {
         let mentions = mentions_of(view, message);
         actions.push(Action::CopyText(markup::plain(&text, &mentions)));
+    }
+    if view.ai
+        && !matches!(origin, MenuOrigin::List)
+        && crate::ai::transcript::translatable(&message.content)
+        && widgets::menu_item(
+            ui,
+            &palette,
+            Some(Icon::TextAa),
+            &crate::i18n::gettext(view.locale, "Translate with AI"),
+        )
+    {
+        actions.push(Action::Ai(AiAction::Translate {
+            chat: chat.clone(),
+            message: message.id.clone(),
+        }));
     }
     let age = view.now - message.timestamp;
     // A channel post is edited and deleted through the channel's own
@@ -14851,6 +14903,7 @@ END:VCARD"
             starred: None,
             pins: None,
             pin_notices: &[],
+            ai: false,
         };
         check(&view);
     }

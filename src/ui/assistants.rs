@@ -1,7 +1,9 @@
-//! Settings > AI assistants: the read-and-draft MCP server's page
-//! (`docs/specs/mcp.md` 5.2). It says what the server does and does not do,
-//! makes and revokes the access token, shows who is connected, what the
-//! account on screen shares, and what assistants asked of it.
+//! Settings > AI assistants: the built-in AI's section
+//! (`docs/specs/ia-integrada.md`, drawn by `ui::ai`), then the read-and-draft
+//! MCP server's (`docs/specs/mcp.md` 5.2). That one says what the server
+//! does and does not do, makes and revokes the access token, shows who is
+//! connected, what the account on screen shares, and what assistants asked
+//! of it.
 
 use egui::{Rect, Sense, pos2, vec2};
 
@@ -36,6 +38,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         &back,
         Page::Settings,
         |ui, app| {
+            super::ai::settings(ui, app);
             intro(ui, app);
             token(ui, app);
             connection(ui, app);
@@ -50,6 +53,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 fn intro(ui: &mut egui::Ui, app: &mut App) {
     let palette = app.palette;
     let locale = app.locale;
+    // Under the built-in AI's section, this part needs its own heading.
+    ui.add_space(12.0);
+    theme::text(
+        ui,
+        gettext(locale, "AI clients on this computer").into_owned(),
+        theme::bold(18.0),
+        palette.text,
+    );
+    ui.add_space(8.0);
     for text in [
         gettext(
             locale,

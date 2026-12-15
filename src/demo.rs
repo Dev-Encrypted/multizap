@@ -3266,6 +3266,46 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             // Settings > AI assistants with an assistant connected, and with a token just made.
             "assistants" => assistants_sample(app, false),
             "assistants-token" => assistants_sample(app, true),
+            // The built-in AI: its dialog with each kind of answer, waiting, failed, the
+            // question asked before a chat's first request, and the chat menu offering it.
+            "ai-summary" => ai_dialog_sample(app, crate::ai::AiTask::Summarize, None),
+            "ai-suggestion" => ai_dialog_sample(app, crate::ai::AiTask::SuggestReply, None),
+            "ai-questions" => ai_dialog_sample(app, crate::ai::AiTask::PendingQuestions, None),
+            "ai-translation" => ai_dialog_sample(app, crate::ai::AiTask::Translate, None),
+            "ai-waiting" => ai_dialog_sample(
+                app,
+                crate::ai::AiTask::Summarize,
+                Some(crate::app::ai::Answer::Waiting),
+            ),
+            "ai-error" => ai_dialog_sample(
+                app,
+                crate::ai::AiTask::Summarize,
+                Some(crate::app::ai::Answer::Failed(
+                    crate::ai::AiError::KeyRefused,
+                )),
+            ),
+            "ai-consent" => {
+                ai_sample(app);
+                app.account_mut().settings.ai.chats.clear();
+                app.dialog = app.open_chat.clone().map(|chat| {
+                    Dialog::AiConsent(crate::model::AiAction::Start {
+                        task: crate::ai::AiTask::Summarize,
+                        chat,
+                    })
+                });
+            }
+            "ai-menu" => {
+                ai_sample(app);
+                app.open_header_menu = app.open_chat.clone();
+            }
+            // Settings > AI assistants set up for a server on this computer, with no key.
+            "ai-settings" => {
+                assistants_sample(app, false);
+                app.settings.ai.provider = crate::ai::AiProvider::OpenAi;
+                app.settings.ai.openai_base_url = "http://localhost:11434/v1".into();
+                app.settings.ai.openai_model = "llama3.2".into();
+                app.account_mut().settings.ai.all_chats = true;
+            }
             // The call surface itself: the incoming call waiting to be answered, and a call that
             // has been up for a few minutes.
             "call" => call_sample(app, true, false),
@@ -5629,6 +5669,84 @@ pub fn assistants_sample(app: &mut App, fresh: bool) {
         ]
     };
     app.mcp.log = Some((app.account().id.clone(), rows));
+    ai_sample(app);
+}
+
+/// The built-in AI as the demo shows it: Anthropic with a key marked saved
+/// (none is: the demo's requests are answered by [`ai_answer`], never by a
+/// provider, and its keys go nowhere), on in this account, with Family and
+/// the first sample chat allowed.
+pub fn ai_sample(app: &mut App) {
+    app.ai.offline();
+    app.settings.ai = crate::ai::AiSettings::default();
+    app.settings
+        .ai
+        .mark_key(crate::ai::AiProvider::Anthropic, true);
+    app.account_mut().settings.ai = crate::ai::AiAccess {
+        enabled: true,
+        all_chats: false,
+        chats: vec![FAMILY.into(), SAMPLES[0].id.into()],
+    };
+}
+
+/// What the demo's built-in AI answers each task with, about the chat the
+/// demo opens (Ada Lovelace).
+pub fn ai_answer(task: crate::ai::AiTask) -> &'static str {
+    match task {
+        crate::ai::AiTask::Summarize => {
+            "Ada shared a photo of the difference engine, finally assembled, and her notes \
+             on it as a PDF. You traded voice messages about the notes and agreed on all \
+             three points. Last, you told her about the Spotify app you made, with its link."
+        }
+        crate::ai::AiTask::SuggestReply => {
+            "Congratulations on the engine! I went through your notes: shall we plan the \
+             next steps on Friday?"
+        }
+        crate::ai::AiTask::PendingQuestions => {
+            r#"{"questions": [{"message": 1, "question": "Did you read the notes on the engine?"},
+                {"message": 2, "question": "When can you come and see the engine?"}]}"#
+        }
+        crate::ai::AiTask::Translate => "The difference engine, finally assembled.",
+    }
+}
+
+/// The built-in AI's dialog over the open chat, with `answer`, or with the
+/// demo's own answer to `task`.
+fn ai_dialog_sample(
+    app: &mut App,
+    task: crate::ai::AiTask,
+    answer: Option<crate::app::ai::Answer>,
+) {
+    use crate::ai::AiReply;
+    use crate::app::ai::Answer;
+    ai_sample(app);
+    let Some(chat) = app.open_chat.clone() else {
+        return;
+    };
+    let incoming: Vec<String> = app
+        .conversations
+        .get(&chat)
+        .map(|conversation| {
+            conversation
+                .messages
+                .iter()
+                .rev()
+                .filter(|message| !message.from_me)
+                .take(2)
+                .map(|message| message.id.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    let answer = answer.unwrap_or_else(|| {
+        let text = ai_answer(task).to_owned();
+        if task == crate::ai::AiTask::PendingQuestions {
+            let questions = crate::ai::parse_questions(&text, &incoming).unwrap_or_default();
+            Answer::Done(AiReply::Questions(questions))
+        } else {
+            Answer::Done(AiReply::Text(text))
+        }
+    });
+    app.show_ai_sample(task, answer);
 }
 
 /// The microphones, speakers and cameras the device pickers offer in the demo.
@@ -11280,6 +11398,15 @@ mod tests {
             "assistants",
             "assistants,light",
             "assistants-token",
+            "ai-summary",
+            "ai-suggestion",
+            "ai-questions",
+            "ai-translation",
+            "ai-waiting",
+            "ai-error",
+            "ai-consent",
+            "ai-menu",
+            "ai-settings",
             "update",
             "update-downloading",
             "update-ready",
