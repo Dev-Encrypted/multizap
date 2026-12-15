@@ -14,7 +14,7 @@
 //! A launch that brings the running copy's window forward first hands it
 //! what lets that window take the focus: the desktop gives it to the launch
 //! the person just started, not to a copy running in the background (see
-//! [`Prelude`]).
+//! `Prelude`).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
