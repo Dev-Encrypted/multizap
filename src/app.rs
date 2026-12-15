@@ -1354,6 +1354,11 @@ impl App {
         )));
         app.custom_themes
             .enable_desktop_themes(crate::theme::DESKTOP_THEMES);
+        // MultiZap's own palettes go into the folder before its first scan,
+        // as fastframe-theme installs the shared ones during it.
+        if let Err(error) = crate::theme::install_own_palettes(&app.dirs.config.join("themes")) {
+            log::warn!("unable to install MultiZap's own palettes: {error}");
+        }
         app.load_custom_themes();
         // Reading the desktop's font settings may wait on D-Bus; keep it off
         // the first frame.

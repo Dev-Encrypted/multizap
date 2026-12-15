@@ -277,8 +277,8 @@ impl MenuStyle for Menu {
 
 /// MultiZap's switch, which shows its state by shape as well as colour: off
 /// is an outlined track with a small grey knob, on a filled track with a
-/// larger white knob carrying a check (WCAG 1.4.1). It replaces fastframe's
-/// switch.
+/// larger white knob carrying a check (WCAG 1.4.1), a dark one on a pale
+/// accent ([`Palette::mark_on_accent`]). It replaces fastframe's switch.
 struct Switch {
     palette: Palette,
 }
@@ -309,7 +309,7 @@ impl ToggleStyle for Switch {
             rect.center().y,
         );
         let knob = egui::lerp(
-            egui::Rgba::from(palette.secondary)..=egui::Rgba::from(Color32::WHITE),
+            egui::Rgba::from(palette.secondary)..=egui::Rgba::from(palette.mark_on_accent()),
             t,
         );
         painter.circle_filled(center, egui::lerp(6.0..=8.0, t), Color32::from(knob));

@@ -1327,7 +1327,7 @@ impl Settings {
     /// theme's ([`Self::palette_for`]), with the quick colours of its own
     /// appearance over it.
     pub(crate) fn painted_palette(&self, dark: bool) -> crate::theme::Palette {
-        let palette = self.palette_for(dark);
+        let palette = self.palette_for(dark).with_signature();
         self.quick_colors(palette.dark).paint(palette)
     }
 
@@ -2416,6 +2416,61 @@ mod tests {
             settings.choice_palette(ThemeChoice::Light, false),
             Palette::light()
         );
+    }
+
+    /// Prisma is chosen as any palette file is: saved by name with its
+    /// colours and read back after a restart, left for another theme and
+    /// chosen again with the quick colours kept, and offered as the dark half
+    /// of Follow system. Its artwork comes with its colours only.
+    #[test]
+    fn prisma_persists_and_comes_back_with_its_quick_colours() {
+        use crate::theme::{PRISMA, Palette, Signature};
+        use fastframe_theme::Base;
+        let prisma = crate::theme::presets()
+            .find(|theme| theme.filename == PRISMA)
+            .expect("Prisma ships");
+        let choose = |settings: &mut Settings| {
+            settings.custom_theme = Some(prisma.filename.clone());
+            settings.custom_theme_cache = Some(prisma.clone());
+        };
+        let blue = Rgb::new(0x7c, 0x8c, 0xff);
+        let mut settings = Settings::default();
+        choose(&mut settings);
+        settings.dark_colors.set(QuickColor::Accent, Some(blue));
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        settings.save(&path).unwrap();
+
+        let mut settings = Settings::load(&path);
+        assert_eq!(settings.custom_theme.as_deref(), Some(PRISMA));
+        assert_eq!(settings.theme_preference(), egui::ThemePreference::Dark);
+        let painted = settings.painted_palette(true);
+        assert_eq!(painted.signature, Signature::Prisma);
+        assert_eq!(painted.accent, blue.color32());
+        assert_eq!(painted.window, prisma.palette.window);
+        assert_eq!(painted.bubble_in, prisma.palette.bubble_in);
+
+        // Another theme: MultiZap's own, with the quick colours kept.
+        settings.custom_theme = None;
+        settings.custom_theme_cache = None;
+        settings.theme = ThemeChoice::Dark;
+        let other = settings.painted_palette(true);
+        assert_eq!(other.signature, Signature::Plain);
+        assert_eq!(other.window, Palette::dark().window);
+        assert_eq!(settings.dark_colors.accent, Some(blue));
+        // And back.
+        choose(&mut settings);
+        assert_eq!(settings.painted_palette(true), painted);
+
+        // Follow system, with Prisma as the theme for dark mode.
+        settings.custom_theme = None;
+        settings.custom_theme_cache = None;
+        settings.theme = ThemeChoice::System;
+        assert!(settings.theme_pair.set(Base::Dark, Some(&prisma)));
+        assert_eq!(settings.theme_preference(), egui::ThemePreference::System);
+        assert_eq!(settings.painted_palette(true).signature, Signature::Prisma);
+        assert_eq!(settings.palette_for(true), prisma.palette);
+        assert_eq!(settings.palette_for(false), Palette::light());
     }
 
     /// The folder of the last Save as is kept across runs without a setting

@@ -2921,6 +2921,13 @@ fn wallpaper_label(locale: Locale, color: WallpaperColor) -> String {
     }
 }
 
+/// Below this contrast with the panel a selected wallpaper swatch's halo of
+/// its own colour would not show, and the accent draws it.
+const SWATCH_HALO_CONTRAST: f32 = 1.5;
+/// Below this contrast with the panel a wallpaper swatch would vanish into
+/// it, and a fine outline draws its edge.
+const SWATCH_EDGE_CONTRAST: f32 = 1.15;
+
 fn wallpaper_color_button(
     ui: &mut egui::Ui,
     palette: &Palette,
@@ -2942,9 +2949,20 @@ fn wallpaper_color_button(
         .min_size(Vec2::splat(80.0))
         .fill(fill)
         .stroke(if color == selected {
-            Stroke::new(4.0, fill.gamma_multiply(0.5))
-        } else if color == WallpaperColor::Theme {
-            // Otherwise the swatch vanishes into a panel of the same colour.
+            // A halo of the swatch's own colour, or the accent's where that
+            // colour is too near the panel's to show one (a near-black
+            // conversation background).
+            let halo = if theme::contrast(fill, palette.panel) < SWATCH_HALO_CONTRAST {
+                palette.accent
+            } else {
+                fill.gamma_multiply(0.5)
+            };
+            Stroke::new(4.0, halo)
+        } else if color == WallpaperColor::Theme
+            || theme::contrast(fill, palette.panel) < SWATCH_EDGE_CONTRAST
+        {
+            // Otherwise the swatch vanishes into a panel of the same colour
+            // (Theme's often is, as near-black ones are on a near-black one).
             Stroke::new(1.0, palette.outline)
         } else {
             Stroke::NONE

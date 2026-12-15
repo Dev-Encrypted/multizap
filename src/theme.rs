@@ -25,9 +25,149 @@ pub const DESKTOP_THEMES: fastframe_theme::DesktopThemes = fastframe_theme::Desk
     presets: true,
 };
 
-/// The shared palettes, as MultiZap reads them.
+/// The shared palettes and MultiZap's own ([`OWN_PALETTES`]), as MultiZap
+/// reads them, in filename order as the catalogue lists them.
 pub fn presets() -> impl Iterator<Item = CustomTheme> {
-    fastframe_theme::presets::themes::<Palette>()
+    let mut themes: Vec<CustomTheme> = fastframe_theme::presets::themes::<Palette>()
+        .chain(OWN_PALETTES.iter().map(|(filename, text)| CustomTheme {
+            filename: (*filename).to_owned(),
+            palette: fastframe_theme::parse_palette(text).unwrap_or_else(|error| {
+                panic!("MultiZap's palette {filename} is invalid: {error}")
+            }),
+        }))
+        .collect();
+    themes.sort_by(|a, b| a.filename.cmp(&b.filename));
+    themes.into_iter()
+}
+
+/// Prisma's file: black and smoked graphite, near-white buttons, and a
+/// spectrum kept to its artwork ([`Signature::Prisma`]).
+pub const PRISMA: &str = "Prisma.json";
+
+/// The palettes MultiZap itself ships, beside the shared ones fastframe-theme
+/// installs: each filename and its JSON, in the format any theme file uses.
+pub const OWN_PALETTES: &[(&str, &str)] = &[(PRISMA, include_str!("../assets/themes/Prisma.json"))];
+
+/// The file in the themes folder that lists MultiZap's own palettes already
+/// offered there, one filename per line, as fastframe-theme's
+/// `.installed-palettes` does for the shared ones.
+pub const OWN_INSTALLED: &str = ".installed-multizap-palettes";
+
+/// Prisma's colours, as its file paints them.
+fn prisma() -> &'static Palette {
+    static PRISMA_PALETTE: std::sync::LazyLock<Palette> = std::sync::LazyLock::new(|| {
+        fastframe_theme::parse_palette(OWN_PALETTES[0].1).expect("Prisma.json is a valid palette")
+    });
+    &PRISMA_PALETTE
+}
+
+/// Writes MultiZap's own palettes into the themes folder, creating it when
+/// missing, the first time each is offered, as the shared palettes are
+/// installed: an ordinary file the person may read, change or delete, never
+/// rewritten, and one deleted is not written again. A file already there
+/// under the same name is the person's and is never touched: when it paints
+/// the same colours it already is the palette, and otherwise the palette goes
+/// in beside it as `<name> (MultiZap).json`, unless that name is taken too.
+/// Either way the palette counts as offered. Each file is written to a
+/// temporary file of its own and moved into place only where nothing has its
+/// name, so nothing is replaced or written through a symbolic link, and the
+/// record is kept only once the palettes are in place.
+///
+/// # Errors
+///
+/// When the folder, a palette or the record cannot be written, or the record
+/// cannot be read: then nothing is written, so a palette the person deleted
+/// never comes back.
+pub fn install_own_palettes(directory: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(directory)?;
+    let record = directory.join(OWN_INSTALLED);
+    let mut installed = read_installed(&record)?;
+    let offered: Vec<_> = OWN_PALETTES
+        .iter()
+        .filter(|(name, _)| !installed.contains(*name))
+        .collect();
+    if offered.is_empty() {
+        return Ok(());
+    }
+    installed.extend(offered.iter().map(|(name, _)| (*name).to_owned()));
+    let list: String = installed.iter().map(|name| format!("{name}\n")).collect();
+    // Written first, so a folder that takes no file stops it before any
+    // palette is in place.
+    let new_record = temporary_file(directory, &list)?;
+    for (name, contents) in offered {
+        let path = directory.join(name);
+        let written = match std::fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                publish(directory, name, contents)?
+            }
+            Err(error) => return Err(error),
+            Ok(_) => false,
+        };
+        if !written && !paints_the_same(&path, contents) {
+            let stem = name.strip_suffix(".json").unwrap_or(name);
+            publish(directory, &format!("{stem} (MultiZap).json"), contents)?;
+        }
+    }
+    new_record.persist(&record).map_err(|error| error.error)?;
+    Ok(())
+}
+
+/// The palettes the record at `record` lists, none when there is no record.
+fn read_installed(record: &std::path::Path) -> std::io::Result<std::collections::BTreeSet<String>> {
+    let metadata = match std::fs::metadata(record) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
+        metadata => metadata?,
+    };
+    if !metadata.is_file() || metadata.len() > fastframe_theme::MAX_FILE_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "the record of MultiZap's palettes is not a small file",
+        ));
+    }
+    Ok(std::fs::read_to_string(record)?
+        .lines()
+        .map(str::to_owned)
+        .collect())
+}
+
+/// Whether the file at `path` is a palette painting what `contents` paints,
+/// read as the catalog reads palettes: a file of at most
+/// [`fastframe_theme::MAX_FILE_BYTES`].
+fn paints_the_same(path: &std::path::Path, contents: &str) -> bool {
+    let readable = std::fs::metadata(path).is_ok_and(|metadata| {
+        metadata.is_file() && metadata.len() <= fastframe_theme::MAX_FILE_BYTES
+    });
+    readable
+        && std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| fastframe_theme::parse_palette::<Palette>(&text).ok())
+            .zip(fastframe_theme::parse_palette::<Palette>(contents).ok())
+            .is_some_and(|(theirs, ours)| theirs == ours)
+}
+
+/// A new file of MultiZap's own in `directory` holding `contents`, under a
+/// name no other file has; removed again unless it is moved into place.
+fn temporary_file(
+    directory: &std::path::Path,
+    contents: &str,
+) -> std::io::Result<tempfile::NamedTempFile> {
+    use std::io::Write as _;
+    let mut file = tempfile::Builder::new()
+        .prefix(".multizap-palette-")
+        .suffix(".tmp")
+        .tempfile_in(directory)?;
+    file.write_all(contents.as_bytes())?;
+    Ok(file)
+}
+
+/// Puts `contents` in `directory` as `name`, unless something already has
+/// that name: then nothing is touched, and false.
+fn publish(directory: &std::path::Path, name: &str, contents: &str) -> std::io::Result<bool> {
+    match temporary_file(directory, contents)?.persist_noclobber(directory.join(name)) {
+        Ok(_) => Ok(true),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error.error),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -69,6 +209,23 @@ pub struct Palette {
     /// the text is. Never from a palette file or a cached copy.
     #[serde(skip)]
     pub chosen_bubbles: ChosenBubbles,
+    /// The artwork a built-in palette brings: only a palette painting exactly
+    /// Prisma's colours draws Prisma's ([`Palette::with_signature`]). Never
+    /// from a palette file or a cached copy, so an edited copy is a palette
+    /// of its own.
+    #[serde(skip)]
+    pub signature: Signature,
+}
+
+/// Artwork a built-in palette brings beside its colours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Signature {
+    /// None: every palette but Prisma.
+    #[default]
+    Plain,
+    /// Prisma's smoked glass with a fine spectrum, drawn while no chat is
+    /// open (`ui::prisma`).
+    Prisma,
 }
 
 /// Which bubbles have a colour of the reader's choosing.
@@ -125,6 +282,7 @@ impl Palette {
             read: Color32::from_rgb(0x7c, 0xc4, 0xff),
             bubbles: BubbleStyle::Rounded,
             chosen_bubbles: ChosenBubbles::default(),
+            signature: Signature::Plain,
         }
     }
 
@@ -160,6 +318,7 @@ impl Palette {
             read: Color32::from_rgb(0x64, 0xd2, 0xff),
             bubbles: BubbleStyle::Messages,
             chosen_bubbles: ChosenBubbles::default(),
+            signature: Signature::Plain,
         }
     }
 
@@ -193,6 +352,7 @@ impl Palette {
             read: Color32::from_rgb(0x00, 0x66, 0xcc),
             bubbles: BubbleStyle::Messages,
             chosen_bubbles: ChosenBubbles::default(),
+            signature: Signature::Plain,
         }
     }
 
@@ -230,6 +390,7 @@ impl Palette {
             read: Color32::from_rgb(0x3d, 0x63, 0xc9),
             bubbles: BubbleStyle::Rounded,
             chosen_bubbles: ChosenBubbles::default(),
+            signature: Signature::Plain,
         }
     }
 
@@ -289,6 +450,46 @@ impl Palette {
         // of their own.
         self.chosen_bubbles.outgoing |= bubble_out.is_some() || accent.is_some();
         self.chosen_bubbles.incoming |= bubble_in.is_some();
+        self
+    }
+
+    /// Whether the accent is so pale that white cannot be told from it, as
+    /// Prisma's near-white buttons: white marks on it take the colour drawn
+    /// on the accent instead ([`Self::mark_on_accent`]). Every other shipped
+    /// accent stays above 2:1 with white.
+    pub fn pale_accent(&self) -> bool {
+        contrast(Color32::WHITE, self.accent) < PALE_ACCENT
+    }
+
+    /// The colour of a mark drawn white on the accent, as a check or a
+    /// switch's knob: white, or on a pale accent the colour drawn on it.
+    pub fn mark_on_accent(&self) -> Color32 {
+        if self.pale_accent() {
+            self.on_accent
+        } else {
+            Color32::WHITE
+        }
+    }
+
+    /// The colour of words and icons on the danger colour filled in (a
+    /// destructive button, hanging up): white, unless the palette draws its
+    /// buttons light ([`Self::pale_accent`]), whose pale danger colour takes
+    /// white or near-black, whichever reads better on it.
+    pub fn on_danger(&self) -> Color32 {
+        if self.pale_accent() {
+            text_on(self.danger, Color32::WHITE)
+        } else {
+            Color32::WHITE
+        }
+    }
+
+    /// The palette with the artwork of the built-in palette whose colours it
+    /// paints exactly: Prisma's colours bring Prisma's glass. Settings check
+    /// it before quick colours go over it, which keep it.
+    pub fn with_signature(mut self) -> Self {
+        if self == *prisma() {
+            self.signature = Signature::Prisma;
+        }
         self
     }
 
@@ -905,7 +1106,11 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
     visuals.override_text_color = Some(palette.text);
     visuals.weak_text_color = Some(palette.secondary);
     visuals.hyperlink_color = palette.link;
-    visuals.selection.bg_fill = palette.accent.gamma_multiply(0.35);
+    // Selected text is drawn in the accent over a wash of it; a pale accent's
+    // wash is fainter, so its own colour still reads at 4.5:1 over your own
+    // bubble.
+    let wash = if palette.pale_accent() { 0.28 } else { 0.35 };
+    visuals.selection.bg_fill = palette.accent.gamma_multiply(wash);
     visuals.selection.stroke = Stroke::new(FOCUS_STROKE_WIDTH, palette.accent);
     visuals.window_stroke = Stroke::new(1.0, palette.outline);
     visuals.window_corner_radius = CornerRadius::same(RADIUS + 2);
@@ -1730,6 +1935,10 @@ pub fn subtle(ui: &mut egui::Ui, palette: &Palette, label: &str) -> Response {
     text(ui, label, regular(13.0), palette.secondary)
 }
 
+/// Below this contrast with white an accent is pale ([`Palette::pale_accent`]):
+/// a white mark on it could not be told from it.
+const PALE_ACCENT: f32 = 1.5;
+
 /// The near-black text goes to on a light bubble its palette's text does not
 /// read on.
 pub const INK: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
@@ -2277,7 +2486,9 @@ mod tests {
 
     #[test]
     fn spotifast_palettes_also_colour_the_conversation() {
-        let themes: Vec<_> = presets().collect();
+        // The shared palettes only: MultiZap's own Prisma sets a chat colour
+        // of its own.
+        let themes: Vec<_> = fastframe_theme::presets::themes::<Palette>().collect();
         assert_eq!(themes.len(), 12);
         for theme in themes {
             let palette = theme.palette;
@@ -2728,5 +2939,245 @@ mod tests {
         assert_eq!(hsl(0.0, 1.0, 0.5), Color32::from_rgb(255, 0, 0));
         assert_eq!(hsl(120.0, 1.0, 0.5), Color32::from_rgb(0, 255, 0));
         assert_eq!(hsl(240.0, 1.0, 0.5), Color32::from_rgb(0, 0, 255));
+    }
+
+    fn prisma_theme() -> CustomTheme {
+        presets()
+            .find(|theme| theme.filename == PRISMA)
+            .expect("Prisma ships")
+    }
+
+    /// Prisma's file names every colour the editor offers, each as its own
+    /// value, on the dark base, and nothing a palette file cannot hold.
+    #[test]
+    fn prisma_names_every_colour_the_editor_offers() {
+        let file: serde_json::Value = serde_json::from_str(OWN_PALETTES[0].1).unwrap();
+        assert_eq!(file["base"], "dark");
+        let colors = file["colors"].as_object().unwrap();
+        let named: std::collections::BTreeSet<&str> = colors.keys().map(String::as_str).collect();
+        let offered: std::collections::BTreeSet<&str> = crate::theme_editor::COLORS
+            .iter()
+            .map(|color| color.name)
+            .collect();
+        assert_eq!(named, offered);
+        assert_eq!(file.as_object().unwrap().len(), 2, "only base and colors");
+        let palette = prisma_theme().palette;
+        assert!(palette.dark);
+        assert_eq!(palette.window, Color32::BLACK);
+        assert_eq!(palette.accent, Color32::from_rgb(0xf5, 0xf5, 0xf7));
+        assert_eq!(palette.on_accent, Color32::from_rgb(0x09, 0x09, 0x0b));
+        assert_eq!(palette.bubble_out, Color32::from_rgb(0x29, 0x28, 0x3e));
+    }
+
+    /// The shared palettes all stay, with Prisma once among them, in the
+    /// catalogue's filename order.
+    #[test]
+    fn prisma_joins_the_shared_palettes_in_filename_order() {
+        let names: Vec<String> = presets().map(|theme| theme.filename).collect();
+        assert_eq!(
+            names.len(),
+            fastframe_theme::presets::FILES.len() + OWN_PALETTES.len()
+        );
+        for (shared, _) in fastframe_theme::presets::FILES {
+            assert!(names.iter().any(|name| name == shared), "{shared}");
+        }
+        assert_eq!(names.iter().filter(|name| *name == PRISMA).count(), 1);
+        assert!(names.windows(2).all(|pair| pair[0] < pair[1]), "{names:?}");
+    }
+
+    /// Only Prisma's own colours bring its artwork: no other palette, and no
+    /// copy of Prisma with a colour changed. Quick colours over it keep it.
+    #[test]
+    fn only_prismas_colours_bring_its_artwork() {
+        let prisma = prisma_theme().palette;
+        assert_eq!(prisma.signature, Signature::Plain, "never from the file");
+        assert_eq!(prisma.with_signature().signature, Signature::Prisma);
+        for (name, palette) in every_palette() {
+            let expected = if name == PRISMA {
+                Signature::Prisma
+            } else {
+                Signature::Plain
+            };
+            assert_eq!(palette.with_signature().signature, expected, "{name}");
+        }
+        let mut edited = prisma;
+        edited.surface = Color32::from_rgb(0x18, 0x18, 0x1b);
+        assert_eq!(edited.with_signature().signature, Signature::Plain);
+        let painted = prisma.with_signature().with_own_colors(
+            Some(Color32::from_rgb(0x7c, 0x8c, 0xff)),
+            None,
+            None,
+        );
+        assert_eq!(painted.signature, Signature::Prisma);
+    }
+
+    /// Prisma's near-white accent is the one pale accent MultiZap ships:
+    /// marks on it and words on its danger colour turn dark and read, and
+    /// every other palette keeps its white ones.
+    #[test]
+    fn marks_on_a_pale_accent_turn_dark_and_read() {
+        for (name, palette) in every_palette() {
+            assert_eq!(palette.pale_accent(), name == PRISMA, "{name}");
+            if palette.pale_accent() {
+                let mark = palette.mark_on_accent();
+                assert_eq!(mark, palette.on_accent);
+                assert!(contrast(mark, palette.accent) >= 4.5, "{name}");
+                let ink = palette.on_danger();
+                assert!(contrast(ink, palette.danger) >= 4.5, "{name}");
+            } else {
+                assert_eq!(palette.mark_on_accent(), Color32::WHITE, "{name}");
+                assert_eq!(palette.on_danger(), Color32::WHITE, "{name}");
+            }
+        }
+    }
+
+    /// Selected text, drawn in Prisma's accent over its wash, reads at 4.5:1
+    /// on everything it can be selected over.
+    #[test]
+    fn selected_text_reads_in_prisma() {
+        let palette = prisma_theme().palette;
+        let ctx = egui::Context::default();
+        apply(&ctx, &palette);
+        let selection = ctx.global_style().visuals.selection;
+        assert_eq!(selection.stroke.color, palette.accent);
+        let wash = selection.bg_fill;
+        for background in [
+            palette.bubble_out,
+            palette.bubble_in,
+            palette.surface,
+            palette.panel,
+            palette.overlay,
+            palette.chat,
+        ] {
+            // The wash is premultiplied: it lays its own colour over what
+            // shows through the rest.
+            let keep = 1.0 - f32::from(wash.a()) / 255.0;
+            let over =
+                |under: u8, own: u8| (f32::from(under) * keep + f32::from(own)).round() as u8;
+            let behind = Color32::from_rgb(
+                over(background.r(), wash.r()),
+                over(background.g(), wash.g()),
+                over(background.b(), wash.b()),
+            );
+            let ratio = contrast(selection.stroke.color, behind);
+            assert!(ratio >= 4.5, "{background:?}: {ratio:.2}");
+        }
+    }
+
+    /// Prisma goes into the themes folder as an ordinary file the first time,
+    /// and one the person deletes is not written again.
+    #[test]
+    fn prisma_is_installed_once_and_stays_deleted() {
+        let root = tempfile::tempdir().unwrap();
+        let themes = root.path().join("themes");
+        install_own_palettes(&themes).unwrap();
+        let file = themes.join(PRISMA);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), OWN_PALETTES[0].1);
+        let record = std::fs::read_to_string(themes.join(OWN_INSTALLED)).unwrap();
+        assert_eq!(record, format!("{PRISMA}\n"));
+        std::fs::remove_file(&file).unwrap();
+        install_own_palettes(&themes).unwrap();
+        assert!(!file.exists(), "a deleted palette stays deleted");
+        let leftovers: Vec<_> = std::fs::read_dir(&themes)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+    }
+
+    /// A Prisma.json of the person's own is never overwritten: one painting
+    /// other colours gets MultiZap's beside it, and a copy of MultiZap's,
+    /// however it is written, is taken as it.
+    #[test]
+    fn a_persons_own_prisma_is_never_overwritten() {
+        let root = tempfile::tempdir().unwrap();
+        let themes = root.path().join("themes");
+        std::fs::create_dir_all(&themes).unwrap();
+        let theirs = r##"{"base":"dark","colors":{"accent":"#ff8800"}}"##;
+        std::fs::write(themes.join(PRISMA), theirs).unwrap();
+        install_own_palettes(&themes).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(themes.join(PRISMA)).unwrap(),
+            theirs
+        );
+        let beside = themes.join("Prisma (MultiZap).json");
+        assert_eq!(std::fs::read_to_string(&beside).unwrap(), OWN_PALETTES[0].1);
+
+        let root = tempfile::tempdir().unwrap();
+        let themes = root.path().join("themes");
+        std::fs::create_dir_all(&themes).unwrap();
+        // The same colours as the editor writes them: other order and case.
+        let copy = crate::theme_editor::Draft::from_palette(
+            &prisma_theme().palette,
+            "Prisma".into(),
+            None,
+        )
+        .to_json();
+        assert_ne!(copy, OWN_PALETTES[0].1);
+        std::fs::write(themes.join(PRISMA), &copy).unwrap();
+        install_own_palettes(&themes).unwrap();
+        assert_eq!(std::fs::read_to_string(themes.join(PRISMA)).unwrap(), copy);
+        assert!(!themes.join("Prisma (MultiZap).json").exists());
+    }
+
+    /// Files of the person's are left as they are, even ones named as a
+    /// temporary file of a palette might once have been, and with both
+    /// Prisma's names taken the palette counts as offered all the same.
+    #[test]
+    fn the_install_touches_no_file_of_the_persons() {
+        let root = tempfile::tempdir().unwrap();
+        let themes = root.path().join("themes");
+        std::fs::create_dir_all(&themes).unwrap();
+        let files = [
+            (PRISMA, r##"{"base":"dark","colors":{"accent":"#ff8800"}}"##),
+            ("Prisma (MultiZap).json", "mine too"),
+            (".Prisma.json.tmp", "a copy of mine"),
+            (".Prisma (MultiZap).json.tmp", "another"),
+        ];
+        for (name, text) in files {
+            std::fs::write(themes.join(name), text).unwrap();
+        }
+        install_own_palettes(&themes).unwrap();
+        for (name, text) in files {
+            assert_eq!(std::fs::read_to_string(themes.join(name)).unwrap(), text);
+        }
+        let record = std::fs::read_to_string(themes.join(OWN_INSTALLED)).unwrap();
+        assert_eq!(record, format!("{PRISMA}\n"));
+        let names: Vec<_> = std::fs::read_dir(&themes)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names.len(), files.len() + 1, "{names:?}");
+    }
+
+    /// A record that cannot be read may list palettes the person deleted
+    /// since: nothing is written then, and nothing is left behind.
+    #[test]
+    fn an_unreadable_record_writes_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let themes = root.path().join("themes");
+        std::fs::create_dir_all(themes.join(OWN_INSTALLED)).unwrap();
+        assert!(install_own_palettes(&themes).is_err());
+        let names: Vec<_> = std::fs::read_dir(&themes)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, [OWN_INSTALLED]);
+    }
+
+    /// A link already called Prisma.json is the person's: nothing is written
+    /// through it.
+    #[cfg(unix)]
+    #[test]
+    fn nothing_is_written_through_a_link() {
+        let root = tempfile::tempdir().unwrap();
+        let themes = root.path().join("themes");
+        std::fs::create_dir_all(&themes).unwrap();
+        let elsewhere = root.path().join("elsewhere.json");
+        std::os::unix::fs::symlink(&elsewhere, themes.join(PRISMA)).unwrap();
+        install_own_palettes(&themes).unwrap();
+        assert!(!elsewhere.exists());
+        assert!(themes.join("Prisma (MultiZap).json").exists());
     }
 }

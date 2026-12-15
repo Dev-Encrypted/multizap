@@ -3250,6 +3250,17 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             // Settings > Appearance > Customize, editing a shared palette: in
             // the dark, in the light, and with colours too close to read.
             "theme-editor" => theme_editor_sample(app, "Nord.json", false),
+            // The editor on Prisma as it ships, with its preview and checks.
+            "theme-editor-prisma" => {
+                use crate::theme_editor::{Draft, Editor};
+                theme_editor_sample(app, crate::theme::PRISMA, false);
+                let prisma = app.settings.custom_theme_cache.clone().expect("chosen");
+                app.theme_editor = Some(Editor::new(Draft::from_palette(
+                    &prisma.palette,
+                    "Prisma".into(),
+                    Some(prisma.filename),
+                )));
+            }
             "theme-editor-light" => theme_editor_sample(app, "Catppuccin Latte.json", false),
             "theme-editor-contrast" => theme_editor_sample(app, "Nord.json", true),
             // Settings > AI assistants with an assistant connected, and with a token just made.
@@ -3606,27 +3617,34 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 themes.push(system);
                 app.custom_themes = crate::theme::Catalog::preview(themes, true);
             }
+            // A palette MultiZap ships, by its filename: `theme=Prisma.json`.
+            // A name it does not ship stops the demo, so a screenshot never
+            // shows the default theme in its place.
             choice if choice.starts_with("theme=") => {
+                let filename = &choice["theme=".len()..];
                 let themes: Vec<_> = crate::theme::presets().collect();
-                if let Some(theme) = themes
+                let theme = themes
                     .iter()
-                    .find(|theme| Some(theme.filename.as_str()) == choice.strip_prefix("theme="))
-                {
-                    app.settings.custom_theme = Some(theme.filename.clone());
-                    app.settings.custom_theme_cache = Some(theme.clone());
-                }
+                    .find(|theme| theme.filename == filename)
+                    .unwrap_or_else(|| panic!("--demo-page theme={filename}: no such palette"));
+                app.settings.custom_theme = Some(theme.filename.clone());
+                app.settings.custom_theme_cache = Some(theme.clone());
                 app.custom_themes = crate::theme::Catalog::preview(themes, false);
             }
-            // Follow system with a theme chosen for light and one for dark.
-            "theme-pair" => {
+            // Follow system with a theme chosen for light and one for dark:
+            // Catppuccin's two, or with `theme-pair-prisma` Prisma for dark.
+            "theme-pair" | "theme-pair-prisma" => {
                 use fastframe_theme::Base;
                 let themes: Vec<_> = crate::theme::presets().collect();
                 app.settings.theme = crate::settings::ThemeChoice::System;
                 app.settings.custom_theme = None;
-                for (base, filename) in [
-                    (Base::Light, "Catppuccin Latte.json"),
-                    (Base::Dark, "Catppuccin.json"),
-                ] {
+                let dark = if part == "theme-pair-prisma" {
+                    crate::theme::PRISMA
+                } else {
+                    "Catppuccin.json"
+                };
+                for (base, filename) in [(Base::Light, "Catppuccin Latte.json"), (Base::Dark, dark)]
+                {
                     let theme = themes.iter().find(|t| t.filename == filename);
                     assert!(app.settings.theme_pair.set(base, theme));
                 }
@@ -11253,6 +11271,7 @@ mod tests {
             "settings,quick-colors,section=appearance",
             "settings,quick-colors,light,section=appearance",
             "theme-editor",
+            "theme-editor-prisma",
             "theme-editor-light",
             "theme-editor-contrast",
             "theme-editor,nosidebar",
@@ -11268,6 +11287,7 @@ mod tests {
             "settings,omarchy,section=appearance",
             "settings,omarchy-light,section=appearance",
             "settings,theme-pair,section=appearance",
+            "settings,theme-pair-prisma,section=appearance",
             "poll",
             "poll-create",
             "theme=Catppuccin.json",
@@ -11278,6 +11298,11 @@ mod tests {
             "theme=Rose Pine Moon.json",
             "theme=Rose Pine Dawn.json",
             "theme=Tokyo Night.json",
+            "theme=Prisma.json",
+            "empty,theme=Prisma.json",
+            "settings,theme=Prisma.json,section=appearance",
+            "wallpaper,theme=Prisma.json",
+            "quick-colors,theme=Prisma.json",
             "shortcuts",
             "about",
             "failed",
@@ -26102,6 +26127,29 @@ mod tests {
     /// language and window width: beside the profile when they fit, on a row
     /// of their own when not (#1303). The name is long, so it fills the room
     /// it is given and any button drawn into that room touches it.
+    /// `theme=` chooses the palette it names, Prisma included, so a
+    /// screenshot shows that palette and never the default in its place.
+    #[test]
+    fn the_theme_flag_selects_prisma() {
+        let mut app = app();
+        apply_flags(&mut app, Some("chat,theme=Prisma.json"));
+        assert_eq!(
+            app.settings.custom_theme.as_deref(),
+            Some(crate::theme::PRISMA)
+        );
+        assert!(app.custom_themes.find(crate::theme::PRISMA).is_some());
+        let painted = app.settings.painted_palette(true);
+        assert_eq!(painted.signature, crate::theme::Signature::Prisma);
+        assert_eq!(painted.window, egui::Color32::BLACK);
+    }
+
+    #[test]
+    #[should_panic(expected = "no such palette")]
+    fn the_theme_flag_stops_on_a_palette_multizap_does_not_ship() {
+        let mut app = app();
+        apply_flags(&mut app, Some("theme=Missing.json"));
+    }
+
     #[test]
     fn account_buttons_never_cover_the_profile() {
         fn texts(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {

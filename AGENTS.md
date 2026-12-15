@@ -578,6 +578,24 @@ protocol. These notes are for coding agents and new contributors.
   `omarchy_previous_templates`, so untouched installed copies are upgraded. Native packages ship optional hooks and templates, preserving
   existing per-user files. `reload-themes` uses the single-instance channel
   without opening a window.
+- Prisma (`assets/themes/Prisma.json`) is MultiZap's own palette,
+  `theme::OWN_PALETTES`, beside fastframe-theme's shared ones:
+  `theme::presets()` lists both, in filename order, and a desktop launch
+  writes it into the themes folder before the first scan
+  (`theme::install_own_palettes`, recorded in `.installed-multizap-palettes`)
+  as fastframe-theme installs its own: never rewritten, a deleted one stays
+  deleted (a record it cannot read writes nothing), each file moved into place
+  only where nothing has its name (`persist_noclobber`), and a person's own
+  `Prisma.json` painting other colours keeps its name while MultiZap's goes
+  beside it as `Prisma (MultiZap).json`. Its file holds colours only. Its
+  artwork (`ui::prisma`, a glass card behind the welcome while no chat is
+  open) comes from `Palette::signature`, never from a file:
+  `Settings::painted_palette` marks a palette painting exactly Prisma's
+  colours (`Palette::with_signature`) before quick colours go over it. Its
+  near-white accent is the one pale accent MultiZap ships
+  (`Palette::pale_accent`): marks drawn white on the accent and words on the
+  danger colour take `Palette::mark_on_accent` and `Palette::on_danger`, which
+  stay white for every other palette.
 - Quick colours (Settings > Appearance: accent and both bubbles) are
   `Settings::light_colors` and `dark_colors`, `QuickColors` of `Rgb`, applied
   over whichever palette that appearance draws through

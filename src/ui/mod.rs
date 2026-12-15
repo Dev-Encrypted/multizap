@@ -33,6 +33,7 @@ pub(crate) mod overlay;
 pub mod pane;
 pub mod picker;
 pub mod polls;
+mod prisma;
 pub mod rail;
 mod send_gate;
 pub mod settings;

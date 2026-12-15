@@ -707,6 +707,30 @@ impl Files {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Prisma opens in the editor as it ships: the draft paints its colours,
+    /// every pair the editor checks reads, and a copy saved under another
+    /// name reads back as the same palette, with nothing in it the importer
+    /// does not know.
+    #[test]
+    fn prisma_round_trips_through_the_editor() {
+        let prisma = crate::theme::presets()
+            .find(|theme| theme.filename == crate::theme::PRISMA)
+            .expect("Prisma ships");
+        let mut draft = Draft::from_palette(
+            &prisma.palette,
+            "Prisma".into(),
+            Some(prisma.filename.clone()),
+        );
+        assert_eq!(draft.palette(), prisma.palette);
+        for check in checks(&draft.palette()) {
+            assert!(check.passes(), "{check:?}");
+        }
+        draft.name = "Prisma copy".into();
+        assert_eq!(draft.filename().ok().as_deref(), Some("Prisma copy.json"));
+        let copied: Palette = fastframe_theme::parse_palette(&draft.to_json()).unwrap();
+        assert_eq!(copied, prisma.palette);
+    }
     use fastframe_theme::Palette as _;
 
     /// Every palette the editor can start from, built in or shared.
@@ -778,6 +802,7 @@ mod tests {
                 read: shadow,
                 bubbles: crate::theme::BubbleStyle::Rounded,
                 chosen_bubbles: crate::theme::ChosenBubbles::default(),
+                signature: crate::theme::Signature::Plain,
             }
         );
         // Grouped in the editor's order, each with words to show.

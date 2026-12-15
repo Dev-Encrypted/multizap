@@ -2668,11 +2668,10 @@ pub struct TimerRow {
 /// A filled button for a destructive action.
 pub(super) fn danger_button(ui: &mut egui::Ui, app: &mut App, label: &str) -> egui::Response {
     let palette = app.palette;
-    let galley = ui.painter().layout_no_wrap(
-        label.to_owned(),
-        theme::semibold(13.0),
-        egui::Color32::WHITE,
-    );
+    let ink = palette.on_danger();
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), theme::semibold(13.0), ink);
     let size = galley.size() + egui::vec2(36.0, 16.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     // Announced like every other button: AccessKit reads its label. In a
@@ -2688,11 +2687,8 @@ pub(super) fn danger_button(ui: &mut egui::Ui, app: &mut App, label: &str) -> eg
             palette.danger
         };
         ui.painter().rect_filled(rect, rect.height() / 2.0, fill);
-        ui.painter().galley(
-            rect.center() - galley.size() / 2.0,
-            galley,
-            egui::Color32::WHITE,
-        );
+        ui.painter()
+            .galley(rect.center() - galley.size() / 2.0, galley, ink);
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

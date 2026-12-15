@@ -293,13 +293,15 @@ fn empty(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let rect = ui.max_rect();
     let center = rect.center() - vec2(0.0, 30.0);
-    theme::logo(
-        ui,
-        center - vec2(0.0, 60.0),
-        72.0,
-        palette.surface,
-        palette.dim,
-    );
+    // Prisma's glass behind the logo and the words: centred on them, from
+    // the logo's top to the line of shortcuts.
+    let logo = center - vec2(0.0, 60.0);
+    let glass = (palette.signature == theme::Signature::Prisma)
+        .then(|| super::prisma::card(rect, center - vec2(0.0, 16.0)));
+    if let Some(card) = glass {
+        super::prisma::paint_glass(ui.painter(), &palette, card, logo);
+    }
+    theme::logo(ui, logo, 72.0, palette.surface, palette.dim);
     ui.painter().text(
         center,
         Align2::CENTER_CENTER,
@@ -329,6 +331,9 @@ fn empty(app: &mut App, ui: &mut egui::Ui) {
             theme::regular(12.5),
             palette.dim,
         );
+    }
+    if let Some(card) = glass {
+        super::prisma::paint_band(ui.painter(), card);
     }
 }
 
@@ -5942,21 +5947,24 @@ fn speed_pill(
         let hovered = response.hovered();
         // The resting fill uses the hover step because incoming bubbles
         // share the resting surface colour.
-        let fill = if active {
-            palette
-                .accent
-                .gamma_multiply(if hovered { 0.42 } else { 0.30 })
+        let (fill, colour) = if active && palette.pale_accent() {
+            // A pale accent is a light button, solid with dark words: a
+            // wash of it under its own colour would not read.
+            let fill = if hovered {
+                palette.accent_hover
+            } else {
+                palette.accent
+            };
+            (fill, palette.on_accent)
+        } else if active {
+            let wash = if hovered { 0.42 } else { 0.30 };
+            (palette.accent.gamma_multiply(wash), palette.accent)
         } else if hovered {
-            palette.surface_active
+            (palette.surface_active, palette.secondary)
         } else {
-            palette.surface_hover
+            (palette.surface_hover, palette.secondary)
         };
         ui.painter().rect_filled(rect, rect.height() / 2.0, fill);
-        let colour = if active {
-            palette.accent
-        } else {
-            palette.secondary
-        };
         let colour = if preparing {
             colour.gamma_multiply(0.5)
         } else {

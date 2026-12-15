@@ -224,7 +224,7 @@ fn ringing_strip_answers(ui: &mut egui::Ui, app: &mut App, palette: &Palette) {
         STRIP_ANSWER,
         palette.danger,
         theme::blend(palette.danger, Color32::WHITE, 0.12),
-        Color32::WHITE,
+        palette.on_danger(),
         &decline,
     )
     .tab_stop(Stop::CallStrip(2))
@@ -705,7 +705,7 @@ fn controls(ui: &mut egui::Ui, app: &mut App, call: &CallUpdate, palette: &Palet
             ui,
             Icon::PhoneOff,
             palette.danger,
-            Color32::WHITE,
+            palette.on_danger(),
             &tip,
             live,
         )
@@ -895,7 +895,7 @@ fn ringing(
             ui,
             Icon::PhoneOff,
             palette.danger,
-            Color32::WHITE,
+            palette.on_danger(),
             &decline,
             palette,
             true,
@@ -1199,7 +1199,7 @@ fn muted_badge(ui: &egui::Ui, palette: &Palette, tile: Rect) {
     );
     ui.painter()
         .circle_filled(at.center(), size / 2.0, palette.danger);
-    theme::paint_icon(ui, Icon::MicOff, at, 16.0, Color32::WHITE);
+    theme::paint_icon(ui, Icon::MicOff, at, 16.0, palette.on_danger());
 }
 
 /// A call link's picture: a link on a plain disc, where a chat would have

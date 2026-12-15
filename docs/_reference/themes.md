@@ -23,6 +23,25 @@ picker) are there too, as ordinary files written the first time MultiZap
 starts: read them, change them, or start from one. They are yours after that:
 MultiZap never rewrites them, and one you delete stays deleted.
 
+## Prisma
+
+**Prisma** is MultiZap's own dark palette among them: black and smoked
+graphite, near-white buttons with dark icons, light blue links, and your own
+messages in graphite with a breath of violet. While no chat is open, its
+welcome stands on a card of smoked glass where pale light passes behind the
+logo and parts into blue, cyan, lavender, pink and peach.
+
+Choose it in **Settings → Appearance → Theme**, or as the **Dark theme** of
+**Follow system**. **Accent colour**, **Your messages** and **Their
+messages** paint over it as over any theme, and choosing another theme and
+coming back keeps them.
+
+It is written into the themes folder as `Prisma.json`, an ordinary file like
+the others: copy it, change it in the editor, or delete it. A `Prisma.json`
+you made yourself before stays as it is, and MultiZap's goes beside it as
+`Prisma (MultiZap).json`. The glass card belongs to Prisma's own colours: a
+copy with any of them changed is a theme of its own, with the plain welcome.
+
 ## Making one in MultiZap
 
 **Settings → Appearance → Customize…** opens the theme editor, starting from

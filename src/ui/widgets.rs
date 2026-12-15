@@ -1484,7 +1484,13 @@ pub fn round_check(
         if checked {
             ui.painter()
                 .circle_filled(rect.center(), radius, palette.accent);
-            theme::paint_icon(ui, Icon::Check, rect, rect.width() * 0.7, Color32::WHITE);
+            theme::paint_icon(
+                ui,
+                Icon::Check,
+                rect,
+                rect.width() * 0.7,
+                palette.mark_on_accent(),
+            );
         } else {
             let color = if enabled && response.hovered() {
                 palette.text
