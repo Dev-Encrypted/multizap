@@ -431,7 +431,13 @@ impl App {
         for call in incoming {
             self.take_mcp_call(ctx, call);
         }
-        self.finish_mcp_calls(Instant::now());
+        let now = Instant::now();
+        self.finish_mcp_calls(now);
+        // An archive that never answers wakes nothing: the call gives up by
+        // its deadline whether or not anything else asks for a frame.
+        if let Some(due) = self.mcp_deadline() {
+            ctx.request_repaint_after(due.saturating_duration_since(now));
+        }
         self.poll_mcp_log();
     }
 
@@ -6287,5 +6293,34 @@ mod tests {
             }),
         ));
         assert_eq!(listed["chats"][0]["has_draft"], true, "{listed}");
+    }
+
+    /// A call waiting for an archive that never answers still gives up by
+    /// its deadline with the window open, when nothing else asks for a
+    /// frame: serving asks for one then, not only a hidden tick.
+    #[test]
+    fn a_waiting_call_asks_for_a_frame_by_its_deadline() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        let _commands = recorded(&mut app);
+        let ctx = egui::Context::default();
+        let delay = |app: &mut App, ctx: &egui::Context| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.serve_mcp(ui.ctx()));
+            output.textures_delta.clear();
+            output.viewport_output[&egui::ViewportId::ROOT].repaint_delay
+        };
+        // The first frames ask for more by themselves.
+        for _ in 0..3 {
+            delay(&mut app, &ctx);
+        }
+        assert_eq!(delay(&mut app, &ctx), Duration::MAX, "nothing waits");
+        let work = waiting_draft(&mut app, &ctx, draft(&ana, "See you at 8", false));
+        keep_waiting(&mut app, work);
+        let asked = delay(&mut app, &ctx);
+        assert!(
+            asked <= ARCHIVE_WAIT && asked > ARCHIVE_WAIT - Duration::from_secs(5),
+            "{asked:?}"
+        );
     }
 }
