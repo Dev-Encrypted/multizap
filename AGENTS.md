@@ -1166,7 +1166,11 @@ protocol. These notes are for coding agents and new contributors.
   else drops it, and AI actions are not `allowed_while_locked`. A suggested
   reply enters the composer by the person's click through `put_in_composer`,
   marked in `assistant_drafts` and stored with `Command::AssistantDraft`, so
-  `ui::send_gate` asks for a fresh gesture as for an MCP draft. Logs name the
+  `ui::send_gate` asks for a fresh gesture as for an MCP draft. The archive's
+  word comes back to `App::poll_ai_drafts` without the window waiting; a
+  refusal is said in a toast and the text is stored as the person's draft
+  (the mark stays for the session), since quitting never stores an untouched
+  assistant's text. Logs name the
   provider, task, HTTP status and time only. Tests and the demo answer
   through `Ai::offline` and never reach a provider or the keyring.
 - Private read-state writes all use the `regular_low` app-state collection.

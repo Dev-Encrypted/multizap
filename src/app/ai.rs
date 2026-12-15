@@ -18,7 +18,7 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 use crate::ai::{AiError, AiProvider, AiReply, AiRequest, AiTask, Completion, Runner, transcript};
-use crate::backend::Command;
+use crate::backend::{Command, DraftStored};
 use crate::model::{AccountId, Action, AiAction, Chat, ChatId, Dialog};
 
 use super::App;
@@ -102,6 +102,19 @@ pub(crate) struct Ai {
     keys: KeyStore,
     key_job: Option<KeyJob>,
     pub(crate) key_status: Option<KeyStatus>,
+    /// Suggested replies the archive is storing as an assistant's draft.
+    drafts: Vec<DraftWait>,
+}
+
+/// A suggested reply put in a composer, waiting for the archive's word on
+/// storing it with its mark.
+struct DraftWait {
+    account: AccountId,
+    /// `Account::unlinks` when it was put there.
+    unlinks: u64,
+    chat: ChatId,
+    text: String,
+    stored: mpsc::Receiver<DraftStored>,
 }
 
 /// A key being saved (`saving`) or deleted on its thread.
@@ -120,6 +133,7 @@ impl Default for Ai {
             keys: Arc::new(keyring),
             key_job: None,
             key_status: None,
+            drafts: Vec::new(),
         }
     }
 }
@@ -503,6 +517,7 @@ impl App {
     /// Runs every frame, the window hidden or not.
     pub(super) fn poll_ai(&mut self) {
         self.poll_ai_key();
+        self.poll_ai_drafts();
         let Some(view) = &self.ai.view else {
             return;
         };
@@ -591,15 +606,81 @@ impl App {
         self.assistant_drafts.insert(chat.clone(), text.clone());
         // Text and mark go to the archive in one statement, as an
         // assistant's draft does: left untouched, it is the archive's to
-        // keep, and quitting never stores it as the person's own.
-        self.backend.send(Command::AssistantDraft {
+        // keep, and quitting never stores it as the person's own. The
+        // archive's word comes back to `poll_ai_drafts`; nothing waits.
+        let (reply, stored) = mpsc::channel();
+        let queued = self.backend.queue(Command::AssistantDraft {
+            chat: chat.clone(),
+            text: text.clone(),
+            unlinks: self.unlinks,
+            reply: Some(reply),
+        });
+        // An offline demo has no worker: its word never comes.
+        #[cfg(any(test, feature = "demo"))]
+        let offline = self.backend.is_offline();
+        #[cfg(not(any(test, feature = "demo")))]
+        let offline = false;
+        let wait = DraftWait {
+            account,
+            unlinks: self.unlinks,
             chat,
             text,
-            unlinks: self.unlinks,
-            reply: None,
-        });
+            stored,
+        };
+        if queued || offline {
+            self.ai.drafts.push(wait);
+        } else {
+            self.ai_draft_refused(wait);
+        }
         self.ai.view = None;
         self.apply(Action::CloseDialog, ctx);
+    }
+
+    /// Hands over the archive's word on the suggested replies it was asked
+    /// to store. A link ended meanwhile, or a worker gone, leaves nothing to
+    /// do.
+    fn poll_ai_drafts(&mut self) {
+        for wait in std::mem::take(&mut self.ai.drafts) {
+            match wait.stored.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => self.ai.drafts.push(wait),
+                Ok(DraftStored::Failed) => self.ai_draft_refused(wait),
+                Ok(DraftStored::Stored | DraftStored::OtherLink)
+                | Err(mpsc::TryRecvError::Disconnected) => {}
+            }
+        }
+    }
+
+    /// The archive did not store a suggested reply with its mark. Left so,
+    /// quitting would lose it, as the composer's text untouched is the
+    /// archive's to keep: it is stored as the person's own draft, which it
+    /// is once restarted, and the person hears of it. The mark stays for
+    /// this session, so a key held since the click still does not send it.
+    fn ai_draft_refused(&mut self, wait: DraftWait) {
+        let Some(index) = self
+            .accounts
+            .iter()
+            .position(|account| account.id == wait.account)
+        else {
+            return;
+        };
+        if self.accounts[index].unlinks != wait.unlinks {
+            return;
+        }
+        self.toast_error(crate::i18n::gettext(
+            self.locale,
+            "MultiZap could not save the suggested reply with its mark. It stays in the \
+             message box as your own draft.",
+        ));
+        // Elsewhere than its composer, the text was stored as a draft when
+        // its chat or account left the screen, after this refusal.
+        self.run_as(index, |app| {
+            if app.open_chat.as_deref() == Some(wait.chat.as_str())
+                && app.composer == wait.text
+                && app.assistant_text_untouched(&wait.chat)
+            {
+                app.store_draft(&wait.chat, &wait.text);
+            }
+        });
     }
 
     /// The active account was unlinked, or waits for a new link: what it
@@ -983,6 +1064,87 @@ mod tests {
             )),
             "nothing reaches WhatsApp"
         );
+    }
+
+    /// Takes the suggested reply into the composer and hands back how the
+    /// worker is to answer its `AssistantDraft`, with the other commands.
+    fn use_suggestion(
+        app: &mut App,
+        ctx: &egui::Context,
+    ) -> (mpsc::Sender<crate::backend::DraftStored>, Vec<Command>) {
+        app.account_mut().settings.ai.all_chats = true;
+        app.apply(start(AiTask::SuggestReply, ANA), ctx);
+        settle(app);
+        app.backend.take_demo_commands();
+        app.apply(Action::Ai(AiAction::UseReply), ctx);
+        let mut reply = None;
+        let mut others = Vec::new();
+        for command in app.backend.take_demo_commands() {
+            match command {
+                Command::AssistantDraft {
+                    reply: Some(sender),
+                    ..
+                } => reply = Some(sender),
+                other => others.push(other),
+            }
+        }
+        (
+            reply.expect("the window waits for the archive's word"),
+            others,
+        )
+    }
+
+    /// The archive refusing a suggested reply's draft is said, and the text
+    /// is stored as the person's own draft: left untouched, it is the
+    /// archive's to keep with its mark, so quitting would otherwise lose it.
+    #[test]
+    fn a_suggestion_the_archive_refuses_is_said_and_kept_as_a_draft() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ctx = egui::Context::default();
+        let (reply, _) = use_suggestion(&mut app, &ctx);
+        let suggestion = crate::demo::ai_answer(AiTask::SuggestReply);
+        assert_eq!(app.composer, suggestion);
+        reply.send(crate::backend::DraftStored::Failed).unwrap();
+        app.poll_ai();
+        assert!(
+            app.toasts
+                .iter()
+                .any(|toast| toast.kind == crate::model::ToastKind::Error),
+            "the person hears of it"
+        );
+        let commands = app.backend.take_demo_commands();
+        assert!(
+            commands.iter().any(|command| matches!(
+                command,
+                Command::SaveDraft { chat, text } if chat == ANA && text == suggestion
+            )),
+            "stored as the person's draft"
+        );
+        assert_eq!(app.composer, suggestion, "the text stays where it is");
+        assert!(
+            app.assistant_text_untouched(ANA),
+            "still only a fresh gesture sends it"
+        );
+        // Only once.
+        app.poll_ai();
+        assert!(app.backend.take_demo_commands().is_empty());
+    }
+
+    /// Stored with its mark, a suggestion needs nothing more, and the
+    /// window never waits for the archive to go on.
+    #[test]
+    fn a_suggestion_the_archive_stores_needs_nothing_more() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ctx = egui::Context::default();
+        let (reply, _) = use_suggestion(&mut app, &ctx);
+        app.poll_ai();
+        assert!(app.dialog.is_none(), "nothing waits for the archive");
+        reply.send(crate::backend::DraftStored::Stored).unwrap();
+        app.poll_ai();
+        assert!(app.toasts.is_empty());
+        assert!(app.backend.take_demo_commands().is_empty());
     }
 
     #[test]
