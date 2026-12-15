@@ -1088,7 +1088,14 @@ protocol. These notes are for coding agents and new contributors.
   like a page): a refused write answers `draft_not_saved` and takes the draft
   back while it is still untouched, no word in time answers
   `draft_outcome_unknown` and leaves it, and a draft is seen through even
-  after its connection or token goes. While the composer
+  after its connection or token goes. A chat takes one such draft at a
+  time (`composer_busy` while one waits), and taking one back restores, behind
+  a link's text, the draft the chat had stored (`DraftBefore::stored`), and
+  never a composer editing a message. Quitting never stores an untouched
+  assistant's text as the person's (`flush_open_draft`). `get_chat` and
+  `list_chats` read a chat's draft where `write_draft` writes it
+  (`composer_held`). A search counts a shared account not linked yet as not
+  ready, so the answer is `incomplete`. While the composer
   holds an assistant's text untouched (`App::assistant_text_untouched`),
   every way it sends (Enter in the field; Enter, Space or a click on Send,
   which egui turns into a click on every repeat; the attachment review's

@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 /// The private protocol's version, which [`ServerHello`] and
 /// [`ClientHello`] both carry.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// The longest request line the app reads from the relay: room for a draft
 /// of [`DRAFT_MAX`] characters each escaped as `\uXXXX` (six bytes), plus

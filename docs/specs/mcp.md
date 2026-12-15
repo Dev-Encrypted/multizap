@@ -310,7 +310,7 @@ negociação inteira nos dois lados) e cada linha com no máximo `OPENING_LIMIT`
 aleatórios em hex, novos a cada conexão.
 
 ```json
-{"protocol":1,"nonce":"<64 caracteres hex>"}
+{"protocol":2,"nonce":"<64 caracteres hex>"}
 ```
 
 O app responde (`ServerHello`) com `proof`, o HMAC-SHA256 do desafio sob o
@@ -319,14 +319,14 @@ na frente, em hex. O app recusa um desafio que não tenha exatamente 32 bytes em
 hex antes de decodificá-lo:
 
 ```json
-{"protocol":1,"proof":"<64 caracteres hex>"}
+{"protocol":2,"proof":"<64 caracteres hex>"}
 ```
 
 O relay confere a prova em tempo constante e, se não confere, fecha a conexão
 sem mandar o token. Só depois se apresenta (`ClientHello`):
 
 ```json
-{"protocol":1,"token":"mzp_...","client":{"name":"Claude Desktop","version":"1.2.3"}}
+{"protocol":2,"token":"mzp_...","client":{"name":"Claude Desktop","version":"1.2.3"}}
 ```
 
 O nome do cliente vem do `clientInfo` do `initialize` do MCP, cortado em 64
@@ -341,7 +341,7 @@ e uma abertura ou a vê e é recusada com `disabled`, ou foi admitida antes e
 Respostas do app (`Admission`):
 
 ```json
-{"welcome":{"protocol":1,"app_version":"0.23.0"}}
+{"welcome":{"protocol":2,"app_version":"0.23.0"}}
 {"refused":{"reason":"token"}}
 ```
 
@@ -349,6 +349,12 @@ Respostas do app (`Admission`):
 conta com MCP ligado) ou `protocol` (versão diferente). Depois de `refused` o
 app fecha a conexão. Uma recusa por token vira a "última conexão recusada" na
 página de Configurações.
+
+A versão 2 trouxe os erros `draft_not_saved` e `draft_outcome_unknown` e o
+campo `incomplete` de `search_messages`. Um relay da versão 1 não entenderia
+esses erros, e um app da versão 1 responderia ao `write_draft` antes de gravar
+o rascunho. Por isso as duas versões se recusam, e a recusa pede que o
+MultiZap seja reiniciado.
 
 Pedidos (`Request`, com a chamada em `Call`; `list_accounts`, sem
 argumentos, vai como `"call":"list_accounts"`) e respostas (`Reply`):
@@ -840,7 +846,10 @@ por chat:
    `cannot_post`.
 2. Compositor ocupado nesse chat: `composer_busy`. Ocupado é editar uma
    mensagem enviada, gravar uma mensagem de voz, ou ter anexos preparados (o
-   texto viraria legenda sem a pessoa pedir).
+   texto viraria legenda sem a pessoa pedir). Também é ter um rascunho de
+   assistente ainda à espera da confirmação do arquivo no mesmo chat: desfazer
+   o primeiro levaria o texto do segundo, ou traria o primeiro de volta por
+   cima de um rascunho já gravado.
 3. Já existe rascunho não vazio e `replace` é falso: `draft_exists`. A mensagem
    de erro manda a IA ler o rascunho em `get_chat` e perguntar à pessoa.
 4. Chat aberto num painel (o da janela ou o do lado): o texto vai para o

@@ -14528,11 +14528,15 @@ impl App {
     }
 
     /// Stores the open chat's unsent text, which otherwise only moves into
-    /// the archive when another chat opens.
+    /// the archive when another chat opens. An assistant's text the person
+    /// left untouched is the archive's to hold with its mark, which
+    /// `Command::AssistantDraft` stores or, refused, leaves the chat's draft
+    /// as it was: stored here, it would pass for the person's.
     fn flush_open_draft(&self) {
         if let Some(chat) = self.open_chat.as_deref()
             && self.editing.is_none()
             && !self.is_untouched_prefill(chat, &self.composer)
+            && !self.assistant_text_untouched(chat)
         {
             self.store_draft(chat, &self.composer);
         }
