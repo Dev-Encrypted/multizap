@@ -21,6 +21,7 @@ mod drafts;
 pub use drafts::Draft;
 mod encryption;
 pub use encryption::{archive_key_identity, copy_archive_key, forget_archive_key};
+pub(crate) use encryption::{keyring_error, platform_store};
 mod favorites;
 pub use favorites::Favorite;
 mod labels;

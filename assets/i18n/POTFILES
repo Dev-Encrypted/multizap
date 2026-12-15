@@ -64,3 +64,5 @@ src/ui/assistants.rs
 src/app/mcp.rs
 src/theme_editor.rs
 src/ui/theme_editor.rs
+src/ai/mod.rs
+src/ai/transcript.rs

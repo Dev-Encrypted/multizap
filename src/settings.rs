@@ -1065,6 +1065,10 @@ pub struct Settings {
     /// The key that turns chat ids into the references assistants see
     /// ([`crate::mcp::policy::ChatRefs`]), in hex; made with the first token.
     pub mcp_ref_key: Option<String>,
+    /// The built-in AI's provider, models and address, and which providers
+    /// have a key in the keyring (`docs/specs/ia-integrada.md`). The keys
+    /// themselves are never here.
+    pub ai: crate::ai::AiSettings,
     /// Last window width in logical pixels (points at zoom 1), remembered
     /// across restarts; see [`fastframe_shell::window::Geometry`]. `None`
     /// uses the default size.
@@ -1264,6 +1268,7 @@ impl Default for Settings {
             mcp_token_hash: None,
             mcp_token_created: None,
             mcp_ref_key: None,
+            ai: crate::ai::AiSettings::default(),
             window_width: None,
             window_height: None,
             window_x: None,
@@ -1611,6 +1616,9 @@ pub struct AccountSettings {
     /// What AI assistants connected through `multizap mcp` may see and do in
     /// this account. Off by default.
     pub mcp: crate::mcp::policy::McpAccess,
+    /// Which of this account's chats the built-in AI may read. Off by
+    /// default.
+    pub ai: crate::ai::AiAccess,
 }
 
 impl Default for AccountSettings {
@@ -1629,6 +1637,7 @@ impl Default for AccountSettings {
             call_filter: None,
             nickname: None,
             mcp: crate::mcp::policy::McpAccess::default(),
+            ai: crate::ai::AiAccess::default(),
         }
     }
 }
@@ -1649,6 +1658,7 @@ impl AccountSettings {
             call_filter: None,
             nickname: None,
             mcp: crate::mcp::policy::McpAccess::default(),
+            ai: crate::ai::AiAccess::default(),
         }
     }
 
@@ -1756,6 +1766,32 @@ impl AccountRoster {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_built_in_ai_starts_off_and_keeps_no_key_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, "{}").unwrap();
+        let settings = Settings::load(&path);
+        assert_eq!(settings.ai, crate::ai::AiSettings::default());
+        assert_eq!(settings.ai.provider, crate::ai::AiProvider::Anthropic);
+        assert_eq!(settings.ai.anthropic_model, "claude-opus-5-5");
+        assert_eq!(settings.ai.openai_base_url, "https://api.openai.com/v1");
+        assert!(settings.ai.openai_model.is_empty());
+        assert!(settings.ai.gemini_model.is_empty());
+        assert!(settings.ai.keys.is_empty());
+        let account: AccountSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(account.ai, crate::ai::AiAccess::default());
+        assert!(!account.ai.enabled);
+        assert!(!AccountSettings::from_legacy(&settings).ai.enabled);
+        let mut chosen = settings.clone();
+        chosen.ai.provider = crate::ai::AiProvider::Gemini;
+        chosen.ai.gemini_model = "gemini-test".into();
+        chosen.ai.mark_key(crate::ai::AiProvider::Gemini, true);
+        let json = serde_json::to_string(&chosen).unwrap();
+        let read: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(read.ai, chosen.ai);
+    }
 
     #[test]
     fn theme_defaults_to_follow_system_for_new_and_missing_settings() {

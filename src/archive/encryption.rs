@@ -151,7 +151,7 @@ fn identity_for(parent: &Path) -> Result<String> {
     ))
 }
 
-fn platform_store() -> Result<std::sync::Arc<dyn CredentialStoreApi>> {
+pub(crate) fn platform_store() -> Result<std::sync::Arc<dyn CredentialStoreApi>> {
     #[cfg(target_os = "linux")]
     let store = zbus_secret_service_keyring_store::Store::new();
     #[cfg(target_os = "macos")]
@@ -206,7 +206,7 @@ const WINDOWS_CREDENTIALS_FULL: &str = "Windows error code 8";
 /// it as the source, so a chain printed with `{:#}` repeated it ("Platform
 /// failure: Windows error code 8: Windows error code 8"). A full Credential
 /// Manager is also named for what it is, with what to do about it.
-fn keyring_error(error: keyring_core::Error) -> anyhow::Error {
+pub(crate) fn keyring_error(error: keyring_core::Error) -> anyhow::Error {
     match &error {
         keyring_core::Error::PlatformFailure(inner)
             if inner.to_string() == WINDOWS_CREDENTIALS_FULL =>

@@ -308,6 +308,23 @@ pub fn rfc3339(unix_seconds: i64) -> Option<String> {
     zoned(unix_seconds).map(|when| when.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string())
 }
 
+/// A moment's local day and time as `dd/mm hh:mm`, on a 24-hour clock
+/// whatever the system shows: how the built-in AI reads when a message was
+/// sent (`ai::transcript`).
+pub fn day_and_time(unix_seconds: i64) -> String {
+    zoned(unix_seconds)
+        .map(|when| {
+            format!(
+                "{:02}/{:02} {:02}:{:02}",
+                when.day(),
+                when.month(),
+                when.hour(),
+                when.minute()
+            )
+        })
+        .unwrap_or_default()
+}
+
 /// WhatsApp transcript timestamp such as `22:41, 8/18/2026`.
 pub fn copy_stamp(unix_seconds: i64) -> String {
     zoned(unix_seconds)

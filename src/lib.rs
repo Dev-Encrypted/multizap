@@ -2,6 +2,7 @@
 
 pub mod a11y;
 pub mod account;
+pub mod ai;
 pub mod animation;
 pub mod announcer;
 pub mod app;
@@ -53,6 +54,7 @@ pub mod privacy;
 pub mod proxy;
 pub mod qr;
 pub mod safety;
+pub mod secrets;
 pub mod settings;
 pub mod single_instance;
 pub mod sticker_meta;
