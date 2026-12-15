@@ -40,6 +40,18 @@ pub struct FavoriteSticker {
     pub pushed: bool,
 }
 
+/// A sticker message found by its file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StickerSource {
+    pub chat: String,
+    pub id: String,
+    pub sender: String,
+    pub from_me: bool,
+    pub raw: Vec<u8>,
+    /// Where its sound was downloaded, if it has one and it was.
+    pub sound: Option<std::path::PathBuf>,
+}
+
 impl Archive {
     /// Hides a sticker from Recent for every use up to `at` (Unix seconds).
     pub fn remove_recent_sticker(&self, hash: &str, at: i64) -> Result<()> {
@@ -135,6 +147,35 @@ impl Archive {
         )?;
         let rows = statement.query_map([], |row| row.get(0))?;
         rows.collect()
+    }
+
+    /// The newest sticker message whose file is `path`, to send its sound
+    /// with it or keep the sound with a favorite.
+    pub fn sticker_at(&self, path: &std::path::Path) -> Result<Option<StickerSource>> {
+        use rusqlite::OptionalExtension;
+        self.connection
+            .query_row(
+                "SELECT chat, id, sender, from_me, raw, json_extract(content, '$.audio.path')
+                 FROM messages
+                 WHERE json_extract(content, '$.kind') = 'sticker'
+                   AND json_extract(content, '$.media.path') = ?1
+                   AND raw IS NOT NULL
+                 ORDER BY timestamp DESC LIMIT 1",
+                params![path.to_string_lossy()],
+                |row| {
+                    Ok(StickerSource {
+                        chat: row.get(0)?,
+                        id: row.get(1)?,
+                        sender: row.get(2)?,
+                        from_me: row.get(3)?,
+                        raw: row.get(4)?,
+                        sound: row
+                            .get::<_, Option<String>>(5)?
+                            .map(std::path::PathBuf::from),
+                    })
+                },
+            )
+            .optional()
     }
 
     /// Raw sticker messages, newest first, to find a sticker's CDN references.

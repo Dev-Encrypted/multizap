@@ -279,6 +279,19 @@ protocol. These notes are for coding agents and new contributors.
   `Content::Sticker` carries `audio`, `DownloadMotion` fetches the sticker's
   `AudioMessage` from the raw message into the cache, and the sound plays
   through the voice player at 1x, with no played receipt and no voice run.
+  A sticker goes out with its sound as WhatsApp sends one: `sticker_with_sound`
+  puts the uploaded `AudioMessage` in the sticker inside `audioStickerMessage`,
+  and the reply, mentions and timer go on that inner sticker
+  (`context_carrier_mut`), since the library's setters reach only a message's
+  own fields. `Worker::sticker_sound` finds the sound a picked file goes out
+  with: a favorite's, kept beside `<hash>.webp` as `<hash>.sound` (its
+  `StickerAudio` fields) and `<hash>-sound.<ext>`, or that of the newest
+  message whose sticker is that file (`Archive::sticker_at`). Favoriting keeps
+  the sound, downloading it when it was never played; a missing copy is
+  downloaded when the sticker is sent, a chat's through a re-upload once the
+  servers lost it. whatsapp-rust's protobuf has no `StickerAction.audio` (14)
+  or `StickerMetadata.audio` (15) and drops unknown fields, so the phone's
+  favorites and recent stickers carry no sound either way.
 - Individual **Delete for me** uses `Command::DeleteLocal` to send through
   `chat_actions().delete_message_for_me`, removing the local copy only after
   WhatsApp accepts it. `DeleteMessageForMeUpdate` applies deletions from other

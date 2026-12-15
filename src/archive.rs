@@ -38,7 +38,7 @@ mod status_views;
 mod stickers;
 pub use polls::PollVote;
 pub use stars::Starred;
-pub use stickers::FavoriteSticker;
+pub use stickers::{FavoriteSticker, StickerSource};
 
 /// Outcome of deleting or clearing a chat.
 #[derive(Clone, Debug, Default)]

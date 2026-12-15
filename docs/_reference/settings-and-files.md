@@ -17,7 +17,7 @@ On Linux:
 | Session keys | `~/.local/state/multizap/accounts/<id>/session.db` | Deleting it unlinks that number |
 | Message archive | `~/.local/state/multizap/accounts/<id>/archive.db` | Encrypted; the only copy of history WhatsApp will not send again |
 | Per-number settings | `~/.local/state/multizap/accounts/<id>/settings.json` | Notifications, receipts, typing, automatic downloads, background history, the last open chat, the chat-list chip or label, the wallpaper, and what AI assistants may see |
-| Stickers and packs | `~/.local/state/multizap/accounts/<id>/stickers/` | Plain WebP files; each pack is a folder |
+| Stickers and packs | `~/.local/state/multizap/accounts/<id>/stickers/` | Plain WebP files, with a favorite's sound beside it; each pack is a folder |
 | Wallpaper image | `~/.local/state/multizap/accounts/<id>/wallpaper.jpg` | Copy of the chosen picture (or `.png`, `.webp`, `.gif`) |
 | Interface font | `~/.local/state/multizap/fonts/` | Copy of a font file chosen in **Settings > Text and zoom > Font**, kept until another file replaces it |
 | Attachments, avatars | `~/.cache/multizap/accounts/<id>/` | Safe to delete; available files download again when viewed |

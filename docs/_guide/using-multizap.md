@@ -237,6 +237,13 @@ Right-click a sticker in a chat or the picker to add it to your
 **Favorites**. Favorites stay in sync with your phone: a sticker you favorite
 or unfavorite on either side follows on the other.
 
+A sticker with a sound keeps it. Sent from Recent or Received, it goes out
+with the sound of the message it came in; added to Favorites, its sound is kept
+beside it, downloaded then if you never played it, and goes out with it. The
+sync with your phone carries no sounds yet: a sticker favorited on the phone,
+or from its own recent stickers, is sent here without its sound, and one
+favorited here reaches the phone's favorites without it.
+
 Click a downloaded sticker in a chat to see it on its own, larger and playing
 if it is animated, with the name and publisher of its pack when the sticker
 carries them, and **Add to favorites** or **Remove from favorites** below it.
