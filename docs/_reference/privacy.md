@@ -8,13 +8,17 @@ nav_order: 2
 
 MultiZap is a WhatsApp client that runs on your computer. It has no server, no
 account system and no telemetry of its own. Your messages go between this
-computer and WhatsApp, and nowhere else, with one exception that only you can
-switch on: an [AI assistant]({{ '/ai-assistants/' | relative_url }}) that you
-connect. It is off until you turn it on, for an account and then for the chats
-you choose. Then the messages and unsent drafts of those chats, which can hold
-personal data, are handed to the AI client you set up, and a hosted client
-sends them on to the company that runs it. MultiZap has no agreement with any
-such provider and never talks to one itself. This page says what that means in
+computer and WhatsApp, and nowhere else, with two exceptions that only you can
+switch on, both described under [AI assistants]({{ '/ai-assistants/' | relative_url }}).
+An AI assistant that you connect is off until you turn it on, for an account
+and then for the chats you choose; then the messages and unsent drafts of those
+chats, which can hold personal data, are handed to the AI client you set up,
+and a hosted client sends them on to the company that runs it. The built-in AI
+is off until you turn it on for an account and allow a chat; then, each time
+you ask it for a summary, a suggested reply, the open questions or a
+translation, MultiZap sends that chat's messages to the AI provider you chose,
+with your own key. MultiZap has no agreement with any such provider. This page
+says what that means in
 practice: what stays here, which connections the app makes and when, and how to
 remove your data. It describes what MultiZap's code does, and it is kept in
 step with the code.
@@ -75,6 +79,7 @@ of these except a call's audio and video through a proxy you choose (the
 | **GIPHY** | When you open the GIF tab of the picker or search it, and when you send a GIF | The search words (or a request for trending GIFs), the GIPHY API key and the page of results wanted, then the thumbnails and animations of the results shown, and, for the GIF you send, its video. The key is yours (**Settings** or the GIF tab asks for one) unless the build you run includes a default one. With no key, MultiZap sends nothing to GIPHY. |
 | **The site you link** | When you write a new text message with a web link and pause | MultiZap fetches that page, and the picture its page names, to build a preview card, and sends the card with your message. The site sees MultiZap's address and the name `MultiZap/<version>`. Only the web address you typed is requested, never your chats, and never an address on your own computer or network. If your phone has **Disable link previews** on, MultiZap makes none. Clicking the cross on the card sends the link without a preview. See [Writing]({{ '/using-multizap/#writing' | relative_url }}). |
 | **Signal's sticker servers** | Only when you import a Signal sticker pack from a link | A request to `cdn.signal.org` for that pack. |
+| **The AI provider you chose** | Only when you ask the built-in AI for something in a chat you allowed | Your API key, the model's name, instructions for the task and the messages of that chat that are loaded in the window (at most the latest 200), with the names of who wrote them. See [Built-in AI](#built-in-ai). With the built-in AI off, or no chat allowed, MultiZap sends nothing to any AI provider. |
 
 Clicking a link in a message opens it in your default browser, which then
 contacts that site as any browser would. Opening `developers.giphy.com` from
@@ -88,9 +93,9 @@ to a server of its own.
 - It has no server of its own and no MultiZap account. The only account is your
   WhatsApp one, linked from your phone.
 - It does not send your messages, contacts or files to any third party. The
-  services above receive only what the table lists. The one way your chats can
-  reach someone else's service is an AI assistant that you connect yourself,
-  described next.
+  services above receive only what the table lists. Your chats can reach
+  someone else's service only through the AI assistant you connect yourself
+  or the built-in AI you turn on, both described next.
 - It writes nothing on your behalf: no bots, no automatic or scheduled
   replies, no bulk messages. What reaches WhatsApp is what a linked device
   exchanges while you use it, such as your messages, the read receipts your
@@ -118,6 +123,34 @@ it, under that company's terms. Share only chats you are comfortable with
 reaching that provider. The Assistants page keeps a log of each request (the
 time, client, tool, chat and outcome, never the content), which **Clear log**
 empties. Unlinking an account turns its sharing off again.
+
+## Built-in AI
+
+The [built-in AI]({{ '/ai-assistants/#built-in-ai' | relative_url }}) is off
+until you turn it on for an account in **Settings > AI assistants**, choose a
+provider (Anthropic, an OpenAI-compatible service such as OpenAI, OpenRouter
+or a model running on this computer, or Google Gemini) and save your API key.
+The key is kept in your system's keyring, as the archive's key is, never in the
+settings file, and is sent only to that provider, in a request header, over an
+encrypted connection (or directly to a model on this computer). The first time
+you use it in a chat, MultiZap asks whether that chat's messages may go to the
+provider, naming it.
+
+Nothing is sent until you ask. When you ask for a summary, a suggested reply,
+the open questions or a translation, MultiZap sends that chat's messages that
+are loaded in the window (the latest 200 at most; a translation sends only the
+message you picked), with the names of who wrote them and when. People with no
+saved name go as "Unnamed contact" and a number, never their phone number; a
+number someone wrote inside a message is part of that message. Pictures,
+videos and voice messages are not sent, only a mark saying one was there.
+Locked chats are never sent, and nothing is sent while the app lock is up.
+
+What the provider does with the messages is up to that provider, under its
+terms and your account with it. The answer is shown to you; a suggested reply
+enters the message box only when you click **Use this reply**, and goes to
+WhatsApp only when you send it. MultiZap keeps no copy of what it sent or of
+the answer. Unlinking an account turns the built-in AI off for it again, and
+**Delete** removes the key from the keyring.
 
 ## Deleting your data
 

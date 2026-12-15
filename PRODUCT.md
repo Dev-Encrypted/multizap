@@ -37,7 +37,11 @@ replies. The one program interface is `multizap mcp`, a local read-and-draft MCP
 server for an AI client the person connects: off by default, local only, behind a
 token, and per account and per chat. It reads the local archive and writes a draft
 into the message box; nothing it does reaches WhatsApp, and sending stays the
-person's own click.
+person's own click. The built-in AI, also off by default and allowed per account
+and per chat, sends one chat's loaded messages to the language-model provider the
+person chose (Anthropic, an OpenAI-compatible endpoint or Google Gemini, with
+their own key) only when they ask for a summary, a suggested reply, the open
+questions or a translation; it has no tools and sends nothing to WhatsApp.
 Several WhatsApp accounts may be linked locally. Current feature limitations
 are not permanent exclusions; see the product boundaries in [AGENTS.md](AGENTS.md#product-boundaries).
 Avoid decorative dashboards and extra nested cards inside message bubbles.

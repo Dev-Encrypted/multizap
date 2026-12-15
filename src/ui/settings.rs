@@ -1284,13 +1284,15 @@ fn sections(app: &App) -> Vec<Section> {
     privacy.group(Some(translated(locale, "This computer")));
     app_lock_rows(app, &mut privacy);
     privacy.row(
-        translated(locale, "AI assistants (MCP)"),
+        translated(locale, "AI assistants"),
         translated(
             locale,
-            "Let an AI client read the chats you choose and write drafts you send yourself.",
+            "Summarize, suggest replies and translate with the AI you choose, or let an AI \
+             client read the chats you choose. You always send yourself.",
         ),
         move |ui, app| {
-            let label = if app.account().settings.mcp.enabled {
+            let settings = &app.account().settings;
+            let label = if settings.mcp.enabled || settings.ai.enabled {
                 crate::i18n::gettext(app.locale, "On")
             } else {
                 crate::i18n::gettext(app.locale, "Off")

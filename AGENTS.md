@@ -14,10 +14,16 @@ protocol. These notes are for coding agents and new contributors.
 
 - Keep it a small native client. No browser engine, no telemetry, no
   hosted backend, no MultiZap-operated account system. Features never send
-  message content to a third party. The one exception is the read-and-draft
-  MCP server below: off by default, it hands what an AI client the person
-  connected asks for to that client, which sends it to its provider; the
-  person turns it on, per account, and chooses the chats.
+  message content to a third party. There are two exceptions, both off by
+  default and turned on by the person per account and per chat. The
+  read-and-draft MCP server below hands what an AI client the person
+  connected asks for to that client, which sends it to its provider. The
+  built-in AI (docs/specs/ia-integrada.md) sends the loaded messages of one
+  chat to the language-model provider the person chose, with their own key,
+  only when they ask for a summary, a suggested reply, the open questions or
+  a translation; the chat is allowed on first use, naming the provider. Its
+  answer is shown to the person and enters the composer only by their click.
+  Neither exception runs on its own, and neither reaches WhatsApp.
 - WhatsApp only. MultiZap is a client for WhatsApp accounts and will not
   speak other networks or protocols (Matrix, Signal, Telegram, IRC, XMPP)
   or bridge to them.
@@ -36,7 +42,9 @@ protocol. These notes are for coding agents and new contributors.
   account and per chat. Reading through it sends no receipt and nothing to
   WhatsApp at all. Never add a tool that sends, reacts, marks read, deletes,
   votes, downloads, calls or otherwise acts on WhatsApp, and never let a
-  draft go out without the person's click.
+  draft go out without the person's click. The built-in AI is not a program
+  interface: it has no tools, acts only on the person's click, and its
+  suggested reply waits in the composer like an MCP draft (`ui::send_gate`).
 - Do not copy dependency source into this repository. For a dependency fix,
   use a fork under `github.com/crmne/` pinned to a commit and contribute the
   fix upstream; egui, winit and rodio already come from such
@@ -1134,6 +1142,31 @@ protocol. These notes are for coding agents and new contributors.
   read by the model, so they stay English and untranslated. The demo
   (`--demo-page assistants`) opens the channel with `DEMO_MCP_TOKEN`, and a
   demo build's `multizap mcp --runtime <folder>` reaches it.
+- The built-in AI (`docs/specs/ia-integrada.md`) is `src/ai/` (providers,
+  transcript, `Runner`), `src/secrets.rs`, `src/app/ai.rs` and `src/ui/ai.rs`.
+  `Settings::ai` holds the provider, models, the OpenAI-compatible address and
+  which providers have a key; the keys live only in the OS keyring
+  (`secrets`, service `io.github.dev_encrypted.MultiZap`, `ai-<provider>`),
+  typed into `Ai::key_draft` (zeroized, never an `Action`) and saved on a
+  thread. `AccountSettings::ai` (`AiAccess`) is per account, off by default,
+  reset with the link as `McpAccess` is, and never covers a locked chat; a
+  chat not yet allowed asks first (`Dialog::AiConsent`, naming the provider).
+  `App::start_ai` builds the text from the loaded messages only
+  (`ai::transcript`: at most 200 messages or 60,000 characters, names through
+  `display_name_or`, a name that is a number becomes "Unnamed contact N",
+  content fenced as data) and hands it to the `Runner`, one request at a
+  time, on a thread of its own: the keyring read and the HTTP request never
+  run on the interface thread. `providers::run` sends the key only in a
+  header, over https or to loopback (which skips the proxy), with no
+  redirects, a 120 s deadline and a 1 MiB answer. `App::poll_ai` (from
+  `background_frame`) shows an answer only while its dialog is open, its
+  account on screen with the same `unlinks` and the app unlocked; anything
+  else drops it, and AI actions are not `allowed_while_locked`. A suggested
+  reply enters the composer by the person's click through `put_in_composer`,
+  marked in `assistant_drafts` and stored with `Command::AssistantDraft`, so
+  `ui::send_gate` asks for a fresh gesture as for an MCP draft. Logs name the
+  provider, task, HTTP status and time only. Tests and the demo answer
+  through `Ai::offline` and never reach a provider or the keyring.
 - Private read-state writes all use the `regular_low` app-state collection.
   `backend::read_sync` permits one at a time and backs off the whole queue after
   failure; per-chat retry queues would repeatedly rebuild the same failed

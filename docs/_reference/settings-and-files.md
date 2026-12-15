@@ -323,8 +323,10 @@ computer**.
 - **Blocked contacts**: view your WhatsApp account’s blocked contacts and unblock
   them, including people without a local chat. Changes require a connection.
 - **App lock**: hide MultiZap behind a password. See [App lock](#app-lock).
-- **AI assistants (MCP)**: let an AI client on this computer read the chats you
-  choose and write drafts. See [AI assistants](#ai-assistants).
+- **AI assistants**: the built-in AI, which summarizes a chat, suggests a
+  reply, lists open questions or translates a message with the provider you
+  choose, and the read-and-draft server for an AI client on this computer. See
+  [AI assistants](#ai-assistants).
 
 **System**
 
@@ -412,7 +414,18 @@ opens the other.
 
 ## AI assistants
 
-**Settings > AI assistants (MCP)** sets up the read-and-draft server that
+**Settings > AI assistants** sets up the built-in AI and the read-and-draft
+server. Under **Built-in AI**: the **Provider** (Anthropic, OpenAI-compatible
+or Google Gemini), the **Model**, the **Address** of an OpenAI-compatible
+server, and the **API key**, kept in the OS credential store (under the same
+service as the archive's key, named `ai-anthropic`, `ai-openai` or
+`ai-gemini`), never in `settings.json`, which records only which providers
+have a key. **Use AI in this account**, **Allow in every chat of this
+account** and the chats allowed are kept per account and start off; unlinking
+an account turns them off again. See
+[Built-in AI]({{ '/ai-assistants/#built-in-ai' | relative_url }}).
+
+Under **AI clients on this computer**, it sets up the read-and-draft server that
 `multizap mcp` offers AI clients; [AI assistants]({{ '/ai-assistants/' | relative_url }}) explains
 what it does and how to connect a client. Nothing is shared until you make a
 token and turn an account on.

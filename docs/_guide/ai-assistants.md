@@ -1,8 +1,71 @@
 ---
 title: AI assistants
-description: Let an AI client on this computer read the chats you choose and write drafts you review and send yourself.
+description: Summarize a chat, get a suggested reply, find open questions or translate a message with the AI provider you choose, or let an AI client on this computer read the chats you choose and write drafts you review and send yourself.
 nav_order: 5
 ---
+
+MultiZap works with AI in two ways, both off until you turn them on, for each
+account separately:
+
+- The [built-in AI](#built-in-ai) asks the AI provider you choose, with your
+  own key, for a summary of a chat, a suggested reply, the questions waiting
+  for your answer or the translation of a message.
+- An [AI client on this computer](#ai-clients-on-this-computer), such as
+  Claude Desktop or Claude Code, can read the chats you choose and write
+  drafts into a chat's message box.
+
+Neither sends anything to WhatsApp: you read what they write and send it
+yourself.
+
+## Built-in AI
+
+Open **Settings > AI assistants**. Under **Built-in AI**:
+
+1. Choose the **Provider**: **Anthropic**, **OpenAI-compatible** (OpenAI,
+   OpenRouter, Groq, or a model running on this computer such as Ollama or LM
+   Studio) or **Google Gemini**.
+2. Check the **Model**. Anthropic starts with Claude Opus 5.5
+   (`claude-opus-5-5`); for the other two, write the model's name as your
+   provider gives it. For an OpenAI-compatible provider, also set the
+   **Address**: it must start with `https://`, except for a server on this
+   computer, such as `http://localhost:11434/v1` for Ollama.
+3. Paste your **API key** and click **Save**. The key is kept in your
+   system's keyring, never in MultiZap's files, and is not shown again.
+   **Delete** removes it. A server on this computer may need no key.
+4. Turn on **Use AI in this account**.
+
+Then, in a chat, the **More** menu of the chat's header offers **Summarize
+with AI**, **Suggest a reply with AI** and **Pending questions with AI**, and
+the menu of a message with text offers **Translate with AI**. The first time
+you use one in a chat, MultiZap asks **Use AI in this chat?**, naming the
+provider; **Allow in this chat** remembers your answer. **Allow in every chat
+of this account** skips that question. Settings lists the chats you allowed,
+each with **Remove**. Locked chats are never offered.
+
+- **Summarize** reads the messages that came since you last read the chat,
+  or, with nothing unread, the messages loaded in the window.
+- **Suggest a reply** writes one message in the chat's language and tone.
+  **Use this reply** puts it in the message box (**Replace the draft** when
+  the box already holds text, which **Ctrl+Z** brings back). Nothing is sent:
+  press Enter or click Send yourself when it reads right.
+- **Pending questions** lists the questions people asked you that look
+  unanswered, each with **Go to the message**.
+- **Translate** translates the message into the language MultiZap is shown
+  in.
+
+The answer opens in a window with **Copy**. Closing it, switching accounts or
+locking the app drops a request still on its way.
+
+What is sent, and only when you ask: the messages of that chat that are
+loaded in the window, the latest 200 at most (a translation sends only its
+message), with who wrote them and when. People with no saved name go as
+"Unnamed contact" and a number, never their phone number. Pictures, videos
+and voice messages go only as a mark saying one was there. What the provider
+does with them is under its terms and your account with it; see
+[Privacy]({{ '/privacy/#built-in-ai' | relative_url }}). The built-in AI only
+reads what the window has loaded: scroll up first to include older messages.
+
+## AI clients on this computer
 
 MultiZap can let an AI client on your computer, such as Claude Desktop or
 Claude Code, read the chats you choose and write drafts into a chat's message
@@ -85,7 +148,7 @@ without asking you.
 
 ## Turn it on
 
-1. Open **Settings**, then **AI assistants (MCP)** under Privacy.
+1. Open **Settings**, then **AI assistants** under Privacy.
 2. Click **Make a token**. MultiZap shows the token once, with the
    configuration for Claude Desktop and Claude Code already filled in with it
    and with this copy of MultiZap. Copy what your client needs now: MultiZap
