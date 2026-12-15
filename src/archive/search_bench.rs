@@ -1,6 +1,6 @@
 //! How long the archive's searches take on an encrypted archive of 10,000
 //! and 100,000 messages: the window's global and in-chat searches and an
-//! assistant's (`multizap mcp`) over every chat and over one. Each runs on
+//! assistant's (`multizap mcp`) over every chat, three and one. Each runs on
 //! the account's worker, which answers nothing else meanwhile.
 //!
 //! Ignored, so it never runs with the suite. Run it alone:
@@ -247,6 +247,7 @@ fn archive_search_bench() {
         Archive::open_encrypted_for_test(&folder.path().join("archive.db"), &[7; 32]).unwrap();
     let every: Vec<String> = (0..chats).map(synthetic_chat).collect();
     let one = vec![synthetic_chat(1)];
+    let three: Vec<String> = [1, 2, 3].into_iter().map(synthetic_chat).collect();
     // What the window asks: 50 hits for the global search, one past the
     // pane's 80 in a chat; what an assistant's default 25 hits ask the
     // worker for: twice the limit, and one past it.
@@ -260,7 +261,7 @@ fn archive_search_bench() {
             "archive search: {size} messages in {chats} chats, encrypted, {samples} samples each"
         );
         for term in ["absentterm", "xilofone", "reuniao", "mensagem"] {
-            let cases: [(&str, (f64, f64, usize)); 4] = [
+            let cases: [(&str, (f64, f64, usize)); 5] = [
                 (
                     "window, every chat",
                     measure(samples, || archive.search_messages(term, 50).unwrap().len()),
@@ -289,6 +290,16 @@ fn archive_search_bench() {
                     measure(samples, || {
                         archive
                             .search_shared_messages(&one, term, None, None, mcp_limit, later())
+                            .unwrap()
+                            .unwrap()
+                            .len()
+                    }),
+                ),
+                (
+                    "assistant, three chats",
+                    measure(samples, || {
+                        archive
+                            .search_shared_messages(&three, term, None, None, mcp_limit, later())
                             .unwrap()
                             .unwrap()
                             .len()
