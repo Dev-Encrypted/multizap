@@ -899,6 +899,15 @@ pub(crate) struct AttachmentDraft {
     quoting: Option<crate::model::ReplyTarget>,
 }
 
+/// Drops the text highlighted in the messages. Picking whole messages starts
+/// from nothing highlighted, so a leftover highlight on part of one cannot
+/// make Ctrl+C copy that part instead of the messages picked (#1462).
+fn drop_text_selection(ctx: &egui::Context) {
+    if let Some(plugin) = ctx.plugin_opt::<egui::text_selection::LabelSelectionState>() {
+        plugin.lock().clear_selection();
+    }
+}
+
 /// Localizes known number-lookup failures while preserving unknown failure details.
 fn contact_failure_message(locale: crate::i18n::Locale, error: &str) -> String {
     match error {
@@ -5567,7 +5576,9 @@ impl App {
                 self.new_contact_request = None;
                 self.new_contact_pending = false;
                 if live {
-                    if owned_by_dialog && matches!(self.dialog, Some(Dialog::NewContact)) {
+                    if owned_by_dialog
+                        && matches!(self.dialog, Some(Dialog::NewContact | Dialog::NewChat))
+                    {
                         self.dialog = None;
                     }
                     let name = name
@@ -8918,7 +8929,7 @@ impl App {
                 if page != Page::Settings && !self.app_lock.checking() {
                     self.app_lock.form = None;
                 }
-                if matches!(self.dialog, Some(Dialog::NewContact)) {
+                if matches!(self.dialog, Some(Dialog::NewContact | Dialog::NewChat)) {
                     self.cancel_contact_dialog_request();
                 }
                 if self.page != page {
@@ -9911,6 +9922,7 @@ impl App {
                 {
                     self.selection = Some((chat, Vec::new()));
                     self.selection_anchor = None;
+                    drop_text_selection(ctx);
                 }
             }
             Action::SelectMessage(id) => {
@@ -9923,6 +9935,7 @@ impl App {
                 {
                     self.selection = Some((chat, vec![id.clone()]));
                     self.selection_anchor = Some(id);
+                    drop_text_selection(ctx);
                 }
             }
             Action::SelectRange(id) => {
@@ -9937,6 +9950,7 @@ impl App {
                 add_range(&conversation.messages, &mut ids, &anchor, &id);
                 self.selection = Some((chat, ids));
                 self.selection_anchor = Some(id);
+                drop_text_selection(ctx);
             }
             Action::SweepMessages { anchor, to } => {
                 let Some(chat) = self.open_chat.clone() else {
@@ -9989,6 +10003,7 @@ impl App {
                     .is_some_and(|(selected, _)| *selected == chat);
                 self.selection = (open || !ids.is_empty()).then_some((chat, ids));
                 self.selection_anchor = Some(to);
+                drop_text_selection(ctx);
             }
             Action::EndSweep => self.sweep = None,
             Action::ToggleSelected(id) => {
@@ -10020,6 +10035,7 @@ impl App {
                     }
                 }
                 self.selection = next;
+                drop_text_selection(ctx);
             }
             Action::CancelSelection => {
                 self.selection = None;
@@ -10941,7 +10957,8 @@ impl App {
                 let request = self.new_contact_sequence;
                 self.new_contact_request = Some(request);
                 self.new_contact_dialog_request =
-                    matches!(self.dialog, Some(Dialog::NewContact)).then_some(request);
+                    matches!(self.dialog, Some(Dialog::NewContact | Dialog::NewChat))
+                        .then_some(request);
                 let (full_name, first_name) = compose_name(&first, &last);
                 // The dialog's choice starts the next one.
                 if let Some(to_phone) = to_phone
@@ -17090,6 +17107,95 @@ mod tests {
                 dialog.is_none(),
                 "shared-contact requests are independent of dialogs"
             );
+        }
+    }
+
+    /// A number looked up from New chat ends in its chat, closing the dialog,
+    /// or in a notice that leaves the dialog open to correct it (#1462).
+    #[test]
+    fn a_number_lookup_from_new_chat_ends_in_a_chat_or_a_notice() {
+        for success in [true, false] {
+            let mut app = app();
+            let (backend, _commands, events) = Backend::recording_with_events();
+            app.backend = backend;
+            let ctx = egui::Context::default();
+            app.apply(Action::ShowDialog(Dialog::NewChat), &ctx);
+            app.apply(
+                Action::NewContact {
+                    phone: "+1 (555) 010-4477".into(),
+                    first: String::new(),
+                    last: String::new(),
+                    to_phone: None,
+                },
+                &ctx,
+            );
+            let request = app.new_contact_request.unwrap();
+            assert!(app.new_contact_pending);
+            events
+                .send(if success {
+                    Event::ContactReady {
+                        request,
+                        id: "15550104477@s.whatsapp.net".into(),
+                        name: None,
+                    }
+                } else {
+                    Event::ContactFailed {
+                        request,
+                        error: "This number is not on WhatsApp".into(),
+                    }
+                })
+                .unwrap();
+            app.handle_events();
+            app.apply_actions(&ctx);
+            assert!(!app.new_contact_pending);
+            if success {
+                assert_eq!(app.dialog, None, "the chat replaces the dialog");
+                assert_eq!(app.open_chat.as_deref(), Some("15550104477@s.whatsapp.net"));
+            } else {
+                assert_eq!(
+                    app.dialog,
+                    Some(Dialog::NewChat),
+                    "the dialog stays to correct the number"
+                );
+                assert_eq!(app.open_chat, None);
+                assert!(!app.toasts.is_empty(), "the failure is said");
+            }
+        }
+    }
+
+    /// Closing New chat, or opening another dialog, while its number is being
+    /// checked drops the answer: it must not open a chat behind whatever the
+    /// person went on to do.
+    #[test]
+    fn leaving_new_chat_cancels_its_number_lookup() {
+        for leave in [Action::CloseDialog, Action::ShowDialog(Dialog::NewContact)] {
+            let mut app = app();
+            let (backend, _commands, events) = Backend::recording_with_events();
+            app.backend = backend;
+            let ctx = egui::Context::default();
+            app.apply(Action::ShowDialog(Dialog::NewChat), &ctx);
+            app.apply(
+                Action::NewContact {
+                    phone: "15550104477".into(),
+                    first: String::new(),
+                    last: String::new(),
+                    to_phone: None,
+                },
+                &ctx,
+            );
+            let request = app.new_contact_request.unwrap();
+            app.apply(leave, &ctx);
+            assert!(!app.new_contact_pending);
+            events
+                .send(Event::ContactReady {
+                    request,
+                    id: "15550104477@s.whatsapp.net".into(),
+                    name: None,
+                })
+                .unwrap();
+            app.handle_events();
+            app.apply_actions(&ctx);
+            assert_eq!(app.open_chat, None);
         }
     }
 

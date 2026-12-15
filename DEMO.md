@@ -98,11 +98,12 @@ Locked chats preview with `channel`, `locked`, `locked-open` (the code is
 with `app-lock` (the password is `demo-password`), `app-lock-wrong`,
 `app-lock-forgot`, `app-lock-settings`, and `app-lock-setup`. `new-chat`,
 `new-contact`, `unnamed-group`, and `react-picker` show those dialogs
-(`new-contact-number` with a formatted number and no name); `new-group` New
+(`new-contact-number` with a formatted number and no name; `new-chat-number`
+New chat with a number typed that no contact has); `new-group` New
 chat's New group with two people picked and a search, `new-group-name` the
 group being named, and `new-group-creating` it on its way; `group-info`,
 `group-info-rename`, `group-info-saving`, and `group-info-locked` a group's
-editable info; `meta-ai` a Meta AI reply with code and a table.
+editable info (`group-info-no-photo` the same group without a photo); `meta-ai` a Meta AI reply with code and a table.
 The editable group includes a multiline description; the locked group has none.
 `archived-unread-120` archives that many unread chats, for the rail's count.
 For deterministic theme screenshots, `--demo-page settings,omarchy` and

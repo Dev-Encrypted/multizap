@@ -683,6 +683,19 @@ protocol. These notes are for coding agents and new contributors.
   pointer's y to the last laid-out row above it each frame and the app
   selects by message order, so rows the list skipped during edge scroll
   count. Releasing the button ends the sweep, whichever widget held it.
+  Ticking messages (`StartSelection`, `SelectMessage`, `SelectRange`,
+  `SweepMessages`, `ToggleSelected`) drops the highlighted text first
+  (`drop_text_selection`), and while text is highlighted `keys.rs` leaves
+  Ctrl+C to egui, so the part selected copies as itself; whole messages copy
+  only from a selection with nothing highlighted inside a message (#1462).
+- New chat opens a number nobody is filed under through Add contact's own
+  path, with no name: `ui::dialogs::unsaved_number` reads what is typed with
+  `international_phone_with_default`, and its row (`Not in your contacts`)
+  sends `Action::NewContact`, so the number check, the registration lookup
+  and the dialog-owned request (`new_contact_dialog_request`, shared by
+  `Dialog::NewContact` and `Dialog::NewChat`) are the same ones. A contact
+  whose number is typed with its formatting is listed by `contact_choices`,
+  not offered again.
 - Group names and members come from `groups().get_metadata`, asked one
   turn at a time (two per 5 s tick, `pump_group_info`): dozens of unnamed
   groups arrive with history sync and a burst of queries hits the
@@ -692,7 +705,11 @@ protocol. These notes are for coding agents and new contributors.
   The same metadata stores `is_locked` and our admin role
   (`chats.info_locked`, NULL until known, and `chats.group_admin`);
   `Chat::can_edit_info` gates renaming and the group photo in the group
-  dialog. A rename lands only after WhatsApp accepts it, and bumps
+  dialog. The photo itself opens in the image viewer on a click, whoever the
+  reader is (`info::view_photo`, from `avatar_full`, the full-size download
+  the worker already makes); changing or removing it is the camera button
+  on the photo or a right-click, and a group with no photo opens that menu
+  on a click (#1451). A rename lands only after WhatsApp accepts it, and bumps
   `subject_generation` so a metadata answer asked for earlier cannot restore
   the old subject. A refusal re-asks the metadata to relearn the rights.
 - New chat's **New group** turns the same dialog into steps

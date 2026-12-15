@@ -535,6 +535,7 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
     let needle = crate::util::search_key(app.new_chat_search.trim());
     let contacts = contact_choices(app, &needle);
     let offer_self = app.offers_self(&needle);
+    let number = unsaved_number(app, &contacts);
     if let Some(contact) = contacts
         .first()
         .filter(|_| open_first && !needle.is_empty())
@@ -545,14 +546,17 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
             name,
             dismiss_dialog: true,
         });
+    } else if open_first && contacts.is_empty() && number.is_some() {
+        // Enter on a number nobody is filed under opens it, as its row does.
+        message_unsaved_number(app);
     }
     // The list is as tall as its rows, up to the space the dialog has, so a
     // search with few matches gives a short list and many give a full one.
     // Its height comes from this frame's rows, not last frame's size.
-    let listed = if contacts.is_empty() && !offer_self {
+    let listed = if contacts.is_empty() && !offer_self && number.is_none() {
         1
     } else {
-        contacts.len() + usize::from(offer_self)
+        contacts.len() + usize::from(offer_self) + usize::from(number.is_some())
     };
     let rows = 2 + listed;
     let spacing = ui.spacing().item_spacing.y;
@@ -580,7 +584,7 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
             if offer_self {
                 super::chats::self_row(app, ui);
             }
-            if contacts.is_empty() && !offer_self {
+            if contacts.is_empty() && !offer_self && number.is_none() {
                 // No row is drawn to forget the one scrolled into view last.
                 ui.ctx()
                     .data_mut(|data| data.remove::<String>(super::chats::revealed_row_id()));
@@ -591,13 +595,49 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
                     palette.secondary,
                 );
             }
+            let none_listed = contacts.is_empty();
             for (index, contact) in contacts.into_iter().enumerate() {
                 let selected = index == 0 && !needle.is_empty();
                 ui.push_id(&contact.id, |ui| {
                     super::chats::contact_row(app, ui, &contact, selected)
                 });
             }
+            if let Some(digits) = number
+                && super::chats::unsaved_number_row(app, ui, &digits, none_listed)
+            {
+                message_unsaved_number(app);
+            }
         });
+}
+
+/// The number typed in New chat, as international digits, when it is a phone
+/// number that none of the people listed, ourselves or a locked chat is filed
+/// under. WhatsApp decides whether it has an account once the row is used.
+fn unsaved_number(app: &App, listed: &[crate::model::Contact]) -> Option<String> {
+    let digits = crate::util::international_phone_with_default(
+        app.new_chat_search.trim(),
+        app.home_region(),
+    )?;
+    let id = format!("{digits}@s.whatsapp.net");
+    let hidden = app.me.as_deref() == Some(id.as_str())
+        || app.chat(&id).is_some_and(|chat| chat.locked)
+        || listed.iter().any(|contact| contact.id == id);
+    (!hidden).then_some(digits)
+}
+
+/// Opens the chat with the number typed in New chat. It takes the path Add
+/// contact takes with no name: the number is read the same way, WhatsApp is
+/// asked whether it has an account, and nothing is saved.
+fn message_unsaved_number(app: &mut App) {
+    if app.new_contact_pending {
+        return;
+    }
+    app.actions.push(Action::NewContact {
+        phone: app.new_chat_search.trim().to_owned(),
+        first: String::new(),
+        last: String::new(),
+        to_phone: None,
+    });
 }
 
 /// The people New chat and New call offer, by name: the contacts and the
@@ -616,6 +656,9 @@ pub(super) fn contact_choices(app: &App, needle: &str) -> Vec<crate::model::Cont
                 });
         }
     }
+    // A number typed with its formatting (a plus, spaces, brackets) or as it
+    // is dialled at home finds its contact, which the digits alone would not.
+    let typed = crate::util::international_phone_with_default(needle, app.home_region());
     let mut contacts: Vec<_> = contacts
         .into_values()
         .filter(|contact| {
@@ -627,8 +670,9 @@ pub(super) fn contact_choices(app: &App, needle: &str) -> Vec<crate::model::Cont
                         &crate::util::search_key(&app.display_name(&contact.id)),
                         needle,
                     )
-                    || crate::model::phone_of(&contact.id)
-                        .is_some_and(|phone| phone.contains(needle)))
+                    || crate::model::phone_of(&contact.id).is_some_and(|phone| {
+                        phone.contains(needle) || typed.as_deref() == Some(phone)
+                    }))
         })
         .collect();
     contacts.sort_by_key(|contact| crate::util::search_key(&app.display_name(&contact.id)));

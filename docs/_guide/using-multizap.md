@@ -842,12 +842,17 @@ leaving the chat list in place. In a narrow window showing only the list,
 the notice appears below the list header. Retry and update actions stay
 available in the notice.
 
-To message someone without saving their number, open **New chat**, choose
-**Add contact**, enter the number with its country code, leave the name blank,
-and choose **Message**. A leading `+`, spaces, hyphens and brackets are fine;
+To message someone without saving their number, open **New chat** and type
+or paste the number in the search field. A row with the number over **Not in
+your contacts** appears below the matches; click it, or press Enter when
+nothing else matches, to open the chat. You can also choose **Add contact**,
+enter the number with its country code, leave the name blank, and choose
+**Message**. Either way a leading `+`, spaces, hyphens and brackets are fine;
 anything else, such as an extension, is refused rather than dropped. MultiZap
 asks WhatsApp whether the number is registered before it opens the chat, and
-a failed check can be retried. Add a name instead to save the contact.
+a failed check can be retried. Add a name in **Add contact** instead to save
+the contact. A number you type with its formatting, such as `+1 (555) 010-4477`,
+also finds the contact who has it.
 
 A number that starts with `+` or `00` is used as it is. A number typed or
 clicked without either is read the way someone in your account's country
@@ -1008,7 +1013,11 @@ beside the chat. It shows the picture, the number or the members, and the
 chat's actions. Links in a group's description open when clicked, as they do
 in messages. When WhatsApp lets you edit a group's info, change its description with the
 pencil beside it, and rename it with the
-pencil beside its name and click its photo to change it. Clicking a
+pencil beside its name. Click the picture of a person or a group to see it
+larger in the image viewer. When you may change a group's photo, the camera
+button on the photo (or a right-click on it) offers **Change photo** and
+**Remove photo**; a group with no photo has nothing to show, so clicking it
+opens that menu. Clicking a
 `chat.whatsapp.com` invite link shows the group and joins it without leaving
 MultiZap.
 

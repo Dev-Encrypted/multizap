@@ -215,6 +215,12 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         // focus must not swallow Copy before egui drops that hidden field.
         && (!editing_text || composer_focused)
         && ctx.input(|input| input.events.iter().any(is_copy_event))
+        // Text highlighted inside a message is what the person chose last: it
+        // copies as itself, through egui, and the ticked messages copy once it
+        // is gone.
+        && !ctx
+            .plugin_opt::<egui::text_selection::LabelSelectionState>()
+            .is_some_and(|plugin| plugin.lock().has_selection())
         && let Some(text) = super::conversation::selected_text(app)
     {
         // Native clipboard commands arrive as Event::Copy, including Copy

@@ -23,25 +23,27 @@ const GAP: f32 = 4.0;
 /// A document or link row.
 const ROW_HEIGHT: f32 = 60.0;
 /// The panel's Tab stops after its close button, in reading order: the
-/// group photo, the rename pencil, the name editor's check, the action
-/// buttons, the media row, the group's permissions row, Add members, the
-/// invite link's buttons, the members' View all, the description's Read
-/// more, the Members page's search field, the media view's tabs (or the
-/// permission switches), Leave, and Try again; a person's groups in common
-/// come last, one stop per row, then their View all.
+/// group photo and its camera button, the rename pencil, the name editor's
+/// check, the action buttons, the media row, the group's permissions row,
+/// Add members, the invite link's buttons, the members' View all, the
+/// description's Read more, the Members page's search field, the media
+/// view's tabs (or the permission switches), Leave, and Try again; a
+/// person's groups in common come last, one stop per row, then their View
+/// all.
 const PHOTO_STOP: u8 = 0;
-const PENCIL_STOP: u8 = 1;
-const NAME_CHECK_STOP: u8 = 2;
-const ACTION_STOP: u8 = 3;
-const BLOCK_STOP: u8 = 9;
-pub const MEDIA_ROW_STOP: u8 = 10;
-const PERMISSIONS_STOP: u8 = 11;
-const ADD_MEMBERS_STOP: u8 = 12;
-const COPY_LINK_STOP: u8 = 13;
-const RESET_LINK_STOP: u8 = 14;
-const VIEW_MEMBERS_STOP: u8 = 15;
-const READ_MORE_STOP: u8 = 16;
-const MEMBER_SEARCH_STOP: u8 = 17;
+const CHANGE_PHOTO_STOP: u8 = 1;
+const PENCIL_STOP: u8 = 2;
+const NAME_CHECK_STOP: u8 = 3;
+const ACTION_STOP: u8 = 4;
+const BLOCK_STOP: u8 = 10;
+pub const MEDIA_ROW_STOP: u8 = 11;
+const PERMISSIONS_STOP: u8 = 12;
+const ADD_MEMBERS_STOP: u8 = 13;
+const COPY_LINK_STOP: u8 = 14;
+const RESET_LINK_STOP: u8 = 15;
+const VIEW_MEMBERS_STOP: u8 = 16;
+const READ_MORE_STOP: u8 = 17;
+const MEMBER_SEARCH_STOP: u8 = 18;
 const TAB_STOP: u8 = 20;
 const LEAVE_STOP: u8 = 30;
 const RETRY_STOP: u8 = 31;
@@ -2433,7 +2435,15 @@ pub fn group_photo_id() -> egui::Id {
     super::pane_id("group-photo")
 }
 
-/// The group's big photo, which opens a menu to change or remove it.
+/// Where the camera button on the group photo was drawn, for interaction tests.
+pub fn group_photo_menu_id() -> egui::Id {
+    super::pane_id("group-photo-change")
+}
+
+/// The group's big photo for someone who may change it. A click shows the
+/// photo in the viewer, as it does for anyone else; changing or removing it
+/// is the camera button's menu, or a right-click on the photo. A group with
+/// no photo has nothing to show, so a click on it opens that menu.
 fn group_photo(
     app: &App,
     ui: &mut egui::Ui,
@@ -2442,27 +2452,70 @@ fn group_photo(
     size: f32,
     picture: Option<&std::path::Path>,
 ) -> Option<Action> {
+    const CAMERA: f32 = 34.0;
     let palette = app.palette;
-    let label = crate::i18n::gettext(app.locale, "Change group photo");
+    let label = if picture.is_some() {
+        crate::i18n::gettext(app.locale, "View photo")
+    } else {
+        crate::i18n::gettext(app.locale, "Change group photo")
+    };
     let response = widgets::clickable_avatar(ui, &palette, name, id, size, picture, &label)
         .tab_stop(Stop::InfoControl(PHOTO_STOP))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(label.as_ref());
     ui.ctx()
         .data_mut(|data| data.insert_temp(group_photo_id(), response.rect));
-    let change = crate::i18n::gettext(app.locale, "Change photo");
+    // The button sits on the photo's lower right edge, drawn over it, so it
+    // is registered after the photo and takes the clicks there.
+    let avatar = response.rect;
+    let inset = avatar.width() / 2.0 * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+    let camera = egui::Rect::from_center_size(
+        avatar.right_bottom() - vec2(inset + CAMERA / 2.0, inset + CAMERA / 2.0),
+        vec2(CAMERA, CAMERA),
+    );
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(group_photo_menu_id(), camera));
+    let change = crate::i18n::gettext(app.locale, "Change group photo");
+    let button = ui
+        .interact(camera, group_photo_menu_id(), egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(change.as_ref());
+    theme::reveal_focus(&button);
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &change));
+    let button = button.tab_stop(Stop::InfoControl(CHANGE_PHOTO_STOP));
+    if ui.is_rect_visible(camera) {
+        let fill = if button.hovered() {
+            palette.accent_hover
+        } else {
+            palette.accent
+        };
+        let painter = ui.painter();
+        painter.circle_filled(camera.center(), CAMERA / 2.0 + 2.0, palette.panel);
+        painter.circle_filled(camera.center(), CAMERA / 2.0, fill);
+        theme::paint_icon(ui, Icon::Camera, camera, 18.0, palette.on_accent);
+    }
+    theme::focus_outline(ui, button.id, camera, CAMERA / 2.0);
+    let change_photo = crate::i18n::gettext(app.locale, "Change photo");
     let remove = crate::i18n::gettext(app.locale, "Remove photo");
-    let mut chosen = None;
-    fastframe_ui::Menu::new().show(&response, |ui| {
-        if super::menu::item(ui, Some(Icon::Image), &change) {
+    let pick = |ui: &mut fastframe_ui::MenuUi<'_>| {
+        let mut chosen = None;
+        if super::menu::item(ui, Some(Icon::Image), &change_photo) {
             chosen = Some(Action::PickGroupPicture(id.to_owned()));
         }
         // Only a photo that is there can be removed.
         if picture.is_some() && super::menu::item(ui, Some(Icon::Trash), &remove) {
             chosen = Some(Action::RemoveGroupPicture(id.to_owned()));
         }
-    });
-    chosen
+        chosen
+    };
+    let from_button = fastframe_ui::Menu::new().show(&button, pick).flatten();
+    let from_photo = match picture {
+        Some(_) => fastframe_ui::Menu::new().show_context(&response, pick),
+        None => fastframe_ui::Menu::new().show(&response, pick),
+    }
+    .flatten();
+    let viewed = picture.filter(|_| response.clicked()).map(view_photo);
+    from_button.or(from_photo).or(viewed)
 }
 
 /// Selectable text with WhatsApp's markup whose web addresses open when

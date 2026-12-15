@@ -2874,6 +2874,11 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.app_lock.form = Some(form);
             }
             "new-chat" => app.dialog = Some(crate::model::Dialog::NewChat),
+            // A number typed that no contact has: New chat offers to message it.
+            "new-chat-number" => {
+                app.dialog = Some(crate::model::Dialog::NewChat);
+                app.new_chat_search = "+1 (555) 010-4477".to_owned();
+            }
             // New group: two people picked and a third being looked for,
             // then the group being named.
             "new-group" | "new-group-name" | "new-group-creating" => {
@@ -3773,6 +3778,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             | "group-info-rename"
             | "group-info-locked"
             | "group-info-saving"
+            | "group-info-no-photo"
             | "disappearing-readonly-group" => {
                 // A group whose name and photo we may change, the same with its
                 // name being typed or its change on the way, and one locked for us.
@@ -3793,6 +3799,10 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 }
                 if part == "group-info-saving" {
                     app.group_saving.insert(group.to_owned());
+                }
+                if part == "group-info-no-photo" {
+                    app.avatars.insert(group.to_owned(), None);
+                    app.avatars_full.insert(group.to_owned(), None);
                 }
             }
             "disappearing-timer-menu" | "disappearing-timer-menu-direct" => {
@@ -11146,6 +11156,7 @@ mod tests {
             "app-lock-settings",
             "app-lock-setup",
             "new-chat",
+            "new-chat-number",
             "new-group",
             "new-group-name",
             "new-group-creating",
@@ -11261,6 +11272,7 @@ mod tests {
             "group-info-rename",
             "group-info-locked",
             "group-info-saving",
+            "group-info-no-photo",
             "group-info-large",
             "group-members",
             "group-admin",
@@ -12526,8 +12538,13 @@ mod tests {
 
     /// Runs a copy input and follow-up frame, collecting clipboard writes.
     fn copied_text(app: &mut App, ctx: &egui::Context, event: egui::Event) -> Vec<String> {
+        copied_events(app, ctx, vec![event])
+    }
+
+    /// [`copied_text`] for several events that arrive in one frame.
+    fn copied_events(app: &mut App, ctx: &egui::Context, events: Vec<egui::Event>) -> Vec<String> {
         let mut copied = Vec::new();
-        for events in [vec![event], Vec::new()] {
+        for events in [events, Vec::new()] {
             let mut output = ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
@@ -15364,11 +15381,11 @@ mod tests {
 
     /// The pencil opens the name editor; Enter renames the group on WhatsApp,
     /// an unchanged name sends nothing, and Escape cancels without closing the
-    /// dialog. The photo opens its menu.
+    /// dialog. The camera button opens the photo's menu.
     #[test]
     fn a_group_is_renamed_from_its_info_dialog() {
         use crate::backend::Command;
-        use crate::ui::info::{group_name_button_id, group_photo_id};
+        use crate::ui::info::{group_name_button_id, group_photo_menu_id};
         let mut app = app();
         let ctx = egui::Context::default();
         app.attach(&ctx);
@@ -15441,8 +15458,8 @@ mod tests {
         assert!(app.group_name_edit.is_none(), "Escape cancels the rename");
         assert!(app.info.is_some(), "and keeps the panel");
 
-        click(&mut app, group_photo_id());
-        assert!(egui::Popup::is_any_open(&ctx), "the photo opens its menu");
+        click(&mut app, group_photo_menu_id());
+        assert!(egui::Popup::is_any_open(&ctx), "the camera opens the menu");
         app.actions
             .push(crate::model::Action::RemoveGroupPicture(group.into()));
         render(&mut app, &ctx);
@@ -15455,6 +15472,86 @@ mod tests {
                     Command::SetGroupPicture { chat, jpeg: None } if chat == group
                 )),
             "Remove photo asks WhatsApp to remove it"
+        );
+    }
+
+    /// Clicking a group's photo shows it in the image viewer, also for
+    /// someone who may change it (#1451). Changing or removing it is the
+    /// camera button's menu or a right-click on the photo; a group with no
+    /// photo has nothing to show, so a click on it opens that menu.
+    #[test]
+    fn a_groups_photo_opens_the_viewer_and_changing_it_is_apart() {
+        use crate::ui::info::{group_photo_id, group_photo_menu_id};
+        let open = |page: &str| {
+            let mut app = app();
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            apply_flags(&mut app, Some(page));
+            render(&mut app, &ctx);
+            (app, ctx)
+        };
+        let press = |app: &mut App, ctx: &egui::Context, id: egui::Id, button| {
+            let pos = ctx
+                .data(|data| data.get_temp::<egui::Rect>(id))
+                .expect("the control is on screen")
+                .center();
+            let event = |pressed| egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame_with(app, ctx, vec![egui::Event::PointerMoved(pos)]);
+            frame_with(app, ctx, vec![event(true)]);
+            frame_with(app, ctx, vec![event(false)]);
+            render(app, ctx);
+            render(app, ctx);
+        };
+        let primary = egui::PointerButton::Primary;
+
+        let (mut app, ctx) = open("group-info");
+        assert!(app.image_preview.is_none());
+        press(&mut app, &ctx, group_photo_id(), primary);
+        assert!(app.image_preview.is_some(), "the photo opens in the viewer");
+        assert!(!egui::Popup::is_any_open(&ctx), "and no menu with it");
+        // The camera button on the photo is its own control.
+        let (mut app, ctx) = open("group-info");
+        let photo = ctx.data(|data| data.get_temp::<egui::Rect>(group_photo_id()));
+        let camera = ctx.data(|data| data.get_temp::<egui::Rect>(group_photo_menu_id()));
+        assert!(
+            photo
+                .zip(camera)
+                .is_some_and(|(photo, camera)| photo.contains_rect(camera)),
+            "the camera sits on the photo: {camera:?} on {photo:?}"
+        );
+        press(&mut app, &ctx, group_photo_menu_id(), primary);
+        assert!(egui::Popup::is_any_open(&ctx), "the camera opens the menu");
+        assert!(app.image_preview.is_none(), "and does not show the photo");
+        // So does a right-click on the photo.
+        let (mut app, ctx) = open("group-info");
+        press(
+            &mut app,
+            &ctx,
+            group_photo_id(),
+            egui::PointerButton::Secondary,
+        );
+        assert!(
+            egui::Popup::is_any_open(&ctx),
+            "a right-click opens the menu"
+        );
+        assert!(app.image_preview.is_none());
+
+        // Nothing to show: a click goes straight to the menu.
+        let (mut app, ctx) = open("group-info-no-photo");
+        press(&mut app, &ctx, group_photo_id(), primary);
+        assert!(egui::Popup::is_any_open(&ctx), "no photo, so the menu");
+        assert!(app.image_preview.is_none());
+
+        // Someone who may not change it still sees the photo, with no camera.
+        let (_app, ctx) = open("group-info-locked");
+        assert!(
+            ctx.data(|data| data.get_temp::<egui::Rect>(group_photo_menu_id()))
+                .is_none()
         );
     }
 
@@ -16976,6 +17073,106 @@ mod tests {
                 if phone == "15551234567" && full_name.is_none() && first_name.is_none()))
         );
         assert!(app.new_contact_pending);
+    }
+
+    /// A phone number typed in New chat that nobody is filed under becomes a
+    /// row under "Not in your contacts" (#1462). Clicking it, or Enter when
+    /// nothing else matches, asks WhatsApp about the number as Add contact
+    /// does with no name: the number is read the same way and nothing is
+    /// saved.
+    #[test]
+    fn new_chat_offers_to_message_a_number_nobody_is_filed_under() {
+        use crate::backend::Command;
+        let row = |ctx: &egui::Context| {
+            ctx.data(|data| data.get_temp::<egui::Rect>(crate::ui::chats::unsaved_number_row_id()))
+        };
+        let setup = |search: &str| {
+            let mut app = app();
+            app.backend.record_demo_commands();
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            apply_flags(&mut app, Some("new-chat-number"));
+            app.new_chat_search = search.into();
+            for _ in 0..3 {
+                render(&mut app, &ctx);
+            }
+            app.backend.take_demo_commands();
+            (app, ctx)
+        };
+        let lookups = |commands: Vec<Command>| {
+            commands
+                .into_iter()
+                .filter_map(|command| match command {
+                    Command::NewContact {
+                        phone,
+                        full_name,
+                        first_name,
+                        ..
+                    } => Some((phone, full_name, first_name)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+
+        // Clicking the row.
+        let (mut app, ctx) = setup("+1 (555) 010-4477");
+        let rect = row(&ctx).expect("the number is offered");
+        press_at(&mut app, &ctx, rect.center());
+        assert_eq!(
+            lookups(app.backend.take_demo_commands()),
+            [("15550104477".to_owned(), None, None)]
+        );
+        assert!(app.new_contact_pending);
+        assert_eq!(app.dialog, Some(Dialog::NewChat), "the dialog waits");
+        // A second click while WhatsApp is asked sends nothing more.
+        press_at(&mut app, &ctx, rect.center());
+        assert!(lookups(app.backend.take_demo_commands()).is_empty());
+
+        // Enter, with nothing else matching.
+        let (mut app, ctx) = setup("0015550104477");
+        assert!(row(&ctx).is_some(), "a 00 prefix is international");
+        frame_with(
+            &mut app,
+            &ctx,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        assert_eq!(
+            lookups(app.backend.take_demo_commands()),
+            [("15550104477".to_owned(), None, None)]
+        );
+
+        // Names, a partial number and what the number check refuses offer
+        // nothing.
+        for typed in [
+            "ada",
+            "",
+            "12",
+            "+1 555 123 4567 ext. 89",
+            "+1 (555 123-4567",
+        ] {
+            let (mut app, ctx) = setup(typed);
+            assert!(row(&ctx).is_none(), "{typed:?}");
+            frame_with(
+                &mut app,
+                &ctx,
+                vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+            );
+            assert!(
+                !app.backend
+                    .take_demo_commands()
+                    .iter()
+                    .any(|command| matches!(command, Command::NewContact { .. })),
+                "{typed:?}"
+            );
+        }
+
+        // A contact's number, typed with its formatting, finds the contact
+        // and offers no second row for the same person.
+        let (_app, ctx) = setup("+39 333 123 4567");
+        assert!(row(&ctx).is_none(), "Ada Lovelace is listed instead");
+        // Ourselves are offered as Message yourself, not as a number.
+        let (_app, ctx) = setup("+1 555 000 1111");
+        assert!(row(&ctx).is_none());
     }
 
     /// Checks that navigation to an individual album member scrolls its grouped row into view.
@@ -20330,6 +20527,97 @@ mod tests {
     fn text_selected(ctx: &egui::Context) -> bool {
         ctx.plugin_opt::<egui::text_selection::LabelSelectionState>()
             .is_some_and(|plugin| plugin.lock().has_selection())
+    }
+
+    /// Drags across part of one message's text and releases.
+    fn drag_over_text(app: &mut App, ctx: &egui::Context, chat: &str, message: &str) {
+        let body = drawn_rect(ctx, chat, message, "body");
+        let from = egui::pos2(body.left() + 2.0, body.center().y);
+        let to = body.center();
+        frame_with(
+            app,
+            ctx,
+            vec![egui::Event::PointerMoved(from), primary(from, true)],
+        );
+        for pos in [to, to] {
+            frame_with(app, ctx, vec![egui::Event::PointerMoved(pos)]);
+        }
+        frame_with(app, ctx, vec![primary(to, false)]);
+    }
+
+    /// What Ctrl+C writes to the clipboard, as a platform sends it: the key
+    /// and the copy command.
+    fn ctrl_c(app: &mut App, ctx: &egui::Context) -> Vec<String> {
+        copied_events(
+            app,
+            ctx,
+            vec![key(egui::Key::C, egui::Modifiers::CTRL), egui::Event::Copy],
+        )
+    }
+
+    /// Text swept in one message copies as that text alone, with a draft in
+    /// the composer or none (#1462).
+    #[test]
+    fn ctrl_c_copies_the_part_of_a_message_that_was_selected() {
+        for draft in [false, true] {
+            let (mut app, ctx, chat) = sweep_chat(8);
+            if draft {
+                app.drafts.insert(chat.clone(), "hello".into());
+            }
+            drag_over_text(&mut app, &ctx, &chat, "m003");
+            assert!(text_selected(&ctx));
+            let copied = ctrl_c(&mut app, &ctx);
+            assert_eq!(copied, ["message nu"], "draft {draft}");
+        }
+    }
+
+    /// Part of a message's text is selected, and a message is ticked after
+    /// it (Select in its menu, or Ctrl-click): the ticked message is what
+    /// the person chose last, so Ctrl+C copies it whole and the leftover
+    /// text highlight is gone. It used to copy the whole message with the
+    /// highlight still on part of it (#1462).
+    #[test]
+    fn selecting_a_message_drops_the_text_selected_before_it() {
+        let (mut app, ctx, chat) = sweep_chat(8);
+        drag_over_text(&mut app, &ctx, &chat, "m003");
+        assert!(text_selected(&ctx));
+        app.actions
+            .push(crate::model::Action::SelectMessage("m003".into()));
+        render(&mut app, &ctx);
+        assert!(!text_selected(&ctx), "the highlight does not linger");
+        let copied = ctrl_c(&mut app, &ctx);
+        assert_eq!(copied.len(), 1, "{copied:?}");
+        assert!(
+            copied[0].ends_with("Ada Lovelace: message number 3"),
+            "{copied:?}"
+        );
+        assert_eq!(selected_ids(&app), ["m003"]);
+    }
+
+    /// Text selected while messages are ticked copies as that text: Ctrl+C
+    /// takes what is highlighted, and the ticked messages again once it is
+    /// not.
+    #[test]
+    fn a_text_selection_wins_over_ticked_messages_for_ctrl_c() {
+        let (mut app, ctx, chat) = sweep_chat(8);
+        drag_over_text(&mut app, &ctx, &chat, "m003");
+        app.selection = Some((chat.clone(), vec!["m005".into()]));
+        let copied = ctrl_c(&mut app, &ctx);
+        assert_eq!(copied, ["message nu"]);
+        assert_eq!(selected_ids(&app), ["m005"], "the ticks stay");
+        // A press outside the text drops the highlight; the ticks copy.
+        let outside = egui::pos2(2.0, 2.0);
+        frame_with(
+            &mut app,
+            &ctx,
+            vec![egui::Event::PointerMoved(outside), primary(outside, true)],
+        );
+        frame_with(&mut app, &ctx, vec![primary(outside, false)]);
+        render(&mut app, &ctx);
+        assert!(!text_selected(&ctx));
+        let copied = ctrl_c(&mut app, &ctx);
+        assert_eq!(copied.len(), 1, "{copied:?}");
+        assert!(copied[0].ends_with("message number 5"), "{copied:?}");
     }
 
     /// #246: while selecting, a drag over messages sweeps them into the
@@ -28795,6 +29083,7 @@ mod tests {
             "locked-setup",
             "poll-create",
             "new-chat",
+            "new-chat-number",
             "new-group",
             "new-group-name",
             "location",

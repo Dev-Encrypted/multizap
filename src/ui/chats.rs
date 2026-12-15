@@ -1769,6 +1769,39 @@ pub(super) fn contact_row(app: &mut App, ui: &mut egui::Ui, contact: &Contact, s
     }
 }
 
+/// A phone number nobody is filed under, in New chat: its formatted number
+/// over "Not in your contacts", or "Checking the number…" while WhatsApp is
+/// asked. True when it was clicked; `selected` is what Enter opens.
+pub(super) fn unsaved_number_row(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    digits: &str,
+    selected: bool,
+) -> bool {
+    let id = format!("{digits}@s.whatsapp.net");
+    let name = crate::util::phone(digits);
+    let detail = if app.new_contact_pending {
+        crate::i18n::gettext(app.locale, "Checking the number…")
+    } else {
+        crate::i18n::gettext(app.locale, "Not in your contacts")
+    };
+    let response = ui
+        .push_id(&id, |ui| {
+            person_row(app, ui, &id, &name, Some(detail.as_ref()), selected)
+        })
+        .inner;
+    #[cfg(any(test, feature = "demo"))]
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(unsaved_number_row_id(), response.rect));
+    response.clicked()
+}
+
+/// Where New chat's row for an unsaved number was drawn, for interaction tests.
+#[cfg(any(test, feature = "demo"))]
+pub fn unsaved_number_row_id() -> egui::Id {
+    super::pane_id("new-chat-unsaved-number")
+}
+
 /// Offers the chat with ourselves, as "Name (You)" over "Message yourself".
 pub(super) fn self_row(app: &mut App, ui: &mut egui::Ui) {
     let Some(me) = app.me.clone() else {
