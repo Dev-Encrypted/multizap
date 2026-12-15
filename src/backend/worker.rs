@@ -69,6 +69,8 @@ mod poll_history;
 mod polls;
 mod prefetch;
 mod save_folder;
+#[cfg(test)]
+mod search_queue_bench;
 mod star_recovery;
 mod statuses;
 mod sticker_pace;

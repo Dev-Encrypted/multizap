@@ -33,6 +33,8 @@ mod receipts;
 mod reconcile;
 #[cfg(test)]
 mod reconcile_tests;
+#[cfg(test)]
+pub(crate) mod search_bench;
 mod stars;
 mod status_views;
 mod stickers;
