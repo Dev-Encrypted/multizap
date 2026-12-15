@@ -1553,16 +1553,18 @@ fn row_scroll_offset(
 fn results(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
-    let chats: Vec<Chat> = app.visible_chats().into_iter().cloned().collect();
-    let hits: Vec<Message> = app.search_hits.clone();
+    // Positions in the account's chats, and the hits where they are: a row's
+    // drawing needs the app mutably, so only the rows drawn are copied out.
+    let order = app.visible_chat_indices();
+    let hits = app.search_hits.len();
     let contacts: Vec<Contact> = app.matching_contacts().into_iter().cloned().collect();
     let needle = crate::util::search_key(app.search.trim());
     let offer_self = !needle.is_empty()
         && app.offers_self(&needle)
-        && !chats
+        && !order
             .iter()
-            .any(|chat| app.me.as_deref() == Some(chat.id.as_str()));
-    if chats.is_empty() && hits.is_empty() && contacts.is_empty() && !offer_self {
+            .any(|&index| app.me.as_deref() == Some(app.chats[index].id.as_str()));
+    if order.is_empty() && hits == 0 && contacts.is_empty() && !offer_self {
         widgets::empty_state(
             ui,
             &palette,
@@ -1579,11 +1581,12 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
         .id_salt("search-results")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            if !chats.is_empty() {
+            if !order.is_empty() {
                 section(ui, &palette, &crate::i18n::gettext(locale, "Chats"));
-                for chat in &chats {
+                for &index in &order {
                     let reveal = ui.is_enabled()
-                        && app.scroll_chat_into_view.as_deref() == Some(chat.id.as_str());
+                        && app.scroll_chat_into_view.as_deref()
+                            == Some(app.chats[index].id.as_str());
                     // A letter matches most chats. Laying every one of them
                     // out makes the whole window slow while the search is
                     // open, so a row nothing would show keeps its height and
@@ -1593,29 +1596,37 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
                         // Out of the layout, like the virtualized chat list,
                         // but still announced: a screen reader keeps reading
                         // the results as it does everywhere else.
-                        let title = app.chat_title(chat);
-                        ui.push_id(("chat", &chat.id), |ui| {
-                            let (_, placed) = ui.allocate_exact_size(
-                                vec2(ui.available_width(), chat_height),
-                                Sense::click(),
-                            );
-                            placed.widget_info(|| {
-                                egui::WidgetInfo::labeled(
-                                    egui::Role::Button,
-                                    ui.is_enabled(),
-                                    unread_announcement(locale, &title, chat),
-                                )
-                            });
-                            // A screen reader can activate the node: open the
-                            // chat as a click on a drawn row does.
-                            if placed.clicked() {
-                                app.actions.push(Action::OpenChat(chat.id.clone()));
-                            }
-                        });
+                        let shared: &App = app;
+                        let chat = &shared.chats[index];
+                        let activated = ui
+                            .push_id(("chat", &chat.id), |ui| {
+                                let (_, placed) = ui.allocate_exact_size(
+                                    vec2(ui.available_width(), chat_height),
+                                    Sense::click(),
+                                );
+                                // The title is only worked out for a reader
+                                // that asks.
+                                placed.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::Button,
+                                        ui.is_enabled(),
+                                        unread_announcement(locale, &shared.chat_title(chat), chat),
+                                    )
+                                });
+                                // A screen reader can activate the node: open
+                                // the chat as a click on a drawn row does.
+                                placed.clicked()
+                            })
+                            .inner;
+                        if activated {
+                            app.actions
+                                .push(Action::OpenChat(app.chats[index].id.clone()));
+                        }
                         continue;
                     }
+                    let chat = app.chats[index].clone();
                     let response = ui
-                        .push_id(("chat", &chat.id), |ui| row(app, ui, chat))
+                        .push_id(("chat", &chat.id), |ui| row(app, ui, &chat))
                         .inner;
                     if reveal {
                         response.scroll_to_me(None);
@@ -1623,10 +1634,11 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
             }
-            if !hits.is_empty() {
+            if hits > 0 {
                 section(ui, &palette, &crate::i18n::gettext(locale, "Messages"));
-                for hit in &hits {
-                    ui.push_id(("hit", &hit.chat, &hit.id), |ui| hit_row(app, ui, hit));
+                for n in 0..hits {
+                    let hit = app.search_hits[n].clone();
+                    ui.push_id(("hit", &hit.chat, &hit.id), |ui| hit_row(app, ui, &hit));
                 }
             }
             if !contacts.is_empty() || offer_self {
