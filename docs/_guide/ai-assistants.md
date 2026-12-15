@@ -217,8 +217,7 @@ Rules for all three:
 2. `list_chats` with `unread_only` for each account. A chat marked unread by
    hand has `unread: 0` and `marked_unread: true`: there is no message to
    point to, and the assistant should say so. The `unread_chats` number from
-   `list_accounts` is only a hint: it leaves out muted and archived chats and
-   counts chats that are not shared, so the list is the answer.
+   `list_accounts` counts the same chats, so it says how many to expect.
 3. `read_messages` for each chat, with a `limit` of at least its `unread`
    count, and `get_chat` where `unread_mention` or the members matter. Reading
    marks nothing as read and sends no receipt, so you can read the same chats

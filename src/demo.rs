@@ -5591,7 +5591,9 @@ pub fn assistants_sample(app: &mut App, fresh: bool) {
     app.account_mut().settings.mcp = McpAccess {
         enabled: true,
         all_chats: false,
-        chats: vec![FAMILY.into(), SAMPLES[0].id.into()],
+        // Rust Berlin has unread messages, muted, so an assistant has
+        // something unread to summarize.
+        chats: vec![FAMILY.into(), SAMPLES[0].id.into(), SAMPLES[1].id.into()],
         ..McpAccess::default()
     };
     let client = "Claude Desktop";

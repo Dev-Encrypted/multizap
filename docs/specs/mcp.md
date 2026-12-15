@@ -1314,7 +1314,7 @@ Unidade e integração, em `cargo test`:
 
 Ponta a ponta, fora do `cargo test`: o app em modo demo numa área de trabalho
 oculta (nunca na tela da dona), aberto com `--demo --demo-page assistants`, que liga o
-MCP na conta de exemplo com dois chats escolhidos e o token fixo
+MCP na conta de exemplo com três chats escolhidos e o token fixo
 `DEMO_MCP_TOKEN`, e um cliente MCP real (o SDK oficial em TypeScript, que
 também valida as respostas contra os `outputSchema`) lançando `multizap mcp
 --runtime <pasta run da demo>`. O roteiro chama as seis ferramentas, confere
@@ -1337,9 +1337,10 @@ para um roteiro de JSON-RPC escrito à mão.
    necessário: `--demo-page` sozinho não liga o modo demo (`main.rs` só o
    liga com `--demo`, `--demo-shot` ou `--demo-tour`). A página abre em
    Configurações, Assistentes de IA, com o MCP ligado na conta de exemplo, o
-   token fixo `DEMO_MCP_TOKEN` (`src/demo.rs`) e dois chats escolhidos:
-   "Ada Lovelace" (direto) e "Family" (grupo). Qualquer outro chat dá
-   `not_found`. Nenhum desses dois tem mensagens não lidas, e há uma só conta.
+   token fixo `DEMO_MCP_TOKEN` (`src/demo.rs`) e três chats escolhidos:
+   "Ada Lovelace" (direto), "Family" (grupo) e "Rust Berlin" (grupo
+   silenciado, com 14 mensagens não lidas). Qualquer outro chat dá
+   `not_found`. Há uma só conta.
 2. A pasta de runtime do demo é a `run` dentro de uma pasta de trabalho
    descartável, `multizap-demo-<pid>-<milissegundos>`, na pasta temporária do
    sistema (`%TEMP%` no Windows, `$TMPDIR` ou `/tmp` no Linux e no macOS). O
@@ -1394,13 +1395,14 @@ para um roteiro de JSON-RPC escrito à mão.
    rascunhos que o roteiro escreveu ficam só nela.
 
 Roteiro dos três fluxos de `docs/_guide/ai-assistants.md` contra o demo, com o
-que as ferramentas devolvem (validado na build de debug do commit `8f5186e`):
+que as ferramentas devolvem (validado no Windows, numa build de debug com a feature `demo`,
+com os três chats do demo acima):
 
 | Fluxo | Chamadas | Resultado no demo |
 |---|---|---|
-| Não lidas | `list_accounts`, `list_chats` com `unread_only: true`, `read_messages` | uma conta ("1"), `unread_chats: 1` e nenhum chat compartilhado não lido (`chats: []`): o contador da conta conta também chats fora do escopo e a lista é a resposta. `read_messages` devolve as 20 mensagens de "Ada Lovelace" e as 3 de "Family", cada uma com `at` e `sender`, e `complete: true`. |
-| Perguntas sem resposta | `read_messages` (páginas de 8 com `before`), `search_messages` com `from` e `until`, `get_chat` | a paginação devolve `next_before` e a página seguinte é mais antiga; "Dinner on Sunday at 13:00?" (Jonas, Family) acha-se por busca e por leitura, e a resposta "We'll be there" não cita a pergunta, então "respondida" é inferência; `query` de 1 caractere dá `invalid_params`; data malformada dá `invalid_params`. |
-| Rascunho | `get_chat`, `write_draft`, `write_draft`, `write_draft` com `replace` | o primeiro devolve `{"replaced": false, "shown_in_composer": true}` e o `draft` aparece em `get_chat` e `has_draft` em `list_chats`; o segundo, sem `replace`, dá `draft_exists` e deixa o texto como estava; com `replace: true` dá `replaced: true`; um chat fora do escopo dá `not_found`. |
+| Não lidas | `list_accounts`, `list_chats` com `unread_only: true`, `read_messages` | uma conta ("1") com `unread_chats: 1`, o mesmo número que `list_chats` com `unread_only` lista: "Rust Berlin", silenciado, com `unread: 14`. `read_messages` devolve as mensagens dele, cada uma com `at` e `sender`, e `complete: true`, já que o demo arquiva menos mensagens que o contador de não lidas diz: o assistente lê as que há e diz isso. |
+| Perguntas sem resposta | `read_messages` (páginas de 8 com `before`), `search_messages` com `from` e `until`, `get_chat` | a paginação devolve `next_before` e a página seguinte é mais antiga; "Dinner on Sunday at 13:00?" (Jonas, Family) acha-se por busca e por leitura, e a resposta "We'll be there" não cita a pergunta, então "respondida" é inferência; a busca responde `hits`, `truncated` e `incomplete` (este `false`, com uma só conta respondendo por inteiro); `query` de 1 caractere dá `invalid_params`; data malformada dá `invalid_params`. |
+| Rascunho | `get_chat`, `write_draft`, `write_draft`, `write_draft` com `replace` | o primeiro devolve `{"replaced": false, "shown_in_composer": true}` e o `draft` aparece em `get_chat` e `has_draft` em `list_chats`; o segundo, sem `replace`, dá `draft_exists` e deixa o texto como estava; com `replace: true` dá `replaced: true`; um chat fora do escopo dá `not_found`; num chat fechado ("Family") o rascunho fica guardado (`shown_in_composer: false`). O demo não tem worker, então ele responde gravado sem passar pelo arquivo: `draft_not_saved` e `draft_outcome_unknown` são cobertos pelos testes de `src/app/mcp.rs`, não por este roteiro. |
 
 ## 10. Plano de implementação
 
