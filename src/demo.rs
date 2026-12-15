@@ -11863,24 +11863,38 @@ mod tests {
     }
 
     /// In a narrow window Back leads the chat header, before the avatar, as
-    /// it does in Settings, rather than between the name and Search.
+    /// it does in Settings, rather than between the name and Search. On macOS
+    /// it comes right after the traffic lights, which the header clears
+    /// itself with no list beside it.
     #[test]
     fn back_leads_the_chat_header_in_a_narrow_window() {
-        let ctx = egui::Context::default();
-        let mut app = app();
-        app.attach(&ctx);
-        apply_flags(&mut app, None);
-        render_sized(&mut app, &ctx, egui::vec2(480.0, 780.0));
-        let back = ctx
-            .data(|data| data.get_temp::<egui::Rect>(crate::ui::conversation::back_button_id()))
-            .expect("Back is drawn");
-        let row = ctx
-            .data(|data| data.get_temp::<egui::Rect>(crate::ui::conversation::header_row_id()))
-            .expect("the header row");
-        assert!(
-            back.left() - row.left() < 8.0,
-            "Back {back:?} starts the row {row:?}"
-        );
+        for macos in [false, true] {
+            let ctx = egui::Context::default();
+            let mut app = app();
+            app.attach(&ctx);
+            if macos {
+                crate::theme::preview_macos(&ctx);
+            }
+            apply_flags(&mut app, None);
+            render_sized(&mut app, &ctx, egui::vec2(480.0, 780.0));
+            let back = ctx
+                .data(|data| data.get_temp::<egui::Rect>(crate::ui::conversation::back_button_id()))
+                .expect("Back is drawn");
+            let row = ctx
+                .data(|data| data.get_temp::<egui::Rect>(crate::ui::conversation::header_row_id()))
+                .expect("the header row");
+            let lights = crate::ui::rail::lights_past(&ctx, 0.0);
+            assert_eq!(
+                lights > 0.0,
+                crate::theme::macos_chrome(&ctx),
+                "macOS={macos}: the lights reach into the header only on a Mac"
+            );
+            let lead = back.left() - row.left() - lights;
+            assert!(
+                (0.0..8.0).contains(&lead),
+                "macOS={macos}: Back {back:?} starts the row {row:?} {lead} after {lights} of lights"
+            );
+        }
     }
 
     /// New chat's list is as tall as its rows allow, up to the room the
@@ -12302,6 +12316,11 @@ mod tests {
     /// The drawn title bar's room goes in full screen, where the buttons go.
     #[test]
     fn the_drawn_caption_buttons_take_no_room_in_full_screen() {
+        // A Mac never draws a title bar of its own: the traffic lights are
+        // the window's, in the headers, whatever the preview says.
+        if cfg!(target_os = "macos") {
+            return;
+        }
         let ctx = egui::Context::default();
         crate::theme::preview_titlebar(
             &ctx,

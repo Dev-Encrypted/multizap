@@ -316,13 +316,16 @@ epaint_default_fonts = { git = "https://github.com/crmne/egui", rev = "b6bb69b89
 # letter stays out of the accent picker's choice.
 winit = { git = "https://github.com/crmne/winit", rev = "87de1de06e4561e7a77a1f05ab337fbaac4adbb9" }
 
+[target.'cfg(unix)'.dependencies]
+# Reads the time locale's clock format on Linux, and waits for room to write
+# on the assistant channel's socket on Linux and macOS.
+libc = "0.2"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus-secret-service-keyring-store = { version = "1.0.1", features = ["rt-tokio-crypto-rust"] }
 # Pauses MPRIS media players while recording or playing voice messages.
 # Already in the tree through fastframe-notifications and fastframe-tray.
 zbus = { version = "5.19", default-features = false, features = ["blocking-api", "tokio"] }
-# Reads the time locale's clock format.
-libc = "0.2"
 # The camera for video calls, through Video4Linux, in Rust: no build-time
 # bindings, so building on Linux needs nothing new.
 linuxvideo = "0.3.5"

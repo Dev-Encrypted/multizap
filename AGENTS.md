@@ -919,7 +919,9 @@ protocol. These notes are for coding agents and new contributors.
   slowly the client reads (`write_by`), and a writer that gives up lets the
   connection go at once (`forget`, idempotent). An admitted connection's
   reader never blocks either: it polls its closed flag (up to `POLL_IDLE`,
-  100 ms), and the writer writes whether or not the socket blocks. The token
+  100 ms), and the writer writes whether or not the socket blocks, waiting
+  for room with `poll` on Linux and macOS (a macOS local socket holds 8 KiB,
+  and sleeping between writes made a large reply miss its deadline). The token
   check, a token change and admission share one lock, so no client of an old
   token stays admitted; turning the last account off
   (`Channel::set_enabled(false)`) takes the same lock and closes every

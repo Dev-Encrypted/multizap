@@ -897,11 +897,42 @@ impl Read for Timed {
 /// A writer whose writes can be made to give up.
 trait WriteTimeout: Write {
     fn set_write_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()>;
+
+    /// Waits up to `wait` for room to write, after a write found none.
+    fn wait_for_room(&self, wait: Duration) {
+        std::thread::sleep(wait);
+    }
 }
 
 impl WriteTimeout for Stream {
     fn set_write_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
         Stream::set_write_timeout(self, timeout)
+    }
+
+    /// Wakes as soon as the peer takes some of what was written, or the
+    /// connection ends, rather than after a fixed pause. A local socket holds
+    /// some 200 KiB on Linux but 8 KiB on macOS, where a 4 MiB reply took 512
+    /// pauses, each a timer the system may let run late: on a busy Mac the
+    /// reply missed its time while the client read it as fast as it came.
+    /// Waiting for room moves it as fast as the client reads. On Windows the
+    /// loopback takes far more at once, and the pause stays.
+    #[cfg(unix)]
+    fn wait_for_room(&self, wait: Duration) {
+        use std::os::fd::AsRawFd;
+        let mut room = libc::pollfd {
+            fd: self.as_raw_fd(),
+            events: libc::POLLOUT,
+            revents: 0,
+        };
+        // Rounded up: a wait of less than a millisecond is not one of none.
+        let millis =
+            libc::c_int::try_from(wait.as_micros().div_ceil(1000)).unwrap_or(libc::c_int::MAX);
+        // SAFETY: one pollfd, alive for the call, on a descriptor the stream
+        // owns for as long as `self` lives.
+        if unsafe { libc::poll(&mut room, 1, millis) } < 0 {
+            // Interrupted, or no poll at all: the pause it replaces.
+            std::thread::sleep(wait);
+        }
     }
 }
 
@@ -928,9 +959,10 @@ fn write_by(stream: &mut impl WriteTimeout, text: &str, deadline: Instant) -> st
             // A stream that does not block has no room yet: the app's end
             // may not, since on Linux and macOS its reader's mode reaches
             // every handle. One that blocks gave up waiting. Either way the
-            // next round tries again with what is left, or times out.
+            // next round tries again with what is left, once there is room
+            // or the pause is over, or times out.
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(pause.min(left));
+                stream.wait_for_room(pause.min(left));
                 pause = (pause * 2).min(POLL_MOST);
             }
             Err(error) => return Err(error),
@@ -1465,9 +1497,14 @@ mod tests {
         .unwrap()
     }
 
-    /// A bare connection to the channel, as any local program may open one.
+    /// A bare connection to the channel, as any local program may open one,
+    /// whose reads wait [`PATIENCE`] at most. The wait is set here, while the
+    /// app cannot have closed the connection yet: macOS refuses to set an
+    /// option on a socket whose other end has closed (`EINVAL`).
     fn raw(dir: &Path) -> Stream {
-        open(dir, &key_in(dir)).unwrap()
+        let stream = open(dir, &key_in(dir)).unwrap();
+        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        stream
     }
 
     /// A listener that is not the app, where `mcp.key` in `dir` may point.
@@ -1485,10 +1522,10 @@ mod tests {
         }
     }
 
-    /// Whether the other end closed `stream` within `wait`, rather than
-    /// saying something or keeping quiet.
-    fn ended(stream: &mut Stream, wait: Duration) -> bool {
-        stream.set_read_timeout(Some(wait)).unwrap();
+    /// Whether the other end closed `stream`, one of [`raw`]'s, within its
+    /// wait, rather than saying something or keeping quiet. The wait cannot
+    /// be set here: the app may have closed the connection long before.
+    fn ended(stream: &mut Stream) -> bool {
         let mut byte = [0u8; 1];
         match stream.read(&mut byte) {
             Ok(read) => read == 0,
@@ -1500,9 +1537,9 @@ mod tests {
     }
 
     /// Whether the app closed `session`'s connection, rather than leaving it
-    /// open and quiet.
+    /// open and quiet. Its wait is set by [`connected`], while it was open,
+    /// as [`raw`] sets a bare connection's.
     fn closed(session: &mut Session) -> bool {
-        session.replies.wait_at_most(Duration::from_secs(5));
         match session.replies.receive() {
             Ok(_) => false,
             Err(error) => !matches!(
@@ -1512,8 +1549,17 @@ mod tests {
         }
     }
 
+    /// A client admitted with `token`, whose replies wait [`PATIENCE`] at
+    /// most: set as it connects, before the app may close the connection.
+    fn connected(dir: &Path, token: &str) -> Session {
+        let mut session = Session::connect(dir, token, client()).unwrap();
+        session.replies.wait_at_most(PATIENCE);
+        session
+    }
+
     /// What the app answers a challenge with `nonce` on a connection of
-    /// its own, if anything.
+    /// its own, if anything. [`raw`] set the wait before the challenge, to
+    /// which the app may answer by closing the connection.
     fn answer_to(dir: &Path, nonce: &str) -> Option<String> {
         let mut stream = raw(dir);
         stream
@@ -1525,7 +1571,6 @@ mod tests {
                 .as_bytes(),
             )
             .unwrap();
-        stream.set_read_timeout(Some(OPENING_TIME * 2)).unwrap();
         read_line(&mut BufReader::new(stream), OPENING_LIMIT)
     }
 
@@ -1621,8 +1666,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let token = policy::new_token();
         let channel = channel(dir.path(), &token);
-        let mut deaf = Session::connect(dir.path(), &token, client()).unwrap();
-        let mut waiting = Session::connect(dir.path(), &token, client()).unwrap();
+        let mut deaf = connected(dir.path(), &token);
+        let mut waiting = connected(dir.path(), &token);
         // Answers far longer than the connection's buffers hold, which a
         // client that does not read leaves queued.
         for id in 0..IN_FLIGHT as u64 {
@@ -1644,7 +1689,6 @@ mod tests {
         answer(&channel, &taken[0], no_accounts());
         assert!(closed(&mut waiting), "nothing more is written");
         // What was already on its way may still arrive, but not the rest.
-        deaf.replies.wait_at_most(PATIENCE);
         let written = std::iter::from_fn(|| deaf.replies.receive().ok()).count();
         assert!(written < IN_FLIGHT, "{written} queued replies written");
         assert_eq!(
@@ -1661,7 +1705,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let token = policy::new_token();
         let channel = channel(dir.path(), &token);
-        let mut session = Session::connect(dir.path(), &token, client()).unwrap();
+        let mut session = connected(dir.path(), &token);
         let next = policy::new_token();
         channel.set_verifier(policy::verifier(&next));
         assert!(closed(&mut session));
@@ -1723,7 +1767,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let token = policy::new_token();
         let channel = channel(dir.path(), &token);
-        let mut session = Session::connect(dir.path(), &token, client()).unwrap();
+        let mut session = connected(dir.path(), &token);
         let huge = format!(
             "{{\"id\":1,\"call\":{{\"write_draft\":{{\"chat\":\"c\",\"text\":\"{}\"}}}}}}\n",
             "x".repeat(REQUEST_LIMIT)
@@ -2140,6 +2184,11 @@ mod tests {
         .unwrap();
         let heard = std::thread::spawn(move || {
             let (mut stream, _) = impostor.accept().unwrap();
+            // Before the hello, which the relay answers by closing: macOS
+            // refuses to set an option on a socket closed at the other end.
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
             stream
                 .write_all(
                     line(&ServerHello {
@@ -2148,9 +2197,6 @@ mod tests {
                     })
                     .as_bytes(),
                 )
-                .unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(2)))
                 .unwrap();
             let mut heard = Vec::new();
             let _ = stream.read_to_end(&mut heard);
@@ -2200,6 +2246,10 @@ mod tests {
             .unwrap();
             let listening = std::thread::spawn(move || {
                 let (mut stream, _) = impostor.accept().unwrap();
+                // Before the hello, as above.
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
                 stream
                     .write_all(
                         line(&ServerHello {
@@ -2208,9 +2258,6 @@ mod tests {
                         })
                         .as_bytes(),
                     )
-                    .unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();
                 let mut heard = Vec::new();
                 let _ = stream.read_to_end(&mut heard);
@@ -2287,7 +2334,7 @@ mod tests {
         // The oldest went for the newest, each client let one more go, and
         // the connected clients took no opening's thread.
         for stream in &mut held[..2 * CONNECTIONS] {
-            assert!(ended(stream, PATIENCE));
+            assert!(ended(stream));
         }
         let (threads, _) = channel.openings();
         assert!(threads <= OPENINGS, "{threads}");
@@ -2314,7 +2361,7 @@ mod tests {
             );
         }
         for stream in &mut held[..2 * OPENINGS] {
-            assert!(ended(stream, PATIENCE));
+            assert!(ended(stream));
         }
         // Waiting out the deadlines would take two openings' time.
         let took = began.elapsed();
@@ -2348,7 +2395,7 @@ mod tests {
             serde_json::from_str(&read_line(&mut reader, OPENING_LIMIT).unwrap()).unwrap();
         let mut held = idle(dir.path(), OPENINGS);
         // The first idle one went for the last; the answered one stays.
-        assert!(ended(&mut held[0], PATIENCE));
+        assert!(ended(&mut held[0]));
         answered
             .write_all(
                 line(&ClientHello {
@@ -2477,7 +2524,7 @@ mod tests {
         let channel = channel(dir.path(), &policy::new_token());
         let mut held = idle(dir.path(), 3 * OPENINGS);
         for stream in &mut held[..2 * OPENINGS] {
-            assert!(ended(stream, PATIENCE));
+            assert!(ended(stream));
         }
         for round in 0..2 * OPENINGS {
             assert_eq!(
