@@ -242,11 +242,31 @@ fn search_shared(
     until: Option<i64>,
     limit: usize,
 ) -> Result<Vec<Message>> {
+    let (from, until) = (from.unwrap_or(i64::MIN), until.unwrap_or(i64::MAX));
+    let sql = shared_search_sql(connection, chats, from, until)?;
+    let chats = serde_json::to_string(chats).expect("chat ids serialize");
+    let mut statement = connection.prepare(&sql)?;
+    let rows = statement.query_map(
+        params![chats, from, until, search_pattern(needle), limit as i64],
+        super::searched_message,
+    )?;
+    rows.collect()
+}
+
+/// The query [`search_shared`] runs for `chats` between `from` and
+/// `until`: `?1` the chats as a JSON list, `?2` and `?3` the range, `?4`
+/// the pattern and `?5` the limit.
+fn shared_search_sql(
+    _connection: &Connection,
+    _chats: &[String],
+    _from: i64,
+    _until: i64,
+) -> Result<String> {
     let columns = shared_search_columns();
     // Both texts must match: the archive's own, so a hit is one its search
     // would find, and the one the assistant reads, so the `LIMIT`, which
     // keeps SQLite's sort to the rows kept, counts only hits it may see.
-    let sql = format!(
+    Ok(format!(
         "SELECT {columns}
          FROM messages
          WHERE chat IN (SELECT value FROM json_each(?1))
@@ -258,20 +278,7 @@ fn search_shared(
          AND {READ_TEXT}(content) LIKE ?4 ESCAPE '\\'
          ORDER BY timestamp DESC, COALESCE(history_order, 9223372036854775807) DESC, rowid DESC
          LIMIT ?5"
-    );
-    let chats = serde_json::to_string(chats).expect("chat ids serialize");
-    let mut statement = connection.prepare(&sql)?;
-    let rows = statement.query_map(
-        params![
-            chats,
-            from.unwrap_or(i64::MIN),
-            until.unwrap_or(i64::MAX),
-            search_pattern(needle),
-            limit as i64
-        ],
-        super::searched_message,
-    )?;
-    rows.collect()
+    ))
 }
 
 /// `SEARCH_COLUMNS` with the quote read through `SHARED_QUOTE`, in the same
@@ -711,6 +718,63 @@ mod tests {
             hits.iter().map(|hit| hit.id.as_str()).collect::<Vec<_>>(),
             ["typed"]
         );
+    }
+
+    /// The plan [`search_shared`] runs for `chats`, as `EXPLAIN QUERY PLAN`
+    /// gives it, one step after another.
+    fn search_plan(
+        archive: &Archive,
+        chats: &[String],
+        from: Option<i64>,
+        until: Option<i64>,
+    ) -> String {
+        let (from, until) = (from.unwrap_or(i64::MIN), until.unwrap_or(i64::MAX));
+        let sql = shared_search_sql(&archive.connection, chats, from, until).unwrap();
+        let listed = serde_json::to_string(chats).unwrap();
+        let mut statement = archive
+            .connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        statement
+            .query_map(params![listed, from, until, "%x%", 10], |row| {
+                row.get::<_, String>(3)
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>()
+            .join(" | ")
+    }
+
+    /// One chat is read newest first through its index, which stops once
+    /// the limit is met; a few chats are read through the index too; most of
+    /// the archive in one pass over the table, since through the index each
+    /// page would be read and decrypted again for every row it holds of the
+    /// chats (`search_bench`: 3.5 times longer for 40 chats).
+    #[test]
+    fn a_search_reads_few_chats_through_the_index_and_many_in_one_pass() {
+        use crate::archive::search_bench::{fill, synthetic_chat};
+        let archive = Archive::in_memory().unwrap();
+        fill(&archive, 0, 4_000, 40);
+        let chats = |indexes: &[usize]| -> Vec<String> {
+            indexes.iter().map(|&index| synthetic_chat(index)).collect()
+        };
+        let one = search_plan(&archive, &chats(&[1]), None, None);
+        assert!(one.contains("USING INDEX messages_by_time"), "{one}");
+        assert!(!one.contains("TEMP B-TREE FOR ORDER BY"), "{one}");
+        let few = search_plan(&archive, &chats(&[1, 2, 3]), None, None);
+        assert!(few.contains("USING INDEX messages_by_time"), "{few}");
+        let every = chats(&(0..40).collect::<Vec<_>>());
+        let all = search_plan(&archive, &every, None, None);
+        assert!(all.contains("SCAN messages"), "{all}");
+        assert!(!all.contains("messages_by_time"), "{all}");
+        // A hundred messages of every chat are few rows: the index again.
+        let day = search_plan(
+            &archive,
+            &every,
+            Some(1_700_000_000),
+            Some(1_700_000_000 + 7 * 100),
+        );
+        assert!(day.contains("USING INDEX messages_by_time"), "{day}");
     }
 
     /// The assistant's search reads the same columns as the archive's, in
