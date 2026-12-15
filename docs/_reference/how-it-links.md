@@ -53,4 +53,6 @@ to that client's provider, not through MultiZap. MultiZap itself still sends
 nothing anywhere for it.
 
 Unlinking from Settings tells the phone to forget the device and deletes
-the local archive and caches.
+the local archive and caches. The
+[privacy policy]({{ '/privacy/' | relative_url }}) lists everything MultiZap
+stores and every connection it makes.

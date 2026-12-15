@@ -109,6 +109,7 @@ The complete guide lives at **[dev-encrypted.github.io/multizap](https://dev-enc
 | Find settings, stored files, encryption, the app lock, and updates | [Settings and files](https://dev-encrypted.github.io/multizap/settings-and-files/) |
 | Make your own theme | [Making a theme](https://dev-encrypted.github.io/multizap/themes/) |
 | Understand what stays on this computer | [How it links](https://dev-encrypted.github.io/multizap/how-it-links/) |
+| Know what MultiZap stores and which connections it makes | [Privacy policy](https://dev-encrypted.github.io/multizap/privacy/) |
 | Connect Claude or another AI client to your chats | [AI assistants](https://dev-encrypted.github.io/multizap/ai-assistants/) |
 | Understand account risk | [Account safety](https://dev-encrypted.github.io/multizap/what-is-multizap/#account-safety) |
 | Report a bug or propose a feature | Read [Contributing](CONTRIBUTING.md), then use the [issue forms](https://github.com/Dev-Encrypted/multizap/issues/new/choose). |

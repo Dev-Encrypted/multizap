@@ -87,7 +87,7 @@ jekyll_vitepress:
     show_on_docs: false
     message: >-
       MultiZap is a fork of <a href="https://github.com/crmne/zapfast" target="_blank" rel="noreferrer">ZapFast</a>
-      by Carmine Paolino, released under the MIT license.
+      by Carmine Paolino, released under the MIT license. <a href="https://dev-encrypted.github.io/multizap/privacy/">Privacy policy</a>.
     copyright: >-
       Docs built with <a href="https://jekyll-vitepress.dev" target="_blank" rel="noreferrer">Jekyll VitePress</a>.
       MultiZap is an independent project, not affiliated with or endorsed by WhatsApp LLC or Meta.
