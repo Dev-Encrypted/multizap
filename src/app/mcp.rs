@@ -297,6 +297,18 @@ fn day(text: Option<&str>, name: &str, end: bool) -> Result<Option<i64>, ToolErr
     Ok(Some(if end { next } else { start }))
 }
 
+/// Where `chat` stands in `list_chats` before ties are broken, as the chat
+/// list orders it: pinned chats first, the last pinned first; then the
+/// newest activity.
+fn list_rank(chat: &Chat) -> (std::cmp::Reverse<bool>, std::cmp::Reverse<i64>) {
+    let at = if chat.pinned {
+        chat.pinned_at
+    } else {
+        chat.last_activity
+    };
+    (std::cmp::Reverse(chat.pinned), std::cmp::Reverse(at))
+}
+
 fn kind_of(chat: &Chat) -> ChatKindOut {
     match chat.kind {
         ChatKind::Direct => ChatKindOut::Direct,
@@ -709,38 +721,50 @@ impl App {
         let access = &self.account().settings.mcp;
         let account = &self.account().id.0;
         let needle = crate::util::search_key(args.query.as_deref().unwrap_or("").trim());
-        let mut chats: Vec<(&Chat, String)> = self
+        let coverage = access.coverage();
+        let mut chats: Vec<&Chat> = self
             .chats
             .iter()
-            .filter(|chat| access.covers(chat))
+            .filter(|chat| coverage.covers(chat))
             .filter(|chat| args.include_archived || !chat.archived)
             .filter(|chat| !args.unread_only || chat.looks_unread())
             .filter(|chat| {
                 needle.is_empty() || self.name_matches(&self.mcp_chat_title(refs, chat), &needle)
             })
-            .map(|chat| (chat, refs.of(account, &chat.id)))
             .collect();
-        // Ties go by the opaque reference, never by the chat's id: the order
-        // of the ids would tell an assistant how the numbers behind them
-        // compare.
-        chats.sort_by(|(a, a_ref), (b, b_ref)| {
-            b.pinned.cmp(&a.pinned).then_with(|| {
-                if a.pinned && b.pinned {
-                    b.pinned_at.cmp(&a.pinned_at)
-                } else {
-                    b.last_activity.cmp(&a.last_activity)
-                }
-                .then_with(|| a_ref.cmp(b_ref))
-            })
-        });
+        chats.sort_unstable_by_key(|chat| list_rank(chat));
         let offset = args.offset.unwrap_or(0) as usize;
         let more = chats.len() > offset.saturating_add(limit);
+        let end = offset.saturating_add(limit).min(chats.len());
+        // Ties go by the opaque reference, never by the chat's id: the order
+        // of the ids would tell an assistant how the numbers behind them
+        // compare. Only the runs of equal rank that reach into the page need
+        // their references: whatever ranks before them comes before the
+        // page, and whatever ranks after them comes after it.
+        let mut run: Vec<(&Chat, String)> = Vec::new();
+        let mut skip = 0;
+        if offset < end {
+            let first = list_rank(chats[offset]);
+            let last = list_rank(chats[end - 1]);
+            let start = chats.partition_point(|chat| list_rank(chat) < first);
+            let stop = chats.partition_point(|chat| list_rank(chat) <= last);
+            run = chats[start..stop]
+                .iter()
+                .map(|&chat| (chat, refs.of(account, &chat.id)))
+                .collect();
+            run.sort_unstable_by(|(a, a_ref), (b, b_ref)| {
+                list_rank(a)
+                    .cmp(&list_rank(b))
+                    .then_with(|| a_ref.cmp(b_ref))
+            });
+            skip = offset - start;
+        }
         let now = crate::util::now();
         let read = access.allows(Capability::Read);
-        let page: Vec<ChatOut> = chats
+        let page: Vec<ChatOut> = run
             .into_iter()
-            .skip(offset)
-            .take(limit)
+            .skip(skip)
+            .take(end.saturating_sub(offset))
             .map(|(chat, reference)| ChatOut {
                 chat: reference,
                 name: self.mcp_chat_title(refs, chat),
@@ -4905,5 +4929,174 @@ mod tests {
                 times[(SAMPLES * 95 / 100).min(SAMPLES - 1)],
             );
         }
+    }
+
+    /// `list_chats` as it was before it looked chosen chats up in a set and
+    /// took references only for the page: every covered chat's reference,
+    /// a full sort, then the page. [`mcp_chats_match_the_full_sort`]
+    /// compares the two.
+    fn list_by_full_sort(
+        app: &App,
+        refs: &ChatRefs,
+        args: &ListChatsArgs,
+        limit: usize,
+    ) -> (serde_json::Value, u32) {
+        let access = &app.account().settings.mcp;
+        let account = &app.account().id.0;
+        let needle = crate::util::search_key(args.query.as_deref().unwrap_or("").trim());
+        let mut chats: Vec<(&Chat, String)> = app
+            .chats
+            .iter()
+            .filter(|chat| access.covers(chat))
+            .filter(|chat| args.include_archived || !chat.archived)
+            .filter(|chat| !args.unread_only || chat.looks_unread())
+            .filter(|chat| {
+                needle.is_empty() || app.name_matches(&app.mcp_chat_title(refs, chat), &needle)
+            })
+            .map(|chat| (chat, refs.of(account, &chat.id)))
+            .collect();
+        chats.sort_by(|(a, a_ref), (b, b_ref)| {
+            b.pinned.cmp(&a.pinned).then_with(|| {
+                if a.pinned && b.pinned {
+                    b.pinned_at.cmp(&a.pinned_at)
+                } else {
+                    b.last_activity.cmp(&a.last_activity)
+                }
+                .then_with(|| a_ref.cmp(b_ref))
+            })
+        });
+        let offset = args.offset.unwrap_or(0) as usize;
+        let more = chats.len() > offset.saturating_add(limit);
+        let now = crate::util::now();
+        let read = access.allows(Capability::Read);
+        let page: Vec<ChatOut> = chats
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(|(chat, reference)| ChatOut {
+                chat: reference,
+                name: app.mcp_chat_title(refs, chat),
+                kind: kind_of(chat),
+                unread: chat.unread,
+                marked_unread: chat.marked_unread,
+                last_activity: (chat.last_activity > 0).then(|| stamp(chat.last_activity)),
+                archived: chat.archived,
+                pinned: chat.pinned,
+                muted: chat.muted(now),
+                has_draft: app.has_draft(&chat.id),
+                last_message: chat
+                    .last
+                    .as_ref()
+                    .filter(|_| read)
+                    .map(|last| app.mcp_last(refs, chat, last)),
+            })
+            .collect();
+        let items = u32::try_from(page.len()).unwrap_or(u32::MAX);
+        let out = ChatsOut {
+            chats: page,
+            next_offset: more.then(|| u32::try_from(offset + limit).unwrap_or(u32::MAX)),
+        };
+        (serde_json::to_value(out).expect("chats serialize"), items)
+    }
+
+    /// Every page `list_chats` hands out, ids, order and `next_offset`
+    /// alike, is the one the full sort gave: for chats chosen one by one in
+    /// several ways and for every chat shared, with ties of activity and of
+    /// pinning (which only the reference breaks), pinned, archived, unread,
+    /// locked chats and a community's parent, filtered and not, at every
+    /// offset and page size. Taking a chat out of the choice takes it out of
+    /// the very next answer.
+    #[test]
+    fn mcp_chats_match_the_full_sort() {
+        const CHATS: usize = 48;
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.chats = (0..CHATS)
+            .map(|n| {
+                let mut chat = Chat::new(
+                    format!("4917{n:08}@s.whatsapp.net"),
+                    if n % 3 == 0 {
+                        format!("Tied {n}")
+                    } else {
+                        format!("Sample {n}")
+                    },
+                );
+                // Few distinct times, so most chats tie with others.
+                chat.last_activity = [0, 100, 100, 250, 900][n % 5];
+                chat.pinned = n % 11 == 2 || n % 11 == 5;
+                chat.pinned_at = [7, 7, 9][n % 3];
+                chat.archived = n % 7 == 3;
+                chat.unread = u32::from(n % 4 == 1);
+                chat.locked = n == 13;
+                chat.is_parent_group = n == 21;
+                chat
+            })
+            .collect();
+        let refs = app.mcp_refs();
+        let ids: Vec<String> = app.chats.iter().map(|chat| chat.id.clone()).collect();
+        let selections: Vec<Option<Vec<String>>> = vec![
+            Some(Vec::new()),
+            Some(ids.iter().step_by(3).cloned().collect()),
+            Some(ids.iter().rev().step_by(2).cloned().collect()),
+            Some(ids.iter().skip(5).take(30).cloned().collect()),
+            Some(ids.clone()),
+            None,
+        ];
+        let mut compared = 0;
+        for selection in selections {
+            let access = &mut app.account_mut().settings.mcp;
+            access.all_chats = selection.is_none();
+            access.chats = selection.unwrap_or_default();
+            for (query, unread_only, include_archived) in [
+                (None, false, true),
+                (None, true, true),
+                (None, false, false),
+                (Some("tied"), false, true),
+            ] {
+                for limit in [1, 2, 3, 7, 25, 200] {
+                    for offset in (0..=CHATS as u32 + 2).step_by(limit.min(5)) {
+                        let args = ListChatsArgs {
+                            query: query.map(str::to_owned),
+                            unread_only,
+                            include_archived,
+                            offset: Some(offset),
+                            ..ListChatsArgs::default()
+                        };
+                        assert_eq!(
+                            app.mcp_chats(&refs, &args, limit),
+                            list_by_full_sort(&app, &refs, &args, limit),
+                            "query={query:?} unread_only={unread_only} \
+                             include_archived={include_archived} limit={limit} offset={offset}"
+                        );
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert!(compared > 1_000, "{compared}");
+
+        // Revoking a chat holds from the next answer on.
+        let access = &mut app.account_mut().settings.mcp;
+        access.all_chats = false;
+        access.chats = ids[..4].to_vec();
+        let listed = |app: &mut App| -> Vec<String> {
+            let chats = ok(run(app, Call::ListChats(ListChatsArgs::default())));
+            chats["chats"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|chat| chat["chat"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let account = app.account().id.0.clone();
+        let gone = refs.of(&account, &ids[2]);
+        assert!(listed(&mut app).contains(&gone));
+        app.apply_mcp(McpAction::Choose {
+            chat: ids[2].clone(),
+            chosen: false,
+        });
+        let after = listed(&mut app);
+        assert!(!after.contains(&gone), "{after:?}");
+        assert_eq!(after.len(), 3);
     }
 }

@@ -7,6 +7,8 @@
 //! ([`ChatRefs`]), so the provider behind a client never learns the phone
 //! number a chat id carries.
 
+use std::collections::HashSet;
+
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -72,9 +74,22 @@ impl McpAccess {
     /// running there is no exception. Nor a community's parent, which is a
     /// shell and no chat of its own.
     pub fn covers(&self, chat: &Chat) -> bool {
-        !chat.locked
-            && !chat.is_parent_group
-            && (self.all_chats || self.chats.iter().any(|id| id == &chat.id))
+        shareable(chat) && (self.all_chats || self.chats.iter().any(|id| id == &chat.id))
+    }
+
+    /// [`Self::covers`] for one pass over many chats: it looks a chat up in
+    /// a set of the chosen ids rather than through the list. It borrows this
+    /// access, so the list stays the only record of what was chosen and no
+    /// change to it can happen while the set is in use.
+    pub fn coverage(&self) -> Coverage<'_> {
+        Coverage {
+            all_chats: self.all_chats,
+            chosen: if self.all_chats {
+                HashSet::new()
+            } else {
+                self.chats.iter().map(String::as_str).collect()
+            },
+        }
     }
 
     /// Allows `capability`, or takes it back.
@@ -108,6 +123,25 @@ impl McpAccess {
         if chosen {
             self.chats.push(chat.to_owned());
         }
+    }
+}
+
+/// Whether a chat may be shared at all, whatever was chosen: a locked chat
+/// never, nor a community's parent (see [`McpAccess::covers`]).
+pub fn shareable(chat: &Chat) -> bool {
+    !chat.locked && !chat.is_parent_group
+}
+
+/// What [`McpAccess::coverage`] made: the same answer as
+/// [`McpAccess::covers`], one lookup a chat.
+pub struct Coverage<'a> {
+    all_chats: bool,
+    chosen: HashSet<&'a str>,
+}
+
+impl Coverage<'_> {
+    pub fn covers(&self, chat: &Chat) -> bool {
+        shareable(chat) && (self.all_chats || self.chosen.contains(chat.id.as_str()))
     }
 }
 
@@ -370,6 +404,41 @@ mod tests {
         parent.is_parent_group = true;
         access.all_chats = true;
         assert!(!access.covers(&parent));
+    }
+
+    /// The set made for a pass answers as the list does, for every chat:
+    /// chosen or not, locked, a community's parent, and every chat shared.
+    #[test]
+    fn coverage_answers_as_covers_does() {
+        let mut chats: Vec<Chat> = (0..12)
+            .map(|n| chat(&format!("55119000000{n:02}@s.whatsapp.net")))
+            .collect();
+        chats[3].locked = true;
+        chats[4].locked = true;
+        chats[5].is_parent_group = true;
+        for all_chats in [false, true] {
+            for picked in [&[][..], &[0, 3, 5, 7][..], &[1, 2, 4, 6, 8, 9, 10, 11][..]] {
+                let mut access = McpAccess {
+                    enabled: true,
+                    all_chats,
+                    ..McpAccess::default()
+                };
+                for &n in picked {
+                    access.choose(&chats[n].id, true);
+                }
+                // An id chosen once that names no chat here changes nothing.
+                access.choose("120363000000000009@g.us", true);
+                let coverage = access.coverage();
+                for chat in &chats {
+                    assert_eq!(
+                        coverage.covers(chat),
+                        access.covers(chat),
+                        "{} all={all_chats} picked={picked:?}",
+                        chat.id
+                    );
+                }
+            }
+        }
     }
 
     #[test]
