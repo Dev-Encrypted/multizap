@@ -734,6 +734,13 @@ impl Message {
             && !(self.from_me && matches!(self.status, Delivery::Pending | Delivery::Failed))
     }
 
+    /// Whether this row counts among a chat's unread messages: one from
+    /// someone else, and not a row MultiZap filed for itself (a call entry,
+    /// a timer notice), which the archive never counts as unread.
+    pub fn counts_as_unread(&self) -> bool {
+        !self.from_me && !local_message_id(&self.id)
+    }
+
     /// Returns a valid individual sender only for an incoming, non-revoked group message.
     pub fn private_reply_recipient(&self) -> Option<&str> {
         (!self.from_me

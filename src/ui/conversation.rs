@@ -5367,13 +5367,13 @@ struct RunPlace {
 
 /// The message the unread divider sits before: the `count`-th incoming row
 /// from the end. Rows MultiZap filed for itself (a call entry, a timer notice)
-/// are never counted as unread, so counting one here would put the divider on
-/// the wrong row.
+/// are never counted as unread (`Message::counts_as_unread`), so counting one
+/// here would put the divider on the wrong row.
 fn unread_divider_message(messages: &[Message], count: u32) -> Option<&Message> {
     messages
         .iter()
         .rev()
-        .filter(|message| !message.from_me && !crate::model::local_message_id(&message.id))
+        .filter(|message| message.counts_as_unread())
         .nth(count.saturating_sub(1) as usize)
 }
 

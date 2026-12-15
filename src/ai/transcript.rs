@@ -131,14 +131,16 @@ fn one_line(text: &str) -> String {
 
 /// The messages from the oldest of the last `unread` incoming ones on: what
 /// arrived since the person last read the chat, their own replies among it
-/// included. All of `messages` when fewer came in.
+/// included. All of `messages` when fewer came in. Incoming is counted as
+/// the unread count and its divider count it (`Message::counts_as_unread`):
+/// a call entry or a timer notice MultiZap filed is never unread.
 pub fn unread_tail(messages: &[Message], unread: u32) -> &[Message] {
     if unread == 0 {
         return messages;
     }
     let mut left = unread;
     for (index, message) in messages.iter().enumerate().rev() {
-        if !message.from_me {
+        if message.counts_as_unread() {
             left -= 1;
             if left == 0 {
                 return &messages[index..];
@@ -646,6 +648,42 @@ mod tests {
         assert_eq!(ids(unread_tail(&messages, 2)), vec!["b", "c", "d"]);
         assert_eq!(ids(unread_tail(&messages, 0)), vec!["a", "b", "c", "d"]);
         assert_eq!(ids(unread_tail(&messages, 9)), vec!["a", "b", "c", "d"]);
+    }
+
+    /// A call entry or a timer notice MultiZap filed is not among the
+    /// unread, as the archive and the divider count them: counted here, the
+    /// summary would start too late and leave an unread message out.
+    #[test]
+    fn the_unread_tail_skips_rows_multizap_filed_for_itself() {
+        let call = message(
+            &format!("{}1", crate::model::CALL_ENTRY_PREFIX),
+            ANA,
+            2,
+            Content::Call {
+                video: false,
+                status: crate::model::CallStatus::Missed,
+                duration: 0,
+                group: false,
+                participants: None,
+            },
+        );
+        let timer = message(
+            &format!("{}1", crate::model::TIMER_NOTICE_PREFIX),
+            BIA,
+            3,
+            Content::DisappearingTimer { seconds: 60 },
+        );
+        let messages = vec![
+            text("old", ANA, 0, "old"),
+            text("a", ANA, 1, "first unread"),
+            call,
+            timer,
+            text("b", BIA, 4, "second unread"),
+        ];
+        let ids = |slice: &[Message]| slice.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        let tail = ids(unread_tail(&messages, 2));
+        assert_eq!(tail.first().map(String::as_str), Some("a"), "{tail:?}");
+        assert_eq!(tail.len(), 4);
     }
 
     #[test]
