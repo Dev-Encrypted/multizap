@@ -20,8 +20,14 @@
 //!
 //! `MULTIZAP_BENCH_MESSAGES` and `MULTIZAP_BENCH_CHATS` size the backlog as
 //! in `catch_up_bench`, `MULTIZAP_BENCH_LISTED` lists that many older chats
-//! in each account first, and `MULTIZAP_BENCH_SAMPLES` sets the runs per
-//! layout. All the data is synthetic.
+//! in each account first, `MULTIZAP_BENCH_LOADED` holds that many older
+//! messages of each of the backlog's chats in memory, and
+//! `MULTIZAP_BENCH_SAMPLES` sets the runs per layout. All the data is
+//! synthetic.
+//!
+//! One test here runs with the suite: a smaller catch-up, through the same
+//! frames, leaves every account's chat list and conversations exactly as
+//! filing each event alone, with every loaded row indexed, did.
 
 use super::*;
 use crate::backend::Event;
@@ -495,5 +501,105 @@ fn burst_bench() {
             ms(quantile(&whole, 0.5)),
             ms(quantile(&whole, 0.95)),
         );
+    }
+}
+
+/// How `Conversation::merge` filed a page before it looked a few rows up
+/// one at a time: every loaded row indexed by id for each page. The tests
+/// hold the merge to the same rows.
+pub(super) fn indexed_merge(conversation: &mut Conversation, incoming: Vec<Message>, older: bool) {
+    let old_len = conversation.messages.len();
+    let mut positions: HashMap<String, usize> = conversation
+        .messages
+        .iter()
+        .enumerate()
+        .map(|(index, message)| (message.id.clone(), index))
+        .collect();
+    for message in incoming {
+        match positions.get(&message.id) {
+            Some(&index) => {
+                let existing = &mut conversation.messages[index];
+                let media = existing
+                    .content
+                    .media()
+                    .map(|media| (media.state.clone(), media.path.clone()));
+                *existing = message;
+                if let (Some((state, path)), Some(media)) = (media, existing.content.media_mut())
+                    && media.path.is_none()
+                {
+                    media.state = state;
+                    media.path = path;
+                }
+            }
+            None => {
+                positions.insert(message.id.clone(), conversation.messages.len());
+                conversation.messages.push(message);
+            }
+        }
+    }
+    if older {
+        let added = conversation.messages.len() - old_len;
+        conversation.messages.rotate_right(added);
+    }
+    conversation.sort();
+}
+
+/// A catch-up applied through the window's frames, with one account and
+/// with two (beside, and in no pane), leaves each account's chat list and
+/// conversations exactly as filing each event alone, with every loaded row
+/// indexed for each page, did: frames of many events and the merge that
+/// looks a few rows up one at a time change nothing the window holds.
+#[test]
+fn a_catch_up_leaves_the_window_as_filing_each_event_alone_did() {
+    let burst = crate::backend::catch_up_window_events(900, 12);
+    let mut before = Before::new(&burst);
+    before.listed = 40;
+    before.loaded = 30;
+    for layout in [Layout::One, Layout::Beside, Layout::OffScreen] {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, senders) = window(directory.path(), layout, &before);
+        // Nothing is read on screen, so each chat is filed as it arrived.
+        app.window_focused = false;
+        let mut chats = app.accounts[0].chats.clone();
+        let mut conversations = before.conversations();
+        for (_, event) in &burst {
+            match event {
+                Event::ChatUpdated(chat) => {
+                    match chats.iter_mut().find(|known| known.id == chat.id) {
+                        Some(known) => *known = (**chat).clone(),
+                        None => chats.push((**chat).clone()),
+                    }
+                    chats.sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
+                }
+                Event::Messages {
+                    chat,
+                    messages,
+                    older,
+                    ..
+                } => indexed_merge(
+                    conversations.entry(chat.clone()).or_default(),
+                    messages.clone(),
+                    *older,
+                ),
+                _ => {}
+            }
+        }
+        replay(&mut app, &senders, &burst);
+        for account in &app.accounts {
+            assert_eq!(account.chats, chats, "{layout:?}: account {}", account.id.0);
+            assert_eq!(
+                account.conversations.len(),
+                conversations.len(),
+                "{layout:?}: account {}",
+                account.id.0
+            );
+            for (chat, expected) in &conversations {
+                assert_eq!(
+                    account.conversations[chat].messages, expected.messages,
+                    "{layout:?}: account {} chat {chat}",
+                    account.id.0
+                );
+            }
+        }
     }
 }

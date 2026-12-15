@@ -30177,43 +30177,7 @@ mod tests {
     /// local file and its state kept from the row a fresh copy replaces.
     #[test]
     fn merging_row_by_row_or_through_an_index_leaves_the_same_conversation() {
-        fn indexed(conversation: &mut Conversation, incoming: Vec<Message>, older: bool) {
-            let old_len = conversation.messages.len();
-            let mut positions: HashMap<String, usize> = conversation
-                .messages
-                .iter()
-                .enumerate()
-                .map(|(index, message)| (message.id.clone(), index))
-                .collect();
-            for message in incoming {
-                match positions.get(&message.id) {
-                    Some(&index) => {
-                        let existing = &mut conversation.messages[index];
-                        let media = existing
-                            .content
-                            .media()
-                            .map(|media| (media.state.clone(), media.path.clone()));
-                        *existing = message;
-                        if let (Some((state, path)), Some(media)) =
-                            (media, existing.content.media_mut())
-                            && media.path.is_none()
-                        {
-                            media.state = state;
-                            media.path = path;
-                        }
-                    }
-                    None => {
-                        positions.insert(message.id.clone(), conversation.messages.len());
-                        conversation.messages.push(message);
-                    }
-                }
-            }
-            if older {
-                let added = conversation.messages.len() - old_len;
-                conversation.messages.rotate_right(added);
-            }
-            conversation.sort();
-        }
+        use super::burst_bench::indexed_merge as indexed;
         let mut seed = 0x2545_f491_4f6c_dd1d_u64;
         let mut next = move |below: u64| {
             seed ^= seed << 13;
