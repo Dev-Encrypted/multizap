@@ -5331,4 +5331,21 @@ mod tests {
             ErrorCode::Timeout
         );
     }
+
+    /// A draft no worker takes is never stored, so it is neither shown nor
+    /// claimed: kept in the chat, it would vanish at the next start, or be
+    /// stored later without its mark.
+    #[test]
+    fn a_draft_no_worker_takes_is_neither_written_nor_claimed() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        let (backend, receiver) = crate::backend::Backend::recording();
+        app.backend = backend;
+        drop(receiver);
+        let outcome = run(&mut app, draft(&ana, "Fixture", false));
+        assert!(matches!(outcome, Outcome::Error(_)), "{outcome:?}");
+        assert!(!app.drafts.contains_key(ANA), "the chat stays as it was");
+        assert!(!app.assistant_drafts.contains_key(ANA));
+    }
 }
