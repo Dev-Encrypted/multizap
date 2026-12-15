@@ -472,8 +472,9 @@ configurações vivas:
 
 Uma página que deixou de valer termina na hora, sem esperar o arquivo. A busca
 entrega só as contas que ainda permitem e só os chats ainda compartilhados;
-uma conta que deixou de valer entra na resposta como falha daquela conta, e as
-outras seguem. Uma busca restrita a um chat que deixou de ser compartilhado
+uma conta que deixou de valer sai do escopo da busca sem deixar rastro: os
+resultados dela ficam de fora, ela não torna a resposta `incomplete` (4.5) e
+as outras seguem. Uma busca restrita a um chat que deixou de ser compartilhado
 responde `not_found`, como um chat inexistente, sem `truncated`. Numa busca
 geral, `truncated` conta só o que ainda é compartilhado: o aviso do arquivo de
 que havia mais só vale se todos os chats pesquisados naquela conta continuam
@@ -746,8 +747,31 @@ Entrada:
 | `limit` | inteiro | `25` | 1 a 100 |
 
 Saída: resultados do mais novo para o mais antigo, cada um com `account`,
-`chat`, `chat_name` e a mensagem no formato de 4.4, mais `truncated` quando
-havia mais resultados. A consulta ao arquivo já recebe o conjunto de chats em
+`chat`, `chat_name` e a mensagem no formato de 4.4, mais dois campos sempre
+presentes:
+
+```json
+{"hits": [], "truncated": false, "incomplete": true}
+```
+
+- `truncated`: havia mais resultados do que os devolvidos (o limite ou o
+  orçamento de 2 MiB cortou). Uma busca mais estreita acha o resto.
+- `incomplete`: pelo menos uma conta ainda compartilhada e com a busca
+  permitida não respondeu por completo: o prazo acabou no app ou no SQLite,
+  ela ainda não estava pronta (privacidade não confirmada, ou não vinculada)
+  ou o arquivo dela não pôde ser lido. Os resultados das outras contas vêm
+  mesmo assim, e "nada achado" deixa de querer dizer "nada existe". São
+  coisas diferentes: `truncated` fala do limite, `incomplete` da cobertura,
+  e um não implica o outro.
+
+Uma conta que deixou de ser compartilhada, ou de permitir a busca, enquanto
+o pedido esperava, ou cujo vínculo acabou nesse meio tempo, sai do escopo e
+não conta como `incomplete`: o que ainda é compartilhado foi coberto, e
+marcar a resposta diria que alguma conta deixou de valer. Pelo mesmo motivo
+nenhum campo nomeia a conta ou o chat que falhou. Quando nenhuma conta
+responde, a chamada é um erro, como antes: o de uma conta ainda
+compartilhada (`not_ready` primeiro), e só sem ela o de uma conta que saiu
+do escopo. A consulta ao arquivo já recebe o conjunto de chats em
 escopo (lista escolhida, ou todos menos os trancados): filtrar depois de um
 `LIMIT` devolveria resultados de menos.
 
@@ -1161,7 +1185,14 @@ Unidade e integração, em `cargo test`:
    completa com outros resultados; o prazo da busca sai da
    conexão mesmo depois de um panic. No app, uma busca restrita a um chat que
    deixou de ser compartilhado responde `not_found` sem `truncated`, e um
-   resultado cujo texto entregue não mostra o termo não conta.
+   resultado cujo texto entregue não mostra o termo não conta. Cobertura da
+   busca: vazia em todas as contas sai completa; cortada pelo limite sai
+   `truncated` sem `incomplete`; uma conta que não respondeu (prazo no app ou
+   no SQLite, `not_ready`, falha de leitura, conta não vinculada) deixa os
+   resultados das outras e marca `incomplete`; nenhuma conta respondendo é
+   erro; uma conta que deixou de compartilhar, de permitir a busca ou de
+   estar no mesmo vínculo durante a espera não aparece e não marca
+   `incomplete`.
 7. Canal: token errado recusado sem dados, pedido grande demais recusado,
    versão diferente recusada, limite de conexões admitidas, revogar derruba
    conexões, o relay não manda o token a quem não

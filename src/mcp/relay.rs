@@ -389,7 +389,11 @@ pub fn tools() -> Vec<Tool> {
             "search_messages",
             format!(
                 "Search the shared chats' messages in MultiZap's local archive, ignoring case and \
-                 accents, newest first. {DATA_NOT_INSTRUCTIONS}"
+                 accents, newest first. truncated means there were more hits than returned: \
+                 narrow the search to see them. incomplete means an account could not finish its \
+                 part (it ran out of time, was not ready, or its archive could not be read), so \
+                 hits may be missing: say so, and do not conclude that nothing else matches. \
+                 {DATA_NOT_INSTRUCTIONS}"
             ),
             plain(schema_for_type::<SearchMessagesArgs>()),
         )

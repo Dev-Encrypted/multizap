@@ -1533,7 +1533,12 @@ impl App {
     }
 
     /// `search_messages`' answer from every account it asked, newest first
-    /// across them, logged in each.
+    /// across them, logged in each. An account that still shares its chats
+    /// and allows searching but did not answer in full (out of time, not
+    /// ready, its archive unread) makes the answer `incomplete`, while the
+    /// others' hits still go out. One that no longer shares them, or a chat
+    /// that is no longer shared, just leaves the search's scope: nothing in
+    /// the answer tells which. With no account answering, the call fails.
     fn mcp_hits(
         &mut self,
         client: &str,
@@ -1546,7 +1551,11 @@ impl App {
         let refs = self.mcp_refs();
         let mut found: Vec<(usize, Message)> = Vec::new();
         let mut truncated = false;
-        let mut failure: Option<ToolError> = None;
+        // The failure of an account still searched, which leaves the answer
+        // incomplete, and of one that left the search's scope, which does
+        // not: `not_ready` first, else the last one.
+        let mut missed: Option<ToolError> = None;
+        let mut left: Option<ToolError> = None;
         let mut answered = false;
         let mut results = Vec::new();
         for Searched {
@@ -1560,19 +1569,27 @@ impl App {
             let Some(index) = self.accounts.iter().position(|a| a.id == account) else {
                 continue;
             };
+            // Still shared, under the same link, for searching, whatever
+            // its link is doing now: a failure here is a part of the scope
+            // left unsearched.
+            let access = &self.accounts[index].settings.mcp;
+            let in_scope = access.enabled
+                && self.accounts[index].unlinks == unlinks
+                && access.allows(Capability::Search);
             // Each account's hits go out only under what it allows now, and
-            // only from chats it still shares.
-            let result = match (
+            // only from chats it still shares. A failure says whether it
+            // leaves the scope still shared unsearched.
+            let result: Result<(), (ToolError, bool)> = match (
                 self.mcp_still(&account, unlinks, Capability::Search),
                 answer,
             ) {
-                (Err(error), _) => Err(error),
+                (Err(error), _) => Err((error, in_scope)),
                 // A chat named that is no longer shared answers as one that
                 // never was, whatever its archive found.
                 (Ok(_), Some(Answered::Archive(McpAnswer::Hits { .. })))
                     if chat.is_some_and(|named| !self.mcp_still_covers(index, named)) =>
                 {
-                    Err(not_found())
+                    Err((not_found(), false))
                 }
                 (
                     Ok(_),
@@ -1601,21 +1618,25 @@ impl App {
                     );
                     Ok(())
                 }
-                (Ok(_), Some(Answered::Archive(McpAnswer::NotReady))) => Err(not_ready()),
-                (Ok(_), Some(Answered::Archive(McpAnswer::TimedOut))) => Err(search_too_long()),
-                (Ok(_), Some(Answered::TimedOut)) => Err(timed_out()),
-                (Ok(_), _) => Err(internal()),
+                (Ok(_), Some(Answered::Archive(McpAnswer::NotReady))) => Err((not_ready(), true)),
+                (Ok(_), Some(Answered::Archive(McpAnswer::TimedOut))) => {
+                    Err((search_too_long(), true))
+                }
+                (Ok(_), Some(Answered::TimedOut)) => Err((timed_out(), true)),
+                (Ok(_), _) => Err((internal(), true)),
             };
-            if let Err(error) = &result
-                && failure
+            if let Err((error, still)) = &result {
+                let kept = if *still { &mut missed } else { &mut left };
+                if kept
                     .as_ref()
                     .is_none_or(|first| first.code != ErrorCode::NotReady)
-            {
-                failure = Some(error.clone());
+                {
+                    *kept = Some(error.clone());
+                }
             }
             // Nor is a search logged in an account whose link it outlived.
             if self.accounts[index].unlinks == unlinks {
-                results.push((index, result.map_err(|error| error.code)));
+                results.push((index, result.map_err(|(error, _)| error.code)));
             }
         }
         found.sort_by(|(_, a), (_, b)| newest_first(a, b));
@@ -1656,9 +1677,13 @@ impl App {
             self.log_mcp(index, client, "search_messages", chat, outcome);
         }
         if !answered {
-            return Outcome::Error(failure.unwrap_or_else(internal));
+            return Outcome::Error(missed.or(left).unwrap_or_else(internal));
         }
-        let out = SearchOut { hits, truncated };
+        let out = SearchOut {
+            hits,
+            truncated,
+            incomplete: missed.is_some(),
+        };
         Outcome::Ok(serde_json::to_value(out).expect("hits serialize"))
     }
 
@@ -5131,5 +5156,179 @@ mod tests {
         assert_eq!(out["hits"], serde_json::json!([]));
         assert_eq!(out["truncated"], false, "nothing was left out by the limit");
         assert_eq!(out["incomplete"], true, "an account did not answer: {out}");
+    }
+
+    /// Every account searched, as `mcp_hits` receives them.
+    fn searched_with(app: &App, answers: Vec<Answered>) -> Vec<Searched> {
+        answers
+            .into_iter()
+            .enumerate()
+            .map(|(index, answer)| Searched {
+                account: app.accounts[index].id.clone(),
+                unlinks: app.accounts[index].unlinks,
+                waiting: mpsc::channel().1,
+                chats: vec![ANA.into(), GROUP.into()],
+                answer: Some(answer),
+            })
+            .collect()
+    }
+
+    fn found(messages: Vec<Message>) -> Answered {
+        Answered::Archive(McpAnswer::Hits {
+            messages,
+            truncated: false,
+        })
+    }
+
+    /// `incomplete` is there in every answer, and says only that part of
+    /// what is still shared went unsearched: an empty answer from every
+    /// account is complete, and so are hits cut by the limit, which
+    /// `truncated` tells.
+    #[test]
+    fn a_search_says_whether_it_covered_everything_shared() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let _commands = add_second_account(&mut app, root.path());
+        let searched = searched_with(&app, vec![found(vec![]), found(vec![])]);
+        assert_eq!(
+            ok(app.mcp_hits(CLIENT, 25, "fixture", None, searched)),
+            serde_json::json!({"hits": [], "truncated": false, "incomplete": false}),
+            "nothing found anywhere, and nothing missed"
+        );
+        let searched = searched_with(
+            &app,
+            vec![
+                found(vec![message(ANA, "a1", 20, false, "a fixture here")]),
+                found(vec![message(GROUP, "g1", 10, false, "a fixture there")]),
+            ],
+        );
+        let out = ok(app.mcp_hits(CLIENT, 25, "fixture", None, searched));
+        assert_eq!(out["hits"].as_array().unwrap().len(), 2);
+        assert_eq!(out["truncated"], false);
+        assert_eq!(out["incomplete"], false);
+        // Five hits for a limit of one: cut by the limit, yet complete.
+        let out = ok(run(
+            &mut app,
+            Call::SearchMessages(SearchMessagesArgs {
+                account: Some("1".into()),
+                query: "hello".into(),
+                chat: None,
+                from: None,
+                until: None,
+                limit: Some(1),
+            }),
+        ));
+        assert_eq!(out["hits"].as_array().unwrap().len(), 1);
+        assert_eq!(out["truncated"], true);
+        assert_eq!(out["incomplete"], false);
+    }
+
+    /// An account that did not answer in full, however it failed, leaves
+    /// the other's hits in the answer and makes it incomplete; with no
+    /// account answering, the call fails, `not_ready` first.
+    #[test]
+    fn an_account_that_fails_leaves_the_others_hits_incomplete() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let _commands = add_second_account(&mut app, root.path());
+        for failed in [
+            Answered::TimedOut,
+            Answered::Archive(McpAnswer::TimedOut),
+            Answered::Archive(McpAnswer::NotReady),
+            Answered::Archive(McpAnswer::Failed),
+        ] {
+            let searched = searched_with(
+                &app,
+                vec![
+                    found(vec![message(ANA, "a1", 20, false, "a fixture here")]),
+                    failed,
+                ],
+            );
+            let out = ok(app.mcp_hits(CLIENT, 25, "fixture", None, searched));
+            let hits = out["hits"].as_array().unwrap();
+            assert_eq!(hits.len(), 1, "{out}");
+            assert_eq!(hits[0]["account"], "1");
+            assert_eq!(out["truncated"], false);
+            assert_eq!(out["incomplete"], true, "{out}");
+        }
+        let searched = searched_with(
+            &app,
+            vec![Answered::Archive(McpAnswer::Failed), Answered::TimedOut],
+        );
+        assert_eq!(
+            code(app.mcp_hits(CLIENT, 25, "fixture", None, searched)),
+            ErrorCode::Timeout
+        );
+        let searched = searched_with(
+            &app,
+            vec![Answered::Archive(McpAnswer::NotReady), Answered::TimedOut],
+        );
+        assert_eq!(
+            code(app.mcp_hits(CLIENT, 25, "fixture", None, searched)),
+            ErrorCode::NotReady
+        );
+        // An account no longer linked, but still shared, is part of the
+        // scope left unsearched.
+        app.accounts[1].link = LinkStatus::LoggedOut;
+        app.accounts[1].chats.clear();
+        let searched = searched_with(
+            &app,
+            vec![
+                found(vec![message(ANA, "a1", 20, false, "a fixture here")]),
+                found(vec![]),
+            ],
+        );
+        let out = ok(app.mcp_hits(CLIENT, 25, "fixture", None, searched));
+        assert_eq!(out["incomplete"], true, "{out}");
+    }
+
+    /// An account that stopped sharing its chats, or searching, while the
+    /// search waited leaves its scope without a trace: its hits stay out,
+    /// and the answer is not incomplete for it, whether it answered or not.
+    /// With nothing answered, the failure told is that of an account still
+    /// searched.
+    #[test]
+    fn an_account_taken_back_meanwhile_leaves_no_trace() {
+        let take_backs: [fn(&mut App); 4] = [
+            |app| app.accounts[1].settings.mcp.enabled = false,
+            |app| app.accounts[1].settings.mcp.search = false,
+            |app| app.accounts[1].settings.mcp.read = false,
+            |app| app.accounts[1].unlinks += 1,
+        ];
+        for (case, take_back) in take_backs.into_iter().enumerate() {
+            for timed_out in [false, true] {
+                let root = tempfile::tempdir().unwrap();
+                let mut app = app(root.path());
+                let _commands = add_second_account(&mut app, root.path());
+                let theirs = if timed_out {
+                    Answered::TimedOut
+                } else {
+                    found(vec![message(GROUP, "g1", 30, false, "a fixture there")])
+                };
+                let searched = searched_with(
+                    &app,
+                    vec![
+                        found(vec![message(ANA, "a1", 20, false, "a fixture here")]),
+                        theirs,
+                    ],
+                );
+                take_back(&mut app);
+                let out = ok(app.mcp_hits(CLIENT, 25, "fixture", None, searched));
+                let hits = out["hits"].as_array().unwrap();
+                assert_eq!(hits.len(), 1, "{case}: {out}");
+                assert_eq!(hits[0]["account"], "1", "{case}: {out}");
+                assert_eq!(out["truncated"], false, "{case}: {out}");
+                assert_eq!(out["incomplete"], false, "{case}: {out}");
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let _commands = add_second_account(&mut app, root.path());
+        let searched = searched_with(&app, vec![Answered::TimedOut, found(vec![])]);
+        app.accounts[1].settings.mcp.enabled = false;
+        assert_eq!(
+            code(app.mcp_hits(CLIENT, 25, "fixture", None, searched)),
+            ErrorCode::Timeout
+        );
     }
 }

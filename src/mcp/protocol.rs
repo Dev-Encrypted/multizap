@@ -607,8 +607,13 @@ pub enum DeliveryOut {
 pub struct SearchOut {
     /// Newest first.
     pub hits: Vec<HitOut>,
-    /// There were more hits than returned.
+    /// There were more hits than returned: a narrower search finds the rest.
     pub truncated: bool,
+    /// An account searched did not answer in full (it ran out of time, was
+    /// not ready, or its archive could not be read), so hits may be missing
+    /// whatever `truncated` says. Nothing found does not mean nothing
+    /// matches.
+    pub incomplete: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

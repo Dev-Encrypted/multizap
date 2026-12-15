@@ -18,7 +18,10 @@ An assistant connected to MultiZap can:
 - list the accounts and chats you share with it, with unread counts and, while
   reading is on, the newest message;
 - read a shared chat's messages, page by page, from MultiZap's local archive;
-- search the shared chats, ignoring case and accents;
+- search the shared chats, ignoring case and accents. When an account could
+  not finish its part (it took too long, was still opening, or its archive
+  could not be read), the other accounts' results still come, marked as
+  incomplete, so the assistant can tell you that some may be missing;
 - see a chat's details: its name, members, description and unsent draft;
 - write a draft into a shared chat's message box.
 
