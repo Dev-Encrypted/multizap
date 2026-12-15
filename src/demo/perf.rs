@@ -1164,3 +1164,46 @@ fn perf_chat_search() {
 
 /// Over the Forward dialog's recipients.
 const OVER_DIALOG: egui::Pos2 = egui::pos2(590.0, 450.0);
+
+/// Settings > AI assistants with 5,000 chats besides the sample's: frames at
+/// rest with none, 100, 1,000 or all 5,000 of them chosen one by one, and
+/// with every chat shared, which draws no list to choose from.
+#[test]
+#[ignore = "performance measurement, run by hand"]
+fn perf_assistants_chat_choice() {
+    const FRAMES: usize = 60;
+    println!("PERF-BEGIN assistants-chat-choice");
+    let mut app = app();
+    grow(&mut app, 5_000, 0, 0, false);
+    assistants_sample(&mut app, false);
+    let synthetic: Vec<String> = app
+        .chats
+        .iter()
+        .filter(|chat| chat.id.starts_with("4915"))
+        .map(|chat| chat.id.clone())
+        .collect();
+    println!("chats={} synthetic={}", app.chats.len(), synthetic.len());
+    let mut h = Harness::with_app(app, true);
+    h.settle();
+    for chosen in [Some(0), Some(100), Some(1_000), Some(5_000), None] {
+        let access = &mut h.app.account_mut().settings.mcp;
+        access.all_chats = chosen.is_none();
+        access.chats = synthetic[..chosen.unwrap_or(0)].to_vec();
+        h.settle();
+        let label = chosen.map_or("all".to_owned(), |n| n.to_string());
+        let mut walls: Vec<f64> = (0..FRAMES)
+            .map(|_| {
+                let wall = h.frame(Vec::new()).wall;
+                h.time += VSYNC;
+                wall
+            })
+            .collect();
+        walls.sort_by(f64::total_cmp);
+        println!(
+            "PERF\tassistants/chosen={label}/rest\tn={FRAMES}\twall_median_ms={:.3}\twall_p95_ms={:.3}",
+            walls[FRAMES / 2],
+            walls[FRAMES * 95 / 100],
+        );
+    }
+    println!("PERF-END assistants-chat-choice");
+}

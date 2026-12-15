@@ -4853,4 +4853,57 @@ mod tests {
         assert_eq!(app.settings.mcp_token_hash, None);
         assert!(app.mcp.channel.is_none());
     }
+
+    /// The time `list_chats` takes for its first page of 25 among 5,000
+    /// chats, with none, 100, 1,000 or all 5,000 of them chosen one by one,
+    /// and with every chat shared. Prints the median and the 95th
+    /// percentile.
+    #[test]
+    #[ignore = "performance measurement, run by hand"]
+    fn bench_list_chats_by_choice() {
+        const CHATS: usize = 5_000;
+        const WARMUP: usize = 5;
+        const SAMPLES: usize = 41;
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.chats = (0..CHATS)
+            .map(|n| {
+                let mut chat =
+                    Chat::new(format!("4915{n:08}@s.whatsapp.net"), format!("Sample {n}"));
+                chat.last_activity = (CHATS - n) as i64;
+                chat
+            })
+            .collect();
+        let refs = app.mcp_refs();
+        let args = ListChatsArgs {
+            limit: Some(25),
+            ..ListChatsArgs::default()
+        };
+        for chosen in [Some(0), Some(100), Some(1_000), Some(CHATS), None] {
+            let ids: Vec<String> = app
+                .chats
+                .iter()
+                .take(chosen.unwrap_or(0))
+                .map(|chat| chat.id.clone())
+                .collect();
+            let access = &mut app.account_mut().settings.mcp;
+            access.all_chats = chosen.is_none();
+            access.chats = ids;
+            let mut times = Vec::with_capacity(SAMPLES);
+            for sample in 0..WARMUP + SAMPLES {
+                let started = Instant::now();
+                std::hint::black_box(app.mcp_chats(&refs, &args, 25));
+                if sample >= WARMUP {
+                    times.push(started.elapsed().as_secs_f64() * 1000.0);
+                }
+            }
+            times.sort_by(f64::total_cmp);
+            let label = chosen.map_or("all".to_owned(), |n| n.to_string());
+            println!(
+                "BENCH\tlist_chats\tchats={CHATS}\tchosen={label}\tn={SAMPLES}\tmedian_ms={:.3}\tp95_ms={:.3}",
+                times[SAMPLES / 2],
+                times[(SAMPLES * 95 / 100).min(SAMPLES - 1)],
+            );
+        }
+    }
 }
