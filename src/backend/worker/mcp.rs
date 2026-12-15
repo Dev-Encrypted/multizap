@@ -475,9 +475,10 @@ mod tests {
     #[test]
     fn an_assistant_reads_what_the_window_reads() {
         use crate::archive::search_bench::{fill, synthetic_chat, synthetic_message};
-        const CHATS: usize = 8;
+        const CHATS: usize = 40;
+        const MESSAGES: usize = 2_000;
         let (mut worker, _events, _inbox, _wa) = receipt_tests::worker();
-        fill(&worker.archive, 0, 640, CHATS);
+        fill(&worker.archive, 0, MESSAGES, CHATS);
         // Chat 1 quotes chat 5, locked, and chat 3 quotes chat 7, whose
         // messages stay with no chat filed for them.
         worker.archive.set_locked(&synthetic_chat(5), true).unwrap();
@@ -520,83 +521,93 @@ mod tests {
         let mut kept_back = 0;
         let mut previews = 0;
 
-        // Searches: every chat but chat 6 shared, the locked and the
-        // unfiled among them, with the window's search of each chat as the
-        // reference. Chat 2 quotes chat 6, which is filed and not locked:
-        // whether it is shared is the app's to decide, so the quote comes.
-        let shared: Vec<String> = (0..CHATS)
-            .filter(|&index| index != 6)
-            .map(synthetic_chat)
-            .collect();
-        let day = 7 * 640 / 3;
-        for needle in [
-            "mensagem",
-            "REUNIAO",
-            "xilofone",
-            "orcamento",
-            "sábado",
-            "98888",
-            "@5511",
-            "citada",
+        // Searches of one chat, of three, of eight (the locked and the
+        // unfiled among them) and of all forty, which the archive reads
+        // through the index or in one pass over the table as their rows
+        // decide, with the window's search of each chat as the reference.
+        // Chat 2 quotes chat 6, which is filed and not locked: whether it is
+        // shared is the app's to decide, so the quote comes.
+        let day = (7 * MESSAGES / 3) as i64;
+        for shared in [
+            vec![1],
+            vec![1, 2, 3],
+            (0..8).collect(),
+            (0..CHATS).collect(),
         ] {
-            for limit in [1, 7, 50, 1_000] {
-                for (from, until) in [
-                    (None, None),
-                    (Some(1_700_000_000 + day), Some(1_700_000_000 + 2 * day)),
-                ] {
-                    let McpAnswer::Hits {
-                        messages,
-                        truncated,
-                    } = ask(
-                        &mut worker,
-                        McpQuery::Search {
-                            chats: shared.clone(),
-                            needle: needle.into(),
-                            from,
-                            until,
-                            limit,
-                            deadline: later(),
-                        },
-                    )
-                    else {
-                        panic!("hits");
-                    };
-                    let key = crate::mcp::search::key(needle);
-                    let mut window: Vec<Message> = shared
-                        .iter()
-                        .filter(|chat| filed(&worker, chat))
-                        .flat_map(|chat| {
-                            worker
+            let shared: Vec<String> = shared.into_iter().map(synthetic_chat).collect::<Vec<_>>();
+            for needle in [
+                "mensagem",
+                "REUNIAO",
+                "xilofone",
+                "orcamento",
+                "sábado",
+                "98888",
+                "@5511",
+                "citada",
+            ] {
+                for limit in [1, 7, 50, 1_000] {
+                    for (from, until) in [
+                        (None, None),
+                        (Some(1_700_000_000 + day), Some(1_700_000_000 + 2 * day)),
+                    ] {
+                        let McpAnswer::Hits {
+                            messages,
+                            truncated,
+                        } = ask(
+                            &mut worker,
+                            McpQuery::Search {
+                                chats: shared.clone(),
+                                needle: needle.into(),
+                                from,
+                                until,
+                                limit,
+                                deadline: later(),
+                            },
+                        )
+                        else {
+                            panic!("hits");
+                        };
+                        let key = crate::mcp::search::key(needle);
+                        let mut window: Vec<Message> = shared
+                            .iter()
+                            .filter(|chat| filed(&worker, chat))
+                            .flat_map(|chat| {
+                                worker
+                                    .archive
+                                    .search_chat_messages(chat, needle, from, until, 100_000)
+                                    .unwrap()
+                            })
+                            .filter(|row| {
+                                crate::mcp::search::read_text(&row.content).contains(&key)
+                            })
+                            .collect();
+                        // Every synthetic message has a second of its own.
+                        window.sort_by_key(|row| std::cmp::Reverse(row.timestamp));
+                        assert_eq!(truncated, window.len() > limit, "{needle} {limit} {from:?}");
+                        window.truncate(limit);
+                        assert_eq!(ids(&messages), ids(&window), "{needle} {limit} {from:?}");
+                        for message in messages {
+                            let reference = expected(&worker, &message.chat, &message.id);
+                            let stored = worker
                                 .archive
-                                .search_chat_messages(chat, needle, from, until, 100_000)
+                                .message(&message.chat, &message.id)
                                 .unwrap()
-                        })
-                        .filter(|row| crate::mcp::search::read_text(&row.content).contains(&key))
-                        .collect();
-                    // Every synthetic message has a second of its own.
-                    window.sort_by_key(|row| std::cmp::Reverse(row.timestamp));
-                    assert_eq!(truncated, window.len() > limit, "{needle} {limit} {from:?}");
-                    window.truncate(limit);
-                    assert_eq!(ids(&messages), ids(&window), "{needle} {limit} {from:?}");
-                    for message in messages {
-                        let reference = expected(&worker, &message.chat, &message.id);
-                        let stored = worker
-                            .archive
-                            .message(&message.chat, &message.id)
-                            .unwrap()
-                            .unwrap();
-                        kept_back +=
-                            usize::from(reference.quoted.is_none() && stored.quoted.is_some());
-                        previews += usize::from(stored.thumbnail.is_some());
-                        assert_eq!(as_answered(message), reference);
+                                .unwrap();
+                            kept_back +=
+                                usize::from(reference.quoted.is_none() && stored.quoted.is_some());
+                            previews += usize::from(stored.thumbnail.is_some());
+                            assert_eq!(as_answered(message), reference);
+                        }
                     }
                 }
             }
         }
 
-        // Pages: each shared chat paged back to its start with the
-        // assistant's cursor, beside the window's own pages.
-        for chat in &shared {
+        // Pages: the first eight chats, the locked and the unfiled among
+        // them, paged back to their start with the assistant's cursor,
+        // beside the window's own pages.
+        for chat in (0..8).map(synthetic_chat) {
+            let chat = &chat;
             let page = |before| McpQuery::Page {
                 chat: chat.clone(),
                 before,

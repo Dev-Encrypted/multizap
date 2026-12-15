@@ -256,12 +256,25 @@ fn search_shared(
 /// The query [`search_shared`] runs for `chats` between `from` and
 /// `until`: `?1` the chats as a JSON list, `?2` and `?3` the range, `?4`
 /// the pattern and `?5` the limit.
+///
+/// One chat is read newest first through its `(chat, timestamp)` index,
+/// which stops once the limit is met. Several are read through the index
+/// while their rows in the range are few ([`through_index`]), else in one
+/// pass over the table (`+chat` keeps SQLite off the index). The rows found
+/// and their order are the same either way.
 fn shared_search_sql(
-    _connection: &Connection,
-    _chats: &[String],
-    _from: i64,
-    _until: i64,
+    connection: &Connection,
+    chats: &[String],
+    from: i64,
+    until: i64,
 ) -> Result<String> {
+    let reach = if chats.len() == 1 {
+        "chat = json_extract(?1, '$[0]')"
+    } else if through_index(connection, chats, from, until)? {
+        "chat IN (SELECT value FROM json_each(?1))"
+    } else {
+        "+chat IN (SELECT value FROM json_each(?1))"
+    };
     let columns = shared_search_columns();
     // Both texts must match: the archive's own, so a hit is one its search
     // would find, and the one the assistant reads, so the `LIMIT`, which
@@ -269,7 +282,7 @@ fn shared_search_sql(
     Ok(format!(
         "SELECT {columns}
          FROM messages
-         WHERE chat IN (SELECT value FROM json_each(?1))
+         WHERE {reach}
          AND EXISTS (SELECT 1 FROM chats WHERE id = messages.chat AND locked = 0)
          AND timestamp >= ?2 AND timestamp < ?3
          AND json_valid(content)
@@ -279,6 +292,40 @@ fn shared_search_sql(
          ORDER BY timestamp DESC, COALESCE(history_order, 9223372036854775807) DESC, rowid DESC
          LIMIT ?5"
     ))
+}
+
+/// How many pages read in order cost about what one row looked up through
+/// the `(chat, timestamp)` index does on the encrypted archive. Rows of
+/// different chats share pages, so a search through the index reads and
+/// decrypts a page again for each row of the chats it holds, while one pass
+/// over the table reads each page once. `search_bench` measured about 3.5
+/// on 100,000 messages in 40 chats; four leans towards the pass, whose cost
+/// is bounded whatever the chats.
+const PAGES_PER_LOOKUP: i64 = 4;
+
+/// Whether `chats` have fewer rows between `from` and `until` than the
+/// archive has pages over [`PAGES_PER_LOOKUP`], so reading them through the
+/// index costs less than a pass over the table. The count reads the index
+/// alone and stops at that threshold.
+fn through_index(connection: &Connection, chats: &[String], from: i64, until: i64) -> Result<bool> {
+    let pages: i64 = connection.query_row("PRAGMA page_count", [], |row| row.get(0))?;
+    let threshold = pages / PAGES_PER_LOOKUP;
+    let rows: i64 = connection.query_row(
+        "SELECT count(*) FROM (
+             SELECT 1 FROM messages
+             WHERE chat IN (SELECT value FROM json_each(?1))
+             AND timestamp >= ?2 AND timestamp < ?3
+             LIMIT ?4
+         )",
+        params![
+            serde_json::to_string(chats).expect("chat ids serialize"),
+            from,
+            until,
+            threshold
+        ],
+        |row| row.get(0),
+    )?;
+    Ok(rows < threshold)
 }
 
 /// `SEARCH_COLUMNS` with the quote read through `SHARED_QUOTE`, in the same
