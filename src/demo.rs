@@ -33363,6 +33363,86 @@ mod rail_tests {
         assert!(app.beside_shown);
     }
 
+    /// Each account chooses its search results once and keeps them: the pane
+    /// beside lists its own chats for its own search, a repaint chooses again
+    /// in neither, a change to one account's search or an event for it
+    /// touches only that account's, and swapping the panes takes each
+    /// account's results along.
+    #[test]
+    fn each_accounts_search_results_stay_with_it_across_panes_and_repaints() {
+        use crate::ui::chats::times_chosen;
+        let (mut app, ctx) = open("beside-list", false);
+        app.accounts[0].search = "Ada".into();
+        app.accounts[1].search = "Studio".into();
+        let drawn = |app: &mut App, ctx: &egui::Context| {
+            frame_at(app, ctx, egui::vec2(1180.0, 780.0), Vec::new())
+        };
+        let before = times_chosen();
+        let shown = drawn(&mut app, &ctx);
+        assert_eq!(times_chosen() - before, 2, "one choice for each account");
+        assert!(shown.iter().any(|text| text == "Ada Lovelace"), "{shown:?}");
+        assert!(shown.iter().any(|text| text == "Studio team"), "{shown:?}");
+        assert!(!shown.iter().any(|text| text == "Grace"), "{shown:?}");
+        let titles = |app: &App, index: usize| -> Vec<String> {
+            let account = &app.accounts[index];
+            let kept = account.search_choices.as_ref().expect("kept choices");
+            kept.chat_positions()
+                .iter()
+                .map(|&position| account.chats[position].name.clone())
+                .collect()
+        };
+        assert_eq!(titles(&app, 0), ["Ada Lovelace"]);
+        assert_eq!(titles(&app, 1), ["Studio team"]);
+
+        // Repaints, with the pointer moving over both panes, choose nothing.
+        let chosen = times_chosen();
+        for x in [100.0, 300.0, 900.0, 1100.0] {
+            frame_at(
+                &mut app,
+                &ctx,
+                egui::vec2(1180.0, 780.0),
+                vec![egui::Event::PointerMoved(egui::pos2(x, 300.0))],
+            );
+        }
+        assert_eq!(times_chosen(), chosen);
+
+        // The pane beside's search changes: only its account chooses again.
+        app.accounts[1].search = "Grace".into();
+        let shown = drawn(&mut app, &ctx);
+        assert_eq!(times_chosen() - chosen, 1);
+        assert!(shown.iter().any(|text| text == "Grace"), "{shown:?}");
+        assert!(!shown.iter().any(|text| text == "Studio team"), "{shown:?}");
+        assert_eq!(titles(&app, 0), ["Ada Lovelace"]);
+        assert_eq!(titles(&app, 1), ["Grace"]);
+
+        // Typing a space after the search is no new search.
+        let chosen = times_chosen();
+        app.accounts[0].search = "Ada ".into();
+        drawn(&mut app, &ctx);
+        assert_eq!(times_chosen(), chosen);
+
+        // An action applied for the window's account drops its choice, and
+        // not the other account's.
+        app.actions.push(Action::SettingsChanged);
+        drawn(&mut app, &ctx);
+        drawn(&mut app, &ctx);
+        assert_eq!(times_chosen() - chosen, 1);
+
+        // The account on screen changes: its own search and results show,
+        // not the other's.
+        app.actions.push(Action::SwitchAccount(
+            crate::model::AccountId::parse("2").unwrap(),
+        ));
+        let shown = drawn(&mut app, &ctx);
+        let shown = shown
+            .into_iter()
+            .chain(drawn(&mut app, &ctx))
+            .collect::<Vec<_>>();
+        assert_eq!(app.active, 1);
+        assert!(shown.iter().any(|text| text == "Grace"), "{shown:?}");
+        assert_eq!(titles(&app, 1), ["Grace"]);
+    }
+
     /// An asked-for width the window cannot spare is trimmed to what it can,
     /// never below the least a chat needs.
     #[test]

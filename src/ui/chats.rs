@@ -1549,21 +1549,98 @@ fn row_scroll_offset(
     }
 }
 
+/// What the search results list for one search, kept between frames, as the
+/// Forward picker keeps its chats (`ForwardChoices`). Choosing it titles and
+/// matches every chat, and for a group with no subject that joins its members'
+/// names: a search matching hundreds of chats took far more than a frame, and
+/// the choice is the same until the search or the account's state changes.
+pub(crate) struct SearchChoices {
+    /// The search these were chosen for, trimmed.
+    text: String,
+    /// How many chats and contacts the account held then. A change to what
+    /// the choice reads reaches the account through an event or an action,
+    /// each of which drops the kept choice (`App::apply`,
+    /// `App::apply_backend_event`); this catches a chat or contact added
+    /// without either, which would also leave positions pointing elsewhere.
+    held: (usize, usize),
+    /// The chats to list, as positions in the account's chats, pinned first
+    /// and then as the chat list orders them.
+    order: Vec<usize>,
+    /// People matching with no chat.
+    contacts: Vec<Contact>,
+    /// Whether the chat with ourselves is offered among the contacts.
+    offer_self: bool,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread chose the results from the account.
+    static CHOSEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread chose the search results from the account.
+#[cfg(test)]
+pub(crate) fn times_chosen() -> usize {
+    CHOSEN.with(std::cell::Cell::get)
+}
+
+impl SearchChoices {
+    /// The chats listed, as positions in the account's chats.
+    #[cfg(test)]
+    pub(crate) fn chat_positions(&self) -> &[usize] {
+        &self.order
+    }
+}
+
+/// The results for the search typed: the ones kept from the last frame while
+/// the search and the account are as they were, else chosen again.
+fn search_choices(app: &mut App) -> SearchChoices {
+    let held = (app.chats.len(), app.contacts.len());
+    match app.search_choices.take() {
+        Some(kept) if kept.text == app.search.trim() && kept.held == held => kept,
+        _ => {
+            #[cfg(test)]
+            CHOSEN.with(|chosen| chosen.set(chosen.get() + 1));
+            let order = app.visible_chat_indices();
+            let contacts: Vec<Contact> = app.matching_contacts().into_iter().cloned().collect();
+            let needle = crate::util::search_key(app.search.trim());
+            let offer_self = !needle.is_empty()
+                && app.offers_self(&needle)
+                && !order
+                    .iter()
+                    .any(|&index| app.me.as_deref() == Some(app.chats[index].id.as_str()));
+            SearchChoices {
+                text: app.search.trim().to_owned(),
+                held,
+                order,
+                contacts,
+                offer_self,
+            }
+        }
+    }
+}
+
 /// Search results grouped into chats, messages, and contacts.
 fn results(app: &mut App, ui: &mut egui::Ui) {
+    // Taken out of the account while the rows draw, which need it mutably.
+    let choices = search_choices(app);
+    show_results(app, ui, &choices);
+    app.search_choices = Some(choices);
+}
+
+fn show_results(app: &mut App, ui: &mut egui::Ui, choices: &SearchChoices) {
     let palette = app.palette;
     let locale = app.locale;
     // Positions in the account's chats, and the hits where they are: a row's
     // drawing needs the app mutably, so only the rows drawn are copied out.
-    let order = app.visible_chat_indices();
+    let SearchChoices {
+        order,
+        contacts,
+        offer_self,
+        ..
+    } = choices;
+    let offer_self = *offer_self;
     let hits = app.search_hits.len();
-    let contacts: Vec<Contact> = app.matching_contacts().into_iter().cloned().collect();
-    let needle = crate::util::search_key(app.search.trim());
-    let offer_self = !needle.is_empty()
-        && app.offers_self(&needle)
-        && !order
-            .iter()
-            .any(|&index| app.me.as_deref() == Some(app.chats[index].id.as_str()));
     if order.is_empty() && hits == 0 && contacts.is_empty() && !offer_self {
         widgets::empty_state(
             ui,
@@ -1583,7 +1660,7 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             if !order.is_empty() {
                 section(ui, &palette, &crate::i18n::gettext(locale, "Chats"));
-                for &index in &order {
+                for &index in order {
                     let reveal = ui.is_enabled()
                         && app.scroll_chat_into_view.as_deref()
                             == Some(app.chats[index].id.as_str());
@@ -1646,7 +1723,7 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
                 if offer_self {
                     ui.push_id("self", |ui| self_row(app, ui));
                 }
-                for contact in &contacts {
+                for contact in contacts {
                     ui.push_id(("contact", &contact.id), |ui| {
                         contact_row(app, ui, contact, false)
                     });
@@ -4439,5 +4516,39 @@ mod tests {
             app.search_selected
         );
         assert!(app.actions.contains(&Action::Search(String::new())));
+    }
+
+    /// The results are chosen once for a search, again for another, and for
+    /// a chat the account was given without an event or an action.
+    #[test]
+    fn search_results_are_chosen_again_for_a_new_search_or_new_chat() {
+        let (_directory, mut app, _ids, ctx) = rail_app(30);
+        app.search = "Chat".into();
+        let chosen = times_chosen();
+        for _ in 0..4 {
+            list_frame(&mut app, &ctx, 400.0, Vec::new());
+        }
+        assert_eq!(times_chosen() - chosen, 1, "repaints keep the choice");
+
+        app.search = "Chat 01".into();
+        let shown = list_frame(&mut app, &ctx, 1000.0, Vec::new());
+        assert_eq!(times_chosen() - chosen, 2, "a new search chooses again");
+        let titles: Vec<_> = shown
+            .iter()
+            .filter(|text| text.starts_with("Chat "))
+            .collect();
+        assert_eq!(titles.len(), 10, "{titles:?}");
+        assert_eq!(titles[0], "Chat 010");
+
+        app.search = " Chat 01 ".into();
+        list_frame(&mut app, &ctx, 1000.0, Vec::new());
+        assert_eq!(times_chosen() - chosen, 2, "spaces around it are no change");
+
+        let mut added = Chat::new("491700009001@s.whatsapp.net".into(), "Chat 019x".into());
+        added.last_activity = 1;
+        app.chats.push(added);
+        let shown = list_frame(&mut app, &ctx, 1000.0, Vec::new());
+        assert_eq!(times_chosen() - chosen, 3, "a chat added chooses again");
+        assert!(shown.iter().any(|text| text == "Chat 019x"), "{shown:?}");
     }
 }

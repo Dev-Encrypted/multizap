@@ -4355,6 +4355,8 @@ impl App {
     }
 
     fn apply_backend_event(&mut self, event: Event, live: bool) {
+        // What the chat list's search results kept may no longer hold.
+        self.search_choices = None;
         match event {
             Event::StorageStats {
                 stats,
@@ -8789,6 +8791,7 @@ impl App {
     /// Applies one model action after drawing the views, respecting the app lock and account state.
     fn apply(&mut self, action: Action, ctx: &egui::Context) {
         self.all_unread_stale = true;
+        self.search_choices = None;
         if self.app_lock.is_locked() && !allowed_while_locked(&action) {
             // A clicked notification opens its message once unlocked, and a
             // link opens the chat it named; the rest would show or change
@@ -30503,6 +30506,43 @@ mod tests {
         app.search_hits.push(message("1@s.whatsapp.net", "m", 1));
         app.apply(Action::Search(String::new()), &ctx);
         assert!(app.search_hits.is_empty());
+    }
+
+    /// The chat list's search results are kept between frames, and an event
+    /// or an action applied to the account drops them, since either may
+    /// change a title, a pin or a contact the choice read.
+    #[test]
+    fn an_event_or_an_action_drops_the_search_results_kept_for_the_account() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.link = crate::backend::LinkStatus::Connected;
+        app.chats
+            .push(Chat::new("1@s.whatsapp.net".into(), "Ada".into()));
+        app.search = "Ada".into();
+        let frame = |app: &mut App| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1180.0, 780.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| app.frame_ui(ui),
+            );
+            output.textures_delta.clear();
+        };
+        app.attach(&ctx);
+        frame(&mut app);
+        assert!(app.search_choices.is_some(), "the results are kept");
+        frame(&mut app);
+        assert!(app.search_choices.is_some(), "a repaint keeps them");
+        app.apply_backend_event(Event::Error("fixture".into()), true);
+        assert!(app.search_choices.is_none(), "an event drops them");
+        frame(&mut app);
+        assert!(app.search_choices.is_some());
+        app.apply(Action::SettingsChanged, &ctx);
+        assert!(app.search_choices.is_none(), "an action drops them");
     }
 
     /// The listings the info panel asked the worker for: each chat and the
