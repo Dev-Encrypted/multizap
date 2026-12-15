@@ -115,6 +115,15 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 Action::LockApp,
             );
         }
+        // The ring of the call ringing now, whether its screen is up or put aside, and from
+        // whichever pane: the call is the window's.
+        if app.call_rings_aloud() {
+            key(
+                Modifiers::COMMAND | Modifiers::SHIFT,
+                Key::M,
+                Action::SilenceRing,
+            );
+        }
         key(Modifiers::COMMAND, Key::K, Action::FocusSearch);
         if let Some(next_account) = next_account {
             key(Modifiers::COMMAND | Modifiers::SHIFT, Key::A, next_account);
@@ -335,8 +344,9 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             // aside. Neither one ends the call; only the hang-up button does that.
             actions.push(Action::ToggleCallFullscreen);
         } else if app.call_surface_open() {
-            // The same move the surface's own button makes: the call keeps running, and the bar at
-            // the bottom of the chat offers the way back.
+            // The same move the surface's own button makes: the call keeps running, or ringing,
+            // and the bar at the bottom of the chat offers the way back (and a ringing call's
+            // answers). Neither answers nor declines.
             actions.push(Action::LeaveCallSurface);
         } else if app.info_visible() && app.group_name_edit.is_some() {
             // Cancels the group rename and keeps the panel open.
@@ -1262,6 +1272,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("← / →", "Previous / next item in the media viewer"),
     ("? / Ctrl+/", "Keyboard shortcuts (? when not typing)"),
     ("Ctrl+Shift+L", "Lock MultiZap (with an app lock password)"),
+    ("Ctrl+Shift+M", "Silence the ring of an incoming call"),
     ("Ctrl+W", "Close the window (MultiZap remains in the tray)"),
     ("Ctrl+Q", "Quit"),
 ];
@@ -1362,6 +1373,9 @@ pub fn does(locale: crate::i18n::Locale, what: &'static str) -> std::borrow::Cow
         }
         "Lock MultiZap (with an app lock password)" => {
             gettext(locale, "Lock MultiZap (with an app lock password)")
+        }
+        "Silence the ring of an incoming call" => {
+            gettext(locale, "Silence the ring of an incoming call")
         }
         "Close the window (MultiZap remains in the tray)" => {
             gettext(locale, "Close the window (MultiZap remains in the tray)")

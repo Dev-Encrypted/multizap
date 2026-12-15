@@ -724,8 +724,9 @@ pub struct App {
     call_notified: Option<u64>,
     /// The incoming call (by generation) whose notification may sound, so
     /// its ringtone plays: notifications on, a sound chosen, and a chat that
-    /// is not muted, archived or locked.
-    call_rings: Option<u64>,
+    /// is not muted, archived or locked. Silencing the ring clears it for
+    /// that call alone; the next call sets it again.
+    pub(crate) call_rings: Option<u64>,
     /// The incoming call (by generation) whose Accept was clicked. Answering
     /// takes seconds, and the call keeps ringing on screen until it is up, so
     /// Accept stays disabled meanwhile and a second click is not sent.
@@ -8983,6 +8984,7 @@ impl App {
             | Action::SetCallSpeaker(_)
             | Action::SetCallCameraDevice(_)
             | Action::LeaveCallSurface
+            | Action::SilenceRing
             | Action::ReturnToCall
             | Action::ToggleCallFullscreen => {}
             Action::PickCall { chat, message } => {

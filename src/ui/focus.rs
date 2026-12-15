@@ -6,6 +6,10 @@ use egui::{Context, FocusDirection, Id, Response};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stop {
+    /// The strip of a call put aside, left to right: Return to the call, then
+    /// a ringing call's Silence the ring, Decline and Accept, or a running
+    /// call's Hang up. First, since a ringing call is what is most pressing.
+    CallStrip(u8),
     Composer,
     ViewOnce,
     Send,

@@ -3412,6 +3412,19 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 call_sample(app, false, false);
                 app.call_surface_hidden = true;
             }
+            // A ringing call put aside: it rings on in the strip, with its answers there, or
+            // after its ring was silenced; a group's says who is calling.
+            "call-incoming-aside" | "call-incoming-silenced" | "call-group-aside" => {
+                if part == "call-group-aside" {
+                    group_call_sample(app, true, false);
+                } else {
+                    call_sample(app, true, false);
+                }
+                app.call_surface_hidden = true;
+                if part == "call-incoming-silenced" {
+                    app.call_rings = None;
+                }
+            }
             "call-entries" => {
                 // Calls among the open chat's messages, as WhatsApp files them.
                 let open = app.open_chat.clone().unwrap_or_default();
@@ -5654,6 +5667,8 @@ pub fn call_sample(app: &mut App, incoming: bool, video: bool) {
         group: None,
     });
     app.call_account = Some(app.account().id.clone());
+    // A call to us rings aloud, as it does with notification sounds on.
+    app.call_rings = incoming.then_some(1);
     if video && !incoming {
         app.call_remote_frame = Some(std::sync::Arc::new(stock_frame(stock::SPACEWALK, 720)));
         app.call_local_frame = Some(std::sync::Arc::new(stock_frame(stock::DUSK, 320)));
@@ -11442,6 +11457,9 @@ mod tests {
             "call-speaker-off",
             "call-ended",
             "call-strip",
+            "call-incoming-aside",
+            "call-incoming-silenced",
+            "call-group-aside",
             "call-group",
             "call-group-active",
             "call-group-video",
@@ -31516,21 +31534,48 @@ mod call_surface_tests {
         );
     }
 
+    /// Escape puts a ringing call aside as it does a running one: the call rings on behind the
+    /// bar, which offers its answers, and Escape neither answers nor declines it (#1470).
     #[test]
-    fn an_incoming_call_stays_on_screen_until_it_is_answered_or_declined() {
+    fn escape_puts_a_ringing_call_aside_without_answering_it() {
         let mut app = app();
         apply_flags(&mut app, Some("call"));
         let ctx = egui::Context::default();
+        ctx.enable_accesskit();
         app.attach(&ctx);
         app.backend.record_demo_commands();
-        // Escape is not an answer and not a refusal, so the ringing call stays where it can be
-        // answered.
+        let screen = labels(&mut app, &ctx);
+        for shown in [
+            "Hide the call screen",
+            "Silence the ring",
+            "Accept",
+            "Decline",
+        ] {
+            assert!(
+                screen.contains(&shown.to_owned()),
+                "the ringing screen offers {shown}: {screen:?}"
+            );
+        }
         frame_with(&mut app, &ctx, vec![key(egui::Key::Escape)]);
-        assert!(!app.call_surface_hidden, "the ringing call is still there");
+        assert!(app.call_surface_hidden, "the ringing call is put aside");
         assert_eq!(
             app.call.as_ref().map(|call| call.phase),
-            Some(CallPhase::Incoming)
+            Some(CallPhase::Incoming),
+            "and still rings"
         );
+        assert_eq!(app.call_tone(), Some(crate::call_tones::Tone::Ringtone));
+        let bar = labels(&mut app, &ctx);
+        for shown in [
+            "Return to the call",
+            "Silence the ring",
+            "Accept",
+            "Decline",
+        ] {
+            assert!(
+                bar.contains(&shown.to_owned()),
+                "the bar offers {shown}: {bar:?}"
+            );
+        }
         assert!(
             !app.backend
                 .take_demo_commands()
@@ -31540,6 +31585,66 @@ mod call_surface_tests {
                     crate::backend::Command::AnswerCall | crate::backend::Command::DeclineCall
                 )),
             "escape neither answers nor declines"
+        );
+    }
+
+    /// Ctrl+Shift+M silences the ring of the call ringing now, on its screen or put aside, and
+    /// the silence button goes with the sound.
+    #[test]
+    fn the_shortcut_silences_the_ring_on_the_screen_and_in_the_bar() {
+        let silence = egui::Event::Key {
+            key: egui::Key::M,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        };
+        for page in ["call", "call-incoming-aside"] {
+            let mut app = app();
+            apply_flags(&mut app, Some(page));
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            app.attach(&ctx);
+            frame_with(&mut app, &ctx, Vec::new());
+            assert_eq!(
+                app.call_tone(),
+                Some(crate::call_tones::Tone::Ringtone),
+                "{page}"
+            );
+            frame_with(&mut app, &ctx, vec![silence.clone()]);
+            assert_eq!(app.call_tone(), None, "{page}: the ring stops");
+            assert_eq!(
+                app.call.as_ref().map(|call| call.phase),
+                Some(CallPhase::Incoming),
+                "{page}: the call still rings on screen"
+            );
+            let shown = labels(&mut app, &ctx);
+            assert!(
+                !shown.contains(&"Silence the ring".to_owned()),
+                "{page}: nothing left to silence: {shown:?}"
+            );
+            assert!(shown.contains(&"Accept".to_owned()), "{page}: {shown:?}");
+        }
+    }
+
+    /// Tab reaches the bar's controls, in the order they read, while a ringing call waits there.
+    #[test]
+    fn tab_walks_the_bar_of_a_ringing_call() {
+        let mut app = app();
+        apply_flags(&mut app, Some("call-incoming-aside"));
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        frame_with(&mut app, &ctx, Vec::new());
+        let strip: Vec<crate::ui::focus::Stop> = crate::ui::focus::stops(&ctx)
+            .into_iter()
+            .map(|(stop, _)| stop)
+            .filter(|stop| matches!(stop, crate::ui::focus::Stop::CallStrip(_)))
+            .collect();
+        use crate::ui::focus::Stop::CallStrip;
+        assert_eq!(
+            strip,
+            [CallStrip(0), CallStrip(1), CallStrip(2), CallStrip(3)],
+            "Return to the call, Silence the ring, Decline and Accept, as they read"
         );
     }
 

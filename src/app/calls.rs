@@ -47,14 +47,20 @@ impl App {
         self.call.as_ref().is_some_and(|call| call.phase.is_live())
     }
 
-    /// Whether the full call screen is what the reader is looking at: a call
-    /// the reader has not stepped away from. A ringing call is answered, not
-    /// stepped away from, and a finished one is only saying how it ended.
+    /// Whether the full call screen is what the reader is looking at: a call,
+    /// ringing or up, the reader has not stepped away from. A finished one is
+    /// only saying how it ended.
     pub fn call_surface_open(&self) -> bool {
-        self.call
-            .as_ref()
-            .is_some_and(|call| call.phase.is_live() && call.phase != CallPhase::Incoming)
-            && !self.call_surface_hidden
+        self.call_live() && !self.call_surface_hidden
+    }
+
+    /// Whether the call ringing now plays its ringtone: it rings with a sound
+    /// and has not been silenced. Silencing it, here or from the strip, is
+    /// only offered while this holds.
+    pub fn call_rings_aloud(&self) -> bool {
+        self.call.as_ref().is_some_and(|call| {
+            call.phase == CallPhase::Incoming && self.call_rings == Some(call.generation)
+        })
     }
 
     /// Whether this chat of the account on screen has the live call, which is
@@ -514,12 +520,7 @@ impl App {
             {
                 Some(Tone::Ringback)
             }
-            Some(call)
-                if call.phase == CallPhase::Incoming
-                    && self.call_rings == Some(call.generation) =>
-            {
-                Some(Tone::Ringtone)
-            }
+            Some(_) if self.call_rings_aloud() => Some(Tone::Ringtone),
             _ => None,
         };
         self.call_tones.set(tone);
@@ -750,6 +751,11 @@ impl App {
                 {
                     self.call_answering = Some(call.generation);
                     self.send_call_command(Command::AnswerCall);
+                    // Answered from the strip, the call takes the screen, as it would have
+                    // had it never been put aside; a locked chat's call stays behind the bar.
+                    if !self.call_is_private() {
+                        self.call_surface_hidden = false;
+                    }
                 }
             }
             Action::DeclineCall => {
@@ -771,6 +777,14 @@ impl App {
                 self.send_call_command(Command::SetCallSpeaker(device));
             }
             Action::LeaveCallSurface => self.call_surface_hidden = true,
+            // This call's ring only: the call is not declined, the caller still hears it
+            // ringing, its notification stays, and the next call rings as it always does.
+            Action::SilenceRing => {
+                if self.call_rings_aloud() {
+                    self.call_rings = None;
+                    self.sync_call_tone();
+                }
+            }
             // Returning to a locked chat's call cannot lift the lock on its
             // own: it asks for the code instead.
             Action::ReturnToCall if self.call.is_some() => {
@@ -895,10 +909,7 @@ mod tests {
         app.handle_call_update(update(1, CallPhase::Incoming));
         assert!(app.call_live());
         assert!(!app.call_surface_hidden, "a ringing call takes the screen");
-        assert!(
-            !app.call_surface_open(),
-            "but it is answered, not stepped away from"
-        );
+        assert!(app.call_surface_open(), "and covers the chats");
         assert_eq!(app.notifications.shown.len(), 1, "the desktop is told");
         assert_eq!(app.notifications.shown[0].title, "Ada");
         // The same call again is not a second ring.
@@ -1785,5 +1796,117 @@ mod tests {
         app.chats[0].muted_until = Some(crate::util::now() + 3600);
         app.handle_call_update(update(1, CallPhase::Incoming));
         assert_eq!(app.call_tone(), None, "a muted chat does not ring");
+    }
+
+    /// Silencing a ringing call stops its ringtone and nothing else: the call still rings on
+    /// screen, nothing goes to WhatsApp, the notification stays, and the next call rings (#1470).
+    #[test]
+    fn silencing_a_ring_quiets_that_call_alone() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        assert!(app.call_rings_aloud());
+        assert_eq!(app.call_tone(), Some(Tone::Ringtone));
+        app.apply(Action::SilenceRing, &ctx);
+        assert_eq!(app.call_tone(), None, "the ring stops");
+        assert!(
+            !app.call_rings_aloud(),
+            "and is no longer offered to silence"
+        );
+        assert_eq!(
+            app.call.as_ref().map(|call| call.phase),
+            Some(CallPhase::Incoming),
+            "the call still rings on screen"
+        );
+        assert!(!app.call_surface_hidden);
+        assert_eq!(app.call_notified, Some(1), "its notification stays");
+        assert!(
+            !sent(&mut commands).iter().any(|command| matches!(
+                command,
+                Command::AnswerCall | Command::DeclineCall | Command::HangupCall
+            )),
+            "nothing is answered or declined"
+        );
+        // A frame's upkeep does not bring the ring back.
+        app.tick_call(&ctx);
+        assert_eq!(app.call_tone(), None);
+
+        // The caller gives up; the next call rings again.
+        let mut missed = update(1, CallPhase::Failed);
+        missed.outcome = Some(CallOutcome::Missed);
+        app.handle_call_update(missed);
+        app.call_surface_until = Some(Instant::now() - Duration::from_secs(1));
+        app.tick_call(&ctx);
+        app.handle_call_update(update(2, CallPhase::Incoming));
+        assert_eq!(app.call_tone(), Some(Tone::Ringtone), "the next call rings");
+
+        // Silencing a call that is up does nothing.
+        app.handle_call_update(update(2, CallPhase::Active));
+        app.apply(Action::SilenceRing, &ctx);
+        assert_eq!(app.call_rings, Some(2));
+    }
+
+    /// A ringing call put aside keeps ringing behind the strip and can still be answered or
+    /// declined from there; answering brings its screen back (#1470).
+    #[test]
+    fn a_ringing_call_put_aside_rings_on_and_is_answered_from_the_strip() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        app.apply(Action::LeaveCallSurface, &ctx);
+        assert!(app.call_surface_hidden);
+        assert!(!app.call_surface_open(), "the chats are back");
+        assert_eq!(
+            app.call_tone(),
+            Some(Tone::Ringtone),
+            "and the call rings on"
+        );
+        assert!(
+            !sent(&mut commands).iter().any(|command| matches!(
+                command,
+                Command::AnswerCall | Command::DeclineCall | Command::HangupCall
+            )),
+            "putting it aside answers nothing"
+        );
+        app.apply(Action::AnswerCall, &ctx);
+        assert!(
+            !app.call_surface_hidden,
+            "answered, the call takes the screen"
+        );
+        assert!(
+            sent(&mut commands)
+                .iter()
+                .any(|command| matches!(command, Command::AnswerCall))
+        );
+
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = self::app(directory.path());
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        app.apply(Action::LeaveCallSurface, &ctx);
+        app.apply(Action::DeclineCall, &ctx);
+        assert!(app.call.is_none(), "declined, the strip goes at once");
+        assert_eq!(app.call_tone(), None);
+        assert!(
+            sent(&mut commands)
+                .iter()
+                .any(|command| matches!(command, Command::DeclineCall))
+        );
+    }
+
+    /// A locked chat's call answered while it waits behind the bar stays there: answering does
+    /// not lift the lock.
+    #[test]
+    fn answering_a_locked_chats_call_keeps_it_behind_the_bar() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.chats[0].locked = true;
+        app.settings.set_chat_lock_code(Some("test-code"));
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        assert!(app.call_surface_hidden);
+        app.apply(Action::AnswerCall, &ctx);
+        assert!(app.call_surface_hidden);
     }
 }

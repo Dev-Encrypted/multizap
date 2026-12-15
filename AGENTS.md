@@ -340,7 +340,9 @@ protocol. These notes are for coding agents and new contributors.
   is the peer's `<preaccept>`. A call hung up or declined here leaves the
   screen at once, any other end after `CALL_FAREWELL` (1.5 s).
   `src/call_tones.rs` synthesises the ETSI ringback (while `Ringing`) and
-  the incoming ringtone (while the call's notification may sound) on the
+  the incoming ringtone (while the call's notification may sound and that
+  call was not silenced: `Action::SilenceRing`, the ringing screen's bell or
+  Ctrl+Shift+M, clears `App::call_rings` for it alone) on the
   default output, and only tracks them in tests and demos;
   `src/call_audio.rs` bridges the engine's 16 kHz frames to a
   fastframe-audio microphone and a speaker output of the call's own behind
@@ -499,7 +501,11 @@ protocol. These notes are for coding agents and new contributors.
   `MissedCall`, `CallLogSync` and `CallLogHistory`. A local entry is skipped
   when the chat already has a call the same way within `CALL_ENTRY_WINDOW`,
   and the phone's own message, filed later, retires it
-  (`retire_local_call_twins`); local entries are never sent, read-receipted, reacted to or forwarded. The
+  (`retire_local_call_twins`); local entries are never sent, read-receipted, reacted to or forwarded. One
+  call is filed in one chat (`settle_misfiled_call`): a `MissedCall` notice
+  names only who rang, never the group, so an entry for a group takes the same
+  local entry out of any other chat, and an entry for another chat is not
+  filed where its group holds it (#1471). The
   Calls page reads `archive::call_log` per account.
 - Status updates (the Updates page, `src/ui/updates.rs`; the worker's
   `backend/worker/statuses.rs`) are filed in the archive's `statuses` table

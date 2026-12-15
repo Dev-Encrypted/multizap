@@ -639,6 +639,24 @@ muted, archived, or locked chat stays as quiet as a message in it. A locked
 chat's call waits in a strip at the bottom of the window as "Locked chat" until
 you open the locked chats with their code.
 
+A call you would rather not take right now can be made discreet without
+answering or declining it. The bell in the top corner of the ringing screen,
+or `Ctrl+Shift+M` (Command+Shift+M on a Mac), silences this call's ringtone
+only: the call keeps ringing on screen and for the caller, its notification
+stays, nothing changes for the chat or your notification sound, and the next
+call rings as usual. The arrow in the other corner, or Escape, puts the ringing
+screen aside: the chats come back, and the call keeps ringing in a strip at the
+bottom of the window with who is calling, **Decline**, **Accept**, the bell
+while it still rings aloud, and **Return to the call**. Tab reaches each of
+them, and the hang-up button in its chat's header declines it. Accepting from
+the strip opens the call screen; a locked chat's call is answered from its
+screen, once the locked chats are open.
+
+A missed group call is filed in its group, under the member who rang. One that
+rang here always is; one missed while MultiZap was offline reaches it only as a
+notice naming who rang, so it waits in that person's chat until your phone's
+call history names the group, and then moves there.
+
 During a call the window shows the length of the call, counted from the moment
 the two sides are connected, and the controls along the bottom: mute, the
 camera, the speaker, and hang up. Mute tells the other side, as on the phone.

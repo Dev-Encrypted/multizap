@@ -1128,6 +1128,9 @@ impl Worker {
             return;
         }
         let id = format!("{}{}", crate::model::CALL_ENTRY_PREFIX, entry.call_id);
+        if !self.settle_misfiled_call(&entry, &id) {
+            return;
+        }
         match self
             .archive
             .call_entry_near(&entry.chat, entry.timestamp, entry.from_me, &id)
@@ -1189,6 +1192,47 @@ impl Worker {
             complete: false,
         });
         self.emit_chat(&entry.chat);
+    }
+
+    /// Keeps one call in one chat, its group's when it was a group's (#1471). Returns whether
+    /// `entry`, kept as `id`, is still to be filed.
+    ///
+    /// A missed call's notice names only the device that rang: a group call that waited offline,
+    /// or whose ring here lapsed before the notice came, reaches [`Self::missed_call_entry`] with
+    /// no word of its group, and would be filed in the caller's private chat. The phone's record
+    /// of the call, and the call that rang here, name the group. So an entry for a group finds
+    /// the same call filed under any other chat and takes it from there, and an entry for any
+    /// other chat is not filed where its group already holds it.
+    fn settle_misfiled_call(&mut self, entry: &CallEntry, id: &str) -> bool {
+        use crate::model::ChatKind;
+        let in_group = |chat: &str| ChatKind::from_id(chat) == ChatKind::Group;
+        let elsewhere = match self
+            .archive
+            .call_entry_elsewhere(id, &entry.chat, entry.timestamp)
+        {
+            Ok(chats) => chats,
+            Err(error) => {
+                log::warn!("[CALL] the call's other entries could not be read: {error}");
+                return true;
+            }
+        };
+        if !in_group(&entry.chat) {
+            return !elsewhere.iter().any(|chat| in_group(chat));
+        }
+        for chat in elsewhere.into_iter().filter(|chat| !in_group(chat)) {
+            match self.archive.delete_message(&chat, id) {
+                Ok(_) => {
+                    log::info!("[CALL] a group call's entry moved to its group");
+                    self.emit(Event::MessageDeleted {
+                        chat: chat.clone(),
+                        id: id.to_owned(),
+                    });
+                    self.emit_chat(&chat);
+                }
+                Err(error) => log::warn!("[CALL] a misfiled call entry stays: {error}"),
+            }
+        }
+        true
     }
 
     /// Removes the call entries earlier versions filed under our own chat,
@@ -1307,6 +1351,10 @@ impl Worker {
     }
 
     /// Files a call the phone reports as missed while this device was away.
+    ///
+    /// The notice names only who rang, never a group, so it is filed under the caller; a group
+    /// call it reported moves to its group once the phone's record names it, and is not filed
+    /// here at all when the group already holds it (see [`Self::settle_misfiled_call`]).
     pub(super) fn missed_call_entry(&mut self, call: &whatsapp_rust::types::call::MissedCall) {
         // A group call's notice can come from the call service itself (`@call`), which is no chat
         // to file it in; the phone's own call log files that one in its group.
@@ -2516,5 +2564,145 @@ mod tests {
             })
         ));
         assert!(missed_call_stub(StubType::GROUP_CREATE).is_none());
+    }
+
+    /// The notice of a missed call names only the device that rang (#1471): a group call that
+    /// waited offline, or whose `offer_notice` did, reaches the worker as `MissedCall` from the
+    /// member who started it, with no word of the group.
+    fn missed_notice(
+        from: &str,
+        call_id: &str,
+        timestamp: i64,
+    ) -> whatsapp_rust::types::call::MissedCall {
+        whatsapp_rust::types::call::MissedCall::new(
+            from.parse().unwrap(),
+            call_id.to_owned(),
+            whatsapp_rust::Timestamp::from_secs(timestamp).unwrap(),
+            whatsapp_rust::types::call::MissedReason::Offline,
+        )
+    }
+
+    /// The phone's record of a group call that rang us and was not answered.
+    fn missed_group_record(group: &str, timestamp: i64) -> wa::CallLogRecord {
+        let mut record = wa::CallLogRecord::default();
+        record.call_result = Some(wa::call_log_record::CallResult::MISSED);
+        record.group_jid = Some(group.to_owned());
+        record.is_video = Some(true);
+        record.start_time = Some(timestamp);
+        record
+    }
+
+    /// The local entry ids of the calls filed under `chat`.
+    fn filed_under(worker: &Worker, chat: &str) -> Vec<String> {
+        worker.archive.local_call_entries(chat).unwrap()
+    }
+
+    /// A missed group call is filed in its group, never in the private chat of the member who
+    /// rang (#1471), whichever comes first: the notice, which names only the caller, or the
+    /// phone's record, which names the group.
+    #[tokio::test]
+    async fn a_missed_group_call_is_filed_in_its_group_not_with_its_caller() {
+        use crate::calls::test_offers::GROUP;
+        let caller = "4917000000001@s.whatsapp.net";
+        let creator: Jid = caller.parse().unwrap();
+        let at = 1_700_000_000;
+        let entry = format!("{}GROUPMISSED", crate::model::CALL_ENTRY_PREFIX);
+
+        // The notice first: it lands under the caller, the only chat it can name, and the
+        // phone's record then moves the call to its group.
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        worker.missed_call_entry(&missed_notice(caller, "GROUPMISSED", at));
+        assert_eq!(filed_under(&worker, caller), std::slice::from_ref(&entry));
+        worker.call_log_entry(
+            "GROUPMISSED",
+            Some(&creator),
+            Some(false),
+            &missed_group_record(GROUP, at + 3),
+        );
+        let filed = worker.archive.call_log(10).unwrap();
+        assert_eq!(filed.len(), 1, "the call is filed once: {filed:?}");
+        assert_eq!(filed[0].chat, GROUP);
+        assert_eq!(filed[0].sender, caller, "under the member who rang");
+        assert!(matches!(
+            filed[0].content,
+            Content::Call {
+                group: true,
+                video: true,
+                status: calls::CallOutcome::Missed,
+                ..
+            }
+        ));
+        assert!(filed_under(&worker, caller).is_empty());
+        assert!(
+            events.try_iter().any(|event| matches!(
+                &event,
+                Event::MessageDeleted { chat, id } if chat == caller && *id == entry
+            )),
+            "the caller's chat lets the misfiled entry go"
+        );
+
+        // The record first: the notice that follows files nothing under the caller.
+        let (mut worker, _events, _, _) = super::super::receipt_tests::worker();
+        worker.call_log_entry(
+            "GROUPMISSED",
+            Some(&creator),
+            Some(false),
+            &missed_group_record(GROUP, at),
+        );
+        worker.missed_call_entry(&missed_notice(caller, "GROUPMISSED", at + 3));
+        let filed = worker.archive.call_log(10).unwrap();
+        assert_eq!(filed.len(), 1, "the call is filed once: {filed:?}");
+        assert_eq!(filed[0].chat, GROUP);
+        assert!(filed_under(&worker, caller).is_empty());
+    }
+
+    /// A group call that rang here and lapsed is filed in its group; the caller's notice that the
+    /// call was missed, arriving after the slot was let go, files nothing under the caller (#1471).
+    #[test]
+    fn a_late_notice_of_a_lapsed_group_ring_stays_out_of_the_callers_chat() {
+        use crate::calls::test_offers::{CALL_ID, CREATOR, GROUP, group_offer};
+        let (mut worker, _events, _, _) = super::super::receipt_tests::worker();
+        worker.archive.ensure_chat(GROUP, "Book club").unwrap();
+        let mut call = Call::ringing(GROUP.to_owned(), Box::new(group_offer(Vec::new())), false);
+        let began = call.began();
+        call.rang_ago(calls::RING_LIMIT + std::time::Duration::from_secs(1));
+        worker.call = Some(CallRuntime::new(call, None));
+        worker.let_lapsed_ring_go();
+        assert!(worker.call.is_none(), "the lapsed ring let the slot go");
+        assert!(
+            !worker.call_resolved(CALL_ID, None),
+            "the call is no longer this worker's"
+        );
+        worker.missed_call_entry(&missed_notice(CREATOR, CALL_ID, began));
+        let filed = worker.archive.call_log(10).unwrap();
+        assert_eq!(filed.len(), 1, "the call is filed once: {filed:?}");
+        assert_eq!(filed[0].chat, GROUP);
+        assert!(filed_under(&worker, CREATOR).is_empty());
+    }
+
+    /// A one-to-one call missed while this device was away is filed under the person who rang, as
+    /// before; the phone's record of it lands on the same entry.
+    #[tokio::test]
+    async fn a_missed_call_from_a_person_stays_in_their_chat() {
+        let caller = "4917000000001@s.whatsapp.net";
+        let creator: Jid = caller.parse().unwrap();
+        let at = 1_700_000_000;
+        let (mut worker, _events, _, _) = super::super::receipt_tests::worker();
+        worker.missed_call_entry(&missed_notice(caller, "PERSONMISSED", at));
+        let mut record = wa::CallLogRecord::default();
+        record.call_result = Some(wa::call_log_record::CallResult::MISSED);
+        record.start_time = Some(at + 3);
+        worker.call_log_entry("PERSONMISSED", Some(&creator), Some(false), &record);
+        let filed = worker.archive.call_log(10).unwrap();
+        assert_eq!(filed.len(), 1, "{filed:?}");
+        assert_eq!(filed[0].chat, caller);
+        assert!(matches!(
+            filed[0].content,
+            Content::Call {
+                group: false,
+                status: calls::CallOutcome::Missed,
+                ..
+            }
+        ));
     }
 }

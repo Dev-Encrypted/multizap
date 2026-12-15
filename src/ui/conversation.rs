@@ -847,9 +847,21 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                     // A person's chat calls them and a group's starts a call
                     // in the group; a channel, a broadcast list and the chat
                     // with ourselves have no call button. While this chat has
-                    // the call, the button ends it.
+                    // the call, the button ends it: a ringing one, put aside,
+                    // is declined.
                     if call_buttons > 0.0 {
-                        let (call_tooltip, call_icon, call_fill, call) = if call_here {
+                        let ringing = app
+                            .call
+                            .as_ref()
+                            .is_some_and(|call| call.phase == crate::calls::CallPhase::Incoming);
+                        let (call_tooltip, call_icon, call_fill, call) = if call_here && ringing {
+                            (
+                                crate::i18n::gettext(app.locale, "Decline").into_owned(),
+                                Icon::PhoneOff,
+                                palette.danger,
+                                Action::DeclineCall,
+                            )
+                        } else if call_here {
                             (
                                 crate::i18n::gettext(app.locale, "Hang up").into_owned(),
                                 Icon::PhoneOff,

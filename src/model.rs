@@ -3448,8 +3448,12 @@ pub enum Action {
     SetCallSpeaker(Option<String>),
     /// Switches the current call's camera node.
     SetCallCameraDevice(Option<String>),
-    /// Steps away from the full call screen without ending the call.
+    /// Steps away from the full call screen without ending the call. A ringing call keeps
+    /// ringing, with Accept and Decline in the strip at the bottom of the window.
     LeaveCallSurface,
+    /// Stops the ringtone of the call ringing now and of no other: the call still rings on
+    /// screen and can be answered, and the next one rings again.
+    SilenceRing,
     /// Opens the full call screen again.
     ReturnToCall,
     /// Takes the call surface full screen, or leaves full screen again. The window moves; the call

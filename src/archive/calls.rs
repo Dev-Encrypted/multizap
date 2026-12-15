@@ -58,6 +58,29 @@ impl Archive {
         ids.collect()
     }
 
+    /// The chats other than `chat` that hold MultiZap's own entry `id` for a
+    /// call around `timestamp`: the same call filed under another chat, as a
+    /// missed call's notice, which names only who rang, files a group's call
+    /// under its caller. Read through the calls' own index.
+    pub fn call_entry_elsewhere(
+        &self,
+        id: &str,
+        chat: &str,
+        timestamp: i64,
+    ) -> Result<Vec<String>> {
+        let mut statement = self.connection.prepare(
+            "SELECT chat FROM messages
+             WHERE json_extract(content, '$.kind') = 'call'
+             AND timestamp BETWEEN ?3 - ?4 AND ?3 + ?4
+             AND id = ?1 AND chat <> ?2",
+        )?;
+        let chats = statement
+            .query_map(params![id, chat, timestamp, CALL_ENTRY_WINDOW], |row| {
+                row.get(0)
+            })?;
+        chats.collect()
+    }
+
     /// The ids of MultiZap's own call entries in one chat.
     pub fn local_call_entries(&self, chat: &str) -> Result<Vec<String>> {
         let mut statement = self.connection.prepare(

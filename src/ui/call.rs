@@ -16,6 +16,7 @@ use crate::calls::{CallOutcome, CallPhase, CallUpdate, DeviceKind, PeerAudio, Si
 use crate::i18n::{Locale, gettext};
 use crate::model::Action;
 use crate::theme::{self, Icon, Palette};
+use crate::ui::focus::{Stop, TabStop};
 use crate::ui::widgets;
 
 /// The area's id, so the surface keeps its place in the layer order.
@@ -97,7 +98,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
 }
 
 /// The strip a call keeps at the bottom of the window while the reader is
-/// elsewhere: who is on it, how long it has been up, and the way back.
+/// elsewhere: who is on it, how long it has been up, and the way back. A
+/// ringing call put aside keeps ringing here, with Decline, Accept and, while
+/// its ring sounds, a way to silence it.
 pub fn strip(app: &mut App, ui: &mut egui::Ui) {
     let Some(call) = app.call.clone() else {
         return;
@@ -106,8 +109,15 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     let palette = app.palette;
+    let locale = app.locale;
     let peer = app.call_name();
-    let status = status(app.locale, &call);
+    let ringing = call.phase == CallPhase::Incoming;
+    let line = if ringing {
+        let caller = app.call_caller_name();
+        incoming_text(locale, &call, caller.as_deref())
+    } else {
+        status(locale, &call)
+    };
     egui::Panel::bottom("call-strip")
         .show_separator_line(false)
         .frame(
@@ -116,47 +126,128 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui) {
                 .inner_margin(Margin::symmetric(14, 6)),
         )
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let icon = if call.video { Icon::Video } else { Icon::Phone };
+            let icon = match (ringing, call.video) {
+                (true, _) => Icon::PhoneIncoming,
+                (false, true) => Icon::Video,
+                (false, false) => Icon::Phone,
+            };
+            // Who and what, cut short in whatever room the controls leave.
+            let words = |ui: &mut egui::Ui| {
                 theme::icon(ui, icon, 15.0, palette.on_accent);
-                theme::text(ui, peer, theme::semibold(13.0), palette.on_accent);
-                theme::text(ui, status, theme::medium(13.0), palette.on_accent);
+                theme::text(ui, &peer, theme::semibold(13.0), palette.on_accent);
+                theme::text(ui, &line, theme::medium(13.0), palette.on_accent);
+            };
+            ui.horizontal(|ui| {
                 if !call.phase.is_live() {
+                    words(ui);
                     return;
                 }
+                // Drawn from the right, and walked by Tab from the left, as they read.
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let locale = app.locale;
-                    let hang_up = gettext(locale, "Hang up").into_owned();
-                    if theme::icon_button(
-                        ui,
-                        Icon::PhoneOff,
-                        16.0,
-                        palette.on_accent,
-                        palette.on_accent,
-                        &hang_up,
-                    )
-                    .clicked()
-                    {
-                        app.actions.push(Action::HangupCall);
+                    if ringing {
+                        ringing_strip_answers(ui, app, &palette);
+                    } else {
+                        let hang_up = gettext(locale, "Hang up").into_owned();
+                        if theme::icon_button(
+                            ui,
+                            Icon::PhoneOff,
+                            16.0,
+                            palette.on_accent,
+                            palette.on_accent,
+                            &hang_up,
+                        )
+                        .tab_stop(Stop::CallStrip(2))
+                        .clicked()
+                        {
+                            app.actions.push(Action::HangupCall);
+                        }
                     }
                     let back = gettext(locale, "Return to the call").into_owned();
-                    let response = ui.add(
-                        egui::Button::new(
-                            egui::RichText::new(&back)
-                                .font(theme::semibold(13.0))
-                                .color(palette.on_accent),
+                    let response = ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(&back)
+                                    .font(theme::semibold(13.0))
+                                    .color(palette.on_accent),
+                            )
+                            .frame(false),
                         )
-                        .frame(false),
-                    );
+                        .tab_stop(Stop::CallStrip(0));
                     if response
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .clicked()
                     {
                         app.actions.push(Action::ReturnToCall);
                     }
+                    ui.with_layout(Layout::left_to_right(Align::Center), words);
                 });
             });
         });
+}
+
+/// The diameter of the strip's answers to a ringing call.
+const STRIP_ANSWER: f32 = 28.0;
+
+/// A ringing call's answers in the strip, right to left: Accept, Decline, and
+/// silencing the ring while it sounds. A locked chat's call is answered from
+/// its screen, once the locked chats are open, so the strip does not offer
+/// Accept for it.
+fn ringing_strip_answers(ui: &mut egui::Ui, app: &mut App, palette: &Palette) {
+    let locale = app.locale;
+    ui.spacing_mut().item_spacing.x = 10.0;
+    if !app.call_is_private() {
+        let accept = gettext(locale, "Accept");
+        // Answering takes a few seconds; a second click would only ask again.
+        let enabled = !app.call_being_answered();
+        let response = ui
+            .add_enabled_ui(enabled, |ui| {
+                theme::circle_button(
+                    ui,
+                    Icon::Phone,
+                    STRIP_ANSWER,
+                    palette.on_accent,
+                    theme::blend(palette.on_accent, palette.accent, 0.12),
+                    palette.accent,
+                    &accept,
+                )
+            })
+            .inner
+            .tab_stop(Stop::CallStrip(3));
+        if response.clicked() {
+            app.actions.push(Action::AnswerCall);
+        }
+    }
+    let decline = gettext(locale, "Decline");
+    if theme::circle_button(
+        ui,
+        Icon::PhoneOff,
+        STRIP_ANSWER,
+        palette.danger,
+        theme::blend(palette.danger, Color32::WHITE, 0.12),
+        Color32::WHITE,
+        &decline,
+    )
+    .tab_stop(Stop::CallStrip(2))
+    .clicked()
+    {
+        app.actions.push(Action::DeclineCall);
+    }
+    if app.call_rings_aloud() {
+        let silence = gettext(locale, "Silence the ring");
+        if theme::icon_button(
+            ui,
+            Icon::BellOff,
+            16.0,
+            palette.on_accent,
+            palette.on_accent,
+            &silence,
+        )
+        .tab_stop(Stop::CallStrip(1))
+        .clicked()
+        {
+            app.actions.push(Action::SilenceRing);
+        }
+    }
 }
 
 /// A call that is up, coming up, or just over.
@@ -277,7 +368,8 @@ fn live(
 }
 
 /// Stepping back to the chat and full screen, along the top: neither ends
-/// the call. Over a picture they are white, as the plate's words are.
+/// the call. A ringing call has silencing its ring where full screen goes.
+/// Over a picture they are white, as the plate's words are.
 fn corner_buttons(
     ui: &mut egui::Ui,
     app: &mut App,
@@ -310,6 +402,24 @@ fn corner_buttons(
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if call.phase == CallPhase::Incoming {
+                    if app.call_rings_aloud() {
+                        let silence = gettext(locale, "Silence the ring");
+                        if theme::icon_button(
+                            ui,
+                            Icon::BellOff,
+                            20.0,
+                            corner_tint,
+                            corner_hover,
+                            &silence,
+                        )
+                        .clicked()
+                        {
+                            app.actions.push(Action::SilenceRing);
+                        }
+                    }
+                    return;
+                }
                 let (icon, tip) = if app.call_fullscreen {
                     (Icon::Minimize, gettext(locale, "Exit full screen"))
                 } else {
@@ -810,6 +920,8 @@ fn ringing(
             app.actions.push(Action::AnswerCall);
         }
     });
+    // Put aside, the call keeps ringing in the strip, with both answers there.
+    corner_buttons(ui, app, call, area, false);
 }
 
 /// How many faces the ringing prompt shows before it counts the rest.
