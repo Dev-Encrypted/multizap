@@ -2198,6 +2198,26 @@ impl App {
         self.camera = None;
     }
 
+    /// Ends what plays before the microphone opens, or the speakers' sound
+    /// lands in the new voice message (#1431). A clip stops for good, with the
+    /// run that would carry on to the next one and its sticker sound; a clip
+    /// the reader had paused is left as it is, and so is a video's place,
+    /// which only pauses.
+    fn silence_for_recording(&mut self) {
+        if self.player.is_playing() {
+            self.player.stop();
+            self.voice_chat = None;
+            self.voice_clip_chat = None;
+            self.cancel_sticker_sound();
+        }
+        // A run waiting for its next clip to download would start it in the
+        // middle of the recording.
+        self.voice_wanted = None;
+        if self.video.is_active() {
+            self.video.pause();
+        }
+    }
+
     /// What an account's pane holds that is not a field the window shares.
     fn clear_pane_rest(&mut self) {
         self.image_preview = None;
@@ -5427,6 +5447,13 @@ impl App {
                     chat,
                     sound: Some(crate::settings::NotificationSound::Custom(path)),
                 });
+            }
+            Event::SaveFolderUsed(folder) => {
+                // The window's, whichever account's dialog it was.
+                if self.settings.last_save_folder.as_ref() != Some(&folder) {
+                    self.settings.last_save_folder = Some(folder);
+                    self.mark_settings_dirty();
+                }
             }
             Event::DownloadFolderPicked(path) => {
                 if live {
@@ -9653,16 +9680,23 @@ impl App {
                         request,
                         chat,
                         include_media,
+                        folder: self.settings.last_save_folder.clone(),
                     });
                 }
             }
             Action::CancelChatExport => self.backend.send(Command::CancelChatExport),
             Action::SaveAttachmentAs { path, name } => {
-                self.backend
-                    .send(Command::SaveAttachmentAs { source: path, name });
+                self.backend.send(Command::SaveAttachmentAs {
+                    source: path,
+                    name,
+                    folder: self.settings.last_save_folder.clone(),
+                });
             }
             Action::SaveAttachments { files } => {
-                self.backend.send(Command::SaveAttachments { files });
+                self.backend.send(Command::SaveAttachments {
+                    files,
+                    folder: self.settings.last_save_folder.clone(),
+                });
             }
             Action::ShowFileInFolder {
                 chat,
@@ -10338,6 +10372,7 @@ impl App {
                 } else if self.open_chat.is_some() && self.recording.is_none() {
                     self.picker = None;
                     self.composer_tools_open = false;
+                    self.silence_for_recording();
                     // An offline demo never opens the microphone.
                     #[cfg(any(test, feature = "demo"))]
                     let recorder = if self.backend.is_offline() {
@@ -19294,6 +19329,7 @@ mod tests {
                 request,
                 chat,
                 include_media: true,
+                ..
             } => {
                 assert_eq!(chat, "fixture");
                 request
@@ -26687,6 +26723,136 @@ mod tests {
             waveform: Vec::new(),
         };
         row
+    }
+
+    /// Every Save as dialog opens where the last one ended, whichever
+    /// account's it was, and the folder is kept for the next start (#1435).
+    #[test]
+    fn save_dialogs_open_where_the_last_one_ended() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.chats
+            .push(Chat::new("fixture".into(), "Fixture".into()));
+        let drain = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
+            let mut sent = Vec::new();
+            while let Ok(command) = commands.try_recv() {
+                sent.push(command);
+            }
+            sent
+        };
+        let remembered = |sent: Vec<Command>| -> Vec<Option<PathBuf>> {
+            sent.into_iter()
+                .filter_map(|command| match command {
+                    Command::SaveAttachmentAs { folder, .. }
+                    | Command::SaveAttachments { folder, .. }
+                    | Command::ExportChat { folder, .. } => Some(folder),
+                    _ => None,
+                })
+                .collect()
+        };
+        let ask = |app: &mut App| {
+            app.apply(
+                Action::SaveAttachmentAs {
+                    path: "a.pdf".into(),
+                    name: "a.pdf".into(),
+                },
+                &ctx,
+            );
+            app.apply(Action::SaveAttachments { files: Vec::new() }, &ctx);
+            app.apply(
+                Action::ExportChat {
+                    chat: "fixture".into(),
+                    include_media: false,
+                },
+                &ctx,
+            );
+        };
+        ask(&mut app);
+        assert_eq!(
+            remembered(drain(&mut commands)),
+            [None, None, None],
+            "nothing saved yet: the dialogs open in the downloads folder"
+        );
+        app.chat_export = None;
+
+        let folder = PathBuf::from("saved-to");
+        app.settings_dirty = false;
+        app.apply_backend_event(Event::SaveFolderUsed(folder.clone()), false);
+        assert_eq!(app.settings.last_save_folder.as_ref(), Some(&folder));
+        assert!(app.settings_dirty, "the folder is saved with the settings");
+        ask(&mut app);
+        assert_eq!(
+            remembered(drain(&mut commands)),
+            [Some(folder.clone()), Some(folder.clone()), Some(folder)]
+        );
+    }
+
+    /// Recording a voice message ends the clip playing, and the run that
+    /// would carry on to the next one, so the speakers' sound does not reach
+    /// the microphone (#1431).
+    #[test]
+    fn starting_a_recording_stops_the_voice_message_playing() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let chat = "1@s.whatsapp.net";
+        app.chats = vec![Chat::new(chat.into(), "Ada".into())];
+        app.open_chat = Some(chat.into());
+        let account = app.account().id.clone();
+        app.player.hold_playing("first");
+        app.voice_chat = Some((account.clone(), chat.into()));
+        app.voice_clip_chat = Some((account.clone(), chat.into()));
+        app.voice_wanted = Some((account, chat.into(), "second".into(), Instant::now()));
+        assert!(app.player.is_playing());
+
+        app.apply(Action::StartRecording, &ctx);
+
+        assert!(app.recording.is_some(), "the recording starts");
+        assert!(!app.player.is_playing());
+        assert_eq!(
+            app.player.current(),
+            None,
+            "the clip is stopped, not paused"
+        );
+        assert!(app.voice_chat.is_none() && app.voice_clip_chat.is_none());
+        assert!(
+            app.voice_wanted.is_none(),
+            "the run does not fetch the next clip"
+        );
+        assert_eq!(app.player.take_finished(), None);
+        app.continue_voice("first");
+        assert!(
+            app.voice_wanted.is_none() && app.actions.is_empty(),
+            "nothing carries on once the recording is over"
+        );
+    }
+
+    /// A clip the reader had paused is not touched, and a run still waiting
+    /// for its next clip to download is dropped.
+    #[test]
+    fn starting_a_recording_leaves_a_paused_clip_alone() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let chat = "1@s.whatsapp.net";
+        app.chats = vec![Chat::new(chat.into(), "Ada".into())];
+        app.open_chat = Some(chat.into());
+        let account = app.account().id.clone();
+        app.player.hold_paused("first");
+        app.voice_chat = Some((account.clone(), chat.into()));
+        app.voice_clip_chat = Some((account.clone(), chat.into()));
+        app.voice_wanted = Some((account, chat.into(), "second".into(), Instant::now()));
+
+        app.apply(Action::StartRecording, &ctx);
+
+        assert!(app.recording.is_some());
+        assert_eq!(
+            app.player.current(),
+            Some("first"),
+            "still paused where it was"
+        );
+        assert!(app.voice_clip_chat.is_some());
+        assert!(app.voice_wanted.is_none());
     }
 
     #[test]

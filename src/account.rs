@@ -473,6 +473,8 @@ pub struct Account {
     pub(crate) nav_history: History,
     /// Chat filter in the forwarding destination dialog.
     pub(crate) forward_search: String,
+    /// The chats that dialog lists for that search, kept between frames.
+    pub(crate) forward_choices: Option<crate::ui::dialogs::ForwardChoices>,
     /// Recipients chosen in the forwarding dialog, all chats of the account
     /// on screen, in the order they were picked.
     pub(crate) forward_recipients: Vec<ChatId>,
@@ -829,6 +831,7 @@ impl Account {
             dialog: None,
             nav_history: History::default(),
             forward_search: String::new(),
+            forward_choices: None,
             forward_recipients: Vec::new(),
             forward_reviewing: false,
             forward_limit: crate::model::FORWARD_LIMIT,

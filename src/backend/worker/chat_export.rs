@@ -113,6 +113,7 @@ impl Worker {
         request: u64,
         chat: ChatId,
         include_media: bool,
+        folder: Option<PathBuf>,
     ) {
         self.stop_chat_export().await;
         let chat = self.canonical_str(&chat);
@@ -143,11 +144,13 @@ impl Worker {
             task: None,
         });
         let commands = self.commands.clone();
+        let events = self.events.clone();
+        let waker = self.waker.clone();
         let locale = self.locale;
 
         tokio::task::spawn_blocking(move || {
             let extension = if include_media { "zip" } else { "txt" };
-            let target = rfd::FileDialog::new()
+            let mut dialog = rfd::FileDialog::new()
                 .set_title(crate::i18n::gettext(locale, "Export chat"))
                 .set_file_name(format!("Chat export.{extension}"))
                 .add_filter(
@@ -157,8 +160,14 @@ impl Worker {
                         crate::i18n::gettext(locale, "Text file")
                     },
                     &[extension],
-                )
-                .save_file();
+                );
+            if let Some(start) = super::save_folder::start_folder(folder.as_deref()) {
+                dialog = dialog.set_directory(start);
+            }
+            let target = dialog.save_file();
+            if let Some(chosen) = target.as_deref().and_then(super::save_folder::folder_of) {
+                super::save_folder::remember(&events, &waker, chosen);
+            }
             let _ = commands.send(Command::ChatExportTarget {
                 request,
                 include_media,
@@ -460,7 +469,9 @@ mod tests {
     #[tokio::test]
     async fn withheld_exports_never_open_a_picker_and_stale_callbacks_leave_new_work_alone() {
         let (mut worker, events, _, _) = receipt_tests::worker();
-        worker.begin_chat_export(1, "fixture".into(), true).await;
+        worker
+            .begin_chat_export(1, "fixture".into(), true, None)
+            .await;
         assert!(worker.chat_export.job.is_none());
         assert!(matches!(
             events.try_recv().unwrap(),

@@ -265,6 +265,8 @@ pub enum Command {
         request: u64,
         chat: ChatId,
         include_media: bool,
+        /// Where the Save as dialog opens: the last folder saved to.
+        folder: Option<PathBuf>,
     },
     CancelChatExport,
     ChatExportTarget {
@@ -880,6 +882,8 @@ pub enum Command {
     SaveAttachmentAs {
         source: std::path::PathBuf,
         name: String,
+        /// Where the dialog opens: the last folder saved to.
+        folder: Option<PathBuf>,
     },
     /// The reader tried to open this message's attachment and its file is
     /// gone: finds it again or lets it download again.
@@ -901,6 +905,8 @@ pub enum Command {
     /// Asks for one folder, then saves every named attachment into it.
     SaveAttachments {
         files: Vec<(std::path::PathBuf, String)>,
+        /// Where the dialog opens: the last folder saved to.
+        folder: Option<PathBuf>,
     },
     /// Reads and decodes an image file off the UI thread for clipboard writing.
     PrepareClipboardImage(PathBuf),
@@ -1855,6 +1861,8 @@ pub enum Event {
     },
     /// A folder chosen for new downloads.
     DownloadFolderPicked(std::path::PathBuf),
+    /// The folder a Save as dialog ended in, for the next one to open in.
+    SaveFolderUsed(std::path::PathBuf),
     /// The copy of a chosen wallpaper image, or why it could not be used.
     WallpaperImagePicked(Result<std::path::PathBuf, String>),
     /// The face of a chosen font file's copy, or why it could not be used.

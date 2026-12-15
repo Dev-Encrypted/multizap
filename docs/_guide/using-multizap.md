@@ -113,7 +113,9 @@ locked or read-only, MultiZap returns to selection instead of sending a partial
 batch. Switching accounts discards the open forwarding selection.
 In a large window the dialog takes more of the window, so more recipients fit
 at once; it still stays inside a narrow or short one, and searching or changing
-the selection does not collapse the list.
+the selection does not collapse the list. The picker does its work for the rows
+on screen only, so it opens, scrolls and searches as quickly with thousands of
+chats as with a few.
 
 Right-click a group message and choose **Reply privately** to open a direct
 conversation with its sender while quoting the group message. The quote
@@ -558,6 +560,11 @@ when its chat is removed, becomes locked outside the unlocked folder, or when
 you close the locked folder. **Save as…** in a downloaded attachment's
 right-click menu keeps a copy wherever you choose. **Show in folder** opens
 the attachment's folder and selects the file when the file manager supports it.
+The save dialogs (**Save as…**, **Save all…** and **Export chat…**) open in the
+folder you last saved to, across restarts and whichever number you saved from,
+so a series of files goes to one place without browsing there each time. When
+that folder has gone, or nothing has been saved yet, they open in your
+Downloads folder. MultiZap keeps it in `settings.json` and gives it no setting.
 
 A motion photo has a play button in its corner. Click it to download the short
 clip to the local cache and play it over the photo, muted and in a loop; click
@@ -594,7 +601,11 @@ open another chat, with a bar under the header there to pause it, stop it, or
 go back to it. With no chat open, the bar sits at the top of the window,
 below the window buttons. When a voice message ends, playback carries on
 through the voice messages right after it that you have not heard yet, as on the phone;
-any other message ends the run. The speaker's pitch stays the same at every
+any other message ends the run. Starting a recording stops a voice message that
+is playing, including an audio sticker's sound, and ends that run, so the
+speakers' sound does not land in the new message and nothing starts by itself
+afterwards; a video that is playing pauses where it is, and a voice message you
+had paused stays paused. The speaker's pitch stays the same at every
 speed. The first play sends
 a played receipt, so your phone marks the voice message as heard. With read
 receipts off in your account privacy, the receipt goes only to your own

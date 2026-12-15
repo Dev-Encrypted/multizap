@@ -187,7 +187,12 @@ protocol. These notes are for coding agents and new contributors.
   files beside it stay untouched: only an older build makes them), copies and reads back the archive's
   keyring key before moving it, and moves SQLite side files before their
   database. Removing an account deletes its folders after its backend has
-  stopped, then its keyring entry.
+  stopped, then its keyring entry. A worker whose archive will not open keeps
+  the newest download folder and Keep chats archived it is told (`hold_setting`)
+  and applies them first once it opens, since the window sends them only at
+  start and on a change and Start over builds the worker afterwards (#1472);
+  the proxy needs no holding, as the window configures it for the whole process
+  itself.
 - A second linked account can stand in a pane beside the one on screen
   (`src/ui/beside.rs`, `App::beside`, kept as `AccountRoster::beside`, which a
   start keeps for any other listed account, linked or not yet, since
@@ -294,6 +299,12 @@ protocol. These notes are for coding agents and new contributors.
   servers lost it. whatsapp-rust's protobuf has no `StickerAction.audio` (14)
   or `StickerMetadata.audio` (15) and drops unknown fields, so the phone's
   favorites and recent stickers carry no sound either way.
+- The Save as dialogs (Save as…, Save all… and Export chat…) open in the folder
+  the last one ended in: `Settings::last_save_folder`, remembered like
+  `last_chat` and offered nowhere in Settings. The window hands it to each
+  command, `backend/worker/save_folder.rs` falls back to the downloads folder
+  when it is gone (checked in the dialog's own blocking task), and the worker
+  answers with `Event::SaveFolderUsed`, which any account's dialog may send.
 - Individual **Delete for me** uses `Command::DeleteLocal` to send through
   `chat_actions().delete_message_for_me`, removing the local copy only after
   WhatsApp accepts it. `DeleteMessageForMeUpdate` applies deletions from other
@@ -661,6 +672,14 @@ protocol. These notes are for coding agents and new contributors.
   searches on the channels' average and copies every channel, so stereo stays
   stereo. A second heard covers `factor` seconds of video (`sound_position`),
   so the sound keeps steering the clock at any speed.
+- The Forward picker (`ui/dialogs.rs`, `forward`) draws only the rows in view
+  (`show_rows` at 0 spacing, as the chat list does) and keeps the list it
+  offers (`ForwardChoices` on the `Account`) between frames: choosing it asks
+  every chat for its title, which formats numbers and joins group members'
+  names. It is chosen again when the search changes or `forward_stamp` (every
+  chat's id, name, activity and forwardability, the blocklist) does, and rows
+  look their chat up by id. `demo::perf::perf_forward_picker` (ignored)
+  measures it on 2,000 chats (#1423).
 - Message bodies paint through `markup::paint_selectable` and single lines
   through `widgets::selectable_rich_text`: both hand the galley to
   `egui::text_selection::LabelSelectionState` (which paints it) and only
@@ -813,7 +832,9 @@ protocol. These notes are for coding agents and new contributors.
   (`Player::take_finished`) so the app plays the next unheard voice message
   of the same run (`App::next_voice_after`), keeping other apps' media paused
   in between; `StartRecording/CancelRecording/SendRecording` the
-  microphone from the composer (the send button is a microphone when there
+  microphone from the composer (`StartRecording` first stops a clip that is
+  playing, and the run behind it, and pauses a video, so the speakers' sound
+  stays out of the recording: `App::silence_for_recording`) (the send button is a microphone when there
   is nothing to send); `Command::SendVoice` normalizes
   (`voice::normalize`, quiet takes up to just under full scale, gain
   capped), encodes and sends push-to-talk with the waveform and the reply

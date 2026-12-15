@@ -175,7 +175,7 @@ impl Harness {
         let mut causes = None;
         let cpu0 = thread_cpu();
         let wall0 = Instant::now();
-        let output = self.ctx.run_ui(input, |ui| {
+        let mut output = self.ctx.run_ui(input, |ui| {
             let ctx = ui.ctx().clone();
             if causes.is_none() {
                 causes = Some(ctx.repaint_causes());
@@ -205,6 +205,9 @@ impl Harness {
             self.textures.remove(id);
         }
         self.peak_texture_bytes = self.peak_texture_bytes.max(self.texture_bytes());
+        // Dropping unapplied deltas panics in a debug build, where the
+        // measurements run too when only their ratios matter.
+        output.textures_delta.clear();
         self.last_causes = causes.unwrap_or_default();
         Frame {
             cpu: ms(cpu),
@@ -976,3 +979,81 @@ fn perf_avatars() {
     memory_line("avatars_after_quiet", &h);
     println!("PERF-END avatars");
 }
+
+/// The Forward picker on a large account (#1423): 2,000 chats, a quarter of
+/// them groups of 256 people, some of those without a subject, and half of
+/// the one-to-one chats unsaved numbers. Frames at rest, with a search typed,
+/// and scrolling the recipients, measured with the dialog open and as the
+/// frame without it, so the difference is what the picker costs. The
+/// interface time is the CPU clock's where there is one, else the wall's.
+#[test]
+#[ignore = "performance measurement, run by hand"]
+fn perf_forward_picker() {
+    println!("PERF-BEGIN forward-picker");
+    let mut app = app();
+    grow(&mut app, 1500, 0, 0, false);
+    for (n, chat) in app
+        .chats
+        .iter_mut()
+        .filter(|chat| chat.id.starts_with("4915"))
+        .enumerate()
+    {
+        if n % 2 == 1 {
+            chat.name.clear();
+        }
+    }
+    let people: Vec<String> = (0..256)
+        .map(|n| format!("4916{n:08}@s.whatsapp.net"))
+        .collect();
+    for n in 0..500 {
+        let name = if n % 5 == 0 {
+            String::new()
+        } else {
+            format!("Synthetic group {n}")
+        };
+        let mut chat = Chat::new(format!("1203630000{n:05}@g.us"), name);
+        chat.participants = people.clone();
+        chat.last_activity = 1_700_000_000 - n as i64 * 31;
+        app.chats.push(chat);
+    }
+    let writable = app
+        .chats
+        .iter()
+        .filter(|chat| crate::ui::dialogs::forwardable(chat))
+        .count();
+    println!("chats={} forwardable={writable}", app.chats.len());
+    let chat = app.open_chat.clone().expect("an open sample chat");
+    let mut h = Harness::with_app(app, true);
+    h.settle();
+    rest(&mut h, "forward-picker/closed", 60);
+    h.app.dialog = Some(Dialog::Forward {
+        chat,
+        messages: vec!["ada-format".to_owned()],
+    });
+    h.app.forward_limit = crate::model::FORWARD_LIMIT;
+    h.settle();
+    rest(&mut h, "forward-picker/open-empty-search", 60);
+    scroll(&mut h, "forward-picker/open-empty-search", OVER_DIALOG, 30);
+    h.app.forward_search = "synthetic".into();
+    h.settle();
+    rest(&mut h, "forward-picker/open-searching", 60);
+    scroll(&mut h, "forward-picker/open-searching", OVER_DIALOG, 30);
+    h.app.forward_search = "4915".into();
+    h.settle();
+    rest(&mut h, "forward-picker/open-searching-numbers", 60);
+    // Selecting recipients changes what each row draws, not what the list holds.
+    let picked: Vec<String> = h
+        .app
+        .chats
+        .iter()
+        .filter(|chat| crate::ui::dialogs::forwardable(chat))
+        .take(5)
+        .map(|chat| chat.id.clone())
+        .collect();
+    h.app.forward_recipients = picked;
+    rest(&mut h, "forward-picker/open-selected", 60);
+    println!("PERF-END forward-picker");
+}
+
+/// Over the Forward dialog's recipients.
+const OVER_DIALOG: egui::Pos2 = egui::pos2(590.0, 450.0);

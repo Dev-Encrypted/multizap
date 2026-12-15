@@ -1015,6 +1015,10 @@ pub struct Settings {
     /// Folder for new downloads. `None` keeps them in the cache. Files
     /// already downloaded stay where they are when this changes.
     pub download_folder: Option<std::path::PathBuf>,
+    /// The folder of the last Save as, where the next one opens, as the last
+    /// open chat is remembered: kept, never shown or chosen in Settings. A
+    /// folder gone by then gives way to the downloads folder.
+    pub last_save_folder: Option<std::path::PathBuf>,
     /// Archived chats stay archived when a message arrives or is sent, as
     /// with the phone's "Keep chats archived". Off, a new message brings the
     /// chat back to the list.
@@ -1242,6 +1246,7 @@ impl Default for Settings {
             mention_sound: NotificationSound::Alert,
             group_sounds: true,
             download_folder: None,
+            last_save_folder: None,
             keep_chats_archived: true,
             proxy: String::new(),
             check_for_updates: true,
@@ -2411,6 +2416,20 @@ mod tests {
             settings.choice_palette(ThemeChoice::Light, false),
             Palette::light()
         );
+    }
+
+    /// The folder of the last Save as is kept across runs without a setting
+    /// of its own: older files simply have none.
+    #[test]
+    fn the_last_save_folder_round_trips_and_older_files_have_none() {
+        let (older, _) = load_from(r#"{"zoom": 1.0}"#);
+        assert_eq!(older.last_save_folder, None);
+        let (settings, stored) = load_from(r#"{"last_save_folder": "D:/PDFs"}"#);
+        assert_eq!(
+            settings.last_save_folder,
+            Some(std::path::PathBuf::from("D:/PDFs"))
+        );
+        assert_eq!(stored["last_save_folder"], "D:/PDFs");
     }
 
     #[test]

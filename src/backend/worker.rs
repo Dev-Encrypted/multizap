@@ -66,6 +66,7 @@ mod new_group;
 mod poll_history;
 mod polls;
 mod prefetch;
+mod save_folder;
 mod star_recovery;
 mod statuses;
 mod sticker_pace;
@@ -1193,6 +1194,22 @@ fn newest_device_preferences(
     })
 }
 
+/// Keeps the newest of each process-wide setting the window sends only at start and on a change
+/// (the download folder and Keep chats archived) while the archive is locked. They apply once it
+/// opens, before whatever was queued meanwhile: the window never re-sends them, so a worker built
+/// after Start over would otherwise run with the defaults until the next restart. The proxy needs
+/// no holding: the window configures it for the whole process itself, and a locked worker has no
+/// connection to move.
+fn hold_setting(held: &mut Vec<Command>, command: Command) {
+    if matches!(
+        command,
+        Command::SetDownloadFolder(_) | Command::SetKeepChatsArchived(_)
+    ) {
+        held.retain(|kept| std::mem::discriminant(kept) != std::mem::discriminant(&command));
+        held.push(command);
+    }
+}
+
 /// The next command: those queued before the link started come first, in their order.
 async fn next_command(
     early: &mut VecDeque<Command>,
@@ -1220,6 +1237,8 @@ pub async fn run(
     // kept for the worker built once it opens, since the window sends it only at start and on a
     // change.
     let mut preferred_devices = crate::settings::DevicePreferences::default();
+    // The download folder and Keep chats archived told to a locked worker, for the same reason.
+    let mut held: Vec<Command> = Vec::new();
     let archive = loop {
         let path = dirs.archive_db();
         let opened = tokio::task::spawn_blocking(move || Archive::open(&path)).await;
@@ -1265,7 +1284,7 @@ pub async fn run(
                         // No worker exists yet to keep it.
                         Some(Command::SetLocale(told)) => locale = told,
                         Some(Command::SetPreferredDevices(devices)) => preferred_devices = devices,
-                        _ => {}
+                        Some(other) => hold_setting(&mut held, other),
                     }
                 }
             }
@@ -1274,6 +1293,9 @@ pub async fn run(
     // Commands sent while the archive opened stay queued in their order, but the devices picked in
     // Settings apply before the link starts: a call can ring before the queue is read.
     let mut early: VecDeque<Command> = std::iter::from_fn(|| inbox.try_recv().ok()).collect();
+    for command in held.into_iter().rev() {
+        early.push_front(command);
+    }
     if let Some(devices) = newest_device_preferences(&early) {
         preferred_devices = devices;
     }
@@ -8533,7 +8555,11 @@ impl Worker {
                 request,
                 chat,
                 include_media,
-            } => self.begin_chat_export(request, chat, include_media).await,
+                folder,
+            } => {
+                self.begin_chat_export(request, chat, include_media, folder)
+                    .await
+            }
             Command::CancelChatExport => self.stop_chat_export().await,
             Command::ChatExportTarget {
                 request,
@@ -9118,7 +9144,11 @@ impl Worker {
                     }
                 });
             }
-            Command::SaveAttachmentAs { source, name } => {
+            Command::SaveAttachmentAs {
+                source,
+                name,
+                folder,
+            } => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
                 let locale = self.locale;
@@ -9127,15 +9157,16 @@ impl Worker {
                     let mut dialog = rfd::FileDialog::new()
                         .set_title(crate::i18n::gettext(locale, "Save attachment"))
                         .set_file_name(&name);
-                    if let Some(downloads) = directories::UserDirs::new()
-                        .and_then(|dirs| dirs.download_dir().map(Path::to_path_buf))
-                    {
-                        dialog = dialog.set_directory(downloads);
+                    if let Some(start) = save_folder::start_folder(folder.as_deref()) {
+                        dialog = dialog.set_directory(start);
                     }
                     // Cancelling the dialog saves nothing and says nothing.
                     let Some(target) = dialog.save_file() else {
                         return;
                     };
+                    if let Some(chosen) = save_folder::folder_of(&target) {
+                        save_folder::remember(&events, &waker, chosen);
+                    }
                     let event = match copy_unless_same_file(&source, &target) {
                         Ok(()) => Event::Info(
                             crate::i18n::gettext(locale, "Saved {}").replacen(
@@ -9209,7 +9240,7 @@ impl Worker {
                     }
                 });
             }
-            Command::SaveAttachments { files } => {
+            Command::SaveAttachments { files, folder } => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
                 let locale = self.locale;
@@ -9217,14 +9248,13 @@ impl Worker {
                 tokio::task::spawn_blocking(move || {
                     let mut dialog = rfd::FileDialog::new()
                         .set_title(crate::i18n::gettext(locale, "Save album"));
-                    if let Some(downloads) = directories::UserDirs::new()
-                        .and_then(|dirs| dirs.download_dir().map(Path::to_path_buf))
-                    {
-                        dialog = dialog.set_directory(downloads);
+                    if let Some(start) = save_folder::start_folder(folder.as_deref()) {
+                        dialog = dialog.set_directory(start);
                     }
                     let Some(folder) = dialog.pick_folder() else {
                         return;
                     };
+                    save_folder::remember(&events, &waker, folder.clone());
                     let mut saved = 0usize;
                     let mut failed = Vec::new();
                     for (source, name) in files {
@@ -20986,6 +21016,33 @@ mod tests {
         assert!(!dirs.archive_db().exists());
         assert!(!dirs.session_db().exists());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A locked worker keeps the newest download folder and Keep chats archived, so Start over
+    /// does not leave the worker built after it on the defaults (#1472).
+    #[tokio::test]
+    async fn settings_told_to_a_locked_worker_survive_starting_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut held = Vec::new();
+        for command in [
+            Command::SetDownloadFolder(None),
+            Command::SetKeepChatsArchived(false),
+            Command::SetDownloadFolder(Some(folder.path().join("old"))),
+            Command::SetDownloadFolder(Some(folder.path().to_owned())),
+            Command::SetPreferredDevices(Default::default()),
+            Command::Resumed,
+        ] {
+            hold_setting(&mut held, command);
+        }
+        assert_eq!(held.len(), 2, "one of each, nothing else: {held:?}");
+        let (mut worker, _, _, _) = receipt_tests::worker();
+        worker.keep_chats_archived = true;
+        assert!(worker.download_folder.is_none());
+        for command in held {
+            worker.handle_command(command).await;
+        }
+        assert_eq!(worker.download_folder.as_deref(), Some(folder.path()));
+        assert!(!worker.keep_chats_archived);
     }
 
     #[test]

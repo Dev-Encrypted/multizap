@@ -6,6 +6,8 @@ pub mod tour;
 #[cfg(test)]
 mod focus_trace;
 #[cfg(test)]
+mod forward_picker;
+#[cfg(test)]
 mod perf;
 
 use std::collections::HashMap;

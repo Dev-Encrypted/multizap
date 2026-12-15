@@ -742,14 +742,8 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     ui.add_space(4.0);
 
     let needle = crate::util::search_key(app.forward_search.trim());
-    let mut chats: Vec<_> = app
-        .chats
-        .iter()
-        .filter(|chat| forwardable(chat) && !app.blocklist.contains(&chat.id))
-        .filter(|chat| forward_matches(&app.chat_title(chat), chat.phone(), &needle))
-        .cloned()
-        .collect();
-    chats.sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
+    // Taken out of the account while the rows draw, which need it mutably.
+    let choices = forward_choices(app, needle);
 
     let row_height = 52.0;
     let max_height = (footer_rect.top() - ui.cursor().top() - 8.0).max(1.0);
@@ -757,31 +751,38 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     // takes no more.
     let full = app.forward_limit > 1 && app.forward_recipients.len() >= app.forward_limit;
 
+    // As the chat list does: rows touch, and `show_rows` places and skips them
+    // where they are drawn.
+    ui.spacing_mut().item_spacing.y = 0.0;
     let list = egui::ScrollArea::vertical()
         .id_salt("forward-chats")
         .max_height(max_height)
         .min_scrolled_height(0.0)
         .auto_shrink([false, false])
-        .show_rows(ui, row_height, chats.len(), |ui, range| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for chat in &chats[range] {
-                let title = app.chat_title(chat);
+        .show_rows(ui, row_height, choices.ids.len(), |ui, range| {
+            for id in &choices.ids[range] {
                 let (rect, response) =
                     ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click());
+                // The list is built from these chats this frame or checked
+                // against them (`forward_choices`), so none is missing.
+                let Some(chat) = app.chat(id) else {
+                    continue;
+                };
+                let title = app.chat_title(chat);
                 theme::reveal_focus(&response);
                 response.widget_info(|| {
                     egui::WidgetInfo::selected(
                         egui::Role::Button,
                         ui.is_enabled(),
-                        app.forward_recipients.contains(&chat.id),
+                        app.forward_recipients.contains(id),
                         &title,
                     )
                 });
                 #[cfg(any(test, feature = "demo"))]
                 ui.ctx().data_mut(|data| {
-                    data.insert_temp(super::pane_id(("forward-recipient", &chat.id)), rect)
+                    data.insert_temp(super::pane_id(("forward-recipient", id)), rect)
                 });
-                let selected = app.forward_recipients.contains(&chat.id);
+                let selected = app.forward_recipients.contains(id);
                 let blocked = full && !selected;
                 if ui.is_rect_visible(rect) {
                     if (response.hovered() && !blocked) || selected {
@@ -792,22 +793,21 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
                         egui::Vec2::splat(20.0),
                     );
                     if super::widgets::round_check(
-                        ui, &palette, check, &chat.id, selected, !blocked, &title,
+                        ui, &palette, check, id, selected, !blocked, &title,
                     ) {
-                        app.actions
-                            .push(Action::ToggleForwardRecipient(chat.id.clone()));
+                        app.actions.push(Action::ToggleForwardRecipient(id.clone()));
                     }
                     let avatar = egui::Rect::from_center_size(
                         pos2(rect.left() + 23.0, rect.center().y),
                         egui::Vec2::splat(38.0),
                     );
-                    let picture = app.avatar(&chat.id);
+                    let picture = app.avatar(id);
                     super::widgets::paint_avatar(
                         ui,
                         &palette,
                         avatar,
                         &title,
-                        &chat.id,
+                        id,
                         picture.as_deref(),
                     );
                     let line = super::widgets::line(
@@ -835,11 +835,10 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
                     response.on_hover_cursor(egui::CursorIcon::PointingHand)
                 };
                 if response.clicked() && !blocked {
-                    app.actions
-                        .push(Action::ToggleForwardRecipient(chat.id.clone()));
+                    app.actions.push(Action::ToggleForwardRecipient(id.clone()));
                 }
             }
-            if chats.is_empty() {
+            if choices.ids.is_empty() {
                 theme::text(
                     ui,
                     crate::i18n::gettext(app.locale, "No writable chats found"),
@@ -854,6 +853,89 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     });
     #[cfg(not(any(test, feature = "demo")))]
     let _ = list;
+    app.forward_choices = Some(choices);
+}
+
+/// The chats the forwarding picker lists for one search, kept between frames
+/// (#1423). Choosing them asks every chat for its title, which for unsaved
+/// numbers means formatting each number and for a group without a subject
+/// joining its members' names: thousands of chats take far more than a frame,
+/// and the list is the same until the search or the chats change.
+pub(crate) struct ForwardChoices {
+    /// The search these were chosen for, as a search key.
+    needle: String,
+    /// What the choice read, so a change to it chooses again.
+    stamp: u64,
+    /// The chats to offer, most recently active first.
+    pub(crate) ids: Vec<crate::model::ChatId>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread chose the list from the chats.
+    static CHOSEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread chose the picker's list from the chats.
+#[cfg(test)]
+pub(crate) fn times_chosen() -> usize {
+    CHOSEN.with(std::cell::Cell::get)
+}
+
+/// The picker's chats for `needle` (a search key): the list kept from the
+/// last frame while the search and everything the choice reads are as they
+/// were, else chosen again.
+pub(crate) fn forward_choices(app: &mut App, needle: String) -> ForwardChoices {
+    let stamp = forward_stamp(app);
+    match app.forward_choices.take() {
+        Some(kept) if kept.stamp == stamp && kept.needle == needle => kept,
+        _ => {
+            #[cfg(test)]
+            CHOSEN.with(|chosen| chosen.set(chosen.get() + 1));
+            let mut chats: Vec<&crate::model::Chat> = app
+                .chats
+                .iter()
+                .filter(|chat| forwardable(chat) && !app.blocklist.contains(&chat.id))
+                .filter(|chat| {
+                    needle.is_empty()
+                        || forward_matches(&app.chat_title(chat), chat.phone(), &needle)
+                })
+                .collect();
+            chats.sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
+            ForwardChoices {
+                ids: chats.into_iter().map(|chat| chat.id.clone()).collect(),
+                needle,
+                stamp,
+            }
+        }
+    }
+}
+
+/// A hash of what `forward_choices` reads from the account: each chat's id,
+/// name, activity and whether it can be forwarded to, and the blocklist.
+/// A person's name in the contacts is not in it, so a contact renamed while
+/// the picker is open reaches its search results with the next change to the
+/// search or the chats; the rows draw current names.
+fn forward_stamp(app: &App) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    app.chats.len().hash(&mut hasher);
+    for chat in &app.chats {
+        chat.id.hash(&mut hasher);
+        chat.name.hash(&mut hasher);
+        chat.last_activity.hash(&mut hasher);
+        forwardable(chat).hash(&mut hasher);
+    }
+    // Whoever is blocked, whatever order the set holds them in.
+    let blocked = app.blocklist.ids.as_ref().map(|ids| {
+        ids.iter().fold(0u64, |sum, id| {
+            let mut one = std::collections::hash_map::DefaultHasher::new();
+            id.hash(&mut one);
+            sum.wrapping_add(one.finish())
+        })
+    });
+    blocked.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The recipients picked, to confirm, and Back and Forward under them. The

@@ -104,7 +104,8 @@ archive. If the key cannot come back, **Start over…** renames the unreadable
 archive to `archive-unreadable-<date>.db`, forgets the linked session, and
 shows the linking screen; linking again brings recent history back from your
 phone. Remove the old MultiZap entry under **Linked devices** on the phone
-afterwards.
+afterwards. Your downloads folder and **Keep chats archived** choice carry over
+without a restart.
 
 Only the archive and its SQLite journal are encrypted. Session keys,
 downloaded media, profile pictures, stickers, and settings are ordinary files;
@@ -365,7 +366,8 @@ Some choices are made where they are used and remembered in `settings.json`:
 the shortcut hints bar under the composer (its × hides it, and **Show shortcut
 hints under the message box** in the Keyboard shortcuts dialog brings it back),
 **Also save to your phone's contacts** in the new-contact dialog, voice
-playback speed, and the chat list and search pane widths.
+playback speed, the chat list and search pane widths, and the folder of the last
+**Save as…**, which the next save dialog opens in.
 
 Development builds also remember the window's size, position, and maximized
 state in `settings.json`, including when reopening from the tray or a
