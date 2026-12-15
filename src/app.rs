@@ -282,20 +282,38 @@ pub(crate) struct RowHeight {
     pub pass: Option<u64>,
 }
 
+/// The most rows [`Conversation::merge`] looks up one at a time; a page of
+/// more is matched through an index of the loaded rows.
+const MERGE_SCAN_AT_MOST: usize = 8;
+
 impl Conversation {
     fn merge(&mut self, incoming: Vec<Message>, older: bool) {
         // Prepend new older rows, but refresh duplicates too: on-demand
         // history can supply edits and phone ordering absent from our archive.
         let old_len = self.messages.len();
-        let mut positions: HashMap<String, usize> = self
-            .messages
-            .iter()
-            .enumerate()
-            .map(|(index, message)| (message.id.clone(), index))
-            .collect();
+        // A live message comes alone, one event each, and a catch-up brings
+        // thousands: indexing every loaded row for each of them made a
+        // burst cost the square of a chat's length (`burst_bench`). A few
+        // rows are looked up from the newest end instead, which finds the
+        // last row with the id, as the index does.
+        let mut positions: Option<HashMap<String, usize>> = (incoming.len() > MERGE_SCAN_AT_MOST)
+            .then(|| {
+                self.messages
+                    .iter()
+                    .enumerate()
+                    .map(|(index, message)| (message.id.clone(), index))
+                    .collect()
+            });
         for message in incoming {
-            match positions.get(&message.id) {
-                Some(&index) => {
+            let found = match &positions {
+                Some(positions) => positions.get(&message.id).copied(),
+                None => self
+                    .messages
+                    .iter()
+                    .rposition(|known| known.id == message.id),
+            };
+            match found {
+                Some(index) => {
                     let existing = &mut self.messages[index];
                     let media = existing
                         .content
@@ -313,7 +331,9 @@ impl Conversation {
                     }
                 }
                 None => {
-                    positions.insert(message.id.clone(), self.messages.len());
+                    if let Some(positions) = &mut positions {
+                        positions.insert(message.id.clone(), self.messages.len());
+                    }
                     self.messages.push(message);
                 }
             }
@@ -30148,6 +30168,103 @@ mod tests {
         assert_eq!(ids, vec!["a", "b", "c"]);
         conversation.merge(vec![message("c", "c", 3)], false);
         assert_eq!(conversation.messages.len(), 3);
+    }
+
+    /// A few rows are looked up one at a time and a page through an index of
+    /// the loaded rows (`MERGE_SCAN_AT_MOST`); either way a merge leaves the
+    /// conversation exactly as indexing every row did: the same rows in the
+    /// same order, a repeated id refreshing the last row that has it, and a
+    /// local file and its state kept from the row a fresh copy replaces.
+    #[test]
+    fn merging_row_by_row_or_through_an_index_leaves_the_same_conversation() {
+        fn indexed(conversation: &mut Conversation, incoming: Vec<Message>, older: bool) {
+            let old_len = conversation.messages.len();
+            let mut positions: HashMap<String, usize> = conversation
+                .messages
+                .iter()
+                .enumerate()
+                .map(|(index, message)| (message.id.clone(), index))
+                .collect();
+            for message in incoming {
+                match positions.get(&message.id) {
+                    Some(&index) => {
+                        let existing = &mut conversation.messages[index];
+                        let media = existing
+                            .content
+                            .media()
+                            .map(|media| (media.state.clone(), media.path.clone()));
+                        *existing = message;
+                        if let (Some((state, path)), Some(media)) =
+                            (media, existing.content.media_mut())
+                            && media.path.is_none()
+                        {
+                            media.state = state;
+                            media.path = path;
+                        }
+                    }
+                    None => {
+                        positions.insert(message.id.clone(), conversation.messages.len());
+                        conversation.messages.push(message);
+                    }
+                }
+            }
+            if older {
+                let added = conversation.messages.len() - old_len;
+                conversation.messages.rotate_right(added);
+            }
+            conversation.sort();
+        }
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = move |below: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % below
+        };
+        let row = |next: &mut dyn FnMut(u64) -> u64, tag: &str| {
+            let id = format!("m{}", next(24));
+            let mut row = message("c", &id, next(6) as i64);
+            row.history_order = (next(3) == 0).then(|| next(4) as i64);
+            row.content = match next(3) {
+                0 => Content::Image {
+                    motion: None,
+                    caption: None,
+                    media: Media {
+                        mime: "image/jpeg".into(),
+                        size: 100,
+                        width: None,
+                        height: None,
+                        album: None,
+                        path: (next(2) == 0).then(|| PathBuf::from(format!("{tag}-{id}.jpg"))),
+                        state: if next(2) == 0 {
+                            MediaState::Idle
+                        } else {
+                            MediaState::Failed(tag.into())
+                        },
+                    },
+                },
+                _ => Content::text(format!("{tag} {id}")),
+            };
+            row
+        };
+        for case in 0..3_000 {
+            let loaded: Vec<Message> = (0..next(30)).map(|_| row(&mut next, "loaded")).collect();
+            let incoming: Vec<Message> = (0..=next(2 * MERGE_SCAN_AT_MOST as u64 + 2))
+                .map(|_| row(&mut next, "fresh"))
+                .collect();
+            let older = next(2) == 0;
+            let mut expected = Conversation {
+                messages: loaded.clone(),
+                ..Conversation::default()
+            };
+            indexed(&mut expected, incoming.clone(), older);
+            let mut merged = Conversation {
+                messages: loaded,
+                ..Conversation::default()
+            };
+            merged.merge(incoming, older);
+            assert_eq!(merged.messages, expected.messages, "case {case}");
+        }
     }
 
     #[test]
