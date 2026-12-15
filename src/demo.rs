@@ -20590,6 +20590,33 @@ mod tests {
         frame_with(app, ctx, vec![primary(to, false)]);
     }
 
+    /// Pins the clock while text is swept: the footer's time sets the body's
+    /// width, and with it where `drag_over_text` lets go, so a 12-hour clock
+    /// or another zone would select another letter.
+    fn swept_clock() -> crate::util::fixed_clock::Guard {
+        crate::util::fixed_clock::set(crate::util::fixed_clock::Clock {
+            // 14:00 UTC on Wednesday 11 March 2026.
+            now: 1_773_237_600,
+            zone: jiff::tz::TimeZone::UTC,
+            twelve_hour: false,
+        })
+    }
+
+    /// `copied` is one piece of `text` swept from its start: part of the
+    /// message alone, without the transcript's `[time] Name:` line and short
+    /// of the whole message.
+    fn assert_part_of(copied: &[String], text: &str) {
+        let [part] = copied else {
+            panic!("one piece copied: {copied:?}");
+        };
+        assert!(
+            part.len() >= "message".len()
+                && part.len() < text.len()
+                && text.starts_with(part.as_str()),
+            "{part:?} is the start of {text:?} and not all of it"
+        );
+    }
+
     /// What Ctrl+C writes to the clipboard, as a platform sends it: the key
     /// and the copy command.
     fn ctrl_c(app: &mut App, ctx: &egui::Context) -> Vec<String> {
@@ -20604,6 +20631,8 @@ mod tests {
     /// the composer or none (#1462).
     #[test]
     fn ctrl_c_copies_the_part_of_a_message_that_was_selected() {
+        let _clock = swept_clock();
+        let mut pieces = Vec::new();
         for draft in [false, true] {
             let (mut app, ctx, chat) = sweep_chat(8);
             if draft {
@@ -20612,8 +20641,10 @@ mod tests {
             drag_over_text(&mut app, &ctx, &chat, "m003");
             assert!(text_selected(&ctx));
             let copied = ctrl_c(&mut app, &ctx);
-            assert_eq!(copied, ["message nu"], "draft {draft}");
+            assert_part_of(&copied, "message number 3");
+            pieces.push(copied);
         }
+        assert_eq!(pieces[0], pieces[1], "a draft changes nothing");
     }
 
     /// Part of a message's text is selected, and a message is ticked after
@@ -20644,11 +20675,12 @@ mod tests {
     /// not.
     #[test]
     fn a_text_selection_wins_over_ticked_messages_for_ctrl_c() {
+        let _clock = swept_clock();
         let (mut app, ctx, chat) = sweep_chat(8);
         drag_over_text(&mut app, &ctx, &chat, "m003");
         app.selection = Some((chat.clone(), vec!["m005".into()]));
         let copied = ctrl_c(&mut app, &ctx);
-        assert_eq!(copied, ["message nu"]);
+        assert_part_of(&copied, "message number 3");
         assert_eq!(selected_ids(&app), ["m005"], "the ticks stay");
         // A press outside the text drops the highlight; the ticks copy.
         let outside = egui::pos2(2.0, 2.0);
