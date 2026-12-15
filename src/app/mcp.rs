@@ -624,11 +624,11 @@ impl App {
     /// The shared chat of account `index` that `reference` names.
     fn mcp_chat(&self, index: usize, refs: &ChatRefs, reference: &str) -> Result<Chat, ToolError> {
         let account = &self.accounts[index];
-        let access = &account.settings.mcp;
+        let coverage = account.settings.mcp.coverage();
         refs.find(
             &account.id.0,
             reference.trim(),
-            account.chats.iter().filter(|chat| access.covers(chat)),
+            account.chats.iter().filter(|chat| coverage.covers(chat)),
         )
         .cloned()
         .ok_or_else(not_found)
@@ -1230,11 +1230,11 @@ impl App {
                         self.log_mcp(index, client, "search_messages", None, Err(error.code));
                         return Err(error);
                     }
-                    let access = &account.settings.mcp;
+                    let coverage = account.settings.mcp.coverage();
                     let chats = account
                         .chats
                         .iter()
-                        .filter(|chat| access.covers(chat))
+                        .filter(|chat| coverage.covers(chat))
                         .map(|chat| chat.id.clone())
                         .collect();
                     asked.push((index, chats));
@@ -1846,10 +1846,11 @@ impl App {
                 ) => {
                     answered = true;
                     let held = &self.accounts[index];
+                    let coverage = held.settings.mcp.coverage();
                     let shared: std::collections::HashSet<ChatId> = held
                         .chats
                         .iter()
-                        .filter(|held_chat| held.settings.mcp.covers(held_chat))
+                        .filter(|held_chat| coverage.covers(held_chat))
                         .map(|held_chat| held_chat.id.clone())
                         .collect();
                     // The archive's word that there were more counts only
@@ -2385,22 +2386,22 @@ fn mcp_account_name(account: &crate::account::Account, locale: crate::i18n::Loca
         })
 }
 
-/// A message's reactions, counted by emoji in the order first given; past
-/// [`REACTIONS_MAX`] distinct ones the rest are left out.
 /// The chats of `account` an assistant sees that look unread, archived ones
 /// too: what `list_chats` lists with `unread_only`. Never the window's own
 /// count (`Account::unread_chat_count`), which counts chats left unshared
 /// and so would tell of them.
 fn mcp_unread_chats(account: &crate::account::Account) -> u32 {
-    let access = &account.settings.mcp;
+    let coverage = account.settings.mcp.coverage();
     let unread = account
         .chats
         .iter()
-        .filter(|chat| access.covers(chat) && chat.looks_unread())
+        .filter(|chat| coverage.covers(chat) && chat.looks_unread())
         .count();
     u32::try_from(unread).unwrap_or(u32::MAX)
 }
 
+/// A message's reactions, counted by emoji in the order first given; past
+/// [`REACTIONS_MAX`] distinct ones the rest are left out.
 fn reactions(message: &Message) -> Vec<ReactionOut> {
     let mut out: Vec<ReactionOut> = Vec::new();
     for reaction in &message.reactions {
