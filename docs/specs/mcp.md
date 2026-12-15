@@ -1313,7 +1313,7 @@ Unidade e integração, em `cargo test`:
     (`src/demo.rs`).
 
 Ponta a ponta, fora do `cargo test`: o app em modo demo numa área de trabalho
-oculta (nunca na tela da dona), aberto em `--demo-page assistants`, que liga o
+oculta (nunca na tela da dona), aberto com `--demo --demo-page assistants`, que liga o
 MCP na conta de exemplo com dois chats escolhidos e o token fixo
 `DEMO_MCP_TOKEN`, e um cliente MCP real (o SDK oficial em TypeScript, que
 também valida as respostas contra os `outputSchema`) lançando `multizap mcp
@@ -1325,6 +1325,82 @@ repositório.
 Os esquemas das ferramentas passam por `relay::plain`, que tira os `format`
 numéricos que o schemars põe (`uint32` e outros, que não são do JSON Schema e
 o validador do SDK apontava); o tipo e o mínimo ficam.
+
+### 9.1 Receita: ligar um cliente MCP local ao demo
+
+Serve para ver as seis ferramentas respondendo com dados sintéticos, sem conta
+vinculada e sem tocar nos dados da pessoa. Vale para qualquer cliente stdio e
+para um roteiro de JSON-RPC escrito à mão.
+
+1. Um executável com a feature `demo` (os binários de release não a têm):
+   `cargo run --features demo -- --demo --demo-page assistants`. O `--demo` é
+   necessário: `--demo-page` sozinho não liga o modo demo (`main.rs` só o
+   liga com `--demo`, `--demo-shot` ou `--demo-tour`). A página abre em
+   Configurações, Assistentes de IA, com o MCP ligado na conta de exemplo, o
+   token fixo `DEMO_MCP_TOKEN` (`src/demo.rs`) e dois chats escolhidos:
+   "Ada Lovelace" (direto) e "Family" (grupo). Qualquer outro chat dá
+   `not_found`. Nenhum desses dois tem mensagens não lidas, e há uma só conta.
+2. A pasta de runtime do demo é a `run` dentro de uma pasta de trabalho
+   descartável, `multizap-demo-<pid>-<milissegundos>`, na pasta temporária do
+   sistema (`%TEMP%` no Windows, `$TMPDIR` ou `/tmp` no Linux e no macOS). O
+   `<pid>` é o do processo do demo. A pasta `run` só aparece depois do
+   primeiro quadro desenhado (em build de debug, até um minuto) e a pasta
+   inteira some quando o demo termina; pastas de execuções interrompidas
+   podem sobrar, então confira o `<pid>`. O arquivo `mcp.key` dentro dela é
+   como o relay acha o canal e não deve ser aberto nem copiado.
+   - Linux e macOS: `ls -d "${TMPDIR:-/tmp}"/multizap-demo-*/run`
+   - Windows (PowerShell): `Get-ChildItem $env:TEMP -Directory -Filter
+     'multizap-demo-*-*'`, e a `run` dentro da pasta do `<pid>` certo.
+3. O cliente lança `multizap mcp --runtime <pasta run>` com o token na
+   variável `MULTIZAP_MCP_TOKEN`. O `--runtime` só existe numa build com a
+   feature `demo`, e o `multizap` do cliente tem de ser da mesma versão do
+   demo que roda (outra versão responde `refused`). Configuração genérica de
+   um cliente MCP:
+
+   ```json
+   {
+     "mcpServers": {
+       "multizap-demo": {
+         "command": "/caminho/para/multizap",
+         "args": ["mcp", "--runtime", "/tmp/multizap-demo-12345-1790000000000/run"],
+         "env": {
+           "MULTIZAP_MCP_TOKEN": "mzp_demo-token-for-the-offline-sample-only00"
+         }
+       }
+     }
+   }
+   ```
+
+   Esse token só abre um demo; nunca ponha nele o token de verdade. A pasta
+   muda a cada execução do demo, então a configuração se atualiza a cada vez.
+4. Sem cliente, o relay responde a linhas de JSON-RPC no stdin (uma
+   mensagem por linha). Com o demo aberto, num shell POSIX:
+
+   ```sh
+   export MULTIZAP_MCP_TOKEN=mzp_demo-token-for-the-offline-sample-only00
+   printf '%s\n' \
+     '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' \
+     '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+     '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_chats","arguments":{}}}' \
+     | multizap mcp --runtime "$RUN"
+   ```
+
+   Respondem a linha 1 (o servidor e as instruções) e a 2 (os dois chats).
+   Os resultados vêm em `structuredContent` e como texto; um erro vem como
+   resultado com `isError: true` e um `code`.
+5. Ao terminar, encerre o demo pelo `<pid>` dele. A pasta de trabalho é
+   descartável (o demo a remove ao terminar por si, e um processo terminado
+   à força pode deixá-la para trás; ela pode ser apagada à mão), e os
+   rascunhos que o roteiro escreveu ficam só nela.
+
+Roteiro dos três fluxos de `docs/_guide/ai-assistants.md` contra o demo, com o
+que as ferramentas devolvem (validado na build de debug do commit `8f5186e`):
+
+| Fluxo | Chamadas | Resultado no demo |
+|---|---|---|
+| Não lidas | `list_accounts`, `list_chats` com `unread_only: true`, `read_messages` | uma conta ("1"), `unread_chats: 1` e nenhum chat compartilhado não lido (`chats: []`): o contador da conta conta também chats fora do escopo e a lista é a resposta. `read_messages` devolve as 20 mensagens de "Ada Lovelace" e as 3 de "Family", cada uma com `at` e `sender`, e `complete: true`. |
+| Perguntas sem resposta | `read_messages` (páginas de 8 com `before`), `search_messages` com `from` e `until`, `get_chat` | a paginação devolve `next_before` e a página seguinte é mais antiga; "Dinner on Sunday at 13:00?" (Jonas, Family) acha-se por busca e por leitura, e a resposta "We'll be there" não cita a pergunta, então "respondida" é inferência; `query` de 1 caractere dá `invalid_params`; data malformada dá `invalid_params`. |
+| Rascunho | `get_chat`, `write_draft`, `write_draft`, `write_draft` com `replace` | o primeiro devolve `{"replaced": false, "shown_in_composer": true}` e o `draft` aparece em `get_chat` e `has_draft` em `list_chats`; o segundo, sem `replace`, dá `draft_exists` e deixa o texto como estava; com `replace: true` dá `replaced: true`; um chat fora do escopo dá `not_found`. |
 
 ## 10. Plano de implementação
 
