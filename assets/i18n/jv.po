@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: MultiZap\n"
 "Report-Msgid-Bugs-To: https://github.com/Dev-Encrypted/multizap/issues/new?"
 "template=translation.yml\n"
-"POT-Creation-Date: 2026-12-15 00:32+0000\n"
+"POT-Creation-Date: 2026-12-15 04:32+0000\n"
 "PO-Revision-Date: 2026-11-16 15:55+0700\n"
 "Last-Translator: MultiZap contributors\n"
 "Language-Team: Javanese\n"
@@ -63,15 +63,15 @@ msgstr "Wurungna"
 msgid "Redo"
 msgstr "Baleni"
 
-#: src/macos.rs:101 src/ui/conversation.rs:2100
+#: src/macos.rs:101 src/ui/conversation.rs:2112
 msgid "Cut"
 msgstr "Potong"
 
-#: src/macos.rs:102 src/ui/conversation.rs:2101 src/ui/assistants.rs:141
+#: src/macos.rs:102 src/ui/conversation.rs:2113 src/ui/assistants.rs:141
 msgid "Copy"
 msgstr "Salin"
 
-#: src/macos.rs:105 src/ui/conversation.rs:2103
+#: src/macos.rs:105 src/ui/conversation.rs:2115
 msgid "Paste"
 msgstr "Tempel"
 
@@ -204,170 +204,170 @@ msgstr "Saluran"
 msgid "Missed"
 msgstr "Kelewat"
 
-#: src/model.rs:1202
+#: src/model.rs:1228
 msgid "Enter a question of up to 255 characters."
 msgstr "Lebokna pitakon nganti 255 karakter."
 
-#: src/model.rs:1205
+#: src/model.rs:1231
 msgid "Add 2–12 answers, each with 1–100 characters."
 msgstr "Tambahna 2–12 wangsulan, saben wangsulan 1–100 karakter."
 
-#: src/model.rs:1207
+#: src/model.rs:1233
 msgid "Each answer must be different."
 msgstr "Saben wangsulan kudu beda."
 
-#: src/model.rs:1913 src/ui/conversation.rs:2604 src/ui/conversation.rs:10052
-#: src/ui/image_preview.rs:1126 src/ui/info.rs:1749 src/a11y.rs:199
+#: src/model.rs:1939 src/ui/conversation.rs:2616 src/ui/conversation.rs:10064
+#: src/ui/image_preview.rs:1126 src/ui/info.rs:1751 src/a11y.rs:199
 msgid "Photo"
 msgstr "Foto"
 
-#: src/model.rs:1914 src/ui/conversation.rs:10054 src/ui/conversation.rs:11747
-#: src/ui/image_preview.rs:1124 src/ui/info.rs:1747 src/a11y.rs:211
+#: src/model.rs:1940 src/ui/conversation.rs:10066 src/ui/conversation.rs:11759
+#: src/ui/image_preview.rs:1124 src/ui/info.rs:1749 src/a11y.rs:211
 msgid "Video"
 msgstr "Video"
 
-#: src/model.rs:1915 src/ui/picker.rs:143 src/a11y.rs:207
+#: src/model.rs:1941 src/ui/picker.rs:143 src/a11y.rs:207
 msgid "GIF"
 msgstr "GIF"
 
-#: src/model.rs:1916 src/a11y.rs:209
+#: src/model.rs:1942 src/a11y.rs:209
 msgid "Video message"
 msgstr "Pesen video"
 
-#: src/model.rs:1917 src/app.rs:13322 src/a11y.rs:221
+#: src/model.rs:1943 src/app.rs:13387 src/a11y.rs:221
 msgid "Voice message"
 msgstr "Pesen swara"
 
-#: src/model.rs:1918 src/ui/conversation.rs:12782 src/backend/worker.rs:8844
-#: src/backend/worker.rs:9104 src/a11y.rs:223
+#: src/model.rs:1944 src/ui/conversation.rs:12794 src/backend/worker.rs:8877
+#: src/backend/worker.rs:9137 src/a11y.rs:223
 msgid "Audio"
 msgstr "Audio"
 
-#: src/model.rs:1919 src/a11y.rs:228
+#: src/model.rs:1945 src/a11y.rs:228
 msgid "Document"
 msgstr "Dokumen"
 
-#: src/model.rs:1920 src/a11y.rs:232
+#: src/model.rs:1946 src/a11y.rs:232
 msgid "Sticker"
 msgstr "Stiker"
 
-#: src/model.rs:1921 src/ui/dialogs.rs:1360 src/a11y.rs:234
+#: src/model.rs:1947 src/ui/dialogs.rs:1486 src/a11y.rs:234
 msgid "Sticker pack"
 msgstr "Paket stiker"
 
-#: src/model.rs:1922 src/ui/conversation.rs:9337 src/a11y.rs:239
+#: src/model.rs:1948 src/ui/conversation.rs:9349 src/a11y.rs:239
 msgid "Location"
 msgstr "Lokasi"
 
-#: src/model.rs:1923 src/ui/conversation.rs:9384 src/ui/conversation.rs:9606
+#: src/model.rs:1949 src/ui/conversation.rs:9396 src/ui/conversation.rs:9618
 #: src/a11y.rs:243 src/a11y.rs:275
 msgid "Live location"
 msgstr "Lokasi langsung"
 
-#: src/model.rs:1924 src/ui/conversation.rs:9382 src/a11y.rs:262
+#: src/model.rs:1950 src/ui/conversation.rs:9394 src/a11y.rs:262
 msgid "Live location ended"
 msgstr "Lokasi langsung wis rampung"
 
-#: src/model.rs:1925 src/a11y.rs:245
+#: src/model.rs:1951 src/a11y.rs:245
 msgid "Contact"
 msgstr "Kontak"
 
-#: src/model.rs:1926
+#: src/model.rs:1952
 msgid "Poll"
 msgstr "Polling"
 
-#: src/model.rs:1927 src/ui/conversation.rs:8846 src/ui/conversation.rs:9583
+#: src/model.rs:1953 src/ui/conversation.rs:8858 src/ui/conversation.rs:9595
 #: src/a11y.rs:267 src/a11y.rs:695
 msgid "This message was deleted"
 msgstr "Pesen iki wis dibusak"
 
-#: src/model.rs:1928 src/model.rs:5133 src/model.rs:5145
+#: src/model.rs:1954 src/model.rs:5163 src/model.rs:5175
 msgid "Unsupported message"
 msgstr "Pesen ora didhukung"
 
-#: src/model.rs:1929 src/a11y.rs:279
+#: src/model.rs:1955 src/a11y.rs:279
 msgid "View once photo"
 msgstr "Foto sepisan delok"
 
-#: src/model.rs:1930 src/a11y.rs:280
+#: src/model.rs:1956 src/a11y.rs:280
 msgid "View once video"
 msgstr "Video sepisan delok"
 
-#: src/model.rs:1931 src/a11y.rs:281
+#: src/model.rs:1957 src/a11y.rs:281
 msgid "View once voice message"
 msgstr "Pesen swara sepisan rungu"
 
-#: src/model.rs:1932 src/a11y.rs:282
+#: src/model.rs:1958 src/a11y.rs:282
 msgid "View once audio"
 msgstr "Audio sepisan rungu"
 
-#: src/model.rs:1933 src/a11y.rs:287
+#: src/model.rs:1959 src/a11y.rs:287
 msgid "View once message"
 msgstr "Pesen sepisan bukak"
 
-#: src/model.rs:1934 src/a11y.rs:288
+#: src/model.rs:1960 src/a11y.rs:288
 msgid "Message on your phone"
 msgstr "Pesen ing HP-mu"
 
-#: src/model.rs:1935 src/ui/calls.rs:100
+#: src/model.rs:1961 src/ui/calls.rs:100
 msgid "Missed voice call"
 msgstr "Telpon swara kelewat"
 
-#: src/model.rs:1936 src/ui/calls.rs:101
+#: src/model.rs:1962 src/ui/calls.rs:101
 msgid "Missed video call"
 msgstr "Telpon video kelewat"
 
-#: src/model.rs:1937 src/ui/conversation.rs:732 src/ui/conversation.rs:861
-#: src/ui/conversation.rs:5821 src/ui/dialogs.rs:2024 src/ui/calls.rs:104
+#: src/model.rs:1963 src/ui/conversation.rs:732 src/ui/conversation.rs:873
+#: src/ui/conversation.rs:5833 src/ui/dialogs.rs:2150 src/ui/calls.rs:104
 #: src/ui/calls.rs:390
 msgid "Voice call"
 msgstr "Telpon swara"
 
-#: src/model.rs:1938 src/ui/conversation.rs:733 src/ui/conversation.rs:889
-#: src/ui/conversation.rs:5838 src/ui/dialogs.rs:2025 src/ui/calls.rs:105
+#: src/model.rs:1964 src/ui/conversation.rs:733 src/ui/conversation.rs:901
+#: src/ui/conversation.rs:5850 src/ui/dialogs.rs:2151 src/ui/calls.rs:105
 #: src/ui/calls.rs:388
 msgid "Video call"
 msgstr "Telpon video"
 
-#: src/model.rs:1948 src/util.rs:400 src/ui/info.rs:595 src/a11y.rs:265
+#: src/model.rs:1974 src/util.rs:400 src/ui/info.rs:597 src/a11y.rs:265
 msgid "Disappearing messages"
 msgstr "Pesen sementara"
 
-#: src/model.rs:1956
+#: src/model.rs:1982
 msgctxt "unsupported message"
 msgid "group invite"
 msgstr "undangan grup"
 
-#: src/model.rs:1957
+#: src/model.rs:1983
 msgctxt "unsupported message"
 msgid "event"
 msgstr "acara"
 
-#: src/model.rs:1958
+#: src/model.rs:1984
 msgctxt "unsupported message"
 msgid "product"
 msgstr "produk"
 
-#: src/model.rs:1959
+#: src/model.rs:1985
 msgctxt "unsupported message"
 msgid "payment"
 msgstr "pambayaran"
 
-#: src/model.rs:1960
+#: src/model.rs:1986
 msgctxt "unsupported message"
 msgid "call"
 msgstr "telpon"
 
-#: src/model.rs:1961
+#: src/model.rs:1987
 msgctxt "unsupported message"
 msgid "message"
 msgstr "pesen"
 
-#: src/model.rs:1964
+#: src/model.rs:1990
 msgid "Waiting for this message. Open WhatsApp on your phone"
 msgstr "Ngenteni pesen iki. Bukak WhatsApp ing HP-mu"
 
-#: src/model.rs:1966
+#: src/model.rs:1992
 msgid "edited message"
 msgstr "pesen sing diowahi"
 
@@ -391,19 +391,19 @@ msgid "{date} at {time}"
 msgstr "{date} jam {time}"
 
 #: src/util.rs:409 src/ui/settings.rs:1296 src/settings.rs:863
-#: src/ui/info.rs:657
+#: src/ui/info.rs:659
 msgid "Off"
 msgstr "Mati"
 
-#: src/util.rs:410 src/ui/info.rs:658
+#: src/util.rs:410 src/ui/info.rs:660
 msgid "24 hours"
 msgstr "24 jam"
 
-#: src/util.rs:411 src/ui/info.rs:659
+#: src/util.rs:411 src/ui/info.rs:661
 msgid "7 days"
 msgstr "7 dina"
 
-#: src/util.rs:412 src/ui/info.rs:660
+#: src/util.rs:412 src/ui/info.rs:662
 msgid "90 days"
 msgstr "90 dina"
 
@@ -611,12 +611,12 @@ msgstr "Kabeh akun"
 msgid "Back to chats"
 msgstr "Balik menyang obrolan"
 
-#: src/ui/chats.rs:235 src/ui/chats.rs:686 src/app.rs:4594
+#: src/ui/chats.rs:235 src/ui/chats.rs:686 src/app.rs:4633
 msgid "Starred"
 msgstr "Dibintangi"
 
 #: src/ui/chats.rs:260 src/ui/chats.rs:711 src/ui/chats.rs:1463
-#: src/ui/chats.rs:2551 src/ui/dialogs.rs:375
+#: src/ui/chats.rs:2586 src/ui/dialogs.rs:375
 msgid "Locked chats"
 msgstr "Obrolan dikunci"
 
@@ -625,26 +625,26 @@ msgstr "Obrolan dikunci"
 msgid "Archived"
 msgstr "Diarsipake"
 
-#: src/ui/chats.rs:311 src/ui/chats.rs:2949 src/ui/settings.rs:1608
-#: src/ui/settings.rs:1693 src/ui/settings.rs:1739 src/ui/keys.rs:1286
+#: src/ui/chats.rs:311 src/ui/chats.rs:2992 src/ui/settings.rs:1608
+#: src/ui/settings.rs:1693 src/ui/settings.rs:1739 src/ui/keys.rs:1303
 #: src/ui/rail.rs:468
 msgid "Calls"
 msgstr "Telpon"
 
 #: src/ui/chats.rs:312 src/ui/settings.rs:1609 src/ui/settings.rs:1694
-#: src/ui/settings.rs:1740 src/ui/updates.rs:325 src/ui/keys.rs:1287
+#: src/ui/settings.rs:1740 src/ui/updates.rs:340 src/ui/keys.rs:1304
 #: src/ui/rail.rs:476
 msgid "Updates"
 msgstr "Pembaruan"
 
 #: src/ui/chats.rs:313 src/ui/settings.rs:1610 src/ui/settings.rs:1695
-#: src/ui/settings.rs:1741 src/ui/keys.rs:1288 src/ui/rail.rs:490
+#: src/ui/settings.rs:1741 src/ui/keys.rs:1305 src/ui/rail.rs:490
 #: src/ui/communities.rs:684
 msgid "Communities"
 msgstr "Komunitas"
 
 #: src/ui/chats.rs:314 src/ui/chats.rs:1583 src/ui/settings.rs:367
-#: src/ui/settings.rs:1692 src/ui/keys.rs:1285 src/ui/rail.rs:460
+#: src/ui/settings.rs:1692 src/ui/keys.rs:1302 src/ui/rail.rs:460
 #: src/ui/assistants.rs:383
 msgid "Chats"
 msgstr "Obrolan"
@@ -661,7 +661,7 @@ msgstr "Telpon anyar"
 msgid "Search communities or groups"
 msgstr "Goleki komunitas utawa grup"
 
-#: src/ui/chats.rs:367 src/ui/info.rs:1264
+#: src/ui/chats.rs:367 src/ui/info.rs:1266
 msgid "Search name or number"
 msgstr "Goleki jeneng utawa nomer"
 
@@ -673,7 +673,7 @@ msgstr "Goleki"
 msgid "New chat"
 msgstr "Obrolan anyar"
 
-#: src/ui/chats.rs:521 src/ui/updates.rs:1013
+#: src/ui/chats.rs:521 src/ui/updates.rs:1148
 msgid "New status"
 msgstr "Status anyar"
 
@@ -786,130 +786,145 @@ msgstr "Pesen"
 msgid "Contacts"
 msgstr "Kontak"
 
-#: src/ui/chats.rs:1718 src/ui/conversation.rs:2701 src/ui/conversation.rs:4199
-#: src/ui/conversation.rs:4336 src/ui/conversation.rs:4393
-#: src/ui/conversation.rs:5337 src/ui/conversation.rs:6814
-#: src/ui/conversation.rs:6962 src/ui/conversation.rs:7717 src/ui/call.rs:1011
-#: src/app/calls.rs:135 src/app.rs:3416 src/app.rs:3431 src/app.rs:3487
-#: src/app.rs:3506 src/app.rs:3655 src/app.rs:3744 src/app.rs:9148
-#: src/app.rs:33021 src/ui/image_preview.rs:303 src/ui/image_preview.rs:314
+#: src/ui/chats.rs:1718 src/ui/conversation.rs:2713 src/ui/conversation.rs:4211
+#: src/ui/conversation.rs:4348 src/ui/conversation.rs:4405
+#: src/ui/conversation.rs:5349 src/ui/conversation.rs:6826
+#: src/ui/conversation.rs:6974 src/ui/conversation.rs:7729 src/ui/call.rs:1123
+#: src/app/calls.rs:141 src/app.rs:3455 src/app.rs:3470 src/app.rs:3526
+#: src/app.rs:3545 src/app.rs:3694 src/app.rs:3783 src/app.rs:9199
+#: src/app.rs:33362 src/ui/image_preview.rs:303 src/ui/image_preview.rs:314
 #: src/ui/accounts.rs:37 src/app/mcp.rs:1662 src/app/mcp.rs:1808
 #: src/app/mcp.rs:1851 src/app/mcp.rs:1899
 msgid "You"
 msgstr "Kowe"
 
-#: src/ui/chats.rs:1778 src/app.rs:3505
+#: src/ui/chats.rs:1784 src/ui/dialogs.rs:2547 src/ui/dialogs.rs:2556
+msgid "Checking the number…"
+msgstr "Mriksa nomer…"
+
+#: src/ui/chats.rs:1786
+msgid "Not in your contacts"
+msgstr "Ora ana ing kontakmu"
+
+#: src/ui/chats.rs:1811 src/app.rs:3544
 msgid "Message yourself"
 msgstr "Kirim pesen menyang awakmu dhewe"
 
-#: src/ui/chats.rs:1967 src/ui/conversation.rs:1012
+#: src/ui/chats.rs:2000 src/ui/conversation.rs:1024
 #, rust-format
 msgid "{name} is recording audio…"
 msgstr "{name} lagi ngrekam audio…"
 
-#: src/ui/chats.rs:1970 src/ui/conversation.rs:1020
+#: src/ui/chats.rs:2003 src/ui/conversation.rs:1032
 #, rust-format
 msgid "{name} is typing…"
 msgstr "{name} lagi ngetik…"
 
-#: src/ui/chats.rs:1973 src/ui/conversation.rs:1051
+#: src/ui/chats.rs:2006 src/ui/conversation.rs:1063
 msgid "recording audio…"
 msgstr "lagi ngrekam audio…"
 
-#: src/ui/chats.rs:1975 src/ui/conversation.rs:1053
+#: src/ui/chats.rs:2008 src/ui/conversation.rs:1065
 msgid "typing…"
 msgstr "lagi ngetik…"
 
-#: src/ui/chats.rs:1980
+#: src/ui/chats.rs:2013
 msgid "Draft:"
 msgstr "Konsep:"
 
-#: src/ui/chats.rs:2674
+#: src/ui/chats.rs:2709
 msgid "Mark as read"
 msgstr "Tandai wis diwaca"
 
-#: src/ui/chats.rs:2683
+#: src/ui/chats.rs:2718
 msgid "Mark as unread"
 msgstr "Tandai durung diwaca"
 
-#: src/ui/chats.rs:2689 src/ui/conversation.rs:718 src/ui/info.rs:898
+#: src/ui/chats.rs:2724 src/ui/conversation.rs:718 src/ui/info.rs:900
 msgid "Unpin"
 msgstr "Copot sematan"
 
-#: src/ui/chats.rs:2691 src/ui/conversation.rs:720
+#: src/ui/chats.rs:2726 src/ui/conversation.rs:720
 msgid "Pin to top"
 msgstr "Sematna ing ndhuwur"
 
-#: src/ui/chats.rs:2705 src/ui/picker.rs:1840
+#: src/ui/chats.rs:2740 src/ui/picker.rs:1840
 msgid "Remove from favorites"
 msgstr "Busak saka favorit"
 
-#: src/ui/chats.rs:2707 src/ui/conversation.rs:7978 src/ui/conversation.rs:8521
-#: src/ui/dialogs.rs:1534 src/ui/picker.rs:1841
+#: src/ui/chats.rs:2742 src/ui/conversation.rs:7990 src/ui/conversation.rs:8533
+#: src/ui/dialogs.rs:1660 src/ui/picker.rs:1841
 msgid "Add to favorites"
 msgstr "Tambahake menyang favorit"
 
-#: src/ui/chats.rs:2715 src/ui/conversation.rs:723 src/ui/info.rs:908
+#: src/ui/chats.rs:2750 src/ui/conversation.rs:723 src/ui/info.rs:910
 msgid "Unarchive"
 msgstr "Copot saka arsip"
 
-#: src/ui/chats.rs:2717 src/ui/conversation.rs:725 src/ui/info.rs:910
+#: src/ui/chats.rs:2752 src/ui/conversation.rs:725 src/ui/info.rs:912
 msgid "Archive"
 msgstr "Arsipna"
 
-#: src/ui/chats.rs:2725 src/ui/conversation.rs:691 src/ui/dialogs.rs:2150
-#: src/ui/info.rs:810
+#: src/ui/chats.rs:2760 src/ui/conversation.rs:691 src/ui/dialogs.rs:2276
+#: src/ui/info.rs:812
 msgid "Leave channel"
 msgstr "Metu saka saluran"
 
-#: src/ui/chats.rs:2727 src/ui/conversation.rs:693 src/ui/dialogs.rs:2152
-#: src/ui/info.rs:812
+#: src/ui/chats.rs:2762 src/ui/conversation.rs:693 src/ui/dialogs.rs:2278
+#: src/ui/info.rs:814
 msgid "Leave group"
 msgstr "Metu saka grup"
 
-#: src/ui/chats.rs:2742 src/ui/conversation.rs:12118 src/ui/call.rs:518
-#: src/ui/info.rs:881
+#: src/ui/chats.rs:2777 src/ui/conversation.rs:12130 src/ui/call.rs:628
+#: src/ui/info.rs:883
 msgid "Unmute"
 msgstr "Uripna swara"
 
-#: src/ui/chats.rs:2753
+#: src/ui/chats.rs:2788
 msgid "Unlock chat"
 msgstr "Bukak kunci obrolan"
 
-#: src/ui/chats.rs:2755 src/ui/dialogs.rs:481
+#: src/ui/chats.rs:2790 src/ui/dialogs.rs:481
 msgid "Lock chat"
 msgstr "Kunci obrolan"
 
-#: src/ui/chats.rs:2777 src/ui/conversation.rs:729 src/ui/conversation.rs:10837
-#: src/ui/info.rs:873
+#: src/ui/chats.rs:2812 src/ui/conversation.rs:729 src/ui/conversation.rs:10849
+#: src/ui/info.rs:875
 msgid "Copy number"
 msgstr "Salin nomer"
 
-#: src/ui/chats.rs:2782 src/ui/conversation.rs:716
+#: src/ui/chats.rs:2817 src/ui/conversation.rs:716
 msgid "Info"
 msgstr "Info"
 
-#: src/ui/chats.rs:2793 src/ui/chats.rs:3152 src/ui/conversation.rs:728
-#: src/ui/dialogs.rs:1244
+#: src/ui/chats.rs:2828 src/ui/chats.rs:3221 src/ui/conversation.rs:728
+#: src/ui/dialogs.rs:1370
 msgid "Clear chat"
 msgstr "Resiki obrolan"
 
-#: src/ui/chats.rs:2804 src/ui/theme_editor.rs:828
+#: src/ui/chats.rs:2839 src/ui/theme_editor.rs:828
 msgid "Delete chat"
 msgstr "Busak obrolan"
 
-#: src/ui/chats.rs:2823
+#: src/ui/chats.rs:2858
 msgid "unread"
 msgstr "durung diwaca"
 
-#: src/ui/chats.rs:2827
+#: src/ui/chats.rs:2863
 #, rust-format
 msgid "{} unread message, mentioned you"
 msgid_plural "{} unread messages, mentioned you"
 msgstr[0] "{} pesen durung diwaca, nyebut kowe"
 msgstr[1] "{} pesen durung diwaca, nyebut kowe"
 
-#: src/ui/chats.rs:2833 src/ui/chats.rs:2979 src/ui/conversation.rs:3959
+#: src/ui/chats.rs:2869
+#, rust-format
+msgid "{} unread message, mentioned everyone"
+msgid_plural "{} unread messages, mentioned everyone"
+msgstr[0] "{} pesen durung diwaca, nyebut kabeh wong"
+msgstr[1] "{} pesen durung diwaca, nyebut kabeh wong"
+
+#: src/ui/chats.rs:2876 src/ui/chats.rs:3022 src/ui/conversation.rs:3971
 #: src/notify.rs:20
 #, rust-format
 msgid "{} unread message"
@@ -917,53 +932,53 @@ msgid_plural "{} unread messages"
 msgstr[0] "{} pesen durung diwaca"
 msgstr[1] "{} pesen durung diwaca"
 
-#: src/ui/chats.rs:2844
+#: src/ui/chats.rs:2887
 msgid "Default"
 msgstr "Gawan"
 
-#: src/ui/chats.rs:2845
+#: src/ui/chats.rs:2888
 msgid "System sound"
 msgstr "Swara sistem"
 
-#: src/ui/chats.rs:2846
+#: src/ui/chats.rs:2889
 msgid "No sound"
 msgstr "Tanpa swara"
 
-#: src/ui/chats.rs:2856 src/ui/settings.rs:3550
+#: src/ui/chats.rs:2899 src/ui/settings.rs:3550
 msgid "Custom"
 msgstr "Kustom"
 
-#: src/ui/chats.rs:2861 src/ui/settings.rs:3583
+#: src/ui/chats.rs:2904 src/ui/settings.rs:3583
 msgid "Choose a file…"
 msgstr "Pilih berkas…"
 
-#: src/ui/chats.rs:2862
+#: src/ui/chats.rs:2905
 msgid "Notification sound"
 msgstr "Swara notifikasi"
 
-#: src/ui/chats.rs:2889
+#: src/ui/chats.rs:2932
 msgid "8 hours"
 msgstr "8 jam"
 
-#: src/ui/chats.rs:2893
+#: src/ui/chats.rs:2936
 msgid "1 week"
 msgstr "1 minggu"
 
-#: src/ui/chats.rs:2896
+#: src/ui/chats.rs:2939
 msgid "Always"
 msgstr "Tansah"
 
-#: src/ui/chats.rs:2898 src/ui/conversation.rs:12120 src/ui/call.rs:525
-#: src/ui/info.rs:887
+#: src/ui/chats.rs:2941 src/ui/conversation.rs:12132 src/ui/call.rs:635
+#: src/ui/info.rs:889
 msgid "Mute"
 msgstr "Bisukna"
 
-#: src/ui/chats.rs:2913
+#: src/ui/chats.rs:2956
 #, rust-format
 msgid "Default ({})"
 msgstr "Gawan ({})"
 
-#: src/ui/chats.rs:2922
+#: src/ui/chats.rs:2965
 msgid "Voice message speed"
 msgstr "Kacepetan pesen swara"
 
@@ -1000,7 +1015,7 @@ msgstr "Ekspor obrolan…"
 msgid "Close chat"
 msgstr "Tutup obrolan"
 
-#: src/ui/conversation.rs:731 src/ui/conversation.rs:915 src/ui/pane.rs:247
+#: src/ui/conversation.rs:731 src/ui/conversation.rs:927 src/ui/pane.rs:247
 #: src/ui/assistants.rs:334
 msgid "Search messages"
 msgstr "Goleki pesen"
@@ -1010,120 +1025,124 @@ msgstr "Goleki pesen"
 msgid "View community"
 msgstr "Delok komunitas"
 
-#: src/ui/conversation.rs:854 src/ui/call.rs:129 src/ui/call.rs:593
+#: src/ui/conversation.rs:859 src/ui/call.rs:220 src/ui/call.rs:893
+msgid "Decline"
+msgstr "Tolak"
+
+#: src/ui/conversation.rs:866 src/ui/call.rs:150 src/ui/call.rs:703
 msgid "Hang up"
 msgstr "Tutup telpon"
 
-#: src/ui/conversation.rs:951
+#: src/ui/conversation.rs:963
 #, rust-format
 msgid "Community: {name}"
 msgstr "Komunitas: {name}"
 
-#: src/ui/conversation.rs:1016
+#: src/ui/conversation.rs:1028
 #, rust-format
 msgid "{names} and {last} are recording audio…"
 msgstr "{names} lan {last} lagi ngrekam audio…"
 
-#: src/ui/conversation.rs:1024
+#: src/ui/conversation.rs:1036
 #, rust-format
 msgid "{names} and {last} are typing…"
 msgstr "{names} lan {last} lagi ngetik…"
 
-#: src/ui/conversation.rs:1060 src/app.rs:3460 src/ui/communities.rs:84
+#: src/ui/conversation.rs:1072 src/app.rs:3499 src/ui/communities.rs:84
 #: src/ui/communities.rs:512 src/ui/communities.rs:977
 msgid "Announcements"
 msgstr "Woro-woro"
 
-#: src/ui/conversation.rs:1075 src/app.rs:3443 src/app.rs:12218
+#: src/ui/conversation.rs:1087 src/app.rs:3482 src/app.rs:12283
 #: src/app/mcp.rs:1836
 msgid "Group"
 msgstr "Grup"
 
-#: src/ui/conversation.rs:1596
+#: src/ui/conversation.rs:1608
 msgid "You blocked this contact"
 msgstr "Kowe wis mblokir kontak iki"
 
-#: src/ui/conversation.rs:1608
+#: src/ui/conversation.rs:1620
 msgid "You left this channel"
 msgstr "Kowe wis metu saka saluran iki"
 
-#: src/ui/conversation.rs:1612
+#: src/ui/conversation.rs:1624
 msgid "Channels are read-only in MultiZap"
 msgstr "Saluran mung bisa diwaca ing MultiZap"
 
-#: src/ui/conversation.rs:1635
+#: src/ui/conversation.rs:1647
 msgid "You left this group"
 msgstr "Kowe wis metu saka grup iki"
 
-#: src/ui/conversation.rs:1647
+#: src/ui/conversation.rs:1659
 #, rust-format
 msgid "Only {admins} can send messages"
 msgstr "Mung {admins} sing bisa ngirim pesen"
 
-#: src/ui/conversation.rs:1649
+#: src/ui/conversation.rs:1661
 msgid "admins"
 msgstr "admin"
 
-#: src/ui/conversation.rs:1701
+#: src/ui/conversation.rs:1713
 msgid "Original group message unavailable"
 msgstr "Pesen grup asli ora kasedhiya"
 
-#: src/ui/conversation.rs:1709 src/ui/conversation.rs:2729
+#: src/ui/conversation.rs:1721 src/ui/conversation.rs:2741
 msgid "Cancel reply (Esc)"
 msgstr "Batal mangsuli (Esc)"
 
-#: src/ui/conversation.rs:1855
+#: src/ui/conversation.rs:1867
 msgid "Attach"
 msgstr "Lampirna"
 
-#: src/ui/conversation.rs:1871
+#: src/ui/conversation.rs:1883
 msgid "Emoji, GIFs, and stickers"
 msgstr "Emoji, GIF, lan stiker"
 
-#: src/ui/conversation.rs:1965
+#: src/ui/conversation.rs:1977
 msgid "Type a message"
 msgstr "Ketik pesen"
 
-#: src/ui/conversation.rs:1968
+#: src/ui/conversation.rs:1980
 msgid "Add a caption"
 msgstr "Tambahna katrangan"
 
-#: src/ui/conversation.rs:2076 src/ui/conversation.rs:10836
-#: src/ui/dialogs.rs:2448 src/ui/info.rs:838
+#: src/ui/conversation.rs:2088 src/ui/conversation.rs:10848
+#: src/ui/dialogs.rs:2574 src/ui/info.rs:840
 msgid "Message"
 msgstr "Pesen"
 
-#: src/ui/conversation.rs:2102
+#: src/ui/conversation.rs:2114
 msgid "Select all"
 msgstr "Pilih kabeh"
 
-#: src/ui/conversation.rs:2117
+#: src/ui/conversation.rs:2129
 msgid "Bold"
 msgstr "Kandel"
 
-#: src/ui/conversation.rs:2118
+#: src/ui/conversation.rs:2130
 msgid "Italic"
 msgstr "Miring"
 
-#: src/ui/conversation.rs:2119
+#: src/ui/conversation.rs:2131
 msgid "Strikethrough"
 msgstr "Coret"
 
-#: src/ui/conversation.rs:2120
+#: src/ui/conversation.rs:2132
 msgid "Monospace"
 msgstr "Monospace"
 
-#: src/ui/conversation.rs:2245
+#: src/ui/conversation.rs:2257
 msgid "Record a voice message"
 msgstr "Rekam pesen swara"
 
-#: src/ui/conversation.rs:2265 src/ui/conversation.rs:12944
-#: src/ui/dialogs.rs:1526 src/ui/locations.rs:87 src/ui/updates.rs:591
+#: src/ui/conversation.rs:2277 src/ui/conversation.rs:12956
+#: src/ui/dialogs.rs:1652 src/ui/locations.rs:87 src/ui/updates.rs:726
 #: src/ui/attachment_preview.rs:171
 msgid "Send"
 msgstr "Kirim"
 
-#: src/ui/conversation.rs:2307
+#: src/ui/conversation.rs:2319
 msgid ""
 "Enter sends · Shift+Enter for a new line · *bold* _italic_ ~strike~ · Ctrl+V "
 "pastes a picture"
@@ -1131,165 +1150,165 @@ msgstr ""
 "Enter ngirim · Shift+Enter baris anyar · *kandel* _miring_ ~coret~ · Ctrl+V "
 "nempel gambar"
 
-#: src/ui/conversation.rs:2308
+#: src/ui/conversation.rs:2320
 msgid "Ctrl+Enter sends · *bold* _italic_ ~strike~ · Ctrl+V pastes a picture"
 msgstr "Ctrl+Enter ngirim · *kandel* _miring_ ~coret~ · Ctrl+V nempel gambar"
 
-#: src/ui/conversation.rs:2309
+#: src/ui/conversation.rs:2321
 msgid "Enter sends · Shift+Enter for a new line · *bold* _italic_ ~strike~"
 msgstr ""
 "Enter ngirim · Shift+Enter kanggo baris anyar · *kandel* _miring_ ~coret~"
 
-#: src/ui/conversation.rs:2310
+#: src/ui/conversation.rs:2322
 msgid "Ctrl+Enter sends · *bold* _italic_ ~strike~"
 msgstr "Ctrl+Enter ngirim · *kandel* _miring_ ~coret~"
 
-#: src/ui/conversation.rs:2321
+#: src/ui/conversation.rs:2333
 msgid "Hide shortcut hints (bring them back from Keyboard shortcuts)"
 msgstr "Dhelikna pituduh pintasan (balikke saka Pintasan keyboard)"
 
-#: src/ui/conversation.rs:2346
+#: src/ui/conversation.rs:2358
 #, rust-format
 msgid "All shortcuts ({})"
 msgstr "Kabeh pintasan ({})"
 
-#: src/ui/conversation.rs:2484
+#: src/ui/conversation.rs:2496
 msgid "Send files"
 msgstr "Kirim berkas"
 
-#: src/ui/conversation.rs:2489
+#: src/ui/conversation.rs:2501
 msgid "Take photo"
 msgstr "Jupuk foto"
 
-#: src/ui/conversation.rs:2495
+#: src/ui/conversation.rs:2507
 msgid "Send as document"
 msgstr "Kirim minangka dokumen"
 
-#: src/ui/conversation.rs:2499 src/ui/locations.rs:16
+#: src/ui/conversation.rs:2511 src/ui/locations.rs:16
 msgid "Send location"
 msgstr "Kirim lokasi"
 
-#: src/ui/conversation.rs:2504 src/ui/polls.rs:16
+#: src/ui/conversation.rs:2516 src/ui/polls.rs:16
 msgid "Create poll"
 msgstr "Gawe polling"
 
-#: src/ui/conversation.rs:2566
+#: src/ui/conversation.rs:2578
 #, rust-format
 msgid "Voice message ({duration}) not sent"
 msgstr "Pesen swara ({duration}) ora kekirim"
 
-#: src/ui/conversation.rs:2568
+#: src/ui/conversation.rs:2580
 msgid "Discard voice message"
 msgstr "Buwang pesen swara"
 
-#: src/ui/conversation.rs:2600
+#: src/ui/conversation.rs:2612
 #, rust-format
 msgid "Cancel sending {name}"
 msgstr "Batalna ngirim {name}"
 
-#: src/ui/conversation.rs:2608
+#: src/ui/conversation.rs:2620
 #, rust-format
 msgid "Sending {name}"
 msgstr "Ngirim {name}"
 
-#: src/ui/conversation.rs:2614
+#: src/ui/conversation.rs:2626
 #, rust-format
 msgid "{time} left"
 msgstr "kari {time}"
 
-#: src/ui/conversation.rs:2675
+#: src/ui/conversation.rs:2687
 msgid "Editing message"
 msgstr "Ngowahi pesen"
 
-#: src/ui/conversation.rs:2686
+#: src/ui/conversation.rs:2698
 msgid "Stop editing (Esc)"
 msgstr "Mandheg ngowahi (Esc)"
 
-#: src/ui/conversation.rs:2716
+#: src/ui/conversation.rs:2728
 #, rust-format
 msgid "Replying to {who}"
 msgstr "Mangsuli {who}"
 
-#: src/ui/conversation.rs:2755
+#: src/ui/conversation.rs:2767
 msgid "Loading preview…"
 msgstr "Ngemuat pratinjau…"
 
-#: src/ui/conversation.rs:2766
+#: src/ui/conversation.rs:2778
 msgid "Remove link preview"
 msgstr "Busak pratinjau tautan"
 
-#: src/ui/conversation.rs:3152
+#: src/ui/conversation.rs:3164
 msgid "You pinned a message"
 msgstr "Kowe nyematake pesen"
 
-#: src/ui/conversation.rs:3155
+#: src/ui/conversation.rs:3167
 msgid "A message was pinned"
 msgstr "Ana pesen sing disematake"
 
-#: src/ui/conversation.rs:3157
+#: src/ui/conversation.rs:3169
 #, rust-format
 msgid "{} pinned a message"
 msgstr "{} nyematake pesen"
 
-#: src/ui/conversation.rs:4215
+#: src/ui/conversation.rs:4227
 #, rust-format
 msgid "Select message from {sender}, {time}: {summary}"
 msgstr "Pilih pesen saka {sender}, {time}: {summary}"
 
-#: src/ui/conversation.rs:4870
+#: src/ui/conversation.rs:4882
 msgid "Newest message"
 msgstr "Pesen paling anyar"
 
-#: src/ui/conversation.rs:4928
+#: src/ui/conversation.rs:4940
 msgid "Loading older messages from your phone…"
 msgstr "Ngemuat pesen lawas saka HP-mu…"
 
-#: src/ui/conversation.rs:4939
+#: src/ui/conversation.rs:4951
 msgid "Loading messages from your phone…"
 msgstr "Ngemuat pesen saka HP-mu…"
 
-#: src/ui/conversation.rs:4945
+#: src/ui/conversation.rs:4957
 msgid "No messages here yet"
 msgstr "Durung ana pesen ing kene"
 
-#: src/ui/conversation.rs:5238 src/ui/image_preview.rs:472
+#: src/ui/conversation.rs:5250 src/ui/image_preview.rs:472
 msgid "React"
 msgstr "Wenehi reaksi"
 
-#: src/ui/conversation.rs:5265 src/ui/conversation.rs:7964
-#: src/ui/conversation.rs:8296 src/ui/image_preview.rs:459
+#: src/ui/conversation.rs:5277 src/ui/conversation.rs:7976
+#: src/ui/conversation.rs:8308 src/ui/image_preview.rs:459
 msgid "Reply"
 msgstr "Wangsuli"
 
-#: src/ui/conversation.rs:5289 src/ui/conversation.rs:7970
-#: src/ui/conversation.rs:8352 src/ui/dialogs.rs:876 src/ui/dialogs.rs:895
+#: src/ui/conversation.rs:5301 src/ui/conversation.rs:7982
+#: src/ui/conversation.rs:8364 src/ui/dialogs.rs:1002 src/ui/dialogs.rs:1021
 #: src/ui/image_preview.rs:492
 msgid "Forward"
 msgstr "Terusna"
 
-#: src/ui/conversation.rs:5788
+#: src/ui/conversation.rs:5800
 msgid "Group calls happen on the phone"
 msgstr "Telpon grup mung bisa ing HP"
 
-#: src/ui/conversation.rs:5924
+#: src/ui/conversation.rs:5936
 #, rust-format
 msgid "Playback speed {label}"
 msgstr "Kacepetan puter {label}"
 
-#: src/ui/conversation.rs:7185 src/ui/conversation.rs:7202
+#: src/ui/conversation.rs:7197 src/ui/conversation.rs:7214
 msgid "Forwarded"
 msgstr "Diterusake"
 
-#: src/ui/conversation.rs:7275 src/ui/conversation.rs:7545 src/a11y.rs:133
+#: src/ui/conversation.rs:7287 src/ui/conversation.rs:7557 src/a11y.rs:133
 msgid "edited"
 msgstr "diowahi"
 
-#: src/ui/conversation.rs:7288 src/ui/conversation.rs:7382
-#: src/ui/conversation.rs:7555
+#: src/ui/conversation.rs:7300 src/ui/conversation.rs:7394
+#: src/ui/conversation.rs:7567
 msgid "Not sent"
 msgstr "Ora kekirim"
 
-#: src/ui/conversation.rs:7442 src/ui/conversation.rs:7635
+#: src/ui/conversation.rs:7454 src/ui/conversation.rs:7647
 msgid ""
 "This message could not be sent, and MultiZap will not retry it. Send it "
 "again yourself."
@@ -1297,362 +1316,362 @@ msgstr ""
 "Pesen iki ora bisa dikirim, lan MultiZap ora bakal nyoba maneh. Kirimen "
 "maneh dhewe."
 
-#: src/ui/conversation.rs:7504 src/ui/conversation.rs:7986
-#: src/ui/conversation.rs:8607 src/ui/message_info.rs:18
+#: src/ui/conversation.rs:7516 src/ui/conversation.rs:7998
+#: src/ui/conversation.rs:8619 src/ui/message_info.rs:18
 msgid "Message info"
 msgstr "Info pesen"
 
-#: src/ui/conversation.rs:7803
+#: src/ui/conversation.rs:7815
 msgid "Remove reaction"
 msgstr "Busak reaksi"
 
-#: src/ui/conversation.rs:7884 src/ui/conversation.rs:8233
+#: src/ui/conversation.rs:7896 src/ui/conversation.rs:8245
 msgid "Remove your reaction"
 msgstr "Busak reaksimu"
 
-#: src/ui/conversation.rs:7886
+#: src/ui/conversation.rs:7898
 #, rust-format
 msgid "React with {emoji}"
 msgstr "Wenehi reaksi {emoji}"
 
-#: src/ui/conversation.rs:7965 src/ui/conversation.rs:8313
+#: src/ui/conversation.rs:7977 src/ui/conversation.rs:8325
 msgid "Reply privately"
 msgstr "Wangsuli kanthi pribadi"
 
-#: src/ui/conversation.rs:7966 src/ui/conversation.rs:8325
+#: src/ui/conversation.rs:7978 src/ui/conversation.rs:8337
 msgid "Star"
 msgstr "Bintangi"
 
-#: src/ui/conversation.rs:7967 src/ui/conversation.rs:8323
+#: src/ui/conversation.rs:7979 src/ui/conversation.rs:8335
 msgid "Unstar"
 msgstr "Copot bintang"
 
-#: src/ui/conversation.rs:7968 src/ui/conversation.rs:8339
+#: src/ui/conversation.rs:7980 src/ui/conversation.rs:8351
 msgid "Pin message"
 msgstr "Sematna pesen"
 
-#: src/ui/conversation.rs:7969 src/ui/conversation.rs:8337
+#: src/ui/conversation.rs:7981 src/ui/conversation.rs:8349
 msgid "Unpin message"
 msgstr "Copot sematan pesen"
 
-#: src/ui/conversation.rs:7971 src/ui/conversation.rs:8364
+#: src/ui/conversation.rs:7983 src/ui/conversation.rs:8376
 msgid "Open in the viewer"
 msgstr "Bukak ing panampil"
 
-#: src/ui/conversation.rs:7972 src/ui/conversation.rs:8378
+#: src/ui/conversation.rs:7984 src/ui/conversation.rs:8390
 msgid "Select"
 msgstr "Pilih"
 
-#: src/ui/conversation.rs:7973 src/ui/conversation.rs:8446
-#: src/ui/dialogs.rs:1999 src/ui/info.rs:2146
+#: src/ui/conversation.rs:7985 src/ui/conversation.rs:8458
+#: src/ui/dialogs.rs:2125 src/ui/info.rs:2148
 msgid "Copy link"
 msgstr "Salin tautan"
 
-#: src/ui/conversation.rs:7974 src/ui/conversation.rs:8456
+#: src/ui/conversation.rs:7986 src/ui/conversation.rs:8468
 msgid "Copy text"
 msgstr "Salin teks"
 
-#: src/ui/conversation.rs:7975 src/ui/conversation.rs:8476
+#: src/ui/conversation.rs:7987 src/ui/conversation.rs:8488
 msgid "Edit"
 msgstr "Owahi"
 
-#: src/ui/conversation.rs:7976 src/ui/conversation.rs:8168
-#: src/ui/conversation.rs:8492 src/ui/conversation.rs:8876
-#: src/ui/conversation.rs:13040
+#: src/ui/conversation.rs:7988 src/ui/conversation.rs:8180
+#: src/ui/conversation.rs:8504 src/ui/conversation.rs:8888
+#: src/ui/conversation.rs:13052
 msgid "Delete for everyone"
 msgstr "Busak kanggo kabeh wong"
 
-#: src/ui/conversation.rs:7977 src/ui/conversation.rs:8173
-#: src/ui/conversation.rs:8501 src/ui/conversation.rs:13041
+#: src/ui/conversation.rs:7989 src/ui/conversation.rs:8185
+#: src/ui/conversation.rs:8513 src/ui/conversation.rs:13053
 msgid "Delete for me"
 msgstr "Busak kanggo aku"
 
-#: src/ui/conversation.rs:7979 src/ui/conversation.rs:8530
+#: src/ui/conversation.rs:7991 src/ui/conversation.rs:8542
 msgid "Open in system player"
 msgstr "Bukak ing pamuter sistem"
 
-#: src/ui/conversation.rs:7980 src/ui/conversation.rs:8532
+#: src/ui/conversation.rs:7992 src/ui/conversation.rs:8544
 #: src/ui/picker.rs:1734
 msgid "Open file"
 msgstr "Bukak berkas"
 
-#: src/ui/conversation.rs:7981 src/ui/conversation.rs:8542
+#: src/ui/conversation.rs:7993 src/ui/conversation.rs:8554
 #: src/ui/image_preview.rs:375 src/ui/image_preview.rs:706
 msgid "Copy image"
 msgstr "Salin gambar"
 
-#: src/ui/conversation.rs:7982 src/ui/conversation.rs:8551
+#: src/ui/conversation.rs:7994 src/ui/conversation.rs:8563
 #: src/ui/image_preview.rs:517 src/ui/image_preview.rs:707
 msgid "Save as…"
 msgstr "Simpen minangka…"
 
-#: src/ui/conversation.rs:7983 src/ui/conversation.rs:8562
+#: src/ui/conversation.rs:7995 src/ui/conversation.rs:8574
 msgid "Show in folder"
 msgstr "Tampilna ing folder"
 
-#: src/ui/conversation.rs:7984 src/ui/conversation.rs:8578
-#: src/ui/conversation.rs:10013
+#: src/ui/conversation.rs:7996 src/ui/conversation.rs:8590
+#: src/ui/conversation.rs:10025
 msgid "Downloading…"
 msgstr "Ngundhuh…"
 
-#: src/ui/conversation.rs:7985 src/ui/conversation.rs:8580
-#: src/ui/conversation.rs:10064 src/ui/conversation.rs:12600
+#: src/ui/conversation.rs:7997 src/ui/conversation.rs:8592
+#: src/ui/conversation.rs:10076 src/ui/conversation.rs:12612
 #: src/ui/image_preview.rs:533 src/ui/image_preview.rs:875
 #: src/ui/image_preview.rs:883 src/ui/image_preview.rs:969
 msgid "Download"
 msgstr "Undhuh"
 
-#: src/ui/conversation.rs:7987 src/ui/conversation.rs:8619
+#: src/ui/conversation.rs:7999 src/ui/conversation.rs:8631
 msgid "Reload earlier messages"
 msgstr "Muat maneh pesen lawas"
 
-#: src/ui/conversation.rs:7988 src/ui/conversation.rs:8632
+#: src/ui/conversation.rs:8000 src/ui/conversation.rs:8644
 msgid "Copy message ID"
 msgstr "Salin ID pesen"
 
-#: src/ui/conversation.rs:8250
+#: src/ui/conversation.rs:8262
 msgid "React with any emoji"
 msgstr "Wenehi reaksi nganggo emoji apa wae"
 
-#: src/ui/conversation.rs:8408 src/ui/conversation.rs:8872
+#: src/ui/conversation.rs:8420 src/ui/conversation.rs:8884
 #, rust-format
 msgid "{option}, unavailable: {reason}"
 msgstr "{option}, ora kasedhiya: {reason}"
 
-#: src/ui/conversation.rs:8675
+#: src/ui/conversation.rs:8687
 #, rust-format
 msgid "Card {number}: {button}"
 msgstr "Kartu {number}: {button}"
 
-#: src/ui/conversation.rs:8717
+#: src/ui/conversation.rs:8729
 msgid "Go to replied message"
 msgstr "Menyang pesen sing diwangsuli"
 
-#: src/ui/conversation.rs:8728
+#: src/ui/conversation.rs:8740
 #, rust-format
 msgid "Info about {name}"
 msgstr "Info babagan {name}"
 
-#: src/ui/conversation.rs:8845
+#: src/ui/conversation.rs:8857
 msgid "Only messages you sent"
 msgstr "Mung pesen sing kokkirim"
 
-#: src/ui/conversation.rs:8847
+#: src/ui/conversation.rs:8859
 msgid "The time limit has passed"
 msgstr "Wates wektune wis liwat"
 
-#: src/ui/conversation.rs:9187
+#: src/ui/conversation.rs:9199
 msgid "Interactive message"
 msgstr "Pesen interaktif"
 
-#: src/ui/conversation.rs:9394
+#: src/ui/conversation.rs:9406
 #, rust-format
 msgid "Updated {time}"
 msgstr "Dianyari {time}"
 
-#: src/ui/conversation.rs:9409 src/ui/conversation.rs:9614
+#: src/ui/conversation.rs:9421 src/ui/conversation.rs:9626
 msgid "Open WhatsApp on your phone to follow it."
 msgstr "Bukak WhatsApp ing HP-mu kanggo ngetutake."
 
-#: src/ui/conversation.rs:9461
+#: src/ui/conversation.rs:9473
 msgid "Chat"
 msgstr "Obrolan"
 
-#: src/ui/conversation.rs:9476
+#: src/ui/conversation.rs:9488
 msgid "Add"
 msgstr "Tambah"
 
-#: src/ui/conversation.rs:9512
+#: src/ui/conversation.rs:9524
 #, rust-format
 msgid "{} sticker"
 msgid_plural "{} stickers"
 msgstr[0] "{} stiker"
 msgstr[1] "{} stiker"
 
-#: src/ui/conversation.rs:9525
+#: src/ui/conversation.rs:9537
 msgid "View stickers"
 msgstr "Delok stiker"
 
-#: src/ui/conversation.rs:9632
+#: src/ui/conversation.rs:9644
 msgid "View once photo. For your privacy, it opens only on your phone."
 msgstr "Foto sepisan delok. Kanggo privasimu, mung bisa dibukak ing HP-mu."
 
-#: src/ui/conversation.rs:9636
+#: src/ui/conversation.rs:9648
 msgid "View once video. For your privacy, it opens only on your phone."
 msgstr "Video sepisan delok. Kanggo privasimu, mung bisa dibukak ing HP-mu."
 
-#: src/ui/conversation.rs:9640
+#: src/ui/conversation.rs:9652
 msgid "View once voice message. For your privacy, it opens only on your phone."
 msgstr ""
 "Pesen swara sepisan rungu. Kanggo privasimu, mung bisa dibukak ing HP-mu."
 
-#: src/ui/conversation.rs:9644
+#: src/ui/conversation.rs:9656
 msgid "View once audio. For your privacy, it opens only on your phone."
 msgstr "Audio sepisan rungu. Kanggo privasimu, mung bisa dibukak ing HP-mu."
 
-#: src/ui/conversation.rs:9648
+#: src/ui/conversation.rs:9660
 msgid "View once message. For your privacy, it opens only on your phone."
 msgstr "Pesen sepisan bukak. Kanggo privasimu, mung bisa dibukak ing HP-mu."
 
-#: src/ui/conversation.rs:9650
+#: src/ui/conversation.rs:9662
 msgid "This message can only be seen on your phone."
 msgstr "Pesen iki mung bisa didelok ing HP-mu."
 
-#: src/ui/conversation.rs:9674
+#: src/ui/conversation.rs:9686
 #, rust-format
 msgid "Unsupported: {what}"
 msgstr "Ora didhukung: {what}"
 
-#: src/ui/conversation.rs:9870
+#: src/ui/conversation.rs:9882
 msgid "Previous card"
 msgstr "Kertu sadurunge"
 
-#: src/ui/conversation.rs:9872
+#: src/ui/conversation.rs:9884
 msgid "Next card"
 msgstr "Kertu sabanjure"
 
-#: src/ui/conversation.rs:9995
+#: src/ui/conversation.rs:10007
 msgid "Save all…"
 msgstr "Simpen kabeh…"
 
-#: src/ui/conversation.rs:10015
+#: src/ui/conversation.rs:10027
 msgid "Download all"
 msgstr "Undhuh kabeh"
 
-#: src/ui/conversation.rs:10057 src/ui/settings.rs:1513 src/notify.rs:582
+#: src/ui/conversation.rs:10069 src/ui/settings.rs:1513 src/notify.rs:606
 msgid "Open"
 msgstr "Bukak"
 
-#: src/ui/conversation.rs:10059
+#: src/ui/conversation.rs:10071
 msgid "Downloading"
 msgstr "Ngundhuh"
 
-#: src/ui/conversation.rs:10062
+#: src/ui/conversation.rs:10074
 #, rust-format
 msgid "Failed: {error}"
 msgstr "Gagal: {error}"
 
-#: src/ui/conversation.rs:10158 src/ui/conversation.rs:10339
+#: src/ui/conversation.rs:10170 src/ui/conversation.rs:10351
 #, rust-format
 msgid "{error} · Click to retry."
 msgstr "{error} · Klik kanggo nyoba maneh."
 
-#: src/ui/conversation.rs:10235
+#: src/ui/conversation.rs:10247
 msgid "Open card image"
 msgstr "Bukak gambar kertu"
 
-#: src/ui/conversation.rs:10237
+#: src/ui/conversation.rs:10249
 msgid "Retry card image download"
 msgstr "Coba undhuh gambar kertu maneh"
 
-#: src/ui/conversation.rs:10240
+#: src/ui/conversation.rs:10252
 msgid "Downloading card image"
 msgstr "Ngundhuh gambar kertu"
 
-#: src/ui/conversation.rs:10242
+#: src/ui/conversation.rs:10254
 msgid "Download card image"
 msgstr "Undhuh gambar kertu"
 
-#: src/ui/conversation.rs:10299 src/ui/conversation.rs:11428
+#: src/ui/conversation.rs:10311 src/ui/conversation.rs:11440
 msgid "Could not display this picture. Click to open it."
 msgstr "Gambar iki ora bisa ditampilake. Klik kanggo mbukak."
 
-#: src/ui/conversation.rs:10317 src/ui/conversation.rs:11479
+#: src/ui/conversation.rs:10329 src/ui/conversation.rs:11491
 msgid "Download failed. Click to retry."
 msgstr "Gagal ngundhuh. Klik kanggo nyoba maneh."
 
-#: src/ui/conversation.rs:10464 src/ui/dialogs.rs:248
+#: src/ui/conversation.rs:10476 src/ui/dialogs.rs:248
 msgid "Sending reply…"
 msgstr "Ngirim wangsulan…"
 
-#: src/ui/conversation.rs:10465 src/ui/dialogs.rs:250
+#: src/ui/conversation.rs:10477 src/ui/dialogs.rs:250
 msgid "Connect to WhatsApp to reply"
 msgstr "Sambungna menyang WhatsApp kanggo mangsuli"
 
-#: src/ui/conversation.rs:10466
+#: src/ui/conversation.rs:10478
 msgid "This conversation is read-only"
 msgstr "Obrolan iki mung bisa diwaca"
 
-#: src/ui/conversation.rs:10467
+#: src/ui/conversation.rs:10479
 msgid "Reply options are for the recipient"
 msgstr "Pilihan wangsulan mung kanggo panampa"
 
-#: src/ui/conversation.rs:10468
+#: src/ui/conversation.rs:10480
 msgid "Open this option in WhatsApp Web or on your phone"
 msgstr "Bukak pilihan iki ing WhatsApp Web utawa ing HP-mu"
 
-#: src/ui/conversation.rs:10646
+#: src/ui/conversation.rs:10658
 #, rust-format
 msgid "Send reply: {label}"
 msgstr "Kirim wangsulan: {label}"
 
-#: src/ui/conversation.rs:10650 src/ui/login.rs:331
+#: src/ui/conversation.rs:10662 src/ui/login.rs:331
 msgid "Copy code"
 msgstr "Salin kode"
 
-#: src/ui/conversation.rs:10665
+#: src/ui/conversation.rs:10677
 msgid "More content in WhatsApp Web or on your phone"
 msgstr "Isi liyane ana ing WhatsApp Web utawa ing HP-mu"
 
-#: src/ui/conversation.rs:10941
+#: src/ui/conversation.rs:10953
 #, rust-format
 msgid "{} page"
 msgid_plural "{} pages"
 msgstr[0] "{} kaca"
 msgstr[1] "{} kaca"
 
-#: src/ui/conversation.rs:11113 src/ui/locations.rs:52
+#: src/ui/conversation.rs:11125 src/ui/locations.rs:52
 msgid "Open in a map"
 msgstr "Bukak ing peta"
 
-#: src/ui/conversation.rs:11675
+#: src/ui/conversation.rs:11687
 msgid "Stop the sticker's sound"
 msgstr "Mandhegna swara stiker"
 
-#: src/ui/conversation.rs:11677
+#: src/ui/conversation.rs:11689
 msgid "Play the sticker's sound"
 msgstr "Puter swara stiker"
 
-#: src/ui/conversation.rs:12053 src/ui/conversation.rs:12616
+#: src/ui/conversation.rs:12065 src/ui/conversation.rs:12628
 #: src/ui/voice_bar.rs:48
 msgid "Pause"
 msgstr "Mandheg"
 
-#: src/ui/conversation.rs:12055 src/ui/conversation.rs:12618
+#: src/ui/conversation.rs:12067 src/ui/conversation.rs:12630
 #: src/ui/settings.rs:3566 src/ui/voice_bar.rs:50
 msgid "Play"
 msgstr "Puter"
 
-#: src/ui/conversation.rs:12085
+#: src/ui/conversation.rs:12097
 msgid "Back to the message (Esc)"
 msgstr "Balik menyang pesen (Esc)"
 
-#: src/ui/conversation.rs:12087
+#: src/ui/conversation.rs:12099
 msgid "Fill the window"
 msgstr "Kebaki jendhela"
 
-#: src/ui/conversation.rs:12452 src/ui/conversation.rs:12740
+#: src/ui/conversation.rs:12464 src/ui/conversation.rs:12752
 #, rust-format
 msgid "{error}. Click to retry."
 msgstr "{error}. Klik kanggo nyoba maneh."
 
-#: src/ui/conversation.rs:12821
+#: src/ui/conversation.rs:12833
 msgid "Preparing playback speed"
 msgstr "Nyiapake kacepetan puter"
 
-#: src/ui/conversation.rs:12825
+#: src/ui/conversation.rs:12837
 msgid "Playback speed. Right-click for every speed."
 msgstr "Kacepetan puter. Klik-tengen kanggo kabeh pilihan kacepetan."
 
-#: src/ui/conversation.rs:12897 src/ui/theme_editor.rs:326
+#: src/ui/conversation.rs:12909 src/ui/theme_editor.rs:326
 msgid "Discard"
 msgstr "Buang"
 
-#: src/ui/conversation.rs:12985
+#: src/ui/conversation.rs:12997
 msgid "Cancel selection"
 msgstr "Batalna pilihan"
 
-#: src/ui/conversation.rs:12994 src/ui/new_group.rs:101
+#: src/ui/conversation.rs:13006 src/ui/new_group.rs:101
 #: src/ui/new_community.rs:302
 #, rust-format
 msgid "{count} selected"
@@ -1660,19 +1679,19 @@ msgid_plural "{count} selected"
 msgstr[0] "{count} dipilih"
 msgstr[1] "{count} dipilih"
 
-#: src/ui/conversation.rs:13008
+#: src/ui/conversation.rs:13020
 msgid "Forward…"
 msgstr "Terusna…"
 
-#: src/ui/conversation.rs:13024
+#: src/ui/conversation.rs:13036
 msgid "Delete…"
 msgstr "Busak…"
 
-#: src/ui/conversation.rs:15713
+#: src/ui/conversation.rs:15725
 msgid "View once"
 msgstr "Sepisan delok"
 
-#: src/ui/conversation.rs:15742
+#: src/ui/conversation.rs:15754
 msgid "The recipient can open this photo only once, on their phone."
 msgstr "Panampa mung bisa mbukak foto iki sepisan, ing HP-ne."
 
@@ -1680,9 +1699,9 @@ msgstr "Panampa mung bisa mbukak foto iki sepisan, ing HP-ne."
 msgid "Choose an option"
 msgstr "Pilih salah siji"
 
-#: src/ui/dialogs.rs:221 src/ui/dialogs.rs:992 src/ui/dialogs.rs:1344
-#: src/ui/dialogs.rs:1396 src/ui/locations.rs:27 src/ui/updates.rs:368
-#: src/ui/message_info.rs:29 src/ui/labels.rs:221 src/ui/info.rs:340
+#: src/ui/dialogs.rs:221 src/ui/dialogs.rs:1118 src/ui/dialogs.rs:1470
+#: src/ui/dialogs.rs:1522 src/ui/locations.rs:27 src/ui/updates.rs:383
+#: src/ui/message_info.rs:29 src/ui/labels.rs:221 src/ui/info.rs:342
 #: src/ui/mod.rs:1322 src/ui/new_group.rs:59 src/ui/polls.rs:27
 #: src/ui/polls.rs:467 src/ui/blocking.rs:197 src/ui/new_community.rs:78
 msgid "Close"
@@ -1736,12 +1755,12 @@ msgstr "Atur kode lan bukak"
 msgid "Open locked chats"
 msgstr "Bukak obrolan dikunci"
 
-#: src/ui/dialogs.rs:443 src/ui/dialogs.rs:495 src/ui/dialogs.rs:1325
-#: src/ui/dialogs.rs:1541 src/ui/dialogs.rs:1834 src/ui/dialogs.rs:1867
-#: src/ui/dialogs.rs:2065 src/ui/dialogs.rs:2114 src/ui/dialogs.rs:2180
-#: src/ui/dialogs.rs:2271 src/ui/dialogs.rs:2459 src/ui/locations.rs:82
+#: src/ui/dialogs.rs:443 src/ui/dialogs.rs:495 src/ui/dialogs.rs:1451
+#: src/ui/dialogs.rs:1667 src/ui/dialogs.rs:1960 src/ui/dialogs.rs:1993
+#: src/ui/dialogs.rs:2191 src/ui/dialogs.rs:2240 src/ui/dialogs.rs:2306
+#: src/ui/dialogs.rs:2397 src/ui/dialogs.rs:2585 src/ui/locations.rs:82
 #: src/ui/settings.rs:1972 src/ui/settings.rs:3323 src/ui/lock.rs:142
-#: src/ui/accounts.rs:396 src/ui/info.rs:2601 src/ui/polls.rs:153
+#: src/ui/accounts.rs:396 src/ui/info.rs:2654 src/ui/polls.rs:153
 #: src/ui/chat_export.rs:59
 msgid "Cancel"
 msgstr "Batal"
@@ -1765,91 +1784,91 @@ msgstr ""
 msgid "Search contacts"
 msgstr "Goleki kontak"
 
-#: src/ui/dialogs.rs:572 src/ui/new_group.rs:365
+#: src/ui/dialogs.rs:576 src/ui/new_group.rs:365
 msgid "New group"
 msgstr "Grup anyar"
 
-#: src/ui/dialogs.rs:576
+#: src/ui/dialogs.rs:580
 msgid "Add contact"
 msgstr "Tambah kontak"
 
-#: src/ui/dialogs.rs:589 src/ui/calls.rs:623 src/ui/info.rs:1302
+#: src/ui/dialogs.rs:593 src/ui/calls.rs:623 src/ui/info.rs:1304
 #: src/ui/new_group.rs:204
 msgid "No matching contacts"
 msgstr "Ora ana kontak sing cocog"
 
-#: src/ui/dialogs.rs:654
+#: src/ui/dialogs.rs:698
 msgid "Forward message"
 msgstr "Terusna pesen"
 
-#: src/ui/dialogs.rs:658
+#: src/ui/dialogs.rs:702
 #, rust-format
 msgid "Forward {count} message"
 msgid_plural "Forward {count} messages"
 msgstr[0] "Terusna {count} pesen"
 msgstr[1] "Terusna {count} pesen"
 
-#: src/ui/dialogs.rs:692 src/ui/keys.rs:1269 src/ui/assistants.rs:422
+#: src/ui/dialogs.rs:736 src/ui/keys.rs:1286 src/ui/assistants.rs:422
 msgid "Search chats"
 msgstr "Goleki obrolan"
 
-#: src/ui/dialogs.rs:801
+#: src/ui/dialogs.rs:844
 msgid "No writable chats found"
 msgstr "Ora ana obrolan sing bisa dikirimi pesen"
 
-#: src/ui/dialogs.rs:822
+#: src/ui/dialogs.rs:948
 msgid "Forward to these chats?"
 msgstr "Terusna menyang obrolan iki?"
 
-#: src/ui/dialogs.rs:866 src/ui/info.rs:338 src/ui/info.rs:1238
-#: src/ui/info.rs:1581 src/ui/info.rs:2229 src/ui/new_group.rs:37
+#: src/ui/dialogs.rs:992 src/ui/info.rs:340 src/ui/info.rs:1240
+#: src/ui/info.rs:1583 src/ui/info.rs:2231 src/ui/new_group.rs:37
 #: src/ui/new_group.rs:349 src/ui/new_community.rs:64
 #: src/ui/new_community.rs:321
 msgid "Back"
 msgstr "Balik"
 
-#: src/ui/dialogs.rs:890
+#: src/ui/dialogs.rs:1016
 msgid "Review recipients"
 msgstr "Priksa panampa"
 
-#: src/ui/dialogs.rs:913
+#: src/ui/dialogs.rs:1039
 #, rust-format
 msgid "{count} recipient selected"
 msgid_plural "{count} recipients selected"
 msgstr[0] "{count} panampa dipilih"
 msgstr[1] "{count} panampa dipilih"
 
-#: src/ui/dialogs.rs:937
+#: src/ui/dialogs.rs:1063
 msgid "Messages forwarded many times can be sent to one chat at a time"
 msgstr ""
 "Pesen sing diterusake kaping akeh mung bisa dikirim menyang siji obrolan "
 "saben wektu"
 
-#: src/ui/dialogs.rs:945
+#: src/ui/dialogs.rs:1071
 #, rust-format
 msgid "You can forward to up to {count} chat"
 msgid_plural "You can forward to up to {count} chats"
 msgstr[0] "Kowe bisa nerusake maksimal menyang {count} obrolan"
 msgstr[1] "Kowe bisa nerusake maksimal menyang {count} obrolan"
 
-#: src/ui/dialogs.rs:1058 src/ui/settings.rs:1539 src/ui/settings.rs:3401
+#: src/ui/dialogs.rs:1184 src/ui/settings.rs:1539 src/ui/settings.rs:3401
 msgid "Keyboard shortcuts"
 msgstr "Pintasan keyboard"
 
-#: src/ui/dialogs.rs:1116
+#: src/ui/dialogs.rs:1242
 msgid "Show shortcut hints under the message box"
 msgstr "Tampilna pituduh pintasan ing ngisor kothak pesen"
 
-#: src/ui/dialogs.rs:1126 src/ui/settings.rs:373 src/ui/settings.rs:3412
+#: src/ui/dialogs.rs:1252 src/ui/settings.rs:373 src/ui/settings.rs:3412
 msgid "About"
 msgstr "Babagan"
 
-#: src/ui/dialogs.rs:1132
+#: src/ui/dialogs.rs:1258
 #, rust-format
 msgid "Version {version}"
 msgstr "Versi {version}"
 
-#: src/ui/dialogs.rs:1142
+#: src/ui/dialogs.rs:1268
 msgid ""
 "A native WhatsApp client built with Rust, egui, fastframe and whatsapp-rust. "
 "Messages are end-to-end encrypted on this device."
@@ -1857,7 +1876,7 @@ msgstr ""
 "Klien WhatsApp native sing digawe nganggo Rust, egui, fastframe, lan "
 "whatsapp-rust. Pesen dienkripsi end-to-end ing piranti iki."
 
-#: src/ui/dialogs.rs:1151
+#: src/ui/dialogs.rs:1277
 msgid ""
 "This is an unofficial client. Using it may be against WhatsApp's terms of "
 "service and could get an account suspended."
@@ -1865,22 +1884,22 @@ msgstr ""
 "Iki client ora resmi. Nggunakake bisa nerak syarat layanan WhatsApp lan bisa "
 "nyebabake akun dibekukake."
 
-#: src/ui/dialogs.rs:1160 src/ui/settings.rs:1540 src/ui/settings.rs:3423
+#: src/ui/dialogs.rs:1286 src/ui/settings.rs:1540 src/ui/settings.rs:3423
 msgid "Source code"
 msgstr "Kode sumber"
 
-#: src/ui/dialogs.rs:1200
+#: src/ui/dialogs.rs:1326
 #, rust-format
 msgid "{count} selected message"
 msgid_plural "{count} selected messages"
 msgstr[0] "{count} pesen dipilih"
 msgstr[1] "{count} pesen dipilih"
 
-#: src/ui/dialogs.rs:1210 src/ui/dialogs.rs:1231
+#: src/ui/dialogs.rs:1336 src/ui/dialogs.rs:1357
 msgid "this chat"
 msgstr "obrolan iki"
 
-#: src/ui/dialogs.rs:1215
+#: src/ui/dialogs.rs:1341
 #, rust-format
 msgid ""
 "This deletes your chat with {name}, including all messages, on this computer "
@@ -1889,15 +1908,15 @@ msgstr ""
 "Iki bakal mbusak obrolanmu karo {name}, kalebu kabeh pesen, ing komputer iki "
 "lan ing HP-mu. Ora bisa dibalekake."
 
-#: src/ui/dialogs.rs:1221
+#: src/ui/dialogs.rs:1347
 msgid "Delete chat?"
 msgstr "Busak obrolan?"
 
-#: src/ui/dialogs.rs:1223 src/ui/dialogs.rs:1635 src/ui/dialogs.rs:1695
+#: src/ui/dialogs.rs:1349 src/ui/dialogs.rs:1761 src/ui/dialogs.rs:1821
 msgid "Delete"
 msgstr "Busak"
 
-#: src/ui/dialogs.rs:1236
+#: src/ui/dialogs.rs:1362
 #, rust-format
 msgid ""
 "This clears every message in your chat with {name}, including downloaded "
@@ -1908,19 +1927,19 @@ msgstr ""
 "wis diundhuh, ing komputer iki lan ing HP-mu. Obrolane dhewe tetep ana. Ora "
 "bisa dibalekake."
 
-#: src/ui/dialogs.rs:1242
+#: src/ui/dialogs.rs:1368
 msgid "Clear chat?"
 msgstr "Resiki obrolan?"
 
-#: src/ui/dialogs.rs:1258 src/ui/dialogs.rs:1270
+#: src/ui/dialogs.rs:1384 src/ui/dialogs.rs:1396
 msgid "Group invite"
 msgstr "Undangan grup"
 
-#: src/ui/dialogs.rs:1262
+#: src/ui/dialogs.rs:1388
 msgid "Looking up the group…"
 msgstr "Nggoleki grup…"
 
-#: src/ui/dialogs.rs:1279 src/ui/info.rs:560 src/ui/communities.rs:29
+#: src/ui/dialogs.rs:1405 src/ui/info.rs:562 src/ui/communities.rs:29
 #: src/ui/new_community.rs:414
 #, rust-format
 msgid "{} member"
@@ -1928,55 +1947,55 @@ msgid_plural "{} members"
 msgstr[0] "{} anggota"
 msgstr[1] "{} anggota"
 
-#: src/ui/dialogs.rs:1297
+#: src/ui/dialogs.rs:1423
 msgid "An admin must approve your request before you join."
 msgstr "Admin kudu nyetujoni panjalukmu sadurunge kowe gabung."
 
-#: src/ui/dialogs.rs:1307
+#: src/ui/dialogs.rs:1433
 msgid "Open chat"
 msgstr "Bukak obrolan"
 
-#: src/ui/dialogs.rs:1308
+#: src/ui/dialogs.rs:1434
 msgid "Request to join"
 msgstr "Jaluk gabung"
 
-#: src/ui/dialogs.rs:1309
+#: src/ui/dialogs.rs:1435
 msgid "Join group"
 msgstr "Gabung grup"
 
-#: src/ui/dialogs.rs:1312 src/ui/communities.rs:859
+#: src/ui/dialogs.rs:1438 src/ui/communities.rs:859
 msgid "Joining…"
 msgstr "Lagi gabung…"
 
-#: src/ui/dialogs.rs:1365
+#: src/ui/dialogs.rs:1491
 msgid "Downloading the pack…"
 msgstr "Ngundhuh paket…"
 
-#: src/ui/dialogs.rs:1389
+#: src/ui/dialogs.rs:1515
 msgid "Add to my stickers"
 msgstr "Tambahake menyang stikerku"
 
-#: src/ui/dialogs.rs:1413 src/backend/worker.rs:9276
+#: src/ui/dialogs.rs:1539 src/backend/worker.rs:9313
 msgid "Make a sticker"
 msgstr "Gawe stiker"
 
-#: src/ui/dialogs.rs:1477
+#: src/ui/dialogs.rs:1603
 msgid "Size"
 msgstr "Ukuran"
 
-#: src/ui/dialogs.rs:1492
+#: src/ui/dialogs.rs:1618
 msgid "Keep the transparent background"
 msgstr "Jaga latar mburi transparan"
 
-#: src/ui/dialogs.rs:1509
+#: src/ui/dialogs.rs:1635
 msgid "Emojis that describe it, like 😂 or ❤️"
 msgstr "Emoji sing nggambarake, kayata 😂 utawa ❤️"
 
-#: src/ui/dialogs.rs:1555
+#: src/ui/dialogs.rs:1681
 msgid "Start over?"
 msgstr "Mulai saka awal?"
 
-#: src/ui/dialogs.rs:1559
+#: src/ui/dialogs.rs:1685
 msgid ""
 "MultiZap keeps your unreadable archive as a separate file, creates a new "
 "one, and asks you to link again. Linking again brings back recent history "
@@ -1988,7 +2007,7 @@ msgstr ""
 "riwayat anyar saka HP-mu. Sawise kuwi, busak entri MultiZap lawas ing "
 "Piranti tertaut ing HP-mu."
 
-#: src/ui/dialogs.rs:1563
+#: src/ui/dialogs.rs:1689
 msgid ""
 "If you can restore the original keyring instead, choose Cancel and Try "
 "again: nothing is lost that way."
@@ -1996,11 +2015,11 @@ msgstr ""
 "Yen kowe bisa mbalekake keyring asline, pilih Batal lan Coba maneh: ora ana "
 "sing ilang nganggo cara kuwi."
 
-#: src/ui/dialogs.rs:1566
+#: src/ui/dialogs.rs:1692
 msgid "Start over"
 msgstr "Mulai saka awal"
 
-#: src/ui/dialogs.rs:1574
+#: src/ui/dialogs.rs:1700
 msgid ""
 "This removes the message from your phone and linked devices. Other people "
 "keep their copy. Connect to WhatsApp to delete it. This cannot be undone."
@@ -2008,7 +2027,7 @@ msgstr ""
 "Iki mbusak pesen saka HP-mu lan piranti tertaut. Wong liya tetep nyimpen "
 "salinane. Sambungna menyang WhatsApp kanggo mbusak. Ora bisa dibalekake."
 
-#: src/ui/dialogs.rs:1575
+#: src/ui/dialogs.rs:1701
 msgid ""
 "Everyone in this chat will see \"This message was deleted\" instead. It "
 "cannot be undone."
@@ -2016,7 +2035,7 @@ msgstr ""
 "Kabeh wong ing obrolan iki bakal weruh \"Pesen iki wis dibusak\" minangka "
 "gantine. Ora bisa dibalekake."
 
-#: src/ui/dialogs.rs:1576
+#: src/ui/dialogs.rs:1702
 msgid ""
 "This removes these messages from your phone and linked devices. Other people "
 "keep their copy. Connect to WhatsApp to delete them. This cannot be undone."
@@ -2025,7 +2044,7 @@ msgstr ""
 "nyimpen salinane. Sambungna menyang WhatsApp kanggo mbusak. Ora bisa "
 "dibalekake."
 
-#: src/ui/dialogs.rs:1577
+#: src/ui/dialogs.rs:1703
 #, rust-format
 msgid ""
 "Everyone in this chat will see \"This message was deleted\" in place of the "
@@ -2040,15 +2059,15 @@ msgstr[1] ""
 "Kabeh wong ing obrolan iki bakal weruh \"Pesen iki wis dibusak\" minangka "
 "ganti pesen-pesen sing dipilih. Ora bisa dibalekake."
 
-#: src/ui/dialogs.rs:1605
+#: src/ui/dialogs.rs:1731
 msgid "Delete for everyone?"
 msgstr "Busak kanggo kabeh wong?"
 
-#: src/ui/dialogs.rs:1607
+#: src/ui/dialogs.rs:1733
 msgid "Delete for me?"
 msgstr "Busak kanggo aku?"
 
-#: src/ui/dialogs.rs:1649
+#: src/ui/dialogs.rs:1775
 #, rust-format
 msgid ""
 "This deletes \"{name}\" and its stickers from this computer. To use it "
@@ -2057,20 +2076,20 @@ msgstr ""
 "Iki mbusak \"{name}\" lan stiker-stikere saka komputer iki. Kanggo "
 "nggunakake maneh, impor maneh."
 
-#: src/ui/dialogs.rs:1655
+#: src/ui/dialogs.rs:1781
 msgid "Remove sticker pack?"
 msgstr "Busak paket stiker?"
 
-#: src/ui/dialogs.rs:1657 src/ui/dialogs.rs:1753 src/ui/dialogs.rs:2102
+#: src/ui/dialogs.rs:1783 src/ui/dialogs.rs:1879 src/ui/dialogs.rs:2228
 msgid "Remove"
 msgstr "Busak"
 
-#: src/ui/dialogs.rs:1670
+#: src/ui/dialogs.rs:1796
 #, rust-format
 msgid "Replace {name}?"
 msgstr "Ganti {name}?"
 
-#: src/ui/dialogs.rs:1673
+#: src/ui/dialogs.rs:1799
 #, rust-format
 msgid ""
 "A theme called {name} is already in the themes folder. Saving replaces it."
@@ -2078,24 +2097,24 @@ msgstr ""
 "Tema kanthi jeneng {name} wis ana ing folder tema. Yen disimpen, bakal "
 "diganti."
 
-#: src/ui/dialogs.rs:1676
+#: src/ui/dialogs.rs:1802
 msgid "Replace"
 msgstr "Ganti"
 
-#: src/ui/dialogs.rs:1690
+#: src/ui/dialogs.rs:1816
 #, rust-format
 msgid "Delete {name}?"
 msgstr "Busak {name}?"
 
-#: src/ui/dialogs.rs:1693
+#: src/ui/dialogs.rs:1819
 msgid "The file is deleted from the themes folder."
 msgstr "Berkas bakal dibusak saka folder tema."
 
-#: src/ui/dialogs.rs:1705 src/ui/lock.rs:123
+#: src/ui/dialogs.rs:1831 src/ui/lock.rs:123
 msgid "Unlink this computer?"
 msgstr "Pedhot tautan komputer iki?"
 
-#: src/ui/dialogs.rs:1708
+#: src/ui/dialogs.rs:1834
 msgid ""
 "This removes the device from WhatsApp and deletes the chats stored here. You "
 "can link again with a new code."
@@ -2103,15 +2122,15 @@ msgstr ""
 "Iki mbusak piranti iki saka WhatsApp lan mbusak obrolan sing kasimpen ing "
 "kene. Kowe bisa nyambung maneh nganggo kode anyar."
 
-#: src/ui/dialogs.rs:1710 src/ui/lock.rs:139
+#: src/ui/dialogs.rs:1836 src/ui/lock.rs:139
 msgid "Unlink"
 msgstr "Pedhot tautan"
 
-#: src/ui/dialogs.rs:1726
+#: src/ui/dialogs.rs:1852
 msgid "Clear the media cache?"
 msgstr "Resiki cache media?"
 
-#: src/ui/dialogs.rs:1730
+#: src/ui/dialogs.rs:1856
 #, rust-format
 msgid ""
 "This deletes the photos, videos, stickers and files {account} downloaded to "
@@ -2122,19 +2141,19 @@ msgstr ""
 "komputer iki. Pesen tetep ana, lan lampiran bakal diundhuh maneh nalika "
 "kokbukak, selagi WhatsApp isih nduweni."
 
-#: src/ui/dialogs.rs:1735
+#: src/ui/dialogs.rs:1861
 msgid "Files in a download folder you chose are kept."
 msgstr "Berkas ing folder unduhan sing kokpilih tetep kasimpen."
 
-#: src/ui/dialogs.rs:1738 src/ui/settings.rs:1108 src/ui/widgets.rs:1228
+#: src/ui/dialogs.rs:1864 src/ui/settings.rs:1108 src/ui/widgets.rs:1252
 msgid "Clear"
 msgstr "Resiki"
 
-#: src/ui/dialogs.rs:1748
+#: src/ui/dialogs.rs:1874
 msgid "Remove this account?"
 msgstr "Busak akun iki?"
 
-#: src/ui/dialogs.rs:1751
+#: src/ui/dialogs.rs:1877
 msgid ""
 "This unlinks the number on this computer and deletes its local chats. Other "
 "accounts stay."
@@ -2142,27 +2161,27 @@ msgstr ""
 "Iki medhot tautan nomer ing komputer iki lan mbusak obrolan lokale. Akun "
 "liyane tetep ana."
 
-#: src/ui/dialogs.rs:1779
+#: src/ui/dialogs.rs:1905
 msgid "Rename account"
 msgstr "Ganti jeneng akun"
 
-#: src/ui/dialogs.rs:1784
+#: src/ui/dialogs.rs:1910
 msgid ""
 "Only this computer shows this name. Leave it empty to use the profile name."
 msgstr ""
 "Jeneng iki mung katon ing komputer iki. Kosongna kanggo nganggo jeneng "
 "profil."
 
-#: src/ui/dialogs.rs:1826 src/ui/settings.rs:3313 src/ui/theme_editor.rs:320
+#: src/ui/dialogs.rs:1952 src/ui/settings.rs:3313 src/ui/theme_editor.rs:320
 #: src/ui/theme_editor.rs:810
 msgid "Save"
 msgstr "Simpen"
 
-#: src/ui/dialogs.rs:1895
+#: src/ui/dialogs.rs:2021
 msgid "Reset the invite link?"
 msgstr "Setel ulang tautan undangan?"
 
-#: src/ui/dialogs.rs:1901
+#: src/ui/dialogs.rs:2027
 msgid ""
 "The current link will stop working, and nobody can join with it any more. A "
 "new link replaces it."
@@ -2170,36 +2189,36 @@ msgstr ""
 "Tautan saiki bakal mandheg fungsi, lan ora ana sing bisa gabung nganggo "
 "tautan kuwi maneh. Tautan anyar bakal ngganteni."
 
-#: src/ui/dialogs.rs:1910 src/ui/info.rs:2161
+#: src/ui/dialogs.rs:2036 src/ui/info.rs:2163
 msgid "Reset link"
 msgstr "Setel ulang tautan"
 
-#: src/ui/dialogs.rs:1923
+#: src/ui/dialogs.rs:2049
 msgid "Join the call?"
 msgstr "Gabung telpon?"
 
-#: src/ui/dialogs.rs:1928
+#: src/ui/dialogs.rs:2054
 msgid ""
 "This link joins a video call. Your microphone and camera turn on as you join."
 msgstr ""
 "Tautan iki kanggo gabung telpon video. Mikrofon lan kameramu bakal urip "
 "nalika gabung."
 
-#: src/ui/dialogs.rs:1933
+#: src/ui/dialogs.rs:2059
 msgid "This link joins a voice call. Your microphone turns on as you join."
 msgstr ""
 "Tautan iki kanggo gabung telpon swara. Mikrofonmu bakal urip nalika gabung."
 
-#: src/ui/dialogs.rs:1941 src/ui/communities.rs:861 src/ui/communities.rs:1043
+#: src/ui/dialogs.rs:2067 src/ui/communities.rs:861 src/ui/communities.rs:1043
 #: src/ui/communities.rs:1216
 msgid "Join"
 msgstr "Gabung"
 
-#: src/ui/dialogs.rs:1961 src/ui/calls.rs:653
+#: src/ui/dialogs.rs:2087 src/ui/calls.rs:653
 msgid "Create call link"
 msgstr "Gawe tautan telpon"
 
-#: src/ui/dialogs.rs:1975
+#: src/ui/dialogs.rs:2101
 msgid ""
 "Anyone with this link can join the call. MultiZap does not keep it, so copy "
 "it before closing."
@@ -2207,11 +2226,11 @@ msgstr ""
 "Sapa wae sing duwe tautan iki bisa gabung telpon. MultiZap ora nyimpen "
 "tautan iki, mula salinen sadurunge nutup."
 
-#: src/ui/dialogs.rs:1993
+#: src/ui/dialogs.rs:2119
 msgid "Join call"
 msgstr "Gabung telpon"
 
-#: src/ui/dialogs.rs:2014
+#: src/ui/dialogs.rs:2140
 msgid ""
 "Anyone with the link can join the call, on WhatsApp or in MultiZap. Choose "
 "the kind of call it starts."
@@ -2219,19 +2238,19 @@ msgstr ""
 "Sapa wae sing duwe tautan iki bisa gabung telpon, ing WhatsApp utawa ing "
 "MultiZap. Pilih jinis telpon sing diwiwiti."
 
-#: src/ui/dialogs.rs:2049
+#: src/ui/dialogs.rs:2175
 msgid "Creating link…"
 msgstr "Nggawe tautan…"
 
-#: src/ui/dialogs.rs:2055
+#: src/ui/dialogs.rs:2181
 msgid "Create link"
 msgstr "Gawe tautan"
 
-#: src/ui/dialogs.rs:2085
+#: src/ui/dialogs.rs:2211
 msgid "Remove from the group?"
 msgstr "Tokake saka grup?"
 
-#: src/ui/dialogs.rs:2091
+#: src/ui/dialogs.rs:2217
 #, rust-format
 msgid ""
 "{name} will no longer receive messages from {group}. You can add them again "
@@ -2240,33 +2259,33 @@ msgstr ""
 "{name} ora bakal nampa pesen saka {group} maneh. Kowe bisa nambahake maneh "
 "mengko."
 
-#: src/ui/dialogs.rs:2134
+#: src/ui/dialogs.rs:2260
 msgid "Leave this channel?"
 msgstr "Metu saka saluran iki?"
 
-#: src/ui/dialogs.rs:2136
+#: src/ui/dialogs.rs:2262
 msgid "Leave this group?"
 msgstr "Metu saka grup iki?"
 
-#: src/ui/dialogs.rs:2143
+#: src/ui/dialogs.rs:2269
 msgid ""
 "You will not receive new messages. The local history stays on this computer."
 msgstr ""
 "Kowe ora bakal nampa pesen anyar. Riwayat lokal tetep ana ing komputer iki."
 
-#: src/ui/dialogs.rs:2163
+#: src/ui/dialogs.rs:2289
 msgid "Leave channel and archive"
 msgstr "Metu saka saluran lan arsipna"
 
-#: src/ui/dialogs.rs:2165
+#: src/ui/dialogs.rs:2291
 msgid "Leave group and archive"
 msgstr "Metu saka grup lan arsipna"
 
-#: src/ui/dialogs.rs:2196 src/ui/account_column.rs:158
+#: src/ui/dialogs.rs:2322 src/ui/account_column.rs:158
 msgid "Link with a phone number"
 msgstr "Tautake nganggo nomer HP"
 
-#: src/ui/dialogs.rs:2202
+#: src/ui/dialogs.rs:2328
 msgid ""
 "Enter the WhatsApp phone number with its country code. Do not include a plus "
 "sign or leading zero. You will get a code to enter on the phone."
@@ -2274,19 +2293,19 @@ msgstr ""
 "Lebokna nomer HP WhatsApp nganggo kode negarane. Aja nganggo tandha plus "
 "utawa angka nol ing ngarep. Kowe bakal oleh kode kanggo dilebokake ing HP."
 
-#: src/ui/dialogs.rs:2251
+#: src/ui/dialogs.rs:2377
 msgid "Enter the whole number, starting with the country code"
 msgstr "Lebokna nomer lengkap, diwiwiti kode negara"
 
-#: src/ui/dialogs.rs:2258
+#: src/ui/dialogs.rs:2384
 msgid "Get a code"
 msgstr "Entukna kode"
 
-#: src/ui/dialogs.rs:2284
+#: src/ui/dialogs.rs:2410
 msgid "New contact"
 msgstr "Kontak anyar"
 
-#: src/ui/dialogs.rs:2289
+#: src/ui/dialogs.rs:2415
 msgid ""
 "Enter a phone number with its country code. Add a name to save the contact, "
 "or leave it blank to message the number without saving it. WhatsApp uses the "
@@ -2296,23 +2315,19 @@ msgstr ""
 "kontak, utawa kosongna kanggo ngirim pesen tanpa nyimpen. WhatsApp "
 "nggunakake jeneng ngarep minangka jeneng tampilan."
 
-#: src/ui/dialogs.rs:2348 src/ui/info.rs:512
+#: src/ui/dialogs.rs:2474 src/ui/info.rs:514
 msgid "First name"
 msgstr "Jeneng ngarep"
 
-#: src/ui/dialogs.rs:2349 src/ui/info.rs:513
+#: src/ui/dialogs.rs:2475 src/ui/info.rs:515
 msgid "Surname"
 msgstr "Jeneng mburi"
 
-#: src/ui/dialogs.rs:2411
+#: src/ui/dialogs.rs:2537
 msgid "Also save to your phone's contacts"
 msgstr "Simpen uga menyang kontak HP-mu"
 
-#: src/ui/dialogs.rs:2421 src/ui/dialogs.rs:2430
-msgid "Checking the number…"
-msgstr "Mriksa nomer…"
-
-#: src/ui/dialogs.rs:2434
+#: src/ui/dialogs.rs:2560
 msgid ""
 "Enter a phone number with its country code, using only digits, spaces, "
 "hyphens and brackets"
@@ -2320,7 +2335,7 @@ msgstr ""
 "Lebokna nomer HP nganggo kode negarane, mung nganggo angka, spasi, tanda "
 "hubung, lan kurung"
 
-#: src/ui/dialogs.rs:2440
+#: src/ui/dialogs.rs:2566
 msgid "Save contact"
 msgstr "Simpen kontak"
 
@@ -2375,7 +2390,7 @@ msgstr "Sistem"
 msgid "Files"
 msgstr "Berkas"
 
-#: src/ui/settings.rs:408 src/ui/keys.rs:1348
+#: src/ui/settings.rs:408 src/ui/keys.rs:1365
 msgid "Settings"
 msgstr "Setelan"
 
@@ -2512,7 +2527,7 @@ msgstr "Pesen wong liya"
 msgid "Wallpaper"
 msgstr "Latar mburi"
 
-#: src/ui/settings.rs:962 src/app.rs:4171 src/ui/image_preview.rs:292
+#: src/ui/settings.rs:962 src/app.rs:4210 src/ui/image_preview.rs:292
 msgid "Image"
 msgstr "Gambar"
 
@@ -2655,7 +2670,7 @@ msgstr "Uripna swara kanggo pesen grup"
 msgid "When off, only mentions and replies to you make a sound."
 msgstr "Yen mati, mung sebutan lan wangsulan menyang kowe sing muni."
 
-#: src/ui/settings.rs:1179 src/ui/call.rs:635
+#: src/ui/settings.rs:1179 src/ui/call.rs:745
 msgid "Microphone"
 msgstr "Mikrofon"
 
@@ -2663,7 +2678,7 @@ msgstr "Mikrofon"
 msgid "For voice messages and calls."
 msgstr "Kanggo pesen swara lan telpon."
 
-#: src/ui/settings.rs:1184 src/ui/call.rs:651
+#: src/ui/settings.rs:1184 src/ui/call.rs:761
 msgid "Speaker"
 msgstr "Speaker"
 
@@ -2675,7 +2690,7 @@ msgstr ""
 "Kanggo pesen swara, video, swara notifikasi, lan telpon. Swara sing lagi "
 "muni rampung ing panggonan wiwitane."
 
-#: src/ui/settings.rs:1192 src/ui/call.rs:641
+#: src/ui/settings.rs:1192 src/ui/call.rs:751
 msgid "Camera"
 msgstr "Kamera"
 
@@ -2877,9 +2892,9 @@ msgstr "Panyimpenan digunakake"
 msgid "Media cache"
 msgstr "Cache media"
 
-#: src/ui/settings.rs:1527 src/ui/settings.rs:3030 src/backend/worker.rs:8882
-#: src/backend/worker.rs:8927 src/backend/worker.rs:9015
-#: src/backend/worker/new_group.rs:30 src/backend/worker/statuses.rs:613
+#: src/ui/settings.rs:1527 src/ui/settings.rs:3030 src/backend/worker.rs:8915
+#: src/backend/worker.rs:8960 src/backend/worker.rs:9048
+#: src/backend/worker/new_group.rs:30 src/backend/worker/statuses.rs:651
 msgid "Images"
 msgstr "Gambar"
 
@@ -3255,8 +3270,8 @@ msgstr "Swara pesen"
 msgid "Pidgin alert"
 msgstr "Peringatan Pidgin"
 
-#: src/ui/settings.rs:3544 src/ui/settings.rs:3706 src/ui/call.rs:636
-#: src/ui/call.rs:652
+#: src/ui/settings.rs:3544 src/ui/settings.rs:3706 src/ui/call.rs:746
+#: src/ui/call.rs:762
 msgid "System default"
 msgstr "Gawan sistem"
 
@@ -3270,7 +3285,7 @@ msgstr "Ora ana"
 msgid "not connected"
 msgstr "ora nyambung"
 
-#: src/ui/settings.rs:3704 src/ui/call.rs:642
+#: src/ui/settings.rs:3704 src/ui/call.rs:752
 msgid "First camera"
 msgstr "Kamera kapisan"
 
@@ -3306,11 +3321,11 @@ msgstr "Werna"
 msgid "My status"
 msgstr "Statusku"
 
-#: src/ui/updates.rs:154
+#: src/ui/updates.rs:169
 msgid "No updates"
 msgstr "Ora ana pembaruan"
 
-#: src/ui/updates.rs:157
+#: src/ui/updates.rs:172
 msgid ""
 "Status updates from your contacts, and the ones you post, appear here for 24 "
 "hours."
@@ -3318,259 +3333,277 @@ msgstr ""
 "Pembaruan status saka kontakmu, lan sing kokkirim, bakal muncul ing kene "
 "suwene 24 jam."
 
-#: src/ui/updates.rs:162 src/ui/calls.rs:213 src/ui/message_info.rs:94
+#: src/ui/updates.rs:177 src/ui/calls.rs:213 src/ui/message_info.rs:94
 msgid "Loading…"
 msgstr "Ngemuat…"
 
-#: src/ui/updates.rs:163
+#: src/ui/updates.rs:178
 msgid "Reading this account's status updates."
 msgstr "Maca pembaruan status akun iki."
 
-#: src/ui/updates.rs:191
+#: src/ui/updates.rs:206
 #, rust-format
 msgid "{count} update"
 msgid_plural "{count} updates"
 msgstr[0] "{count} pembaruan"
 msgstr[1] "{count} pembaruan"
 
-#: src/ui/updates.rs:197
+#: src/ui/updates.rs:212
 #, rust-format
 msgid "{count} new"
 msgid_plural "{count} new"
 msgstr[0] "{count} anyar"
 msgstr[1] "{count} anyar"
 
-#: src/ui/updates.rs:328
+#: src/ui/updates.rs:343
 msgid "Click a person to see their status. Updates disappear after 24 hours."
 msgstr "Klik wong kanggo ndelok statuse. Pembaruan ilang sawise 24 jam."
 
-#: src/ui/updates.rs:535
+#: src/ui/updates.rs:560
 msgid "Previous"
 msgstr "Sadurunge"
 
-#: src/ui/updates.rs:545 src/ui/new_group.rs:113 src/ui/new_community.rs:118
+#: src/ui/updates.rs:570 src/ui/new_group.rs:113 src/ui/new_community.rs:118
 msgid "Next"
 msgstr "Sabanjure"
 
-#: src/ui/updates.rs:597
+#: src/ui/updates.rs:617
+msgid "No views yet"
+msgstr "Durung ana sing ndeleng"
+
+#: src/ui/updates.rs:618
+#, rust-format
+msgid "{count} view"
+msgid_plural "{count} views"
+msgstr[0] "{count} sing ndeleng"
+msgstr[1] "{count} sing ndeleng"
+
+#: src/ui/updates.rs:635
+msgid ""
+"Your read receipts are off, so WhatsApp does not say who viewed your status."
+msgstr ""
+"Laporan diwacamu dipateni, dadi WhatsApp ora ngandhani sapa sing ndeleng "
+"statusmu."
+
+#: src/ui/updates.rs:732
 #, rust-format
 msgid "Reply to {name}"
 msgstr "Wangsuli {name}"
 
-#: src/ui/updates.rs:700
+#: src/ui/updates.rs:835
 msgid "Downloading the picture…"
 msgstr "Ngundhuh gambar…"
 
-#: src/ui/updates.rs:701
+#: src/ui/updates.rs:836
 msgid "Could not download the picture"
 msgstr "Ora bisa ngundhuh gambar"
 
-#: src/ui/updates.rs:702 src/ui/updates.rs:768 src/ui/info.rs:1567
-#: src/ui/info.rs:2136 src/ui/login.rs:167 src/ui/blocking.rs:133
+#: src/ui/updates.rs:837 src/ui/updates.rs:903 src/ui/info.rs:1569
+#: src/ui/info.rs:2138 src/ui/login.rs:167 src/ui/blocking.rs:133
 msgid "Try again"
 msgstr "Coba maneh"
 
-#: src/ui/updates.rs:766
+#: src/ui/updates.rs:901
 msgid "Downloading the video…"
 msgstr "Ngundhuh video…"
 
-#: src/ui/updates.rs:767
+#: src/ui/updates.rs:902
 msgid "Could not download the video"
 msgstr "Ora bisa ngundhuh video"
 
-#: src/ui/updates.rs:952 src/ui/image_preview.rs:967
+#: src/ui/updates.rs:1087 src/ui/image_preview.rs:967
 msgid "Play or pause the video"
 msgstr "Puter utawa mandhegna video"
 
-#: src/ui/updates.rs:1041
+#: src/ui/updates.rs:1176
 msgid "Remove the picture"
 msgstr "Busak gambar"
 
-#: src/ui/updates.rs:1056 src/ui/updates.rs:1111
+#: src/ui/updates.rs:1191 src/ui/updates.rs:1246
 msgid "Post"
 msgstr "Kirim"
 
-#: src/ui/updates.rs:1069
+#: src/ui/updates.rs:1204
 msgid "Caption"
 msgstr "Katrangan"
 
-#: src/ui/updates.rs:1083
+#: src/ui/updates.rs:1218
 msgid "Type a status"
 msgstr "Ketik status"
 
-#: src/ui/updates.rs:1126
+#: src/ui/updates.rs:1261
 msgid "Add a picture"
 msgstr "Tambahna gambar"
 
-#: src/ui/call.rs:142
+#: src/ui/call.rs:165
 msgid "Return to the call"
 msgstr "Balik menyang telpon"
 
-#: src/ui/call.rs:218
+#: src/ui/call.rs:199 src/ui/call.rs:907
+msgid "Accept"
+msgstr "Tampa"
+
+#: src/ui/call.rs:236 src/ui/call.rs:407
+msgid "Silence the ring"
+msgstr "Bisukna dering"
+
+#: src/ui/call.rs:309
 msgid "Wants to switch to video: turn on your camera to answer"
 msgstr "Kepengin ngalih menyang video: uripna kameramu kanggo mangsuli"
 
-#: src/ui/call.rs:228
+#: src/ui/call.rs:319
 msgid "Their camera is off"
 msgstr "Kamerane mati"
 
-#: src/ui/call.rs:305
+#: src/ui/call.rs:397
 msgid "Hide the call screen"
 msgstr "Dhelikna layar telpon"
 
-#: src/ui/call.rs:314
+#: src/ui/call.rs:424
 msgid "Exit full screen"
 msgstr "Metu saka layar penuh"
 
-#: src/ui/call.rs:316
+#: src/ui/call.rs:426
 msgid "Full screen"
 msgstr "Layar penuh"
 
-#: src/ui/call.rs:372 src/ui/call.rs:378 src/ui/call.rs:383
+#: src/ui/call.rs:482 src/ui/call.rs:488 src/ui/call.rs:493
 #: src/ui/account_column.rs:150
 msgid "Connecting…"
 msgstr "Nyambungake…"
 
-#: src/ui/call.rs:374
+#: src/ui/call.rs:484
 msgid "Calling…"
 msgstr "Nelpon…"
 
-#: src/ui/call.rs:376
+#: src/ui/call.rs:486
 msgid "Ringing…"
 msgstr "Muni…"
 
-#: src/ui/call.rs:387 src/ui/call.rs:395
+#: src/ui/call.rs:497 src/ui/call.rs:505
 msgid "Call ended"
 msgstr "Telpon rampung"
 
-#: src/ui/call.rs:396
+#: src/ui/call.rs:506
 msgid "Missed call"
 msgstr "Telpon kelewat"
 
-#: src/ui/call.rs:397 src/ui/calls.rs:121
+#: src/ui/call.rs:507 src/ui/calls.rs:121
 msgid "Declined"
 msgstr "Ditolak"
 
-#: src/ui/call.rs:398 src/ui/calls.rs:123
+#: src/ui/call.rs:508 src/ui/calls.rs:123
 msgid "Busy"
 msgstr "Sibuk"
 
-#: src/ui/call.rs:399 src/ui/call.rs:404 src/ui/calls.rs:124
+#: src/ui/call.rs:509 src/ui/call.rs:514 src/ui/calls.rs:124
 #: src/ui/account_column.rs:162
 msgid "Could not connect"
 msgstr "Ora bisa nyambung"
 
-#: src/ui/call.rs:400 src/ui/calls.rs:125
+#: src/ui/call.rs:510 src/ui/calls.rs:125
 msgid "No answer"
 msgstr "Ora ana wangsulan"
 
-#: src/ui/call.rs:402 src/ui/calls.rs:126 src/app.rs:5927
+#: src/ui/call.rs:512 src/ui/calls.rs:126 src/app.rs:5975
 #: src/ui/account_column.rs:160
 msgid "Connection lost"
 msgstr "Sambungan pedhot"
 
-#: src/ui/call.rs:406 src/ui/calls.rs:120
+#: src/ui/call.rs:516 src/ui/calls.rs:120
 msgid "Answered on another device"
 msgstr "Diwangsuli ing piranti liya"
 
-#: src/ui/call.rs:409 src/ui/calls.rs:122
+#: src/ui/call.rs:519 src/ui/calls.rs:122
 msgid "Declined on another device"
 msgstr "Ditolak ing piranti liya"
 
-#: src/ui/call.rs:430
+#: src/ui/call.rs:540
 #, rust-format
 msgid "Microphone “{name}” is not available; using the system default"
 msgstr "Mikrofon “{name}” ora kasedhiya; nggunakake gawan sistem"
 
-#: src/ui/call.rs:434
+#: src/ui/call.rs:544
 #, rust-format
 msgid "Speaker “{name}” is not available; using the system default"
 msgstr "Speaker “{name}” ora kasedhiya; nggunakake gawan sistem"
 
-#: src/ui/call.rs:436
+#: src/ui/call.rs:546
 #, rust-format
 msgid "Camera “{name}” is not available"
 msgstr "Kamera “{name}” ora kasedhiya"
 
-#: src/ui/call.rs:459
+#: src/ui/call.rs:569
 msgid "No audio is arriving from this call"
 msgstr "Ora ana audio sing mlebu saka telpon iki"
 
-#: src/ui/call.rs:461
+#: src/ui/call.rs:571
 msgid "This call's audio cannot be decoded"
 msgstr "Audio telpon iki ora bisa didekode"
 
-#: src/ui/call.rs:469
+#: src/ui/call.rs:579
 msgid "The other side's audio is not getting through"
 msgstr "Audio saka pihak liya ora tekan kene"
 
-#: src/ui/call.rs:541
+#: src/ui/call.rs:651
 msgid "Start video"
 msgstr "Mulai video"
 
-#: src/ui/call.rs:548
+#: src/ui/call.rs:658
 msgid "Turn the camera off"
 msgstr "Patikna kamera"
 
-#: src/ui/call.rs:555
+#: src/ui/call.rs:665
 msgid "Turn the camera on"
 msgstr "Uripna kamera"
 
-#: src/ui/call.rs:574
+#: src/ui/call.rs:684
 msgid "Turn the speaker on"
 msgstr "Uripna speaker"
 
-#: src/ui/call.rs:581
+#: src/ui/call.rs:691
 msgid "Turn the speaker off"
 msgstr "Patikna speaker"
 
-#: src/ui/call.rs:661
+#: src/ui/call.rs:771
 msgid "Choose a microphone"
 msgstr "Pilih mikrofon"
 
-#: src/ui/call.rs:662
+#: src/ui/call.rs:772
 msgid "Choose a speaker"
 msgstr "Pilih speaker"
 
-#: src/ui/call.rs:663
+#: src/ui/call.rs:773
 msgid "Choose a camera"
 msgstr "Pilih kamera"
 
-#: src/ui/call.rs:735
+#: src/ui/call.rs:845
 msgid "Incoming voice call"
 msgstr "Telpon swara mlebu"
 
-#: src/ui/call.rs:736
+#: src/ui/call.rs:846
 msgid "Incoming video call"
 msgstr "Telpon video mlebu"
 
-#: src/ui/call.rs:738
+#: src/ui/call.rs:848
 #, rust-format
 msgid "Group voice call from {name}"
 msgstr "Telpon swara grup saka {name}"
 
-#: src/ui/call.rs:741
+#: src/ui/call.rs:851
 #, rust-format
 msgid "Group video call from {name}"
 msgstr "Telpon video grup saka {name}"
 
-#: src/ui/call.rs:743
+#: src/ui/call.rs:853
 msgid "Incoming group voice call"
 msgstr "Telpon swara grup mlebu"
 
-#: src/ui/call.rs:744
+#: src/ui/call.rs:854
 msgid "Incoming group video call"
 msgstr "Telpon video grup mlebu"
 
-#: src/ui/call.rs:783
-msgid "Decline"
-msgstr "Tolak"
-
-#: src/ui/call.rs:797
-msgid "Accept"
-msgstr "Tampa"
-
-#: src/ui/call.rs:1234
+#: src/ui/call.rs:1346
 msgid "Invited"
 msgstr "Diundang"
 
@@ -3590,7 +3623,7 @@ msgstr "Telpon swara grup"
 msgid "Group video call"
 msgstr "Telpon video grup"
 
-#: src/ui/calls.rs:175 src/app/calls.rs:112
+#: src/ui/calls.rs:175 src/app/calls.rs:118
 msgid "Call link"
 msgstr "Tautan telpon"
 
@@ -3657,24 +3690,24 @@ msgstr ""
 "Telpon siji wong nganggo swara utawa video, utawa pilih telpon ing daftar "
 "kanggo ndelok."
 
-#: src/app/calls.rs:116 src/app.rs:13319 src/ui/blocking.rs:67
+#: src/app/calls.rs:122 src/app.rs:13384 src/ui/blocking.rs:67
 #: src/ui/assistants.rs:599
 msgid "Locked chat"
 msgstr "Obrolan dikunci"
 
-#: src/app/calls.rs:385 src/blocking.rs:34
+#: src/app/calls.rs:391 src/blocking.rs:34
 msgid "Unblock this contact to call them."
 msgstr "Bukak blokir kontak iki kanggo nelpon."
 
-#: src/app/calls.rs:413 src/app/calls.rs:738
+#: src/app/calls.rs:419 src/app/calls.rs:739
 msgid "Hang up the current call first"
 msgstr "Tutup dhisik telpon sing lagi mlaku"
 
-#: src/app/calls.rs:561 src/app/calls.rs:630
+#: src/app/calls.rs:562 src/app/calls.rs:631
 msgid "Incoming call"
 msgstr "Telpon mlebu"
 
-#: src/app/calls.rs:672
+#: src/app/calls.rs:673
 #, rust-format
 msgid ""
 "{caller} is calling {group}. MultiZap can't join group calls yet: answer on "
@@ -3683,7 +3716,7 @@ msgstr ""
 "{caller} lagi nelpon {group}. MultiZap durung bisa gabung telpon grup: "
 "wangsulana ing HP-mu."
 
-#: src/app/calls.rs:680
+#: src/app/calls.rs:681
 #, rust-format
 msgid ""
 "{caller} is calling you and others. MultiZap can't join group calls yet: "
@@ -3693,12 +3726,12 @@ msgstr ""
 "grup: wangsulana ing HP-mu."
 
 #. Translators: {name} is replaced by the author's name, shown as a link.
-#: src/ui/widgets.rs:1259
+#: src/ui/widgets.rs:1283
 #, rust-format
 msgid "Built with love by {name}"
 msgstr "Digawe kanthi katresnan dening {name}"
 
-#: src/ui/widgets.rs:1883 src/ui/widgets.rs:2904
+#: src/ui/widgets.rs:1907 src/ui/widgets.rs:2928
 #, rust-format
 msgid "{} unread chat"
 msgid_plural "{} unread chats"
@@ -3764,109 +3797,109 @@ msgstr[1] "kari {}"
 msgid "No one yet"
 msgstr "Durung ana sapa-sapa"
 
-#: src/app.rs:30 src/backend/worker.rs:360
+#: src/app.rs:30 src/backend/worker.rs:361
 msgid "No longer available on WhatsApp's servers"
 msgstr "Wis ora kasedhiya ing server WhatsApp"
 
-#: src/app.rs:904
+#: src/app.rs:916
 msgid "Could not check the number. Please try again."
 msgstr "Ora bisa mriksa nomer. Coba maneh."
 
-#: src/app.rs:908
+#: src/app.rs:920
 msgid "This number is not on WhatsApp"
 msgstr "Nomer iki ora kadhaftar ing WhatsApp"
 
-#: src/app.rs:911 src/backend/worker.rs:2565 src/backend/worker.rs:2871
-#: src/backend/worker.rs:2998 src/backend/worker.rs:4468
-#: src/backend/worker.rs:8183 src/backend/worker.rs:11323
-#: src/backend/worker.rs:11329 src/backend/worker.rs:11793
-#: src/backend/worker.rs:12112 src/backend/worker.rs:12756
-#: src/backend/worker.rs:13133 src/backend/worker.rs:13752
-#: src/backend/worker.rs:13781 src/backend/worker.rs:13840
-#: src/backend/worker.rs:20154 src/backend/worker/interactive/replies.rs:242
+#: src/app.rs:923 src/backend/worker.rs:2587 src/backend/worker.rs:2893
+#: src/backend/worker.rs:3020 src/backend/worker.rs:4490
+#: src/backend/worker.rs:8212 src/backend/worker.rs:11360
+#: src/backend/worker.rs:11366 src/backend/worker.rs:11830
+#: src/backend/worker.rs:12149 src/backend/worker.rs:12793
+#: src/backend/worker.rs:13170 src/backend/worker.rs:13803
+#: src/backend/worker.rs:13832 src/backend/worker.rs:13891
+#: src/backend/worker.rs:20369 src/backend/worker/interactive/replies.rs:242
 #: src/backend/worker/polls.rs:409 src/backend/worker/polls.rs:442
-#: src/backend/worker/polls.rs:471 src/backend/worker/statuses.rs:359
-#: src/backend/worker/stickers.rs:1097
+#: src/backend/worker/polls.rs:471 src/backend/worker/statuses.rs:360
+#: src/backend/worker/stickers.rs:1254
 msgid "Not connected to WhatsApp"
 msgstr "Ora nyambung menyang WhatsApp"
 
-#: src/app.rs:914 src/app.rs:10922
+#: src/app.rs:926 src/app.rs:10986
 msgid "Enter a valid international phone number"
 msgstr "Lebokna nomer HP internasional sing bener"
 
-#: src/app.rs:1238 src/app.rs:2576 src/app.rs:23933
+#: src/app.rs:1255 src/app.rs:2613 src/app.rs:24141
 msgid "Show or hide MultiZap"
 msgstr "Tampilna utawa dhelikna MultiZap"
 
-#: src/app.rs:1239 src/app.rs:2578 src/app.rs:23937
+#: src/app.rs:1256 src/app.rs:2615 src/app.rs:24145
 msgid "Lock MultiZap"
 msgstr "Kunci MultiZap"
 
-#: src/app.rs:1241 src/app.rs:2579 src/app.rs:23943 src/ui/keys.rs:1363
+#: src/app.rs:1258 src/app.rs:2616 src/app.rs:24151 src/ui/keys.rs:1383
 msgid "Quit"
 msgstr "Metu"
 
-#: src/app.rs:2220 src/app.rs:2231
+#: src/app.rs:2257 src/app.rs:2268
 #, rust-format
 msgid "Could not add an account: {error}"
 msgstr "Ora bisa nambah akun: {error}"
 
-#: src/app.rs:2332
+#: src/app.rs:2369
 msgid "Could not delete the removed account's files"
 msgstr "Ora bisa mbusak berkas akun sing wis dibusak"
 
-#: src/app.rs:3197 src/app.rs:9001
+#: src/app.rs:3236 src/app.rs:9052
 msgid "This status is no longer available."
 msgstr "Status iki wis ora kasedhiya."
 
-#: src/app.rs:3386
+#: src/app.rs:3425
 #, rust-format
 msgid "A label named “{name}” already exists."
 msgstr "Label kanthi jeneng “{name}” wis ana."
 
-#: src/app.rs:3486 src/app/mcp.rs:1848
+#: src/app.rs:3525 src/app/mcp.rs:1848
 #, rust-format
 msgid "{name} (You)"
 msgstr "{name} (Kowe)"
 
-#: src/app.rs:3554
+#: src/app.rs:3593
 msgid "AI assistant"
 msgstr "Asisten AI"
 
-#: src/app.rs:3556 src/app.rs:3632 src/app.rs:3707 src/app/mcp.rs:1820
+#: src/app.rs:3595 src/app.rs:3671 src/app.rs:3746 src/app/mcp.rs:1820
 msgid "Unknown"
 msgstr "Ora dikenal"
 
-#: src/app.rs:4331
+#: src/app.rs:4370
 msgid "Media cache cleared"
 msgstr "Cache media wis diresiki"
 
-#: src/app.rs:4475
+#: src/app.rs:4514
 msgid "Not sent: this status is no longer available on this computer."
 msgstr "Ora kekirim: status iki wis ora kasedhiya ing komputer iki."
 
-#: src/app.rs:4519
+#: src/app.rs:4558
 #, rust-format
 msgid "Could not refresh communities: {error}"
 msgstr "Ora bisa nganyari komunitas: {error}"
 
-#: src/app.rs:4535
+#: src/app.rs:4574
 msgid "Joined community group."
 msgstr "Wis gabung grup komunitas."
 
-#: src/app.rs:4596
+#: src/app.rs:4635
 msgid "Star removed"
 msgstr "Bintang dicopot"
 
-#: src/app.rs:4632
+#: src/app.rs:4671
 msgid "Pinned for 7 days"
 msgstr "Disematake suwene 7 dina"
 
-#: src/app.rs:4634
+#: src/app.rs:4673
 msgid "Pin removed"
 msgstr "Sematan dicopot"
 
-#: src/app.rs:4949
+#: src/app.rs:4988
 #, rust-format
 msgid ""
 "Saved {path}. Messages: {messages}; attachments: {files}; unavailable: "
@@ -3875,44 +3908,44 @@ msgstr ""
 "Kasimpen ing {path}. Pesen: {messages}; lampiran: {files}; ora kasedhiya: "
 "{missing}."
 
-#: src/app.rs:5326
+#: src/app.rs:5365
 msgid "History loaded"
 msgstr "Riwayat wis dimuat"
 
-#: src/app.rs:5331
+#: src/app.rs:5370
 msgid "Loading chat history"
 msgstr "Ngemuat riwayat obrolan"
 
-#: src/app.rs:5426
+#: src/app.rs:5472
 msgid "Could not use this image"
 msgstr "Ora bisa nggunakake gambar iki"
 
-#: src/app.rs:5437
+#: src/app.rs:5483
 msgid "Could not use this font"
 msgstr "Ora bisa nganggo font iki"
 
-#: src/app.rs:5475
+#: src/app.rs:5521
 msgid "Request sent. An admin must approve it before you join."
 msgstr "Panjalukan wis dikirim. Admin kudu nyetujoni sadurunge kowe gabung."
 
-#: src/app.rs:5496
+#: src/app.rs:5542
 msgid "Could not use this picture."
 msgstr "Ora bisa nggunakake foto iki."
 
-#: src/app.rs:5705
+#: src/app.rs:5753
 #, rust-format
 msgid "MultiZap {} is available"
 msgstr "MultiZap {} wis kasedhiya"
 
-#: src/app.rs:5762 src/app.rs:12379 src/backend/worker.rs:9182
+#: src/app.rs:5810 src/app.rs:12444 src/backend/worker.rs:9220
 msgid "This file is no longer on this computer. Download it again."
 msgstr "Berkas iki wis ora ana ing komputer iki. Undhuh maneh."
 
-#: src/app.rs:5766 src/app.rs:10774
+#: src/app.rs:5814 src/app.rs:10838
 msgid "This chat already has three pinned messages"
 msgstr "Obrolan iki wis duwe telung pesen sing disematake"
 
-#: src/app.rs:5771
+#: src/app.rs:5819
 msgid ""
 "WhatsApp hasn't turned on group calls from a computer for your account yet. "
 "Ask someone in the group to call it, and answer here."
@@ -3920,68 +3953,68 @@ msgstr ""
 "WhatsApp durung nguripake telpon grup saka komputer kanggo akunmu. Jalukna "
 "wong ing grup kuwi kanggo nelpon, banjur wangsulana ing kene."
 
-#: src/app.rs:5776 src/app.rs:9673
+#: src/app.rs:5824 src/app.rs:9731
 msgid "MultiZap can't join group calls yet: open the link on your phone."
 msgstr "MultiZap durung bisa gabung telpon grup: bukak tautane ing HP-mu."
 
-#: src/app.rs:5782
+#: src/app.rs:5830
 msgid "Connect to WhatsApp to change disappearing messages."
 msgstr "Sambungna menyang WhatsApp kanggo ngganti pesen sementara."
 
-#: src/app.rs:5788
+#: src/app.rs:5836
 msgid "Could not change disappearing messages."
 msgstr "Ora bisa ngganti pesen sementara."
 
-#: src/app.rs:5793
+#: src/app.rs:5841
 msgid "Only admins can change disappearing messages."
 msgstr "Mung admin sing bisa ngganti pesen sementara."
 
-#: src/app.rs:5830
+#: src/app.rs:5878
 msgid "Connect to WhatsApp to archive this chat"
 msgstr "Sambungna menyang WhatsApp kanggo ngarsipake obrolan iki"
 
-#: src/app.rs:5834
+#: src/app.rs:5882
 msgid "Connect to WhatsApp to unarchive this chat"
 msgstr "Sambungna menyang WhatsApp kanggo nyopot obrolan iki saka arsip"
 
-#: src/app.rs:5837
+#: src/app.rs:5885
 msgid "Could not read this chat. Try again"
 msgstr "Ora bisa maca obrolan iki. Coba maneh"
 
-#: src/app.rs:5841
+#: src/app.rs:5889
 msgid "Could not confirm archiving on WhatsApp. Try again"
 msgstr "Ora bisa ngonfirmasi pangarsipan ing WhatsApp. Coba maneh"
 
-#: src/app.rs:5845
+#: src/app.rs:5893
 msgid "Could not confirm unarchiving on WhatsApp. Try again"
 msgstr "Ora bisa ngonfirmasi pambatalan arsip ing WhatsApp. Coba maneh"
 
-#: src/app.rs:5849
+#: src/app.rs:5897
 msgid "WhatsApp updated this chat, but MultiZap could not save the change"
 msgstr ""
 "WhatsApp nganyari obrolan iki, nanging MultiZap ora bisa nyimpen owah-owahane"
 
-#: src/app.rs:5937
+#: src/app.rs:5985
 msgid "Connecting"
 msgstr "Nyambungake"
 
-#: src/app.rs:5955
+#: src/app.rs:6003
 msgid "Back online"
 msgstr "Online maneh"
 
-#: src/app.rs:6066
+#: src/app.rs:6114
 msgid "This device was unlinked from your phone"
 msgstr "Piranti iki wis dipedhot saka HP-mu"
 
-#: src/app.rs:6779 src/app.rs:8850 src/blocking.rs:31
+#: src/app.rs:6827 src/app.rs:8898 src/blocking.rs:31
 msgid "Unblock this contact to send messages."
 msgstr "Bukak blokir kontak iki kanggo ngirim pesen."
 
-#: src/app.rs:6783
+#: src/app.rs:6831
 msgid "Not sent: MultiZap is not connected to WhatsApp."
 msgstr "Ora kekirim: MultiZap ora nyambung menyang WhatsApp."
 
-#: src/app.rs:6787
+#: src/app.rs:6835
 msgid ""
 "Not sent: the message you’re replying to isn’t available on this computer. "
 "Cancel the reply to send without a quote."
@@ -3989,187 +4022,187 @@ msgstr ""
 "Ora kekirim: pesen sing kokwangsuli ora kasedhiya ing komputer iki. Batalna "
 "wangsulan kanggo ngirim tanpa kutipan."
 
-#: src/app.rs:6791 src/app.rs:7888
+#: src/app.rs:6839 src/app.rs:7936
 msgid "Not sent: view-once mode is available for one photo at a time."
 msgstr ""
 "Ora kekirim: mode sepisan delok mung kasedhiya kanggo siji foto saben wektu."
 
-#: src/app.rs:7834 src/app.rs:7991
+#: src/app.rs:7882 src/app.rs:8039
 msgid "Open a chat first"
 msgstr "Bukak obrolan dhisik"
 
-#: src/app.rs:8001
+#: src/app.rs:8049
 #, rust-format
 msgid "Sending {} file…"
 msgid_plural "Sending {} files…"
 msgstr[0] "Ngirim {} berkas…"
 msgstr[1] "Ngirim {} berkas…"
 
-#: src/app.rs:8279
+#: src/app.rs:8327
 #, rust-format
 msgid "The font {family} could not be loaded, so MultiZap uses Inter."
 msgstr "Font {family} ora bisa dimuat, mula MultiZap nganggo Inter."
 
-#: src/app.rs:8363 src/app.rs:11557
+#: src/app.rs:8411 src/app.rs:11622
 msgid "My theme"
 msgstr "Temaku"
 
-#: src/app.rs:8462
+#: src/app.rs:8510
 msgid "Theme saved"
 msgstr "Tema wis disimpen"
 
-#: src/app.rs:8467
+#: src/app.rs:8515
 msgid "Theme deleted"
 msgstr "Tema wis dibusak"
 
-#: src/app.rs:8475
+#: src/app.rs:8523
 #, rust-format
 msgid "A theme called {name} is already in the themes folder."
 msgstr "Tema kanthi jeneng {name} wis ana ing folder tema."
 
-#: src/app.rs:8483
+#: src/app.rs:8531
 #, rust-format
 msgid "Could not save the theme: {error}"
 msgstr "Tema ora bisa disimpen: {error}"
 
-#: src/app.rs:8485
+#: src/app.rs:8533
 #, rust-format
 msgid "Could not delete the theme: {error}"
 msgstr "Tema ora bisa dibusak: {error}"
 
-#: src/app.rs:9303
+#: src/app.rs:9354
 msgid "History is already being requested for this chat"
 msgstr "Riwayat obrolan iki lagi dijaluk"
 
-#: src/app.rs:9315
+#: src/app.rs:9366
 msgid "Requesting earlier messages from your phone"
 msgstr "Njaluk pesen sadurunge saka HP-mu"
 
-#: src/app.rs:9368 src/backend/worker.rs:136 src/backend/worker.rs:20089
+#: src/app.rs:9419 src/backend/worker.rs:137 src/backend/worker.rs:20304
 msgid "This attachment is larger than the 64 MiB automatic download limit"
 msgstr "Lampiran iki luwih gedhe tinimbang watesan undhuh otomatis 64 MiB"
 
-#: src/app.rs:9419
+#: src/app.rs:9470
 msgid "MultiZap could not display this file"
 msgstr "MultiZap ora bisa nampilake berkas iki"
 
-#: src/app.rs:9662
+#: src/app.rs:9720
 msgid "The folder is unavailable"
 msgstr "Folder ora kasedhiya"
 
-#: src/app.rs:9688
+#: src/app.rs:9746
 msgid "This link type cannot be opened from MultiZap"
 msgstr "Jinis tautan iki ora bisa dibukak saka MultiZap"
 
-#: src/app.rs:9713
+#: src/app.rs:9771
 msgid "Call link copied"
 msgstr "Tautan telpon disalin"
 
-#: src/app.rs:9719
+#: src/app.rs:9777
 msgid "Copied"
 msgstr "Disalin"
 
-#: src/app.rs:9876
+#: src/app.rs:9934
 msgid "A selected chat is no longer writable"
 msgstr "Obrolan sing dipilih wis ora bisa dikirimi pesen"
 
-#: src/app.rs:10307
+#: src/app.rs:10370
 msgid "A voice message is being recorded in another chat"
 msgstr "Pesen swara lagi direkam ing obrolan liyane"
 
-#: src/app.rs:10510 src/backend/worker.rs:9342
+#: src/app.rs:10574 src/backend/worker.rs:9379
 msgid "Added to favorites"
 msgstr "Ditambahake menyang favorit"
 
-#: src/app.rs:10587
+#: src/app.rs:10651
 msgid "Sending the sticker pack…"
 msgstr "Ngirim paket stiker…"
 
-#: src/app.rs:10652
+#: src/app.rs:10716
 msgid "Sending GIF…"
 msgstr "Ngirim GIF…"
 
-#: src/app.rs:11142 src/ui/labels.rs:244
+#: src/app.rs:11207 src/ui/labels.rs:244
 #, rust-format
 msgid "You have {limit} labels, the most MultiZap keeps."
 msgstr "Kowe wis duwe {limit} label, jumlah maksimal sing disimpen MultiZap."
 
-#: src/app.rs:11326
+#: src/app.rs:11391
 msgid "No chat open"
 msgstr "Ora ana obrolan sing dibukak"
 
-#: src/app.rs:11354
+#: src/app.rs:11419
 msgid "Loading the replied message"
 msgstr "Ngemuat pesen sing diwangsuli"
 
-#: src/app.rs:11570
+#: src/app.rs:11635
 msgid "Theme copied as JSON"
 msgstr "Tema disalin minangka JSON"
 
-#: src/app.rs:11727
+#: src/app.rs:11792
 msgid "Invite link copied"
 msgstr "Tautan undangan disalin"
 
-#: src/app.rs:11871
+#: src/app.rs:11936
 msgid "Enter the phone number with its country code, using digits only"
 msgstr "Lebokna nomer HP nganggo kode negarane, mung angka wae"
 
 #. Translators: an announcement from an account that is not on screen:
 #. the account's name, then what it announced.
-#: src/app.rs:12064
+#: src/app.rs:12129
 #, rust-format
 msgid "{}: {}"
 msgstr "{}: {}"
 
-#: src/app.rs:12227
+#: src/app.rs:12292
 msgid "The community was created, but its description could not be saved."
 msgstr "Komunitas wis digawe, nanging katrangane ora bisa disimpen."
 
-#: src/app.rs:12277
+#: src/app.rs:12342
 msgid "The old link no longer works. Here is a new one."
 msgstr "Tautan lawas wis ora fungsi. Iki sing anyar."
 
-#: src/app.rs:12319
+#: src/app.rs:12384
 #, rust-format
 msgid "{count} person added to the group"
 msgid_plural "{count} people added to the group"
 msgstr[0] "{count} wong ditambahake menyang grup"
 msgstr[1] "{count} wong ditambahake menyang grup"
 
-#: src/app.rs:12421
+#: src/app.rs:12486
 msgid "For safety, open this file yourself from its folder"
 msgstr "Kanggo keamanan, bukak dhewe berkas iki saka foldere"
 
-#: src/app.rs:12652
+#: src/app.rs:12717
 msgid "Allow MultiZap in System Settings, under Login Items."
 msgstr "Idini MultiZap ing Setelan Sistem, ing Item Login."
 
-#: src/app.rs:12661
+#: src/app.rs:12726
 #, rust-format
 msgid "Could not change the login item: {error}"
 msgstr "Ora bisa ngganti item login: {error}"
 
-#: src/app.rs:12804
+#: src/app.rs:12869
 msgid "App lock password saved"
 msgstr "Tembung sandi kunci aplikasi kasimpen"
 
-#: src/app.rs:12812
+#: src/app.rs:12877
 msgid "App lock turned off"
 msgstr "Kunci aplikasi dipateni"
 
-#: src/app.rs:12982
+#: src/app.rs:13047
 msgid "This video opens in your system player"
 msgstr "Video iki dibukak ing pamuter sistemmu"
 
-#: src/app.rs:13568 src/app.rs:13628
+#: src/app.rs:13633 src/app.rs:13693
 msgid "Replied message not found"
 msgstr "Pesen sing diwangsuli ora ditemokake"
 
-#: src/app.rs:14437
+#: src/app.rs:14524
 msgid "Copied image"
 msgstr "Gambar disalin"
 
-#: src/app.rs:14440 src/app.rs:14445
+#: src/app.rs:14527 src/app.rs:14532
 msgid "Failed to copy image"
 msgstr "Gagal nyalin gambar"
 
@@ -4512,41 +4545,41 @@ msgstr "Sasi sabanjure"
 msgid "Previous month"
 msgstr "Sasi sadurunge"
 
-#: src/ui/keys.rs:1271
+#: src/ui/keys.rs:1288
 msgid "Search the open chat or the settings"
 msgstr "Goleki ing obrolan sing kabukak utawa ing setelan"
 
-#: src/ui/keys.rs:1275
+#: src/ui/keys.rs:1292
 msgid "Walk the open chat's search results and jump to one"
 msgstr ""
 "Telusuri asil panggolekan ing obrolan sing kabukak lan langsung menyang "
 "salah sijine"
 
-#: src/ui/keys.rs:1277
+#: src/ui/keys.rs:1294
 msgid "Focus the message input"
 msgstr "Fokus menyang kolom pesen"
 
-#: src/ui/keys.rs:1278
+#: src/ui/keys.rs:1295
 msgid "Previous / next chat"
 msgstr "Obrolan sadurunge / sabanjure"
 
-#: src/ui/keys.rs:1280
+#: src/ui/keys.rs:1297
 msgid "Previous / next chat, as in WhatsApp"
 msgstr "Obrolan sadurunge / sabanjure, kaya ing WhatsApp"
 
-#: src/ui/keys.rs:1283
+#: src/ui/keys.rs:1300
 msgid "Open a chat by its position in the chat list"
 msgstr "Bukak obrolan miturut posisine ing daftar obrolan"
 
-#: src/ui/keys.rs:1291
+#: src/ui/keys.rs:1308
 msgid "Edit the previous message (when the input is empty)"
 msgstr "Owahi pesen sadurunge (yen kolom pesen kosong)"
 
-#: src/ui/keys.rs:1293
+#: src/ui/keys.rs:1310
 msgid "Send (Shift+Enter for a new line)"
 msgstr "Kirim (Shift+Enter kanggo baris anyar)"
 
-#: src/ui/keys.rs:1297
+#: src/ui/keys.rs:1314
 msgid ""
 "Dismiss the current action, close the chat, or return from search, Calls, "
 "Starred or Archived"
@@ -4554,103 +4587,107 @@ msgstr ""
 "Batalna tumindak saiki, tutup obrolan, utawa balik saka panggolekan, Telpon, "
 "Dibintangi utawa Diarsipake"
 
-#: src/ui/keys.rs:1300
+#: src/ui/keys.rs:1317
 msgid "New chat or message yourself"
 msgstr "Obrolan anyar utawa kirim pesen menyang awakmu dhewe"
 
-#: src/ui/keys.rs:1302
+#: src/ui/keys.rs:1319
 msgid "Archive or unarchive the open chat"
 msgstr "Arsipna utawa copot saka arsip obrolan sing kabukak"
 
-#: src/ui/keys.rs:1304
+#: src/ui/keys.rs:1321
 msgid "Switch to the next linked number"
 msgstr "Ngalih menyang nomer tertaut sabanjure"
 
-#: src/ui/keys.rs:1306
+#: src/ui/keys.rs:1323
 msgid "Paste text, or stage a picture from the clipboard"
 msgstr "Tempel teks, utawa siapna gambar saka clipboard"
 
-#: src/ui/keys.rs:1308
+#: src/ui/keys.rs:1325
 msgid "Copy the selected messages"
 msgstr "Salin pesen sing dipilih"
 
-#: src/ui/keys.rs:1309
+#: src/ui/keys.rs:1326
 msgid "Collapse or expand the chat list"
 msgstr "Ciutna utawa jembarna daftar obrolan"
 
-#: src/ui/keys.rs:1312
+#: src/ui/keys.rs:1329
 msgid "Jump to the newest message (when the input is empty)"
 msgstr "Langsung menyang pesen paling anyar (yen kolom pesen kosong)"
 
-#: src/ui/keys.rs:1314
+#: src/ui/keys.rs:1331
 msgid "Go to the message list"
 msgstr "Menyang daftar pesen"
 
-#: src/ui/keys.rs:1316
+#: src/ui/keys.rs:1333
 msgid "Move through messages (in the message list)"
 msgstr "Pindhah antarane pesen (ing daftar pesen)"
 
-#: src/ui/keys.rs:1319
+#: src/ui/keys.rs:1336
 msgid "Message menu (in the message list)"
 msgstr "Menu pesen (ing daftar pesen)"
 
-#: src/ui/keys.rs:1322
+#: src/ui/keys.rs:1339
 msgid "Reply to the message (in the message list)"
 msgstr "Wangsuli pesen (ing daftar pesen)"
 
-#: src/ui/keys.rs:1325
+#: src/ui/keys.rs:1342
 msgid "React to the message (in the message list)"
 msgstr "Wenehi reaksi menyang pesen (ing daftar pesen)"
 
-#: src/ui/keys.rs:1328
+#: src/ui/keys.rs:1345
 msgid "Copy the message (in the message list)"
 msgstr "Salin pesen (ing daftar pesen)"
 
-#: src/ui/keys.rs:1331
+#: src/ui/keys.rs:1348
 msgid "Forward the message (in the message list)"
 msgstr "Terusna pesen (ing daftar pesen)"
 
-#: src/ui/keys.rs:1334
+#: src/ui/keys.rs:1351
 msgid "Delete the message for me (in the message list)"
 msgstr "Busak pesen kanggo aku (ing daftar pesen)"
 
-#: src/ui/keys.rs:1338
+#: src/ui/keys.rs:1355
 msgid "Delete the message for everyone (in the message list)"
 msgstr "Busak pesen kanggo kabeh wong (ing daftar pesen)"
 
-#: src/ui/keys.rs:1341
+#: src/ui/keys.rs:1358
 msgid "Go to the replied message (in the message list)"
 msgstr "Menyang pesen sing diwangsuli (ing daftar pesen)"
 
-#: src/ui/keys.rs:1343
+#: src/ui/keys.rs:1360
 msgid "Scroll the open chat by a page"
 msgstr "Gulung obrolan sing kabukak sak kaca"
 
-#: src/ui/keys.rs:1346
+#: src/ui/keys.rs:1363
 msgid "Top / bottom of the open chat (when the input is empty)"
 msgstr "Ndhuwur / ngisor obrolan sing kabukak (yen kolom pesen kosong)"
 
-#: src/ui/keys.rs:1349
+#: src/ui/keys.rs:1366
 msgid "Zoom in / out"
 msgstr "Gedhekna / cilikna"
 
-#: src/ui/keys.rs:1350
+#: src/ui/keys.rs:1367
 msgid "Reset zoom"
 msgstr "Balekna zoom"
 
-#: src/ui/keys.rs:1352
+#: src/ui/keys.rs:1369
 msgid "Previous / next item in the media viewer"
 msgstr "Item sadurunge / sabanjure ing panampil media"
 
-#: src/ui/keys.rs:1355
+#: src/ui/keys.rs:1372
 msgid "Keyboard shortcuts (? when not typing)"
 msgstr "Pintasan keyboard (? yen ora lagi ngetik)"
 
-#: src/ui/keys.rs:1358
+#: src/ui/keys.rs:1375
 msgid "Lock MultiZap (with an app lock password)"
 msgstr "Kunci MultiZap (nganggo tembung sandi kunci aplikasi)"
 
-#: src/ui/keys.rs:1361
+#: src/ui/keys.rs:1378
+msgid "Silence the ring of an incoming call"
+msgstr "Bisukna dering telpon mlebu"
+
+#: src/ui/keys.rs:1381
 msgid "Close the window (MultiZap remains in the tray)"
 msgstr "Tutup jendhela (MultiZap tetep ana ing tray)"
 
@@ -4832,17 +4869,17 @@ msgstr ""
 
 #. Translators: the body of a notification that hides who wrote and
 #. what: a message has arrived.
-#: src/notify.rs:469
+#: src/notify.rs:504
 msgctxt "notification"
 msgid "New message"
 msgstr "Pesen anyar"
 
-#: src/notify.rs:486
+#: src/notify.rs:521
 #, rust-format
 msgid "{sender}: {summary}"
 msgstr "{sender}: {summary}"
 
-#: src/notify.rs:494
+#: src/notify.rs:529
 #, rust-format
 msgid "{chat_name} · {account}"
 msgstr "{chat_name} · {account}"
@@ -4916,139 +4953,139 @@ msgstr ""
 "\n"
 "Log bisa uga nduweni katrangan luwih akeh: {log}"
 
-#: src/account.rs:968 src/app/mcp.rs:2089
+#: src/account.rs:975 src/app/mcp.rs:2089
 #, rust-format
 msgid "Account {id}"
 msgstr "Akun {id}"
 
-#: src/backend/worker.rs:149
+#: src/backend/worker.rs:150
 msgid "Could not encode the sticker"
 msgstr "Ora bisa ngenkode stiker"
 
-#: src/backend/worker.rs:152
+#: src/backend/worker.rs:153
 msgid "This picture could not be read"
 msgstr "Gambar iki ora bisa diwaca"
 
-#: src/backend/worker.rs:154 src/backend/worker.rs:20168
+#: src/backend/worker.rs:155 src/backend/worker.rs:20383
 msgid "A pack needs a name"
 msgstr "Paket kudu duwe jeneng"
 
-#: src/backend/worker.rs:156
+#: src/backend/worker.rs:157
 msgid "Missing pack_id. Copy the full signal.art link"
 msgstr "pack_id ora ana. Salin tautan signal.art kanthi lengkap"
 
-#: src/backend/worker.rs:160
+#: src/backend/worker.rs:161
 msgid "Missing or invalid pack_key. Copy the full signal.art link"
 msgstr ""
 "pack_key ora ana utawa ora valid. Salin tautan signal.art kanthi lengkap"
 
-#: src/backend/worker.rs:163
+#: src/backend/worker.rs:164
 msgid "The sticker data is incomplete"
 msgstr "Data stiker ora lengkap"
 
-#: src/backend/worker.rs:166
+#: src/backend/worker.rs:167
 msgid "Could not derive the sticker key"
 msgstr "Ora bisa nurunake kunci stiker"
 
-#: src/backend/worker.rs:169
+#: src/backend/worker.rs:170
 msgid "The key does not match this pack"
 msgstr "Kuncine ora cocog karo paket iki"
 
-#: src/backend/worker.rs:172
+#: src/backend/worker.rs:173
 msgid "Could not decrypt the sticker pack"
 msgstr "Ora bisa ndekripsi paket stiker"
 
-#: src/backend/worker.rs:175
+#: src/backend/worker.rs:176
 msgid "The sticker manifest is incomplete"
 msgstr "Manifes stiker ora lengkap"
 
-#: src/backend/worker.rs:178
+#: src/backend/worker.rs:179
 msgid "The sticker manifest contains an invalid number"
 msgstr "Manifes stiker ngemot angka sing ora valid"
 
-#: src/backend/worker.rs:181
+#: src/backend/worker.rs:182
 msgid "The sticker manifest contains an unknown field"
 msgstr "Manifes stiker ngemot kolom sing ora dikenal"
 
-#: src/backend/worker.rs:184
+#: src/backend/worker.rs:185
 msgid "This pack contains no stickers"
 msgstr "Paket iki ora ngemot stiker"
 
-#: src/backend/worker.rs:187
+#: src/backend/worker.rs:188
 msgid "No stickers could be read from this pack"
 msgstr "Ora ana stiker sing bisa diwaca saka paket iki"
 
-#: src/backend/worker.rs:190
+#: src/backend/worker.rs:191
 msgid "Too many sticker packs have this name"
 msgstr "Kakehan paket stiker sing jenenge iki"
 
-#: src/backend/worker.rs:195 src/backend/worker.rs:19925
+#: src/backend/worker.rs:196 src/backend/worker.rs:20140
 #, rust-format
 msgid "This picture could not be read: {error}"
 msgstr "Gambar iki ora bisa diwaca: {error}"
 
-#: src/backend/worker.rs:199
+#: src/backend/worker.rs:200
 #, rust-format
 msgid "Could not write the picture: {error}"
 msgstr "Ora bisa nulis gambar: {error}"
 
-#: src/backend/worker.rs:203 src/backend/worker.rs:20172
+#: src/backend/worker.rs:204 src/backend/worker.rs:20387
 #, rust-format
 msgid "Could not open the file: {error}"
 msgstr "Ora bisa mbukak berkas: {error}"
 
-#: src/backend/worker.rs:207
+#: src/backend/worker.rs:208
 #, rust-format
 msgid "This file is not a sticker archive: {error}"
 msgstr "Berkas iki dudu arsip stiker: {error}"
 
-#: src/backend/worker.rs:211
+#: src/backend/worker.rs:212
 #, rust-format
 msgid "This is not a sticker pack: {error}"
 msgstr "Iki dudu paket stiker: {error}"
 
-#: src/backend/worker.rs:215
+#: src/backend/worker.rs:216
 #, rust-format
 msgid "Could not write the sticker pack: {error}"
 msgstr "Ora bisa nulis paket stiker: {error}"
 
-#: src/backend/worker.rs:219
+#: src/backend/worker.rs:220
 #, rust-format
 msgid "Could not create the pack folder: {error}"
 msgstr "Ora bisa nggawe folder paket: {error}"
 
-#: src/backend/worker.rs:225
+#: src/backend/worker.rs:226
 #, rust-format
 msgid "Could not read the Signal certificate: {error}"
 msgstr "Ora bisa maca sertifikat Signal: {error}"
 
-#: src/backend/worker.rs:230
+#: src/backend/worker.rs:231
 #, rust-format
 msgid "signal.art request failed: {error}"
 msgstr "Panjalukan signal.art gagal: {error}"
 
-#: src/backend/worker.rs:236
+#: src/backend/worker.rs:237
 #, rust-format
 msgid "Could not read the signal.art response: {error}"
 msgstr "Ora bisa maca wangsulan signal.art: {error}"
 
-#: src/backend/worker.rs:257
+#: src/backend/worker.rs:258
 msgid "Archive has no parent directory"
 msgstr "Arsip ora duwe direktori induk"
 
-#: src/backend/worker.rs:261 src/backend/worker.rs:20184
+#: src/backend/worker.rs:262 src/backend/worker.rs:20399
 msgid "The OS keyring could not open MultiZap's archive key"
 msgstr "Keyring OS ora bisa mbukak kunci arsip MultiZap"
 
-#: src/backend/worker.rs:265 src/backend/worker.rs:20187
+#: src/backend/worker.rs:266 src/backend/worker.rs:20402
 msgid "Unlock your OS keyring and restart MultiZap"
 msgstr "Bukak kunci keyring OS-mu lan wiwiti maneh MultiZap"
 
-#: src/backend/worker.rs:269
+#: src/backend/worker.rs:270
 msgid "The archive key in the OS keyring is invalid"
 msgstr "Kunci arsip ing keyring OS ora valid"
 
-#: src/backend/worker.rs:274
+#: src/backend/worker.rs:275
 msgid ""
 "The archive is encrypted but its OS keyring key is missing. Restore the "
 "original keyring; the archive has not been changed"
@@ -5056,7 +5093,7 @@ msgstr ""
 "Arsip wis dienkripsi nanging kuncine ing keyring OS ora ana. Balekna keyring "
 "asline; arsip durung diowahi"
 
-#: src/backend/worker.rs:280
+#: src/backend/worker.rs:281
 msgid ""
 "Windows Credential Manager is full. Remove entries you no longer need in "
 "Credential Manager and try again"
@@ -5064,148 +5101,148 @@ msgstr ""
 "Windows Credential Manager wis kebak. Busak entri sing wis ora kokbutuhake "
 "ing Credential Manager lan coba maneh"
 
-#: src/backend/worker.rs:285
+#: src/backend/worker.rs:286
 msgid "Could not generate an archive key"
 msgstr "Ora bisa nggawe kunci arsip"
 
-#: src/backend/worker.rs:289
+#: src/backend/worker.rs:290
 msgid "Could not save the archive key in the OS keyring"
 msgstr "Ora bisa nyimpen kunci arsip ing keyring OS"
 
-#: src/backend/worker.rs:293
+#: src/backend/worker.rs:294
 msgid "Could not verify the saved archive key"
 msgstr "Ora bisa mriksa kunci arsip sing disimpen"
 
-#: src/backend/worker.rs:297
+#: src/backend/worker.rs:298
 msgid "The OS keyring did not retain the archive key"
 msgstr "Keyring OS ora nyimpen kunci arsip"
 
-#: src/backend/worker.rs:301
+#: src/backend/worker.rs:302
 msgid "This build does not support encrypted archives"
 msgstr "Build iki ora ndhukung arsip sing dienkripsi"
 
-#: src/backend/worker.rs:305
+#: src/backend/worker.rs:306
 msgid "The archive could not be unlocked with its OS keyring key"
 msgstr "Arsip ora bisa dibukak nganggo kuncine ing keyring OS"
 
-#: src/backend/worker.rs:309
+#: src/backend/worker.rs:310
 msgid "Close other programs using the archive before migrating it"
 msgstr "Tutup program liya sing nggunakake arsip sadurunge migrasi"
 
-#: src/backend/worker.rs:312
+#: src/backend/worker.rs:313
 msgid "Archive path is not UTF-8"
 msgstr "Path arsip dudu UTF-8"
 
-#: src/backend/worker.rs:316
+#: src/backend/worker.rs:317
 msgid "The encrypted archive failed its integrity check"
 msgstr "Arsip sing dienkripsi gagal ing pamriksan integritas"
 
-#: src/backend/worker.rs:320
+#: src/backend/worker.rs:321
 msgid "Could not replace the archive with its encrypted copy"
 msgstr "Ora bisa ngganti arsip nganggo salinan sing dienkripsi"
 
-#: src/backend/worker.rs:324
+#: src/backend/worker.rs:325
 msgid "Could not verify the copied archive key"
 msgstr "Ora bisa mriksa kunci arsip sing disalin"
 
-#: src/backend/worker.rs:328
+#: src/backend/worker.rs:329
 msgid "The OS keyring did not retain the copied archive key"
 msgstr "Keyring OS ora nyimpen kunci arsip sing disalin"
 
-#: src/backend/worker.rs:346 src/backend/worker.rs:20083
+#: src/backend/worker.rs:347 src/backend/worker.rs:20298
 msgid "Download timed out"
 msgstr "Wektu undhuhan entek"
 
-#: src/backend/worker.rs:348
+#: src/backend/worker.rs:349
 msgid "This attachment is no longer in the archive"
 msgstr "Lampiran iki wis ora ana ing arsip"
 
-#: src/backend/worker.rs:353
+#: src/backend/worker.rs:354
 msgid ""
 "Could not record the downloaded file in the archive. The file has been kept"
 msgstr ""
 "Ora bisa nyathet berkas sing diundhuh ing arsip. Berkase tetep disimpen"
 
-#: src/backend/worker.rs:357
+#: src/backend/worker.rs:358
 msgid "Could not create a unique attachment staging file"
 msgstr "Ora bisa nggawe berkas sementara sing unik kanggo lampiran"
 
-#: src/backend/worker.rs:364
+#: src/backend/worker.rs:365
 msgid "Still fetching from your phone. Try again in a moment"
 msgstr "Isih njupuk saka HP-mu. Coba maneh mengko"
 
-#: src/backend/worker.rs:366
+#: src/backend/worker.rs:367
 msgid "Upload cancelled"
 msgstr "Unggahan dibatalake"
 
-#: src/backend/worker.rs:368
+#: src/backend/worker.rs:369
 msgid "The application is shutting down"
 msgstr "Aplikasi lagi ditutup"
 
-#: src/backend/worker.rs:371
+#: src/backend/worker.rs:372
 msgid "Could not save the group message recipients"
 msgstr "Ora bisa nyimpen panampa pesen grup"
 
-#: src/backend/worker.rs:374
+#: src/backend/worker.rs:375
 msgid "Clipboard image data is invalid"
 msgstr "Data gambar ing clipboard ora valid"
 
-#: src/backend/worker.rs:377
+#: src/backend/worker.rs:378
 msgid "View once is only available for photos"
 msgstr "Sepisan delok mung kasedhiya kanggo foto"
 
-#: src/backend/worker.rs:380
+#: src/backend/worker.rs:381
 msgid "Could not attach the reply context"
 msgstr "Ora bisa nempelake konteks wangsulan"
 
-#: src/backend/worker.rs:1232
+#: src/backend/worker.rs:1251
 msgid "Archive unlock worker failed"
 msgstr "Proses mbukak arsip gagal"
 
-#: src/backend/worker.rs:1254
+#: src/backend/worker.rs:1273
 #, rust-format
 msgid "Could not set the old archive aside: {error}"
 msgstr "Ora bisa nyingkirake arsip lawas: {error}"
 
-#: src/backend/worker.rs:1742
+#: src/backend/worker.rs:1764
 msgid "This link was reset or you are not allowed to join."
 msgstr "Tautan iki wis disetel ulang utawa kowe ora diidini gabung."
 
-#: src/backend/worker.rs:1747
+#: src/backend/worker.rs:1769
 msgid "This invite link is invalid or has been reset."
 msgstr "Tautan undangan iki ora valid utawa wis disetel ulang."
 
-#: src/backend/worker.rs:1749
+#: src/backend/worker.rs:1771
 msgid "This invite link has expired."
 msgstr "Tautan undangan iki wis kedaluwarsa."
 
-#: src/backend/worker.rs:1751
+#: src/backend/worker.rs:1773
 msgid "You are already in this group."
 msgstr "Kowe wis ana ing grup iki."
 
-#: src/backend/worker.rs:1753
+#: src/backend/worker.rs:1775
 msgid "This group is full."
 msgstr "Grup iki wis kebak."
 
-#: src/backend/worker.rs:1757
+#: src/backend/worker.rs:1779
 msgid "WhatsApp could not open this invite link. Try again later."
 msgstr "WhatsApp ora bisa mbukak tautan undangan iki. Coba maneh mengko."
 
-#: src/backend/worker.rs:2579
+#: src/backend/worker.rs:2601
 msgid "This message is not on this computer"
 msgstr "Pesen iki ora ana ing komputer iki"
 
-#: src/backend/worker.rs:3895
+#: src/backend/worker.rs:3917
 #, rust-format
 msgid "Could not open the device store: {error}"
 msgstr "Ora bisa mbukak panyimpenan piranti: {error}"
 
-#: src/backend/worker.rs:3946
+#: src/backend/worker.rs:3968
 #, rust-format
 msgid "Could not start WhatsApp: {error}"
 msgstr "Ora bisa miwiti WhatsApp: {error}"
 
-#: src/backend/worker.rs:4181
+#: src/backend/worker.rs:4203
 msgid ""
 "Couldn't confirm which chats are locked on your phone yet. Chats locked "
 "there may appear until they sync."
@@ -5213,399 +5250,399 @@ msgstr ""
 "Durung bisa mesthekake obrolan endi sing dikunci ing HP-mu. Obrolan sing "
 "dikunci ing kana bisa uga katon nganti disinkronake."
 
-#: src/backend/worker.rs:4287
+#: src/backend/worker.rs:4309
 msgid "Could not refresh deleted messages"
 msgstr "Ora bisa nganyari pesen sing dibusak"
 
-#: src/backend/worker.rs:4920
+#: src/backend/worker.rs:4942
 #, rust-format
 msgid "Could not link by phone number: {}"
 msgstr "Ora bisa nautake nganggo nomer HP: {}"
 
-#: src/backend/worker.rs:5080
+#: src/backend/worker.rs:5102
 #, rust-format
 msgid "WhatsApp connection failed ({:?}){detail}"
 msgstr "Sambungan WhatsApp gagal ({:?}){detail}"
 
-#: src/backend/worker.rs:5093
+#: src/backend/worker.rs:5115
 msgid "Another WhatsApp Web session replaced this one"
 msgstr "Sesi WhatsApp Web liyane ngganti sesi iki"
 
-#: src/backend/worker.rs:5102
+#: src/backend/worker.rs:5124
 #, rust-format
 msgid "WhatsApp has temporarily blocked this account ({:?})"
 msgstr "WhatsApp mblokir akun iki kanggo sementara ({:?})"
 
-#: src/backend/worker.rs:5111
+#: src/backend/worker.rs:5133
 msgid "WhatsApp rejected this version of MultiZap. Update the app"
 msgstr "WhatsApp nolak versi MultiZap iki. Anyari aplikasine"
 
-#: src/backend/worker.rs:5487
+#: src/backend/worker.rs:5509
 msgid "Connect to WhatsApp to change your profile."
 msgstr "Sambungna menyang WhatsApp kanggo ngganti profilmu."
 
-#: src/backend/worker.rs:5510
+#: src/backend/worker.rs:5532
 #, rust-format
 msgid "Could not change your name: {error}"
 msgstr "Ora bisa ngganti jenengmu: {error}"
 
-#: src/backend/worker.rs:5522
+#: src/backend/worker.rs:5544
 #, rust-format
 msgid "Could not change your About: {error}"
 msgstr "Ora bisa ngganti Babaganmu: {error}"
 
-#: src/backend/worker.rs:7215
+#: src/backend/worker.rs:7244
 #, rust-format
 msgid "Could not read part of the chat history: {error}"
 msgstr "Ora bisa maca sebagian riwayat obrolan: {error}"
 
-#: src/backend/worker.rs:7932
+#: src/backend/worker.rs:7961
 msgid "Your phone did not send older messages. Check that it is online"
 msgstr "HP-mu ora ngirim pesen lawas. Priksa yen HP-mu lagi online"
 
-#: src/backend/worker.rs:7994
+#: src/backend/worker.rs:8023
 msgid "This message is no longer in the archive"
 msgstr "Pesen iki wis ora ana ing arsip"
 
-#: src/backend/worker.rs:8069
+#: src/backend/worker.rs:8098
 #, rust-format
 msgid "Could not request older messages from your phone: {error}"
 msgstr "Ora bisa njaluk pesen lawas saka HP-mu: {error}"
 
-#: src/backend/worker.rs:8254 src/backend/worker.rs:11451
+#: src/backend/worker.rs:8283 src/backend/worker.rs:11488
 #: src/backend/worker/channel_publishing.rs:169
 msgid "This conversation is read-only in MultiZap"
 msgstr "Obrolan iki mung bisa diwaca ing MultiZap"
 
-#: src/backend/worker.rs:8684
+#: src/backend/worker.rs:8717
 msgid "Could not confirm the deletion. It will be retried after reconnecting"
 msgstr ""
 "Ora bisa ngonfirmasi pambusakan. Bakal dicoba maneh sawise nyambung maneh"
 
-#: src/backend/worker.rs:8696
+#: src/backend/worker.rs:8729
 msgid "Send to WhatsApp"
 msgstr "Kirim menyang WhatsApp"
 
-#: src/backend/worker.rs:8842 src/backend/worker.rs:9102
+#: src/backend/worker.rs:8875 src/backend/worker.rs:9135
 msgid "Choose a notification sound"
 msgstr "Pilih swara notifikasi"
 
-#: src/backend/worker.rs:8863
+#: src/backend/worker.rs:8896
 msgid "Choose a folder for downloads"
 msgstr "Pilih folder kanggo undhuhan"
 
-#: src/backend/worker.rs:8880
+#: src/backend/worker.rs:8913
 msgid "Choose a wallpaper image"
 msgstr "Pilih gambar latar mburi"
 
-#: src/backend/worker.rs:8902
+#: src/backend/worker.rs:8935
 msgid "Choose a font file"
 msgstr "Pilih berkas font"
 
-#: src/backend/worker.rs:8904
+#: src/backend/worker.rs:8937
 msgid "Fonts"
 msgstr "Font"
 
-#: src/backend/worker.rs:8925
+#: src/backend/worker.rs:8958
 msgid "Choose a profile picture"
 msgstr "Pilih foto profil"
 
-#: src/backend/worker.rs:8940 src/backend/worker.rs:9031
+#: src/backend/worker.rs:8973 src/backend/worker.rs:9064
 #, rust-format
 msgid "Could not use this picture: {error}"
 msgstr "Ora bisa nggunakake gambar iki: {error}"
 
-#: src/backend/worker.rs:8953
+#: src/backend/worker.rs:8986
 msgid "Connect to WhatsApp to change your profile picture."
 msgstr "Sambungna menyang WhatsApp kanggo ngganti foto profilmu."
 
-#: src/backend/worker.rs:8976
+#: src/backend/worker.rs:9009
 #, rust-format
 msgid "Could not change your profile picture: {error}"
 msgstr "Ora bisa ngganti foto profilmu: {error}"
 
-#: src/backend/worker.rs:9013 src/backend/worker/new_group.rs:28
+#: src/backend/worker.rs:9046 src/backend/worker/new_group.rs:28
 msgid "Choose a group photo"
 msgstr "Pilih foto grup"
 
-#: src/backend/worker.rs:9121
+#: src/backend/worker.rs:9158
 msgid "Save attachment"
 msgstr "Simpen lampiran"
 
-#: src/backend/worker.rs:9134
+#: src/backend/worker.rs:9172
 #, rust-format
 msgid "Saved {}"
 msgstr "{} kasimpen"
 
-#: src/backend/worker.rs:9147
+#: src/backend/worker.rs:9185
 #, rust-format
 msgid "Could not save the attachment: {error}"
 msgstr "Ora bisa nyimpen lampiran: {error}"
 
-#: src/backend/worker.rs:9212
+#: src/backend/worker.rs:9250
 msgid "Save album"
 msgstr "Simpen album"
 
-#: src/backend/worker.rs:9230
+#: src/backend/worker.rs:9267
 #, rust-format
 msgid "Saved {saved} album attachments"
 msgstr "{saved} lampiran album kasimpen"
 
-#: src/backend/worker.rs:9238
+#: src/backend/worker.rs:9275
 #, rust-format
 msgid "{saved} saved; {failed} could not be saved: {names}"
 msgstr "{saved} kasimpen; {failed} ora bisa disimpen: {names}"
 
-#: src/backend/worker.rs:9278
+#: src/backend/worker.rs:9315
 msgid "Pictures"
 msgstr "Gambar"
 
-#: src/backend/worker.rs:9346
+#: src/backend/worker.rs:9383
 #, rust-format
 msgid "Could not make the sticker: {error}"
 msgstr "Ora bisa nggawe stiker: {error}"
 
-#: src/backend/worker.rs:9405
+#: src/backend/worker.rs:9442
 msgid "Add a sticker pack"
 msgstr "Tambah paket stiker"
 
-#: src/backend/worker.rs:9407
+#: src/backend/worker.rs:9444
 msgid "Sticker packs"
 msgstr "Paket stiker"
 
-#: src/backend/worker.rs:9439
+#: src/backend/worker.rs:9476
 #, rust-format
 msgid "Could not save contact: {error}"
 msgstr "Ora bisa nyimpen kontak: {error}"
 
-#: src/backend/worker.rs:9462
+#: src/backend/worker.rs:9499
 #, rust-format
 msgid "Added {name} to contacts"
 msgstr "{name} ditambahake menyang kontak"
 
-#: src/backend/worker.rs:9561 src/backend/worker/stickers.rs:1082
+#: src/backend/worker.rs:9598 src/backend/worker/stickers.rs:1239
 #, rust-format
 msgid "Added sticker pack \"{name}\""
 msgstr "Paket stiker \"{name}\" ditambahake"
 
-#: src/backend/worker.rs:9567 src/backend/worker/stickers.rs:1087
+#: src/backend/worker.rs:9604 src/backend/worker/stickers.rs:1244
 #, rust-format
 msgid "Could not add sticker pack: {error}"
 msgstr "Ora bisa nambah paket stiker: {error}"
 
-#: src/backend/worker.rs:9649
+#: src/backend/worker.rs:9686
 msgid "Could not update privacy settings."
 msgstr "Ora bisa nganyari setelan privasi."
 
-#: src/backend/worker.rs:9662 src/backend/worker.rs:9696
+#: src/backend/worker.rs:9699 src/backend/worker.rs:9733
 #: src/backend/worker/calls.rs:267 src/backend/worker/calls.rs:342
 #: src/backend/worker/calls.rs:425 src/calls.rs:1734
 msgid "MultiZap is not connected to WhatsApp"
 msgstr "MultiZap ora nyambung menyang WhatsApp"
 
-#: src/backend/worker.rs:9830
+#: src/backend/worker.rs:9867
 #, rust-format
 msgid "Could not create the pack: {error}"
 msgstr "Ora bisa nggawe paket: {error}"
 
-#: src/backend/worker.rs:9914
+#: src/backend/worker.rs:9951
 msgid "Connect to WhatsApp to delete this chat"
 msgstr "Sambungna menyang WhatsApp kanggo mbusak obrolan iki"
 
-#: src/backend/worker.rs:9952
+#: src/backend/worker.rs:9989
 msgid "The phone did not delete this chat. Try again when connected"
 msgstr "HP ora mbusak obrolan iki. Coba maneh nalika wis nyambung"
 
-#: src/backend/worker.rs:9965
+#: src/backend/worker.rs:10002
 msgid "Connect to WhatsApp to clear this chat"
 msgstr "Sambungna menyang WhatsApp kanggo ngresiki obrolan iki"
 
-#: src/backend/worker.rs:9979
+#: src/backend/worker.rs:10016
 msgid "Could not read this chat's messages. Try again"
 msgstr "Ora bisa maca pesen obrolan iki. Coba maneh"
 
-#: src/backend/worker.rs:10017
+#: src/backend/worker.rs:10054
 msgid "The phone cleared this chat, but MultiZap could not clear it here"
 msgstr ""
 "HP wis ngresiki obrolan iki, nanging MultiZap ora bisa ngresiki ing kene"
 
-#: src/backend/worker.rs:10027
+#: src/backend/worker.rs:10064
 msgid "The phone did not clear this chat. Try again when connected"
 msgstr "HP ora ngresiki obrolan iki. Coba maneh nalika wis nyambung"
 
-#: src/backend/worker.rs:10207 src/backend/worker.rs:19893
+#: src/backend/worker.rs:10244 src/backend/worker.rs:20108
 msgid "Not connected to WhatsApp yet"
 msgstr "Durung nyambung menyang WhatsApp"
 
-#: src/backend/worker.rs:10239
+#: src/backend/worker.rs:10276
 #, rust-format
 msgid "Could not link by phone number: {error}"
 msgstr "Ora bisa nautake nganggo nomer HP: {error}"
 
-#: src/backend/worker.rs:10345
+#: src/backend/worker.rs:10382
 #, rust-format
 msgid "Message not sent: {error}"
 msgstr "Pesen ora kekirim: {error}"
 
-#: src/backend/worker.rs:10621
+#: src/backend/worker.rs:10658
 #, rust-format
 msgid "A group name can have at most {} characters."
 msgstr "Jeneng grup paling akeh {} karakter."
 
-#: src/backend/worker.rs:10630
+#: src/backend/worker.rs:10667
 msgid "Connect to WhatsApp to change the group's name."
 msgstr "Sambungna menyang WhatsApp kanggo ngganti jeneng grup."
 
-#: src/backend/worker.rs:10680
+#: src/backend/worker.rs:10717
 #, rust-format
 msgid "A group description can have at most {} characters."
 msgstr "Katrangan grup paling akeh {} karakter."
 
-#: src/backend/worker.rs:10694
+#: src/backend/worker.rs:10731
 msgid "Connect to WhatsApp to change the group's description."
 msgstr "Sambungna menyang WhatsApp kanggo ngganti katrangan grup."
 
-#: src/backend/worker.rs:10732
+#: src/backend/worker.rs:10769
 msgid "Connect to WhatsApp to change the group's photo."
 msgstr "Sambungna menyang WhatsApp kanggo ngganti foto grup."
 
-#: src/backend/worker.rs:10827
+#: src/backend/worker.rs:10864
 msgid "Could not rename the group."
 msgstr "Ora bisa ngganti jeneng grup."
 
-#: src/backend/worker.rs:10831
+#: src/backend/worker.rs:10868
 msgid "Could not change the group's description."
 msgstr "Ora bisa ngganti katrangan grup."
 
-#: src/backend/worker.rs:10835
+#: src/backend/worker.rs:10872
 msgid "Could not change the group's photo."
 msgstr "Ora bisa ngganti foto grup."
 
-#: src/backend/worker.rs:10839
+#: src/backend/worker.rs:10876
 msgid "Could not remove the group's photo."
 msgstr "Ora bisa mbusak foto grup."
 
-#: src/backend/worker.rs:10869 src/backend/worker.rs:10896
+#: src/backend/worker.rs:10906 src/backend/worker.rs:10933
 msgid "Could not leave the channel."
 msgstr "Ora bisa metu saka saluran."
 
-#: src/backend/worker.rs:10871 src/backend/worker.rs:10898
+#: src/backend/worker.rs:10908 src/backend/worker.rs:10935
 msgid "Could not leave the group."
 msgstr "Ora bisa metu saka grup."
 
-#: src/backend/worker.rs:11302
+#: src/backend/worker.rs:11339
 msgid "Messages forwarded many times can be forwarded to only one chat"
 msgstr ""
 "Pesen sing wis kerep diterusake mung bisa diterusake menyang siji obrolan"
 
-#: src/backend/worker.rs:11308
+#: src/backend/worker.rs:11345
 #, rust-format
 msgid "Messages can be forwarded to up to {limit} chats at once"
 msgstr "Pesen bisa diterusake menyang paling akeh {limit} obrolan sekaligus"
 
-#: src/backend/worker.rs:11501
+#: src/backend/worker.rs:11538
 msgid ""
 "Not connected to WhatsApp: the rest of the forwarded messages were not sent"
 msgstr "Ora nyambung menyang WhatsApp: sisa pesen sing diterusake ora kekirim"
 
-#: src/backend/worker.rs:11517 src/backend/worker.rs:12718
-#: src/backend/worker.rs:13856
+#: src/backend/worker.rs:11554 src/backend/worker.rs:12755
+#: src/backend/worker.rs:13907
 msgid "This message is not stored on this computer"
 msgstr "Pesen iki ora kasimpen ing komputer iki"
 
-#: src/backend/worker.rs:11532
+#: src/backend/worker.rs:11569
 msgid "This message cannot be forwarded"
 msgstr "Pesen iki ora bisa diterusake"
 
-#: src/backend/worker.rs:11540
+#: src/backend/worker.rs:11577
 msgid "The original message data is not available to forward"
 msgstr "Data pesen asli ora kasedhiya kanggo diterusake"
 
-#: src/backend/worker.rs:11548
+#: src/backend/worker.rs:11585
 msgid "The original message data could not be read"
 msgstr "Data pesen asli ora bisa diwaca"
 
-#: src/backend/worker.rs:11804
+#: src/backend/worker.rs:11841
 msgid "Attachment download keys are missing"
 msgstr "Kunci undhuhan lampiran ora ana"
 
-#: src/backend/worker.rs:11824
+#: src/backend/worker.rs:11861
 msgid "This card has no downloadable image"
 msgstr "Kertu iki ora duwe gambar sing bisa diundhuh"
 
-#: src/backend/worker.rs:11876
+#: src/backend/worker.rs:11913
 msgid "This message has no downloadable file"
 msgstr "Pesen iki ora duwe berkas sing bisa diundhuh"
 
-#: src/backend/worker.rs:12113
+#: src/backend/worker.rs:12150
 msgid "The clip has not arrived"
 msgstr "Klipe durung teka"
 
-#: src/backend/worker.rs:12637 src/backend/worker.rs:12653
+#: src/backend/worker.rs:12674 src/backend/worker.rs:12690
 #, rust-format
 msgid "Could not search: {error}"
 msgstr "Ora bisa nggoleki: {error}"
 
-#: src/backend/worker.rs:12685 src/backend/worker.rs:12744
+#: src/backend/worker.rs:12722 src/backend/worker.rs:12781
 #, rust-format
 msgid "Could not read the chat: {error}"
 msgstr "Ora bisa maca obrolan: {error}"
 
-#: src/backend/worker.rs:12766
+#: src/backend/worker.rs:12803
 msgid "Could not prepare the message edit"
 msgstr "Ora bisa nyiapake owah-owahan pesen"
 
-#: src/backend/worker.rs:12797
+#: src/backend/worker.rs:12834
 #, rust-format
 msgid "Could not send the edit: {error}"
 msgstr "Ora bisa ngirim owah-owahan: {error}"
 
-#: src/backend/worker.rs:12898
+#: src/backend/worker.rs:12935
 msgid "Could not read the message's deletion state"
 msgstr "Ora bisa maca status pambusakan pesen"
 
-#: src/backend/worker.rs:12907
+#: src/backend/worker.rs:12944
 msgid "Connect to WhatsApp to delete this message"
 msgstr "Sambungna menyang WhatsApp kanggo mbusak pesen iki"
 
-#: src/backend/worker.rs:12917
+#: src/backend/worker.rs:12954
 msgid "Could not clear the pending deletion"
 msgstr "Ora bisa mbatalake pambusakan sing ditundha"
 
-#: src/backend/worker.rs:12925
+#: src/backend/worker.rs:12962
 msgid "Could not read the message to delete"
 msgstr "Ora bisa maca pesen sing arep dibusak"
 
-#: src/backend/worker.rs:12934
+#: src/backend/worker.rs:12971
 msgid "Could not identify the message to delete"
 msgstr "Ora bisa ngenali pesen sing arep dibusak"
 
-#: src/backend/worker.rs:12947
+#: src/backend/worker.rs:12984
 msgid "Could not identify the account for this deletion"
 msgstr "Ora bisa ngenali akun kanggo pambusakan iki"
 
-#: src/backend/worker.rs:12959
+#: src/backend/worker.rs:12996
 msgid "Could not save the pending deletion"
 msgstr "Ora bisa nyimpen pambusakan sing ditundha"
 
-#: src/backend/worker.rs:13010
+#: src/backend/worker.rs:13047
 msgid "Could not recover pending deletions"
 msgstr "Ora bisa mbalekake pambusakan sing ditundha"
 
-#: src/backend/worker.rs:13028
+#: src/backend/worker.rs:13065
 msgid "Could not recover confirmed deletions"
 msgstr "Ora bisa mbalekake pambusakan sing wis dikonfirmasi"
 
-#: src/backend/worker.rs:13066
+#: src/backend/worker.rs:13103
 msgid "Could not identify the account for the confirmed deletion"
 msgstr "Ora bisa ngenali akun kanggo pambusakan sing wis dikonfirmasi"
 
-#: src/backend/worker.rs:13080
+#: src/backend/worker.rs:13117
 msgid "Could not save the confirmed deletion for local recovery"
 msgstr ""
 "Ora bisa nyimpen pambusakan sing wis dikonfirmasi kanggo pemulihan lokal"
 
-#: src/backend/worker.rs:13124
+#: src/backend/worker.rs:13161
 msgid ""
 "WhatsApp accepted the deletion, but MultiZap could not remove its copy. "
 "Local cleanup is saved for restart or reconnect"
@@ -5614,64 +5651,64 @@ msgstr ""
 "resik lokal disimpen kanggo dilakoni nalika diwiwiti maneh utawa nyambung "
 "maneh"
 
-#: src/backend/worker.rs:13152
+#: src/backend/worker.rs:13189
 #, rust-format
 msgid "Could not delete the message for everyone: {error}"
 msgstr "Ora bisa mbusak pesen kanggo kabeh wong: {error}"
 
-#: src/backend/worker.rs:13388
+#: src/backend/worker.rs:13425
 #, rust-format
 msgid "Could not send the file: {error}"
 msgstr "Ora bisa ngirim berkas: {error}"
 
-#: src/backend/worker.rs:13501
+#: src/backend/worker.rs:13538
 #, rust-format
 msgid "Could not send the picture: {error}"
 msgstr "Ora bisa ngirim gambar: {error}"
 
-#: src/backend/worker.rs:13568
+#: src/backend/worker.rs:13605
 #, rust-format
 msgid "Could not send the voice message: {error}"
 msgstr "Ora bisa ngirim pesen swara: {error}"
 
-#: src/backend/worker.rs:13657
+#: src/backend/worker.rs:13708
 #, rust-format
 msgid "Could not send the sticker: {error}"
 msgstr "Ora bisa ngirim stiker: {error}"
 
-#: src/backend/worker.rs:13723
+#: src/backend/worker.rs:13774
 #, rust-format
 msgid "Could not send the GIF: {error}"
 msgstr "Ora bisa ngirim GIF: {error}"
 
-#: src/backend/worker.rs:13758
+#: src/backend/worker.rs:13809
 msgid "Could not encode the attachment"
 msgstr "Ora bisa ngenkode lampiran"
 
-#: src/backend/worker.rs:15312
+#: src/backend/worker.rs:15421
 msgid "Only admins can change this group's name and photo."
 msgstr "Mung admin sing bisa ngganti jeneng lan foto grup iki."
 
-#: src/backend/worker.rs:15798
+#: src/backend/worker.rs:16013
 msgid "GIF search needs a GIPHY API key."
 msgstr "Panggolekan GIF butuh kunci API GIPHY."
 
-#: src/backend/worker.rs:15821 src/backend/worker.rs:15835
+#: src/backend/worker.rs:16036 src/backend/worker.rs:16050
 #, rust-format
 msgid "GIPHY request failed: {error}"
 msgstr "Panjalukan GIPHY gagal: {error}"
 
-#: src/backend/worker.rs:15828
+#: src/backend/worker.rs:16043
 #, rust-format
 msgid "GIPHY rejected the API key (error {code})."
 msgstr "GIPHY nolak kunci API (kesalahan {code})."
 
-#: src/backend/worker.rs:15842
+#: src/backend/worker.rs:16057
 #, rust-format
 msgid "Invalid GIPHY response: {error}"
 msgstr "Wangsulan GIPHY ora valid: {error}"
 
-#: src/backend/worker.rs:15852
+#: src/backend/worker.rs:16067
 #, rust-format
 msgid "GIPHY: {message}"
 msgstr "GIPHY: {message}"
@@ -5695,7 +5732,7 @@ msgstr "Ora bisa gabung liwat tautan telpon: {error}"
 msgid "The call could not be answered: {error}"
 msgstr "Telpon ora bisa diangkat: {error}"
 
-#: src/backend/worker/calls.rs:1551
+#: src/backend/worker/calls.rs:1599
 #, rust-format
 msgid "The call could not be started: {detail}"
 msgstr "Telpon ora bisa diwiwiti: {detail}"
@@ -5712,7 +5749,7 @@ msgstr "Obrolan iki wis ora kasedhiya"
 msgid "Locked chats cannot be exported"
 msgstr "Obrolan sing dikunci ora bisa diekspor"
 
-#: src/backend/worker/chat_export.rs:22 src/backend/worker/chat_export.rs:224
+#: src/backend/worker/chat_export.rs:22 src/backend/worker/chat_export.rs:233
 msgid "Choose an export folder"
 msgstr "Pilih folder ekspor"
 
@@ -5732,7 +5769,7 @@ msgstr "Ana lampiran sing ora bisa diwaca; coba ekspor tanpa lampiran"
 msgid "An attachment is not a regular file"
 msgstr "Ana lampiran sing dudu berkas biasa"
 
-#: src/backend/worker/chat_export.rs:40 src/backend/worker/chat_export.rs:209
+#: src/backend/worker/chat_export.rs:40 src/backend/worker/chat_export.rs:218
 msgid "Export cancelled"
 msgstr "Ekspor dibatalake"
 
@@ -5744,23 +5781,23 @@ msgstr "Ekspor mandheg tanpa dinyana"
 msgid "Export cancellation is pending while storage finishes responding"
 msgstr "Pambatalan ekspor ditundha nganti panyimpenan rampung nanggapi"
 
-#: src/backend/worker/chat_export.rs:132
+#: src/backend/worker/chat_export.rs:133
 msgid "This chat is not available for export"
 msgstr "Obrolan iki ora kasedhiya kanggo diekspor"
 
-#: src/backend/worker/chat_export.rs:151 src/ui/chat_export.rs:13
+#: src/backend/worker/chat_export.rs:154 src/ui/chat_export.rs:13
 msgid "Export chat"
 msgstr "Ekspor obrolan"
 
-#: src/backend/worker/chat_export.rs:155
+#: src/backend/worker/chat_export.rs:158
 msgid "Chat with attachments"
 msgstr "Obrolan karo lampiran"
 
-#: src/backend/worker/chat_export.rs:157
+#: src/backend/worker/chat_export.rs:160
 msgid "Text file"
 msgstr "Berkas teks"
 
-#: src/backend/worker/chat_export.rs:233
+#: src/backend/worker/chat_export.rs:242
 msgid "Choose a folder outside MultiZap's application data"
 msgstr "Pilih folder ing njaba data aplikasi MultiZap"
 
@@ -5816,19 +5853,19 @@ msgstr "Ora bisa ngirim swaramu. Coba maneh."
 msgid "Your vote was sent, but could not be saved locally."
 msgstr "Swaramu wis kekirim, nanging ora bisa disimpen ing lokal."
 
-#: src/backend/worker/statuses.rs:291
+#: src/backend/worker/statuses.rs:292
 msgid "Your status audience has not reached this device yet"
 msgstr "Pamirsa statusmu durung tekan piranti iki"
 
-#: src/backend/worker/statuses.rs:296
+#: src/backend/worker/statuses.rs:297
 msgid "No contacts to share the status with"
 msgstr "Ora ana kontak kanggo dibagekake status"
 
-#: src/backend/worker/statuses.rs:336
+#: src/backend/worker/statuses.rs:337
 msgid "Your status audience names someone this device does not know yet"
 msgstr "Pamirsa statusmu nyebut wong sing durung dikenal piranti iki"
 
-#: src/backend/worker/statuses.rs:610
+#: src/backend/worker/statuses.rs:648
 msgid "Choose a picture for your status"
 msgstr "Pilih gambar kanggo statusmu"
 
@@ -5844,25 +5881,25 @@ msgstr "Ora bisa nggambar sampul paket"
 msgid "Could not build the pack message"
 msgstr "Ora bisa nyusun pesen paket"
 
-#: src/backend/worker/stickers.rs:473
+#: src/backend/worker/stickers.rs:532
 #, rust-format
 msgid "Could not add to favorites: {error}"
 msgstr "Ora bisa nambah menyang favorit: {error}"
 
-#: src/backend/worker/stickers.rs:982
+#: src/backend/worker/stickers.rs:1139
 msgid "This sticker pack is no longer available"
 msgstr "Paket stiker iki wis ora kasedhiya"
 
-#: src/backend/worker/stickers.rs:1013
+#: src/backend/worker/stickers.rs:1170
 msgid "Connect to WhatsApp to open this sticker pack"
 msgstr "Sambungna menyang WhatsApp kanggo mbukak paket stiker iki"
 
-#: src/backend/worker/stickers.rs:1033
+#: src/backend/worker/stickers.rs:1190
 #, rust-format
 msgid "Could not download the sticker pack: {error}"
 msgstr "Ora bisa ngundhuh paket stiker: {error}"
 
-#: src/backend/worker/stickers.rs:1138
+#: src/backend/worker/stickers.rs:1295
 #, rust-format
 msgid "Could not send the sticker pack: {error}"
 msgstr "Ora bisa ngirim paket stiker: {error}"
@@ -5905,224 +5942,224 @@ msgstr "notifikasi dibisukake"
 msgid "Use another account"
 msgstr "Gunakake akun liya"
 
-#: src/ui/info.rs:61
+#: src/ui/info.rs:63
 msgid "Media, links and docs"
 msgstr "Media, tautan, lan dokumen"
 
-#: src/ui/info.rs:328
+#: src/ui/info.rs:330
 msgid "Community info"
 msgstr "Info komunitas"
 
-#: src/ui/info.rs:330
+#: src/ui/info.rs:332
 msgid "Group info"
 msgstr "Info grup"
 
-#: src/ui/info.rs:332
+#: src/ui/info.rs:334
 msgid "Channel info"
 msgstr "Info saluran"
 
-#: src/ui/info.rs:334
+#: src/ui/info.rs:336
 msgid "Contact info"
 msgstr "Info kontak"
 
-#: src/ui/info.rs:392
+#: src/ui/info.rs:394 src/ui/info.rs:2458
 msgid "View photo"
 msgstr "Delok foto"
 
-#: src/ui/info.rs:423
+#: src/ui/info.rs:425
 msgid "Edit group name"
 msgstr "Owahi jeneng grup"
 
-#: src/ui/info.rs:527 src/ui/info.rs:2676
+#: src/ui/info.rs:529 src/ui/info.rs:2729
 msgid "Save name (Enter)"
 msgstr "Simpen jeneng (Enter)"
 
-#: src/ui/info.rs:552 src/ui/info.rs:689 src/ui/info.rs:2285
+#: src/ui/info.rs:554 src/ui/info.rs:691 src/ui/info.rs:2287
 msgid "Saving…"
 msgstr "Nyimpen…"
 
-#: src/ui/info.rs:580
+#: src/ui/info.rs:582
 msgid "Muted"
 msgstr "Dibisukake"
 
-#: src/ui/info.rs:582
+#: src/ui/info.rs:584
 #, rust-format
 msgid "Muted until {}"
 msgstr "Dibisukake nganti {}"
 
-#: src/ui/info.rs:725
+#: src/ui/info.rs:727
 msgid "Add group description"
 msgstr "Tambah katrangan grup"
 
-#: src/ui/info.rs:735
+#: src/ui/info.rs:737
 msgid "Description"
 msgstr "Katrangan"
 
-#: src/ui/info.rs:746
+#: src/ui/info.rs:748
 msgid "Edit group description"
 msgstr "Owahi katrangan grup"
 
-#: src/ui/info.rs:764
+#: src/ui/info.rs:766
 msgid "Read more"
 msgstr "Waca sakteruse"
 
-#: src/ui/info.rs:795 src/ui/info.rs:2230
+#: src/ui/info.rs:797 src/ui/info.rs:2232
 msgid "Group permissions"
 msgstr "Idin grup"
 
-#: src/ui/info.rs:859
+#: src/ui/info.rs:861
 msgid "Rename"
 msgstr "Ganti jeneng"
 
-#: src/ui/info.rs:861
+#: src/ui/info.rs:863
 msgid "Add to contacts"
 msgstr "Tambahake menyang kontak"
 
-#: src/ui/info.rs:900
+#: src/ui/info.rs:902
 msgid "Pin"
 msgstr "Sematna"
 
-#: src/ui/info.rs:1062
+#: src/ui/info.rs:1064
 #, rust-format
 msgid "Options for {name}"
 msgstr "Pilihan kanggo {name}"
 
-#: src/ui/info.rs:1112
+#: src/ui/info.rs:1114
 msgid "Group admin"
 msgstr "Admin grup"
 
-#: src/ui/info.rs:1174
+#: src/ui/info.rs:1176
 #, rust-format
 msgid "Members ({})"
 msgstr "Anggota ({})"
 
-#: src/ui/info.rs:1178 src/ui/new_group.rs:149
+#: src/ui/info.rs:1180 src/ui/new_group.rs:149
 msgid "Add members"
 msgstr "Tambah anggota"
 
-#: src/ui/info.rs:1205 src/ui/info.rs:1430
+#: src/ui/info.rs:1207 src/ui/info.rs:1432
 #, rust-format
 msgid "View all ({} more)"
 msgid_plural "View all ({} more)"
 msgstr[0] "Delok kabeh ({} maneh)"
 msgstr[1] "Delok kabeh ({} maneh)"
 
-#: src/ui/info.rs:1239
+#: src/ui/info.rs:1241
 msgid "Members"
 msgstr "Anggota"
 
-#: src/ui/info.rs:1358
+#: src/ui/info.rs:1360
 #, rust-format
 msgid "{} group in common"
 msgid_plural "{} groups in common"
 msgstr[0] "{} grup sing padha"
 msgstr[1] "{} grup sing padha"
 
-#: src/ui/info.rs:1506
+#: src/ui/info.rs:1508
 #, rust-format
 msgid "{}+"
 msgstr "{}+"
 
-#: src/ui/info.rs:1559
+#: src/ui/info.rs:1561
 msgid "Could not list the media."
 msgstr "Ora bisa nampilake daftar media."
 
-#: src/ui/info.rs:1679
+#: src/ui/info.rs:1681
 msgid "No media"
 msgstr "Ora ana media"
 
-#: src/ui/info.rs:1682
+#: src/ui/info.rs:1684
 msgid "Photos and videos shared in this chat will show here."
 msgstr "Foto lan video sing dikirim ing obrolan iki bakal muncul ing kene."
 
-#: src/ui/info.rs:1856
+#: src/ui/info.rs:1858
 msgid "No documents"
 msgstr "Ora ana dokumen"
 
-#: src/ui/info.rs:1857
+#: src/ui/info.rs:1859
 msgid "Files shared in this chat will show here."
 msgstr "Berkas sing dikirim ing obrolan iki bakal muncul ing kene."
 
-#: src/ui/info.rs:1897
+#: src/ui/info.rs:1899
 msgid "No links"
 msgstr "Ora ana tautan"
 
-#: src/ui/info.rs:1898
+#: src/ui/info.rs:1900
 msgid "Links shared in this chat will show here."
 msgstr "Tautan sing dikirim ing obrolan iki bakal muncul ing kene."
 
-#: src/ui/info.rs:1971
+#: src/ui/info.rs:1973
 msgid "Only the newest items are listed."
 msgstr "Mung item paling anyar sing ditampilake."
 
-#: src/ui/info.rs:1987
+#: src/ui/info.rs:1989
 msgctxt "info tab"
 msgid "Media"
 msgstr "Media"
 
-#: src/ui/info.rs:1988
+#: src/ui/info.rs:1990
 msgctxt "info tab"
 msgid "Docs"
 msgstr "Dokumen"
 
-#: src/ui/info.rs:1989
+#: src/ui/info.rs:1991
 msgctxt "info tab"
 msgid "Links"
 msgstr "Tautan"
 
-#: src/ui/info.rs:2099
+#: src/ui/info.rs:2101
 msgid "Invite via link"
 msgstr "Undang liwat tautan"
 
-#: src/ui/info.rs:2109
+#: src/ui/info.rs:2111
 msgid "Getting the link…"
 msgstr "Njupuk tautan…"
 
-#: src/ui/info.rs:2209
+#: src/ui/info.rs:2211
 msgid "Make group admin"
 msgstr "Dadekake admin grup"
 
-#: src/ui/info.rs:2213
+#: src/ui/info.rs:2215
 msgid "Dismiss as admin"
 msgstr "Copot minangka admin"
 
-#: src/ui/info.rs:2217
+#: src/ui/info.rs:2219
 msgid "Remove from group"
 msgstr "Tokake saka grup"
 
-#: src/ui/info.rs:2269
+#: src/ui/info.rs:2271
 msgid "Admins can:"
 msgstr "Admin bisa:"
 
-#: src/ui/info.rs:2271
+#: src/ui/info.rs:2273
 msgid "Members can:"
 msgstr "Anggota bisa:"
 
-#: src/ui/info.rs:2446
+#: src/ui/info.rs:2460 src/ui/info.rs:2478
 msgid "Change group photo"
 msgstr "Ganti foto grup"
 
-#: src/ui/info.rs:2453 src/ui/new_group.rs:381
+#: src/ui/info.rs:2498 src/ui/new_group.rs:381
 msgid "Change photo"
 msgstr "Ganti foto"
 
-#: src/ui/info.rs:2454 src/ui/new_group.rs:382
+#: src/ui/info.rs:2499 src/ui/new_group.rs:382
 msgid "Remove photo"
 msgstr "Busak foto"
 
-#: src/ui/info.rs:2550
+#: src/ui/info.rs:2603
 msgid "Group description"
 msgstr "Katrangan grup"
 
-#: src/ui/info.rs:2589
+#: src/ui/info.rs:2642
 msgid "Save description"
 msgstr "Simpen katrangan"
 
-#: src/ui/info.rs:2633
+#: src/ui/info.rs:2686
 msgid "Group name"
 msgstr "Jeneng grup"
 
-#: src/ui/info.rs:2688
+#: src/ui/info.rs:2741
 msgid "Cancel (Escape)"
 msgstr "Batal (Escape)"
 
