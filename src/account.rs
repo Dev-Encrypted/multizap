@@ -192,6 +192,9 @@ pub struct Account {
     pub status_pick_token: u64,
     /// What the viewer's reply field under someone else's post holds.
     pub status_reply: String,
+    /// Whether the viewer lists who viewed our own post, until it moves to
+    /// another poster.
+    pub status_viewers_open: bool,
     /// The status a quote asked the viewer to show, kept until the list it
     /// is looked for in has been read.
     pub status_wanted: Option<String>,
@@ -704,6 +707,7 @@ impl Account {
             status_attempt: 0,
             status_pick_token: 0,
             status_reply: String::new(),
+            status_viewers_open: false,
             status_wanted: None,
             communities: Vec::new(),
             communities_loading: false,

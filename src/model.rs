@@ -2586,7 +2586,8 @@ pub struct StatusUpdate {
     pub id: String,
     /// Who posted it: a contact, or us for our own posts.
     pub sender: ChatId,
-    /// The poster's display name when the post carried one.
+    /// The poster's profile name when the post carried one: a hint for
+    /// someone the account has no name for, never ahead of a saved contact.
     pub sender_name: Option<String>,
     /// Unix seconds the post was made.
     pub timestamp: i64,
@@ -2602,24 +2603,23 @@ pub struct StatusUpdate {
     /// a retry while the post is live.
     #[serde(default)]
     pub download_failed: bool,
+    /// Who has viewed it, newest view first. Only our own posts have any:
+    /// WhatsApp tells a post's author, and nobody else, who viewed it.
+    #[serde(default)]
+    pub viewers: Vec<StatusViewer>,
+}
+
+/// Someone who viewed one of our own status posts, from their read receipt.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusViewer {
+    /// Who viewed it, filed as the archive files people. Personal data:
+    /// never logged.
+    pub id: ChatId,
+    /// Unix seconds of their first view.
+    pub at: i64,
 }
 
 impl StatusUpdate {
-    /// The poster's name to show, falling back to the id's number.
-    pub fn display_name(&self) -> String {
-        self.sender_name
-            .as_deref()
-            .filter(|name| !name.is_empty())
-            .map(|name| name.to_owned())
-            .unwrap_or_else(|| {
-                self.sender
-                    .split('@')
-                    .next()
-                    .unwrap_or(&self.sender)
-                    .to_owned()
-            })
-    }
-
     /// Whether the post is still within its 24-hour life at `now` (unix secs).
     pub fn is_live(&self, now: i64) -> bool {
         now - self.timestamp < STATUS_LIFE_SECS

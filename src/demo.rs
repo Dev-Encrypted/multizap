@@ -1815,9 +1815,10 @@ fn message_info_sample(app: &mut App, recorded: bool) {
     });
 }
 
-/// The Updates page's sample: our own post, a person with one post seen
-/// and one new, a new picture, a picture that could not be downloaded, a
-/// new video, and a person whose only post was seen.
+/// The Updates page's sample: two posts of our own and who viewed them, a
+/// person with one post seen and one new, a new picture, a picture that
+/// could not be downloaded, a new video, and a person whose only post was
+/// seen.
 fn statuses_sample(app: &mut App) {
     use crate::model::StatusUpdate;
     use crate::ui::updates::BACKGROUNDS;
@@ -1841,6 +1842,7 @@ fn statuses_sample(app: &mut App) {
             background: Some(BACKGROUNDS[(minutes as usize) % BACKGROUNDS.len()]),
             viewed,
             download_failed: false,
+            viewers: Vec::new(),
         }
     };
     let picture = |path: Option<std::path::PathBuf>, caption: Option<&str>| {
@@ -1869,14 +1871,35 @@ fn statuses_sample(app: &mut App) {
         gif: false,
         note: false,
     };
+    // Who viewed our posts, newest first, as the archive lists them.
+    let viewers = |views: &[(usize, i64)]| {
+        views
+            .iter()
+            .map(|&(sample, minutes)| crate::model::StatusViewer {
+                id: SAMPLES[sample].id.into(),
+                at: now - minutes * 60,
+            })
+            .collect()
+    };
+    let mut mine = status(
+        "status-mine",
+        usize::MAX,
+        240,
+        Content::text("Slides from tonight's meetup are up"),
+        true,
+    );
+    mine.viewers = viewers(&[(5, 35), (3, 90), (2, 150), (0, 230)]);
+    let mut mine_later = status(
+        "status-mine-later",
+        usize::MAX,
+        20,
+        Content::text("Back in Lisbon on Friday"),
+        true,
+    );
+    mine_later.viewers = viewers(&[(2, 4)]);
     app.statuses = vec![
-        status(
-            "status-mine",
-            usize::MAX,
-            240,
-            Content::text("Slides from tonight's meetup are up"),
-            true,
-        ),
+        mine,
+        mine_later,
         status(
             "status-ada-1",
             0,
@@ -1934,6 +1957,7 @@ fn rtl_statuses_sample(app: &mut App) {
         background: Some(crate::ui::updates::BACKGROUNDS[2]),
         viewed: false,
         download_failed: false,
+        viewers: Vec::new(),
     };
     app.statuses.retain(|status| status.sender != SAMPLES[3].id);
     app.statuses
@@ -3456,11 +3480,25 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             }
             // The Updates page: the list of posters, the viewer on a text
             // post, a picture, a picture that failed to download and a video,
-            // and the composer for a new status.
-            "updates" | "updates-viewer" | "updates-picture" | "updates-retry"
-            | "updates-video" | "updates-composer" | "updates-rtl" => {
+            // our own post with who viewed it, and the composer for a new
+            // status.
+            "updates"
+            | "updates-viewer"
+            | "updates-picture"
+            | "updates-retry"
+            | "updates-video"
+            | "updates-composer"
+            | "updates-rtl"
+            | "updates-mine"
+            | "updates-mine-viewers" => {
                 statuses_sample(app);
                 match part {
+                    // Our first post, with who viewed it closed and open.
+                    "updates-mine" | "updates-mine-viewers" => {
+                        app.status_viewer = Some(ME.to_owned());
+                        app.status_index = 0;
+                        app.status_viewers_open = part == "updates-mine-viewers";
+                    }
                     "updates-viewer" => {
                         app.status_viewer = Some(SAMPLES[0].id.to_owned());
                         app.status_index = 1;
@@ -11346,6 +11384,8 @@ mod tests {
             "updates-video",
             "updates-composer",
             "updates-rtl",
+            "updates-mine",
+            "updates-mine-viewers",
             "pinned",
         ] {
             let mut app = self::app();
@@ -13773,6 +13813,7 @@ mod tests {
             "updates-composer",
             "updates-rtl",
             "updates-viewer,light",
+            "updates-mine",
         ] {
             let ctx = header_of(page);
             let header = ctx
@@ -13792,30 +13833,55 @@ mod tests {
                 // The composer's controls sit between the card and the edge.
                 assert!(below > left, "{page}");
             } else {
-                // Every sample post is someone else's, so its reply field,
-                // one row of controls and the gap above it, sits there.
+                // Someone else's post has its reply field there, and ours
+                // the row saying who viewed it: one row of controls and the
+                // gap above it.
                 assert_eq!(below, left + 12.0 + 36.0, "{page}");
             }
         }
     }
 
-    /// Our own post has no reply field: its card runs down to the pane's
-    /// padding, as wide a margin below as at its sides.
+    /// Our own post has no reply field but says how many have viewed it,
+    /// and opening that lists them, by the names the app gives them, newest
+    /// first, between the card and the row; the card makes room for it.
     #[test]
-    fn our_own_status_has_no_reply_field() {
-        let mut app = app();
-        let ctx = egui::Context::default();
-        app.attach(&ctx);
-        apply_flags(&mut app, Some("updates"));
-        app.status_viewer = Some(ME.to_owned());
-        render(&mut app, &ctx);
-        let header = ctx
-            .data(|data| data.get_temp::<egui::Rect>(crate::ui::updates::header_rect_id()))
-            .expect("the Updates header");
-        let card = ctx
-            .data(|data| data.get_temp::<egui::Rect>(crate::ui::updates::card_rect_id()))
-            .expect("our post's card");
-        assert_eq!(780.0 - card.bottom(), card.left() - header.left());
+    fn our_own_status_lists_who_viewed_it() {
+        let rects = |page: &str| {
+            let (ctx, drawn) = painted_texts(page);
+            let rect = |id: egui::Id| ctx.data(|data| data.get_temp::<egui::Rect>(id));
+            (
+                rect(crate::ui::updates::card_rect_id()).expect("our post's card"),
+                rect(crate::ui::updates::viewers_rect_id()),
+                drawn,
+            )
+        };
+        let (closed, none, drawn) = rects("updates-mine");
+        assert!(none.is_none(), "the list waits for a click");
+        assert!(drawn.iter().any(|(text, _)| text == "4 views"));
+        assert!(
+            !drawn.iter().any(|(text, _)| text.starts_with("Reply to")),
+            "no reply field under our own post"
+        );
+        let (open, list, drawn) = rects("updates-mine-viewers");
+        let list = list.expect("the list of viewers");
+        assert!(open.bottom() < closed.bottom(), "the card makes room");
+        assert_eq!(list.top(), open.bottom() + 12.0);
+        let top = |name: &str| {
+            drawn
+                .iter()
+                .find(|(text, rect)| text == name && list.contains_rect(*rect))
+                .map(|(_, rect)| rect.top())
+                .unwrap_or_else(|| panic!("{name} is listed"))
+        };
+        // Margaret viewed it last, so she comes first; Grace before Ada.
+        assert!(top(SAMPLES[5].name) < top(SAMPLES[3].name));
+        assert!(top(SAMPLES[2].name) < top(SAMPLES[0].name));
+        // The row stays where it was, under the list.
+        assert!(
+            drawn
+                .iter()
+                .any(|(text, rect)| text == "4 views" && rect.top() > list.bottom())
+        );
     }
 
     /// A downloaded video status starts playing in its card as soon as the

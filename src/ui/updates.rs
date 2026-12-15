@@ -9,7 +9,7 @@ use egui::{Align, Color32, Frame, Key, Layout, Margin, Rect, RichText, Sense, Ve
 
 use crate::app::App;
 use crate::i18n::{Locale, gettext, ngettext};
-use crate::model::{Action, ChatId, Content, STATUS_LIFE_SECS, StatusUpdate};
+use crate::model::{Action, ChatId, Content, STATUS_LIFE_SECS, StatusUpdate, StatusViewer};
 use crate::theme::{self, Icon, Palette};
 use crate::ui::widgets;
 
@@ -99,10 +99,25 @@ impl Group {
     }
 }
 
+/// Groups `app`'s statuses by poster, naming each one as the rest of the
+/// app names them (#1466): the name saved in the contacts first, else the
+/// one on their profile. Someone with a chat goes by its title in the chat
+/// list; the profile name the post carried counts only for someone the
+/// account knows nothing else about.
+pub fn groups(app: &App) -> Vec<Group> {
+    grouped(&app.statuses, |status| {
+        let hint = status
+            .sender_name
+            .as_deref()
+            .filter(|_| app.chat(&status.sender).is_none());
+        app.display_name_or(&status.sender, hint)
+    })
+}
+
 /// Groups the statuses still inside their 24 hours by poster: ours first,
 /// then the rest by their newest post, each run oldest first so the viewer
-/// plays them in order.
-pub fn grouped(statuses: &[StatusUpdate]) -> Vec<Group> {
+/// plays them in order. `name` names a run's poster from its first post.
+pub fn grouped(statuses: &[StatusUpdate], name: impl Fn(&StatusUpdate) -> String) -> Vec<Group> {
     let now = crate::util::now();
     let mut groups: Vec<Group> = Vec::new();
     for status in statuses.iter().filter(|status| status.is_live(now)) {
@@ -113,7 +128,7 @@ pub fn grouped(statuses: &[StatusUpdate]) -> Vec<Group> {
             Some(group) => group.statuses.push(status.clone()),
             None => groups.push(Group {
                 sender: status.sender.clone(),
-                name: status.display_name(),
+                name: name(status),
                 statuses: vec![status.clone()],
             }),
         }
@@ -139,7 +154,7 @@ pub fn row_id(sender: &str) -> egui::Id {
 pub fn list(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     schedule_expiry(ui.ctx(), &app.statuses);
-    let groups = grouped(&app.statuses);
+    let groups = groups(app);
     let mut actions = Vec::new();
     // The rows start right under the header, as the chat header's line.
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -453,8 +468,7 @@ pub(crate) fn card_rect_id() -> egui::Id {
 fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
     let palette = app.palette;
     let locale = app.locale;
-    let groups = grouped(&app.statuses);
-    let Some(group) = groups
+    let Some(group) = groups(app)
         .into_iter()
         .find(|group| group.sender == sender && !group.statuses.is_empty())
     else {
@@ -486,24 +500,35 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
         app.actions.push(Action::CloseStatusViewer);
     }
     let mut actions = Vec::new();
-    // Someone else's post can be answered, in their chat, from under it.
-    let replyable = !status.from_me;
+    // Someone else's post can be answered, in their chat, from under it;
+    // under our own is who has viewed it, listed above it once opened.
+    let ours = status.from_me;
+    let listing = ours && !status.viewers.is_empty() && app.status_viewers_open;
     body(&palette, ui, |ui| {
         progress(ui, &palette, group.statuses.len(), index);
         ui.add_space(GAP);
-        let reply_room = if replyable { GAP + CONTROLS } else { 0.0 };
+        let list = listing.then(|| viewers_height(ui.available_height(), status.viewers.len()));
+        let below = GAP + CONTROLS + list.map_or(0.0, |list| list + GAP);
         let (card, _) = ui.allocate_exact_size(
             vec2(
                 ui.available_width(),
-                (ui.available_height() - reply_room).max(0.0),
+                (ui.available_height() - below).max(0.0),
             ),
             Sense::hover(),
         );
         ui.ctx()
             .data_mut(|data| data.insert_temp(card_rect_id(), card));
         post(app, ui, card, &status, &mut actions);
-        if replyable {
-            ui.add_space(GAP);
+        ui.add_space(GAP);
+        if ours {
+            if let Some(height) = list {
+                viewer_list(app, ui, &status.viewers, height);
+                ui.add_space(GAP);
+            }
+            if views_row(app, ui, &status, listing) {
+                app.status_viewers_open = !listing;
+            }
+        } else {
             reply_row(app, ui, &status, &title, &mut actions);
         }
         // Previous and Next ride on the card's edges, as on the phone.
@@ -563,6 +588,116 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
 
 /// The round buttons on a card's edges that step through a run.
 const ARROW: f32 = 36.0;
+
+/// Where the list of who viewed our post was last laid out, for layout
+/// tests.
+pub(crate) fn viewers_rect_id() -> egui::Id {
+    super::pane_id("status-viewers")
+}
+
+/// One person in the list of who viewed our post.
+const VIEWER_ROW: f32 = 52.0;
+/// Their picture in that list.
+const VIEWER_AVATAR: f32 = 36.0;
+
+/// How tall the list of `count` viewers is when the body has `room` left
+/// under the progress bars: a row each, up to two fifths of it, then it
+/// scrolls; never less than one row.
+fn viewers_height(room: f32, count: usize) -> f32 {
+    (count as f32 * VIEWER_ROW).min(room * 0.4).max(VIEWER_ROW)
+}
+
+/// The row under our own post: how many have viewed it, a button that opens
+/// and closes the list of them. Returns whether it was clicked.
+fn views_row(app: &App, ui: &mut egui::Ui, status: &StatusUpdate, open: bool) -> bool {
+    let palette = app.palette;
+    let locale = app.locale;
+    let count = status.viewers.len();
+    let label = match count {
+        0 => gettext(locale, "No views yet").into_owned(),
+        count => ngettext(locale, "{count} view", "{count} views", count as u32)
+            .replace("{count}", &count.to_string()),
+    };
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), CONTROLS),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            let button = ui
+                .add_enabled_ui(count > 0, |ui| {
+                    theme::soft_button(ui, &palette, Some(Icon::Eye), &label, open)
+                })
+                .inner;
+            // WhatsApp shows who viewed a status only to an account that
+            // sends read receipts itself.
+            if count == 0 && app.account_receipts_off {
+                button.on_disabled_hover_text(gettext(
+                    locale,
+                    "Your read receipts are off, so WhatsApp does not say who viewed your status.",
+                ));
+                return false;
+            }
+            button.clicked()
+        },
+    )
+    .inner
+}
+
+/// Who has viewed our post, newest first: each person's picture and name,
+/// as the app names them everywhere, and when they first viewed it.
+fn viewer_list(app: &mut App, ui: &mut egui::Ui, viewers: &[StatusViewer], height: f32) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(viewers_rect_id(), rect));
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same(CARD_RADIUS), palette.surface);
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical()
+        .id_salt("status-viewers")
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for viewer in viewers {
+                let name = app.display_name_or(&viewer.id, None);
+                let picture = app.avatar(&viewer.id);
+                let stamp = crate::util::moment_stamp(locale, viewer.at);
+                let (row, response) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), VIEWER_ROW), Sense::hover());
+                let spoken = format!("{name}, {stamp}");
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Label, true, spoken.as_str())
+                });
+                if !ui.is_rect_visible(row) {
+                    continue;
+                }
+                let avatar = Rect::from_center_size(
+                    pos2(row.left() + 12.0 + VIEWER_AVATAR / 2.0, row.center().y),
+                    Vec2::splat(VIEWER_AVATAR),
+                );
+                widgets::paint_avatar(ui, &palette, avatar, &name, &viewer.id, picture.as_deref());
+                let left = avatar.right() + 12.0;
+                let width = (row.right() - 12.0 - left).max(0.0);
+                let name_line =
+                    widgets::line(ui, &name, theme::medium(14.0), palette.text, width, 1);
+                let stamp =
+                    ui.painter()
+                        .layout_no_wrap(stamp, theme::regular(12.0), palette.secondary);
+                let top = row.center().y - (name_line.size().y + 2.0 + stamp.size().y) / 2.0;
+                name_line.paint(ui, pos2(left, top), palette.text);
+                ui.painter().galley(
+                    pos2(left, top + name_line.size().y + 2.0),
+                    stamp,
+                    palette.secondary,
+                );
+            }
+        });
+}
 
 /// The field under someone else's post: its text goes to `name`'s chat as a
 /// reply quoting the post, sent with the button or Enter.
@@ -1201,6 +1336,7 @@ mod tests {
             background: None,
             viewed,
             download_failed: false,
+            viewers: Vec::new(),
         }
     }
 
@@ -1213,7 +1349,7 @@ mod tests {
             status("a-old", "ada@s.whatsapp.net", now - 200, true),
             status("b", "bob@s.whatsapp.net", now - 50, false),
         ];
-        let groups = grouped(&statuses);
+        let groups = grouped(&statuses, |status| status.sender.clone());
         assert_eq!(
             groups
                 .iter()
@@ -1249,7 +1385,7 @@ mod tests {
                 false,
             ),
         ];
-        let groups = grouped(&statuses);
+        let groups = grouped(&statuses, |status| status.sender.clone());
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].statuses[0].id, "fresh");
     }

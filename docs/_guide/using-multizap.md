@@ -750,7 +750,9 @@ under their group, named by who called; they are started on the phone.
 number's status updates, the stories WhatsApp keeps for 24 hours. Each person
 who posted appears once, **My status** first and the rest by their newest
 post, with a ring in the accent colour while there is something you have not
-seen. Click a row to open their posts and step through them with the arrows
+seen. People are named as in the chat list: by the name saved in your contacts
+first, never by the profile name a post carries when you have saved them. Click
+a row to open their posts and step through them with the arrows
 on the post or the left and right arrow keys. A post you see on screen is marked seen here,
 and the read receipt goes to the poster when read receipts are on for the
 number and its privacy setting allows them, as for chat messages. A status you
@@ -772,10 +774,19 @@ contact yet, posting says so rather than guessing who may see it.
 
 To reply to someone's post, type in the field under it and press Enter or the
 send button. The reply goes to that person's chat, quoting the post, as it does
-from the phone; it appears there like any message you send. Your own posts
-have no reply field. A reply that cannot go out, because MultiZap is offline,
-the person is blocked, or the post is no longer on this computer, stays in the
-field with a note saying why.
+from the phone; it appears there like any message you send. A reply that
+cannot go out, because MultiZap is offline, the person is blocked, or the post
+is no longer on this computer, stays in the field with a note saying why.
+
+Your own posts have no reply field. Under each one is how many people have
+viewed it; click it to list them, newest first, with their pictures, their names
+and when each first viewed it. The list keeps up as more people view the post,
+including views from while MultiZap was closed that WhatsApp still holds, and
+it is kept on this computer with the post, for its 24 hours. WhatsApp reports a
+view only from people who send read receipts, and shows you who viewed your
+status only while your own read receipts are on, as on the phone. A post you
+made before linking this computer, or one whose views reached only your phone,
+may show fewer views than the phone does.
 
 ## Copying
 

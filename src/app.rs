@@ -3168,7 +3168,7 @@ impl App {
     /// The run of statuses the viewer shows, oldest first, if any.
     fn shown_run(&self) -> Option<Vec<crate::model::StatusUpdate>> {
         let sender = self.status_viewer.as_ref()?;
-        crate::ui::updates::grouped(&self.statuses)
+        crate::ui::updates::groups(self)
             .into_iter()
             .find(|group| &group.sender == sender)
             .map(|group| group.statuses)
@@ -8991,6 +8991,7 @@ impl App {
                 self.status_viewer = Some(sender);
                 self.status_index = 0;
                 self.status_reply.clear();
+                self.status_viewers_open = false;
             }
             Action::OpenQuotedStatus { id, sender } => {
                 // Statuses last a day: one already read and gone says so
@@ -33174,6 +33175,7 @@ mod name_tests {
             background: None,
             viewed: true,
             download_failed: false,
+            viewers: Vec::new(),
         };
         let now = crate::util::now();
         let open = |id: &str| Action::OpenQuotedStatus {
@@ -33213,6 +33215,64 @@ mod name_tests {
         assert_eq!(app.toasts.len(), toasts + 1);
     }
 
+    /// #1466: Updates names a poster as the rest of the app does, by the
+    /// name saved in the contacts rather than the profile name the post
+    /// carried; someone with a chat by its title in the chat list; someone
+    /// the account knows nothing else about by that profile name, with the
+    /// tilde the app gives a profile name.
+    #[test]
+    fn updates_name_posters_by_their_saved_contact_name() {
+        let mut app = app();
+        let saved = "15550000001@s.whatsapp.net";
+        let unsaved = "15550000002@s.whatsapp.net";
+        app.contacts.insert(
+            saved.into(),
+            crate::model::Contact {
+                id: saved.into(),
+                full_name: Some("Ada at work".into()),
+                push_name: Some("Ada".into()),
+                saved: true,
+                ..Default::default()
+            },
+        );
+        let post = |id: &str, sender: &str, profile: &str| crate::model::StatusUpdate {
+            id: id.into(),
+            sender: sender.into(),
+            sender_name: Some(profile.into()),
+            timestamp: crate::util::now() - 60,
+            from_me: false,
+            content: Content::text("hello"),
+            background: None,
+            viewed: false,
+            download_failed: false,
+            viewers: Vec::new(),
+        };
+        // Someone with a chat goes by its title, as in the chat list.
+        let chatted = "15550000003@s.whatsapp.net";
+        app.chats.push(crate::model::Chat::new(
+            chatted.to_owned(),
+            "Carol from choir".to_owned(),
+        ));
+        app.statuses = vec![
+            post("a", saved, "Ada"),
+            post("b", unsaved, "Bob"),
+            post("c", chatted, "Carol"),
+        ];
+        let groups = crate::ui::updates::groups(&app);
+        let name = |sender: &str| {
+            groups
+                .iter()
+                .find(|group| group.sender == sender)
+                .map(|group| group.name.clone())
+                .expect("a run")
+        };
+        assert_eq!(name(saved), "Ada at work");
+        assert_eq!(name(saved), app.display_name(saved));
+        assert_eq!(name(unsaved), "~Bob");
+        assert_eq!(name(chatted), "Carol from choir");
+        assert_eq!(name(chatted), app.chat_title(app.chat(chatted).unwrap()));
+    }
+
     /// The viewer marks what it shows as seen only while the person sees it:
     /// not in an unfocused window, and with the account's own receipt choice.
     #[test]
@@ -33232,6 +33292,7 @@ mod name_tests {
             background: None,
             viewed: false,
             download_failed: false,
+            viewers: Vec::new(),
         }];
         app.apply(Action::OpenStatusSender("1@s.whatsapp.net".into()), &ctx);
         let shown = || Action::MarkStatusViewed {
@@ -33285,6 +33346,7 @@ mod name_tests {
             background: None,
             viewed: true,
             download_failed: false,
+            viewers: Vec::new(),
         }
     }
 

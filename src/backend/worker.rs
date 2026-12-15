@@ -4242,11 +4242,11 @@ impl Worker {
         if self.lid_to_pn.get(lid).is_some_and(|known| known == pn) {
             return;
         }
-        // Statuses filed under the privacy id move to the number with it.
-        let statuses_moved = self
-            .archive
-            .has_statuses_from(&format!("{lid}@lid"))
-            .unwrap_or(false);
+        // Statuses filed under the privacy id move to the number with it, and
+        // so do that person's views of ours.
+        let lid_id = format!("{lid}@lid");
+        let statuses_moved = self.archive.has_statuses_from(&lid_id).unwrap_or(false)
+            || self.archive.has_status_views_from(&lid_id).unwrap_or(false);
         let changed = match self.archive.put_lid(lid, pn) {
             Ok(changed) => changed,
             Err(error) => {
@@ -5728,6 +5728,13 @@ impl Worker {
             receipt.offline,
             receipt.message_ids
         );
+        // Someone viewed one of our status posts.
+        if receipt.source.chat.is_status_broadcast()
+            && matches!(receipt.r#type, ReceiptType::Read | ReceiptType::Played)
+        {
+            self.status_viewed(receipt);
+            return;
+        }
         let status = match receipt.r#type {
             ReceiptType::Delivered => Delivery::Delivered,
             // An inactive-device receipt still means delivered.

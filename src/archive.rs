@@ -34,6 +34,7 @@ mod reconcile;
 #[cfg(test)]
 mod reconcile_tests;
 mod stars;
+mod status_views;
 mod stickers;
 pub use polls::PollVote;
 pub use stars::Starred;
@@ -719,6 +720,7 @@ impl Archive {
         connection.execute_batch(stars::SCHEMA)?;
         connection.execute_batch(pins::SCHEMA)?;
         connection.execute_batch(mcp_access::SCHEMA)?;
+        connection.execute_batch(status_views::SCHEMA)?;
         for (table, column, definition) in MIGRATIONS {
             let exists = connection
                 .prepare(&format!("PRAGMA table_info({table})"))?
@@ -1701,11 +1703,13 @@ impl Archive {
             "DELETE FROM pending_message_removals WHERE chat = ?1",
             params![lid_chat],
         )?;
-        // Statuses filed under the privacy id join the phone-number poster.
+        // Statuses filed under the privacy id join the phone-number poster,
+        // and that person's views of ours join the number too.
         self.connection.execute(
             "UPDATE statuses SET sender = ?2 WHERE sender = ?1",
             params![lid_chat, phone_chat],
         )?;
+        status_views::move_viewer(&self.connection, &lid_chat, &phone_chat)?;
         let removed = self.connection.execute(
             "DELETE FROM messages WHERE chat IN (?1, ?2) AND id IN
              (SELECT id FROM message_removals WHERE chat = ?1
@@ -3509,20 +3513,31 @@ impl Archive {
         Ok(())
     }
 
-    /// Every status update in the archive, newest first.
+    /// Every status update in the archive, newest first, ours with who has
+    /// viewed them.
     pub fn statuses(&self) -> Result<Vec<StatusUpdate>> {
-        self.query_statuses("SELECT id, sender, sender_name, timestamp, from_me, content, background, viewed, download_failed FROM statuses ORDER BY timestamp DESC")
+        let mut statuses = self.query_statuses("SELECT id, sender, sender_name, timestamp, from_me, content, background, viewed, download_failed FROM statuses ORDER BY timestamp DESC")?;
+        self.attach_status_views(&mut statuses)?;
+        Ok(statuses)
     }
 
-    /// One status update by id.
+    /// One status update by id, ours with who has viewed it.
     pub fn status(&self, id: &str) -> Result<Option<StatusUpdate>> {
-        self.connection
+        let Some(status) = self
+            .connection
             .query_row(
                 "SELECT id, sender, sender_name, timestamp, from_me, content, background, viewed, download_failed FROM statuses WHERE id = ?1",
                 params![id],
                 status_row,
             )
-            .optional()
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        let mut found = [status];
+        self.attach_status_views(&mut found)?;
+        let [status] = found;
+        Ok(Some(status))
     }
 
     /// The status's own protobuf, kept for downloading its picture again.
@@ -3567,12 +3582,12 @@ impl Archive {
         self.put_status(&status)
     }
 
-    /// Forgets statuses posted before `before` (unix seconds); their 24 hours
-    /// are up.
+    /// Forgets statuses posted before `before` (unix seconds), and their
+    /// views; their 24 hours are up.
     pub fn prune_statuses(&self, before: i64) -> Result<()> {
         self.connection
             .execute("DELETE FROM statuses WHERE timestamp < ?1", params![before])?;
-        Ok(())
+        self.prune_status_views(before)
     }
 
     /// Forgets one status update.
@@ -3693,7 +3708,7 @@ impl Archive {
     /// Clears all archived data during unlinking.
     pub fn clear(&self) -> Result<()> {
         self.connection.execute_batch(
-            "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes; DELETE FROM mcp_access;",
+            "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM status_views; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes; DELETE FROM mcp_access;",
         )
     }
 }
@@ -3738,6 +3753,8 @@ fn status_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<StatusUpdate> {
         background: row.get::<_, Option<i64>>(6)?.map(|value| value as u32),
         viewed: row.get::<_, i64>(7)? != 0,
         download_failed: row.get::<_, i64>(8)? != 0,
+        // Filled from `status_views` by `attach_status_views`.
+        viewers: Vec::new(),
     })
 }
 
@@ -7611,6 +7628,7 @@ pub(crate) mod tests {
             background: None,
             viewed: false,
             download_failed: false,
+            viewers: Vec::new(),
         };
         archive.put_status(&status).expect("stored");
         archive.mark_status_viewed("status-1").expect("viewed");
@@ -7668,6 +7686,7 @@ pub(crate) mod tests {
             background: None,
             viewed: false,
             download_failed: false,
+            viewers: Vec::new(),
         };
         archive.put_status(&status).expect("stored");
         let clip = std::path::Path::new("/cache/status-video.mp4");
@@ -7704,6 +7723,7 @@ pub(crate) mod tests {
                 background: None,
                 viewed: false,
                 download_failed: false,
+                viewers: Vec::new(),
             })
             .expect("stored");
         archive.clear().expect("cleared");
@@ -7726,6 +7746,7 @@ pub(crate) mod tests {
                 background: None,
                 viewed: false,
                 download_failed: false,
+                viewers: Vec::new(),
             })
             .expect("stored");
         archive.put_lid("42", "15550000001").expect("mapped");

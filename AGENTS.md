@@ -500,6 +500,14 @@ protocol. These notes are for coding agents and new contributors.
   a privacy id with no known number refuses the post. The viewer marks a
   post seen (`Action::MarkStatusViewed`) only while the person sees it, and
   its receipt follows the account's read-receipt setting and privacy.
+  Who viewed our own posts comes as read (or played) receipts on
+  `status@broadcast` naming the viewer: `Worker::status_viewed` files each
+  person's first view under their canonical id in `status_views`
+  (`archive/status_views.rs`), which a post's deletion empties, and a view
+  that arrives before its post waits for it, 24 hours at most. The page
+  names posters and viewers through `App::display_name_or`
+  (`updates::groups`), so a saved contact's name wins over the profile name
+  a post carried, which counts only for someone with no chat.
 - Poll creation, voting, and decryption use whatsapp-rust's `Client::polls()`.
   `backend/worker/polls.rs` retains the original creator identity and key in the
   encrypted archive; `archive/polls.rs` keeps each voter's latest timestamp and

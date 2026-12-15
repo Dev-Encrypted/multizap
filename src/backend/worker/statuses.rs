@@ -178,6 +178,7 @@ impl Worker {
             background,
             viewed: from_me,
             download_failed: false,
+            viewers: Vec::new(),
         };
         if let Err(error) = self.archive.put_status(&status) {
             log::warn!("could not store a status update: {error}");
@@ -494,6 +495,7 @@ impl Worker {
             background,
             viewed: true,
             download_failed: false,
+            viewers: Vec::new(),
         };
         if let Err(error) = self.archive.put_status(&status) {
             log::warn!("could not store our status update: {error}");
@@ -520,6 +522,42 @@ impl Worker {
             });
         }
         self.emit_statuses();
+    }
+
+    /// Files who viewed one of our posts, from their read receipt on
+    /// `status@broadcast` (a play receipt for a voice status). The receipt
+    /// names the viewer as its sender, by privacy id or number, and the
+    /// post's author as its recipient when it carries one.
+    pub(super) fn status_viewed(&mut self, receipt: &wa_events::Receipt) {
+        let source = &receipt.source;
+        // Ours to keep only when the post is ours and the viewer is not us.
+        if source.is_from_me
+            || source
+                .recipient
+                .as_ref()
+                .is_some_and(|author| !self.is_me(&self.canonical(author)))
+        {
+            return;
+        }
+        // Without a participant the receipt names the feed, not a person.
+        if !(source.sender.is_pn() || source.sender.is_lid()) {
+            return;
+        }
+        let viewer = self.canonical(&source.sender);
+        if self.is_me(&viewer) {
+            return;
+        }
+        let at = receipt.timestamp.as_secs();
+        let mut changed = false;
+        for id in &receipt.message_ids {
+            match self.archive.add_status_view(id, &viewer, at) {
+                Ok(added) => changed |= added,
+                Err(error) => log::warn!("could not file a status view: {error}"),
+            }
+        }
+        if changed {
+            self.emit_statuses();
+        }
     }
 
     /// Replies to someone's status in their own chat, quoting the post as
@@ -684,6 +722,7 @@ mod tests {
             background: None,
             viewed: false,
             download_failed: false,
+            viewers: Vec::new(),
         };
         // Filed without its protobuf, so there is nothing to download from.
         worker.archive.put_status(&status).expect("stored");
@@ -720,12 +759,112 @@ mod tests {
             background: None,
             viewed: false,
             download_failed: false,
+            viewers: Vec::new(),
         };
         worker.archive.put_status(&status).unwrap();
         worker
             .archive
             .set_status_raw(id, &wa::Message::text("Status fixture").encode_to_vec())
             .unwrap();
+    }
+
+    /// A receipt on the status feed for post `mine`, as whatsapp-rust hands
+    /// it over: the viewer as its sender, with their number when the sender
+    /// is a privacy id, and the post's author when the stanza named one.
+    fn feed_receipt(
+        sender: &str,
+        alt: Option<&str>,
+        author: Option<&str>,
+        kind: ReceiptType,
+        at: i64,
+    ) -> wa_events::Receipt {
+        wa_events::Receipt::builder()
+            .message_ids(vec!["mine".into()])
+            .source(MessageSource {
+                chat: Jid::status_broadcast(),
+                sender: jid(sender),
+                sender_alt: alt.map(jid),
+                recipient: author.map(jid),
+                is_from_me: matches!(kind, ReceiptType::ReadSelf | ReceiptType::PlayedSelf),
+                ..Default::default()
+            })
+            .timestamp(whatsapp_rust::wacore::time::from_secs(at).unwrap())
+            .r#type(kind)
+            .offline(false)
+            .build()
+    }
+
+    /// Someone's read receipt on the feed files them under our post, by
+    /// their number once their privacy id's is known, and the window hears
+    /// of it; our own devices' reads, a receipt for someone else's post and
+    /// one naming nobody file nothing.
+    #[test]
+    fn a_view_of_our_post_is_filed_under_the_viewer() {
+        const ME: &str = "15550001111@s.whatsapp.net";
+        const ADA: &str = "15550000001@s.whatsapp.net";
+        const BOB: &str = "15550000002@s.whatsapp.net";
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        worker.me_pn = Some(ME.into());
+        worker.me_lid = Some("1001@lid".into());
+        file_status(&worker, "mine", ME, true);
+        let now = crate::util::now();
+        // Ada reads it under her privacy id, which the receipt maps.
+        worker.on_receipt(&feed_receipt(
+            "42@lid",
+            Some(ADA),
+            None,
+            ReceiptType::Read,
+            now - 300,
+        ));
+        let told = events.try_iter().any(|event| {
+            matches!(&event, Event::Statuses(statuses)
+                if statuses.iter().any(|status| status.id == "mine" && status.viewers.len() == 1))
+        });
+        assert!(told, "the window hears of the view");
+        // Bob plays it, naming us as its author.
+        worker.on_receipt(&feed_receipt(
+            BOB,
+            None,
+            Some("1001@lid"),
+            ReceiptType::Played,
+            now - 200,
+        ));
+        // None of these is a view of ours by someone else.
+        for receipt in [
+            feed_receipt("1001:2@lid", None, None, ReceiptType::ReadSelf, now - 100),
+            feed_receipt(ME, None, None, ReceiptType::Read, now - 100),
+            feed_receipt(
+                "15550000003@s.whatsapp.net",
+                None,
+                Some(BOB),
+                ReceiptType::Read,
+                now - 100,
+            ),
+            feed_receipt("status@broadcast", None, None, ReceiptType::Read, now - 100),
+            feed_receipt(
+                "15550000004@s.whatsapp.net",
+                None,
+                None,
+                ReceiptType::Delivered,
+                now - 100,
+            ),
+        ] {
+            worker.on_receipt(&receipt);
+        }
+        let viewers = worker.archive.status("mine").unwrap().unwrap().viewers;
+        assert_eq!(
+            viewers,
+            [
+                crate::model::StatusViewer {
+                    id: BOB.into(),
+                    at: now - 200
+                },
+                crate::model::StatusViewer {
+                    id: ADA.into(),
+                    at: now - 300
+                },
+            ]
+        );
     }
 
     fn refusal(events: &std::sync::mpsc::Receiver<Event>) -> Option<(String, String, Refusal)> {
