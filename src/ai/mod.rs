@@ -464,7 +464,9 @@ pub fn prompt(task: AiTask, locale: Locale, group: bool, body: &str) -> (String,
 /// Reads the model's answer to [`AiTask::PendingQuestions`]: JSON naming
 /// each question's message by the number the transcript gave it. `ids`
 /// holds the message behind each number, the first for `#1`. A number no
-/// message has is dropped, as is a question with no text.
+/// message has is dropped, as is a question with no text. A list none of
+/// whose items has the form asked for (a `message` number and a `question`)
+/// is unreadable, not a list of no questions.
 pub fn parse_questions(text: &str, ids: &[String]) -> Result<Vec<Question>, AiError> {
     // Models wrap JSON in a code fence, or a sentence, now and then.
     let start = text.find(['{', '[']).ok_or(AiError::Unreadable)?;
@@ -479,12 +481,17 @@ pub fn parse_questions(text: &str, ids: &[String]) -> Result<Vec<Question>, AiEr
         value => value["questions"].as_array().ok_or(AiError::Unreadable)?,
     };
     let mut questions = Vec::new();
+    let mut well_formed = false;
     for item in items {
         let number = match &item["message"] {
             serde_json::Value::Number(number) => number.as_u64(),
             serde_json::Value::String(text) => text.trim().trim_start_matches('#').parse().ok(),
-            _ => None,
+            _ => continue,
         };
+        if !item["question"].is_string() {
+            continue;
+        }
+        well_formed = true;
         let Some(id) = number
             .and_then(|number| usize::try_from(number).ok())
             .and_then(|number| number.checked_sub(1))
@@ -503,6 +510,9 @@ pub fn parse_questions(text: &str, ids: &[String]) -> Result<Vec<Question>, AiEr
             message: id.clone(),
             text: question.to_owned(),
         });
+    }
+    if !items.is_empty() && !well_formed {
+        return Err(AiError::Unreadable);
     }
     Ok(questions)
 }
@@ -684,6 +694,32 @@ mod tests {
             parse_questions(r#"{"questions": []}"#, &ids(1)).unwrap(),
             Vec::new()
         );
+    }
+
+    /// A list none of whose items has the form asked for is not "no
+    /// questions": the model answered something else, and saying nothing
+    /// waits would be wrong.
+    #[test]
+    fn a_list_with_no_item_of_the_right_form_is_unreadable() {
+        for text in [
+            r#"{"questions": ["Dinner on Friday?"]}"#,
+            r#"["Dinner on Friday?", "Cake?"]"#,
+            r#"{"questions": [{"msg": 1, "text": "Dinner?"}]}"#,
+            r#"{"questions": [{"message": 1}]}"#,
+            r#"{"questions": [{"message": [1], "question": "Dinner?"}]}"#,
+        ] {
+            assert_eq!(
+                parse_questions(text, &ids(3)),
+                Err(AiError::Unreadable),
+                "{text}"
+            );
+        }
+        // One item of the right form is enough; the others are dropped.
+        let mixed = r#"{"questions": ["Dinner?", {"message": 2, "question": "Cake?"}]}"#;
+        assert_eq!(parse_questions(mixed, &ids(3)).unwrap().len(), 1);
+        // A number no message has is still only dropped.
+        let elsewhere = r#"{"questions": [{"message": 9, "question": "Nine?"}]}"#;
+        assert_eq!(parse_questions(elsewhere, &ids(3)), Ok(Vec::new()));
     }
 
     #[test]
