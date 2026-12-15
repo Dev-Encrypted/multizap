@@ -13,6 +13,7 @@
 //! only a fresh gesture sends it. Nothing here reaches WhatsApp.
 
 use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 use zeroize::Zeroizing;
 
@@ -21,6 +22,9 @@ use crate::backend::Command;
 use crate::model::{AccountId, Action, AiAction, Chat, ChatId, Dialog};
 
 use super::App;
+
+/// How long quitting waits for a key being saved or deleted.
+const KEY_WAIT: Duration = Duration::from_secs(5);
 
 /// What the dialog shows: whose request, about which chat, and how it
 /// stands.
@@ -33,6 +37,8 @@ pub(crate) struct AiView {
     /// The chat's name as the window shows it, for the dialog.
     pub(crate) chat_title: String,
     pub(crate) task: AiTask,
+    /// The provider asked.
+    asked: AiProvider,
     /// The provider's name as the window says it.
     pub(crate) provider: String,
     /// A message to translate longer than a request reads, of which only
@@ -186,6 +192,7 @@ impl App {
             chat,
             chat_title,
             task,
+            asked: self.settings.ai.provider,
             provider: self.settings.ai.provider.name(self.locale),
             input_cut: false,
             generation: self.ai.runner.generation(),
@@ -263,14 +270,40 @@ impl App {
 
     /// Hands over how saving or deleting a key went.
     fn poll_ai_key(&mut self) {
+        self.finish_ai_key(None);
+    }
+
+    /// Waits a little for a key being saved or deleted while quitting, so
+    /// the settings saved next say what the keyring holds: they mark a key
+    /// only once the keyring has it.
+    pub(super) fn settle_ai_key(&mut self) {
+        self.finish_ai_key(Some(KEY_WAIT));
+    }
+
+    /// Hands over how saving or deleting a key went, waiting up to `wait`
+    /// for it, or not at all.
+    fn finish_ai_key(&mut self, wait: Option<Duration>) {
         let Some(job) = &self.ai.key_job else {
             return;
         };
         let (provider, saving) = (job.provider, job.saving);
-        let result = match job.done.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => Err(String::new()),
+        let result = match wait {
+            None => match job.done.try_recv() {
+                Ok(result) => result,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => Err(String::new()),
+            },
+            Some(wait) => match job.done.recv_timeout(wait) {
+                Ok(result) => result,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    log::warn!(
+                        "ai: quitting before the keyring answered for the {} key",
+                        provider.log_name()
+                    );
+                    return;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => Err(String::new()),
+            },
         };
         self.ai.key_job = None;
         match result {
@@ -358,6 +391,7 @@ impl App {
             chat_title: self.chat_title(&found),
             chat,
             task,
+            asked: provider,
             provider: provider.name(self.locale),
             input_cut,
             generation: self.ai.runner.generation(),
@@ -471,6 +505,29 @@ impl App {
             && view.answer == Answer::Waiting
         {
             view.answer = answer_of(view.task, &view.ids, result);
+            if view.answer == Answer::Failed(AiError::NoKey) {
+                let asked = view.asked;
+                self.forget_missing_key(asked);
+            }
+        }
+    }
+
+    /// A provider marked as holding a key answered it has none: the key
+    /// left the keyring some other way, so the mark goes and Settings
+    /// offers to save one again. Not while that key is being saved.
+    fn forget_missing_key(&mut self, provider: AiProvider) {
+        let saving = self
+            .ai
+            .key_job
+            .as_ref()
+            .is_some_and(|job| job.provider == provider);
+        if self.settings.ai.has_key(provider) && !saving {
+            log::info!(
+                "ai: the {} key is no longer in the keyring",
+                provider.log_name()
+            );
+            self.settings.ai.mark_key(provider, false);
+            self.mark_settings_dirty();
         }
     }
 
@@ -1020,6 +1077,47 @@ mod tests {
             Some(Answer::Failed(AiError::NoModel))
         );
         assert!(!app.ai.runner.busy());
+    }
+
+    /// Quitting while a key is being saved waits a little for the keyring,
+    /// so the settings remember what it holds.
+    #[test]
+    fn quitting_while_a_key_is_saved_keeps_its_mark() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.settings.ai = crate::ai::AiSettings::default();
+        app.ai.keys = Arc::new(|_, _| {
+            std::thread::sleep(Duration::from_millis(300));
+            Ok(())
+        });
+        *app.ai.key_draft = "sk-test-key".into();
+        let ctx = egui::Context::default();
+        app.apply(Action::Ai(AiAction::SaveKey), &ctx);
+        assert!(app.ai.key_busy());
+        app.shutdown();
+        assert!(app.settings.ai.has_key(AiProvider::Anthropic));
+        assert!(
+            Settings::load(&app.dirs.settings_file())
+                .ai
+                .has_key(AiProvider::Anthropic),
+            "saved before quitting"
+        );
+    }
+
+    /// A provider marked as holding a key that answers it has none was
+    /// emptied elsewhere: the mark goes, so Settings offers to save one.
+    #[test]
+    fn a_request_finding_no_key_takes_the_mark_away() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.account_mut().settings.ai.all_chats = true;
+        app.ai.set_caller(Arc::new(|_, _, _| Err(AiError::NoKey)));
+        assert!(app.settings.ai.has_key(AiProvider::Anthropic));
+        let ctx = egui::Context::default();
+        app.apply(start(AiTask::Summarize, ANA), &ctx);
+        assert_eq!(settle(&mut app), Answer::Failed(AiError::NoKey));
+        assert!(!app.settings.ai.has_key(AiProvider::Anthropic));
+        assert!(app.settings_dirty);
     }
 
     #[test]
