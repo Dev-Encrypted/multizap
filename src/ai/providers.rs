@@ -371,7 +371,15 @@ pub fn run(hosts: &Hosts, request: &AiRequest, key: Option<&str>) -> Result<Stri
         request.task.log_name(),
         started.elapsed().as_millis()
     );
-    read(request.target.provider, status, &answer?, key)
+    let body = match answer {
+        Ok(body) => body,
+        // An error status says what went wrong without its body, which is
+        // only the provider's word on it: too large or cut off, it is left
+        // out rather than hiding a refused key or a limit reached.
+        Err(_) if !(200..300).contains(&status) => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    read(request.target.provider, status, &body, key)
 }
 
 #[cfg(test)]
@@ -441,14 +449,15 @@ mod tests {
             });
             let reason = if status == 200 { "OK" } else { "Error" };
             let mut stream = stream;
-            write!(
+            // A client that stops reading a body past its limit closes the
+            // connection under the write.
+            let _ = write!(
                 stream,
                 "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\n\
                  content-length: {}\r\nconnection: close\r\n\r\n{body}",
                 body.len()
-            )
-            .unwrap();
-            stream.flush().unwrap();
+            );
+            let _ = stream.flush();
         });
         (address, receiver)
     }
@@ -696,6 +705,42 @@ mod tests {
         assert_eq!(
             build(&Hosts::default(), &bad, Some("g")).unwrap_err(),
             AiError::BadModel
+        );
+    }
+
+    /// An error status says what went wrong even when its body cannot be
+    /// read: a limit reached is not an answer MultiZap could not read.
+    #[test]
+    fn an_error_status_with_a_body_too_large_is_told_by_its_status() {
+        let huge = format!(
+            r#"{{"error": {{"message": "{}"}}}}"#,
+            "x".repeat(BODY_LIMIT as usize + 1)
+        );
+        let request = |base: &str| request(AiProvider::OpenAi, "m", base);
+        for (status, expected) in [
+            (429, AiError::RateLimited(None)),
+            (401, AiError::KeyRefused),
+            (403, AiError::KeyRefused),
+            (
+                503,
+                AiError::Provider {
+                    status: 503,
+                    message: None,
+                },
+            ),
+        ] {
+            let (address, _received) = server(status, &huge);
+            assert_eq!(
+                run(&Hosts::default(), &request(&address), Some("k")),
+                Err(expected),
+                "{status}"
+            );
+        }
+        // A success whose body is too large is still unreadable.
+        let (address, _received) = server(200, &huge);
+        assert_eq!(
+            run(&Hosts::default(), &request(&address), Some("k")),
+            Err(AiError::Unreadable)
         );
     }
 
