@@ -36,14 +36,20 @@ sign updates. Today they are read as repository secrets, and only by two steps
 of the `macos` job; to use an environment, add `environment: apple-signing` to
 that job and move the secrets there.
 
-The pinned `native-packages` `sign-release` action generates the manifest,
-checks that the secret matches the embedded public key, checks the artifact
-hashes, signs the checksums, and verifies its output. The key is read in-process;
-no temporary private-key file is created. Never enable shell tracing in this
-step or print the signing secret. Signing and attestation machinery are shared;
-MultiZap still owns its key, approval environment and updater verification.
-See the [shared signing guide](https://github.com/crmne/native-packages/blob/76cc4b13f7d7cb02bfe69d520b90623bfe9c1f51/docs/_guides/release-signing.md),
-at the same commit (v0.16.1) that `release.yml` pins for the action.
+The key reaches one step only, and that step runs only code from this
+repository: `.github/scripts/sign-release.rb` (Ruby's standard library, no
+gems) generates the manifest, checks that the secret matches the embedded
+public key (`assets/update-public-key.hex`), checks the artifact hashes, signs
+the checksums, and verifies its output. It follows the format of ZapFast's
+shared `sign-release` action (`checksums.txt` lines of `<sha256>  <name>`, and
+`checksums.txt.sig`, the raw 64-byte Ed25519 signature over its exact bytes),
+which is what fastframe-update checks, but no code outside this repository
+ever sees the key. The key is read in-process and removed from the
+environment; no temporary private-key file is created. Never enable shell
+tracing in this step or print the signing secret. To sign with the next key
+during a rotation, pass `assets/update-public-key-next.hex` to the script
+instead: the updater already trusts both. Attestation still uses the shared
+machinery, which never receives the key.
 
 Build jobs also publish GitHub artifact attestations. These identify the
 repository, workflow and commit that built each file; they do not replace the

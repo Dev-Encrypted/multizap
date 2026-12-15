@@ -371,11 +371,7 @@ jobs:
         with:
           ruby-version: '4.0'
       - name: Sign update manifest
-        uses: crmne/native-packages/.github/actions/sign-release@76cc4b13f7d7cb02bfe69d520b90623bfe9c1f51 # v0.16.1
-        with:
-          directory: dist
-          public-key: assets/update-public-key.hex
-          key-env: MULTIZAP_UPDATE_SIGNING_KEY
+        run: ruby .github/scripts/sign-release.rb dist assets/update-public-key.hex MULTIZAP_UPDATE_SIGNING_KEY
         env:
           MULTIZAP_UPDATE_SIGNING_KEY: ${{ secrets.MULTIZAP_UPDATE_SIGNING_KEY }}
       # Publish the reviewed notes committed before the tag, never a
