@@ -358,6 +358,13 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             actions.push(Action::Open(Page::Settings));
         } else if app.page == Page::Settings && !app.settings_search.is_empty() {
             actions.push(Action::SearchSettings(String::new()));
+        } else if app.page == Page::Settings
+            && app.settings_section.is_some()
+            && super::settings::list_apart(ctx)
+        {
+            // A page opened from the list of them goes back to the list, as
+            // its Back does.
+            actions.push(Action::ShowSettingsSection(None));
         } else if app.page == Page::Calls && app.new_call {
             actions.push(Action::ShowNewCall(false));
         } else if app.page == Page::Updates && app.status_composing {

@@ -271,6 +271,8 @@ pub(super) fn script() -> Vec<Cue> {
 
     // Settings on cards: languages, search, and the light theme.
     add(73.2, Key(K::Comma, command(), "Ctrl + , · Settings"));
+    add(73.6, Move(Label("Appearance")));
+    add(73.9, Click(left));
     add(74.2, Move(Label("English")));
     add(74.6, Click(left));
     add(75.3, Move(Label("Deutsch")));

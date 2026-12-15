@@ -1232,6 +1232,9 @@ pub fn credit(ui: &mut Ui, palette: &Palette, locale: crate::i18n::Locale) -> bo
 const SETTING_CONTROL_ROOM: f32 = 260.0;
 /// The narrowest a settings label gets beside its control.
 const SETTING_LABEL_MIN: f32 = 120.0;
+/// The least gap between a settings label and a control narrower than
+/// [`SETTING_CONTROL_ROOM`].
+const SETTING_CONTROL_GAP: f32 = 24.0;
 /// What a switch needs beside its label.
 pub const SETTING_SWITCH_ROOM: f32 = 56.0;
 
@@ -1266,7 +1269,14 @@ pub fn setting_row_needing(
     needs: f32,
     control: impl FnOnce(&mut Ui),
 ) {
-    let label_width = (ui.available_width() - SETTING_CONTROL_ROOM).max(SETTING_LABEL_MIN);
+    // A control narrower than the room a row keeps, like a switch, leaves
+    // the rest to the words.
+    let room = if needs < SETTING_CONTROL_ROOM {
+        needs + SETTING_CONTROL_GAP
+    } else {
+        SETTING_CONTROL_ROOM
+    };
+    let label_width = (ui.available_width() - room).max(SETTING_LABEL_MIN);
     let beside = ui.available_width() - label_width >= needs;
     let words = |ui: &mut Ui| {
         rich_text(ui, label, theme::medium(14.0), palette.text);
@@ -1285,7 +1295,21 @@ pub fn setting_row_needing(
             }
         }
     };
-    if beside {
+    if beside && description.is_empty() {
+        // A title alone is one line, measured before it is placed, so the
+        // row centres it on its control's line; a column of words would
+        // start at the row's top instead.
+        ui.horizontal(|ui| {
+            let font = theme::medium(14.0);
+            let title = line(ui, label, font, palette.text, label_width, 1);
+            let (rect, _) =
+                ui.allocate_exact_size(vec2(label_width, title.size().y), Sense::hover());
+            if ui.is_rect_visible(rect) {
+                title.paint(ui, rect.min, palette.text);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), control);
+        });
+    } else if beside {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(label_width);
@@ -1305,6 +1329,20 @@ pub fn setting_row_needing(
     }
     ui.add_space(10.0);
 }
+
+/// The line between two rows of a settings card, across the card, and the
+/// gap under it; the row above keeps its own gap.
+pub fn setting_divider(ui: &mut Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    if ui.is_rect_visible(rect) {
+        ui.painter()
+            .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, color));
+    }
+    ui.add_space(SETTING_DIVIDER_GAP);
+}
+
+/// The gap under the line between two settings rows.
+const SETTING_DIVIDER_GAP: f32 = 10.0;
 
 pub fn paint_vertical_gradient(ui: &Ui, rect: Rect, top: Color32, bottom: Color32) {
     let mut mesh = egui::Mesh::default();

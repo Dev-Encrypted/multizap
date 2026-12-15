@@ -3030,6 +3030,16 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.page = Page::Settings;
                 app.settings_search = choice["settings-search=".len()..].to_owned();
             }
+            // `--demo-page settings,section=privacy`: one page of Settings,
+            // by the name of its variant.
+            choice if choice.starts_with("section=") => {
+                let name = &choice["section=".len()..];
+                app.page = Page::Settings;
+                app.settings_section = crate::model::SettingsSection::ALL
+                    .into_iter()
+                    .find(|section| format!("{section:?}").eq_ignore_ascii_case(name));
+                assert!(app.settings_section.is_some(), "no Settings section {name}");
+            }
             "wallpaper" => app.page = Page::Wallpaper,
             // Settings > Appearance > Customize, editing a shared palette: in
             // the dark, in the light, and with colours too close to read.
@@ -10877,8 +10887,8 @@ mod tests {
             "quick-colors",
             "quick-colors,light",
             "quick-colors,messages",
-            "settings,quick-colors",
-            "settings,quick-colors,light",
+            "settings,quick-colors,section=appearance",
+            "settings,quick-colors,light,section=appearance",
             "theme-editor",
             "theme-editor-light",
             "theme-editor-contrast",
@@ -10892,9 +10902,9 @@ mod tests {
             "update-failed",
             "update-managed",
             "themes",
-            "settings,omarchy",
-            "settings,omarchy-light",
-            "settings,theme-pair",
+            "settings,omarchy,section=appearance",
+            "settings,omarchy-light,section=appearance",
+            "settings,theme-pair,section=appearance",
             "poll",
             "poll-create",
             "theme=Catppuccin.json",
@@ -11326,11 +11336,34 @@ mod tests {
         assert!(clip.contains_rect(rect) && rect.bottom() < tall.y - 100.0);
     }
 
-    /// A page wide enough for it lists the settings' sections left of the
-    /// column, which keeps its full width; a click on one scrolls its title
-    /// to the top of the page and lights it. A narrower page has no index.
+    /// Settings show one page at a time. A page wide enough for it lists the
+    /// pages in a menu left of the column, which keeps its full width, in
+    /// the menu's order; a click on one shows that page alone and lights it.
+    /// A narrower page lists them in the column first, each opening in the
+    /// list's place, and Escape goes back to the list.
     #[test]
-    fn the_settings_index_scrolls_to_a_section() {
+    fn settings_show_one_page_at_a_time() {
+        fn texts(shape: &egui::Shape, out: &mut Vec<(String, egui::Pos2, egui::Color32)>) {
+            match shape {
+                egui::Shape::Text(text) => out.push((
+                    text.galley.text().to_owned(),
+                    text.pos,
+                    text.galley.job.sections[0].format.color,
+                )),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, out)),
+                _ => {}
+            }
+        }
+        let drawn = |shapes: &[egui::epaint::ClippedShape]| {
+            let mut out = Vec::new();
+            for clipped in shapes {
+                texts(&clipped.shape, &mut out);
+            }
+            out
+        };
+        let shows = |shapes: &[egui::epaint::ClippedShape], text: &str| {
+            drawn(shapes).iter().any(|(drawn, _, _)| drawn == text)
+        };
         let mut app = app();
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -11342,53 +11375,39 @@ mod tests {
             .data(|data| data.get_temp::<egui::Rangef>(crate::ui::settings::column_id()))
             .expect("the settings were drawn");
         assert!((column.span() - 640.0).abs() < 0.5, "{column:?}");
-        let index = |app: &mut App, ctx: &egui::Context| {
-            accessible_nodes_in(app, ctx, screen, Vec::new())
-                .into_iter()
-                .filter(|(_, role, pos)| {
-                    *role == egui::accesskit::Role::Button && pos.x < column.min
-                })
-                .map(|(name, _, pos)| (name, pos))
-                .collect::<Vec<_>>()
-        };
-        let entries = index(&mut app, &ctx);
-        let names: Vec<&str> = entries.iter().map(|(name, _)| name.as_str()).collect();
-        let tops: Vec<f32> = ["Appearance", "Text and zoom", "Layout", "Privacy", "About"]
+        let pages = [
+            "Account",
+            "Appearance",
+            "Text and zoom",
+            "Layout",
+            "Chats",
+            "Notifications",
+            "Privacy",
+            "System",
+            "Files",
+            "About",
+        ];
+        // The chat list and the rail stand left of the column too, and the
+        // accessibility tree has no order of its own: the menu is the
+        // buttons named as pages, just left of the column.
+        let mut menu = accessible_nodes_in(&mut app, &ctx, screen, Vec::new())
             .into_iter()
-            .map(|section| {
-                entries
-                    .iter()
-                    .find(|(name, _)| name == section)
-                    .unwrap_or_else(|| panic!("{section} in {names:?}"))
-                    .1
-                    .y
+            .filter(|(name, role, pos)| {
+                *role == egui::accesskit::Role::Button
+                    && pages.contains(&name.as_str())
+                    && pos.x < column.min
+                    && pos.x > column.min - 240.0
             })
-            .collect();
-        assert!(
-            tops.windows(2).all(|pair| pair[0] < pair[1]),
-            "the index follows the page's order: {tops:?}"
-        );
+            .map(|(name, _, pos)| (name, pos))
+            .collect::<Vec<_>>();
+        menu.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+        let names: Vec<&str> = menu.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, pages, "the menu lists every page in order");
+        let shapes = frame_sized_with(&mut app, &ctx, screen.size(), Vec::new());
+        assert!(shows(&shapes, "Add account"), "Account is the first page");
+        assert!(!shows(&shapes, "Send read receipts"), "one page at a time");
 
-        let heading = |shapes: &[egui::epaint::ClippedShape]| {
-            shapes.iter().find_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text)
-                    if text.galley.text() == "Privacy" && text.pos.x >= column.min - 1.0 =>
-                {
-                    Some(text.pos.y)
-                }
-                _ => None,
-            })
-        };
-        let before = heading(&frame_sized_with(&mut app, &ctx, screen.size(), Vec::new()));
-        assert!(
-            before.is_none_or(|y| y > 300.0),
-            "Privacy starts down the page: {before:?}"
-        );
-        let (_, at) = entries
-            .iter()
-            .find(|(name, _)| name == "Privacy")
-            .cloned()
-            .unwrap();
+        let at = menu.iter().find(|(name, _)| name == "Privacy").unwrap().1;
         frame_sized_with(
             &mut app,
             &ctx,
@@ -11408,34 +11427,107 @@ mod tests {
                 }],
             );
         }
-        let mut shapes = Vec::new();
-        for _ in 0..40 {
-            shapes = frame_sized_with(&mut app, &ctx, screen.size(), Vec::new());
-        }
-        let after = heading(&shapes).expect("Privacy is in view");
-        assert!(after < 120.0, "Privacy's title reached the top: {after}");
-        let lit = shapes.iter().any(|clipped| match &clipped.shape {
-            egui::Shape::Text(text) => {
-                text.galley.text() == "Privacy"
-                    && text.pos.x < column.min
-                    && text.galley.job.sections[0].format.color == app.palette.text
-            }
-            _ => false,
-        });
-        assert!(lit, "the index lights the section scrolled to");
+        assert_eq!(
+            app.settings_section,
+            Some(crate::model::SettingsSection::Privacy)
+        );
+        let shapes = frame_sized_with(&mut app, &ctx, screen.size(), Vec::new());
+        assert!(shows(&shapes, "Send read receipts"), "Privacy is shown");
+        assert!(!shows(&shapes, "Add account"), "Account is not");
+        let texts = drawn(&shapes);
+        let heading = texts
+            .iter()
+            .find(|(text, pos, _)| text == "Privacy" && pos.x >= column.min - 1.0)
+            .expect("the page's name stands over it");
+        assert!(heading.1.y < 220.0, "at the top: {heading:?}");
+        assert!(
+            texts.iter().any(|(text, pos, color)| text == "Privacy"
+                && pos.x < column.min
+                && *color == app.palette.text),
+            "the menu lights the page on screen"
+        );
 
-        let narrow = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1180.0, 780.0));
+        // A narrower page has no room for the menu: Privacy has the column
+        // to itself, under its own name, and Escape goes back to the list.
+        let narrow = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 780.0));
         render_sized(&mut app, &ctx, narrow.size());
         let column = ctx
             .data(|data| data.get_temp::<egui::Rangef>(crate::ui::settings::column_id()))
             .unwrap();
+        let nodes = accessible_nodes_in(&mut app, &ctx, narrow, Vec::new());
         assert!(
-            !accessible_nodes_in(&mut app, &ctx, narrow, Vec::new())
-                .iter()
-                .any(|(name, role, pos)| name == "Text and zoom"
-                    && *role == egui::accesskit::Role::Button
-                    && pos.x < column.min),
-            "no index beside a narrower column"
+            !nodes.iter().any(|(name, role, pos)| name == "Text and zoom"
+                && *role == egui::accesskit::Role::Button
+                && pos.x < column.min),
+            "no menu beside a narrower column"
+        );
+        let shapes = frame_sized_with(&mut app, &ctx, narrow.size(), Vec::new());
+        assert!(shows(&shapes, "Send read receipts"));
+        frame_sized_with(
+            &mut app,
+            &ctx,
+            narrow.size(),
+            vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        assert_eq!(app.page, Page::Settings, "Escape goes back to the list");
+        assert_eq!(app.settings_section, None);
+        render_sized(&mut app, &ctx, narrow.size());
+        let list = accessible_nodes_in(&mut app, &ctx, narrow, Vec::new())
+            .into_iter()
+            .filter(|(_, role, pos)| *role == egui::accesskit::Role::Button && pos.x >= column.min)
+            .map(|(name, _, pos)| (name, pos))
+            .collect::<Vec<_>>();
+        let at = list
+            .iter()
+            .find(|(name, _)| name == "Files")
+            .unwrap_or_else(|| panic!("Files in the list: {list:?}"))
+            .1;
+        for pressed in [true, false] {
+            frame_sized_with(
+                &mut app,
+                &ctx,
+                narrow.size(),
+                vec![
+                    egui::Event::PointerMoved(at),
+                    egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        assert_eq!(
+            app.settings_section,
+            Some(crate::model::SettingsSection::Files)
+        );
+        frame_sized_with(
+            &mut app,
+            &ctx,
+            narrow.size(),
+            vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        frame_sized_with(
+            &mut app,
+            &ctx,
+            narrow.size(),
+            vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        assert_eq!(app.page, Page::Chats, "Escape on the list leaves Settings");
+        // Any page opened since is the one Settings open on next.
+        for action in [
+            crate::model::Action::ShowSettingsSection(Some(crate::model::SettingsSection::Files)),
+            crate::model::Action::Open(Page::Chats),
+            crate::model::Action::Open(Page::Settings),
+        ] {
+            app.actions.push(action);
+            frame_sized_with(&mut app, &ctx, narrow.size(), Vec::new());
+        }
+        assert_eq!(
+            app.settings_section,
+            Some(crate::model::SettingsSection::Files),
+            "Settings open on the page left"
         );
     }
 
@@ -24997,7 +25089,7 @@ mod tests {
                 app.me_name = Some(name.to_owned());
                 let ctx = egui::Context::default();
                 app.attach(&ctx);
-                apply_flags(&mut app, Some("settings"));
+                apply_flags(&mut app, Some("settings,section=account"));
                 let me = app.me.clone().expect("the demo is linked");
                 let phone = crate::model::phone_of(&me)
                     .map(crate::util::phone)
@@ -26754,6 +26846,7 @@ mod tests {
     fn the_theme_row_opens_the_guide_to_making_a_theme() {
         let mut app = app();
         app.page = crate::model::Page::Settings;
+        app.settings_section = Some(crate::model::SettingsSection::Appearance);
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         app.attach(&ctx);
@@ -26829,13 +26922,19 @@ mod tests {
             rows
         };
         assert_eq!(
-            rows("settings,theme-pair"),
+            rows("settings,section=appearance,theme-pair"),
             ["Dark theme", "Light theme", "Theme"]
         );
-        assert_eq!(rows("settings"), ["Dark theme", "Light theme", "Theme"]);
-        assert_eq!(rows("settings,light"), ["Theme"]);
-        assert_eq!(rows("settings,theme=Nord.json"), ["Theme"]);
-        assert_eq!(rows("settings,omarchy"), ["Theme"]);
+        assert_eq!(
+            rows("settings,section=appearance"),
+            ["Dark theme", "Light theme", "Theme"]
+        );
+        assert_eq!(rows("settings,section=appearance,light"), ["Theme"]);
+        assert_eq!(
+            rows("settings,section=appearance,theme=Nord.json"),
+            ["Theme"]
+        );
+        assert_eq!(rows("settings,section=appearance,omarchy"), ["Theme"]);
     }
 
     /// The Theme menu shows each choice in its own colours: the window, a
@@ -26844,7 +26943,7 @@ mod tests {
     #[test]
     fn the_theme_menu_shows_each_choice_in_its_colours() {
         let mut app = app();
-        apply_flags(&mut app, Some("settings,theme-pair"));
+        apply_flags(&mut app, Some("settings,section=appearance,theme-pair"));
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         app.attach(&ctx);

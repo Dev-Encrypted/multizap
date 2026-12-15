@@ -2255,6 +2255,37 @@ pub enum Page {
     Assistants,
 }
 
+/// A page of Settings, in the order its menu lists them. Settings show one
+/// at a time; the search looks through all of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsSection {
+    Account,
+    Appearance,
+    Text,
+    Layout,
+    Chats,
+    Notifications,
+    Privacy,
+    System,
+    Files,
+    About,
+}
+
+impl SettingsSection {
+    pub const ALL: [Self; 10] = [
+        Self::Account,
+        Self::Appearance,
+        Self::Text,
+        Self::Layout,
+        Self::Chats,
+        Self::Notifications,
+        Self::Privacy,
+        Self::System,
+        Self::Files,
+        Self::About,
+    ];
+}
+
 /// A page the window can open on: the rail's top destinations, which
 /// Settings offers as the start page and remembers as the last one used.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -3973,6 +4004,9 @@ pub enum Action {
     FocusSettingsSearch,
     /// Filters the Settings page to the rows matching this text.
     SearchSettings(String),
+    /// Shows one page of Settings, leaving the search; `None` is the list of
+    /// them, which a window too narrow for the menu beside shows first.
+    ShowSettingsSection(Option<SettingsSection>),
     FocusComposer,
     SetShortcutHints(bool),
     DismissChatLockHint,

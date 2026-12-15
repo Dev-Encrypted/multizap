@@ -374,9 +374,11 @@ fn script() -> Vec<Cue> {
         Key(egui::Key::Escape, Modifiers::NONE, "Esc · Close shortcuts"),
     );
     add(
-        32.5,
+        32.2,
         Key(egui::Key::Comma, command(), "Ctrl + , · Settings"),
     );
+    add(32.35, Move(Label("Appearance")));
+    add(32.7, Click(left));
     add(33.0, Move(Label("Dark")));
     add(33.35, Click(left));
     add(33.5, Move(Label("Light")));
@@ -1738,8 +1740,9 @@ mod tests {
     fn receipts_and_typing_sit_in_settings_privacy() {
         let mut app = super::super::tests::app();
         app.page = Page::Settings;
-        // The section headings are translated, so pin the interface language
-        // rather than reading whatever this machine is set to.
+        app.settings_section = Some(crate::model::SettingsSection::Privacy);
+        // The labels are translated, so pin the interface language rather
+        // than reading whatever this machine is set to.
         app.settings.interface_language = Some(crate::i18n::Locale::English);
         app.locale = crate::i18n::Locale::English;
         let ctx = egui::Context::default();
@@ -1748,60 +1751,20 @@ mod tests {
         for _ in 0..3 {
             frame(&mut app, &mut tour, &ctx, Vec::new());
         }
-        // Privacy sits below the fold. How far below depends on the platform's
-        // own rows, so scroll until the section is on screen instead of by a
-        // fixed distance: a few points too far and the heading leaves the top
-        // of the view again, and `labels` only holds what a frame painted.
-        let wheel = |delta: f32| {
-            vec![
-                Event::PointerMoved(pos2(590.0, 400.0)),
-                Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Point,
-                    delta: vec2(0.0, delta),
-                    modifiers: Modifiers::NONE,
-                    phase: egui::TouchPhase::Move,
-                    source: egui::MouseWheelSource::Unknown,
-                },
-            ]
+        let label = |name: &str| {
+            *tour
+                .labels
+                .get(name)
+                .unwrap_or_else(|| panic!("{name} is on the Privacy page"))
         };
-        // The heading and the first category it writes, with both switches
-        // between them, have to share one frame for the order to mean
-        // anything.
-        let on_screen = |tour: &Tour| {
-            [
-                "Privacy",
-                "Send read receipts",
-                "Show when you are typing",
-                "Last seen",
-            ]
-            .iter()
-            .all(|label| tour.labels.contains_key(*label))
-        };
-        let mut frames = 0;
-        while !on_screen(&tour) && frames < 40 {
-            frame(&mut app, &mut tour, &ctx, wheel(-160.0));
-            frames += 1;
-        }
+        let receipts = label("Send read receipts");
+        let typing = label("Show when you are typing");
+        let last_seen = label("Last seen");
+        // Both switches belong to this computer's account settings, so they
+        // come first, in their own card above the WhatsApp account's.
         assert!(
-            on_screen(&tour),
-            "the Privacy section and its switches are on screen"
-        );
-        let privacy = *tour.labels.get("Privacy").expect("Privacy section");
-        let last_seen = *tour.labels.get("Last seen").expect("account last seen");
-        let receipts = *tour
-            .labels
-            .get("Send read receipts")
-            .expect("read receipts");
-        let typing = *tour.labels.get("Show when you are typing").expect("typing");
-        // Both switches belong to the account, so they sit inside the Privacy
-        // section, between its heading and the first category it writes.
-        assert!(
-            privacy.y < receipts.y && receipts.y < last_seen.y,
-            "receipts at {receipts:?} should sit between Privacy {privacy:?} and Last seen {last_seen:?}"
-        );
-        assert!(
-            privacy.y < typing.y && typing.y < last_seen.y,
-            "typing at {typing:?} should sit between Privacy {privacy:?} and Last seen {last_seen:?}"
+            receipts.y < last_seen.y && typing.y < last_seen.y,
+            "receipts at {receipts:?} and typing at {typing:?} should sit above Last seen {last_seen:?}"
         );
     }
 
@@ -1811,6 +1774,7 @@ mod tests {
         // Keep Follow system unique to the open menu while scrolling its choices.
         app.settings.theme = ThemeChoice::Dark;
         app.page = Page::Settings;
+        app.settings_section = Some(crate::model::SettingsSection::Appearance);
         app.custom_themes =
             crate::theme::Catalog::preview(crate::theme::presets().collect(), false);
         let ctx = egui::Context::default();

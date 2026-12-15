@@ -6,7 +6,7 @@ use egui::{Align, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, Vec2
 
 use crate::app::App;
 use crate::i18n::Locale;
-use crate::model::{Action, Dialog, Page};
+use crate::model::{Action, Dialog, Page, SettingsSection};
 use crate::privacy::{PrivacyChoice, PrivacyKind};
 use crate::settings::{
     Gradient, GradientDirection, QuickColor, Rgb, Settings, ThemeChoice, WallpaperColor,
@@ -84,11 +84,12 @@ impl Filter {
             || crate::util::search_key(&text.source).contains(&self.needle)
     }
 
-    /// Whether a row shows. A match on the section title keeps the whole
-    /// section, as a match on the row keeps the row.
-    fn shows(&self, section: &Text, row: &Row) -> bool {
+    /// Whether a row shows. A match on the section's title or on its card's
+    /// label keeps them whole, as a match on the row keeps the row.
+    fn shows(&self, section: &Text, group: Option<&Text>, row: &Row) -> bool {
         self.is_empty()
             || self.finds(section)
+            || group.is_some_and(|label| self.finds(label))
             || self.finds(&row.title)
             || self.finds(&row.description)
             || row.keywords.iter().any(|keyword| self.finds(keyword))
@@ -100,6 +101,8 @@ type Draw = Box<dyn FnOnce(&mut egui::Ui, &mut App)>;
 enum Control {
     /// The control beside a titled row.
     Row(Draw),
+    /// A switch the row draws itself, which needs only a switch's room.
+    Switch(Draw),
     /// A control too wide to stand beside its title: it goes under the
     /// title and description, across the row.
     Wide(Draw),
@@ -109,19 +112,47 @@ enum Control {
     AccountToggle(fn(&mut crate::settings::AccountSettings) -> &mut bool),
     /// Something that lays itself out, like the account card.
     Block(Draw),
+    /// Something drawn under the row before it, with no line between them:
+    /// that row's form or editor.
+    Attached(Draw),
 }
 
-/// A titled card of settings, drawn only when the search leaves a row in it.
-struct Section {
-    title: Text,
+/// Rows that share a card, under a label of their own when they have one.
+struct Group {
+    label: Option<Text>,
     entries: Vec<(Row, Control)>,
 }
 
+/// One page of settings, in cards of rows.
+struct Section {
+    kind: SettingsSection,
+    title: Text,
+    groups: Vec<Group>,
+}
+
 impl Section {
-    fn new(title: Text) -> Self {
+    fn new(locale: Locale, kind: SettingsSection) -> Self {
         Self {
-            title,
+            kind,
+            title: section_title(locale, kind),
+            groups: Vec::new(),
+        }
+    }
+
+    /// Starts the next card, under `label` when it has one.
+    fn group(&mut self, label: Option<Text>) {
+        self.groups.push(Group {
+            label,
             entries: Vec::new(),
+        });
+    }
+
+    fn push(&mut self, row: Row, control: Control) {
+        if self.groups.is_empty() {
+            self.group(None);
+        }
+        if let Some(group) = self.groups.last_mut() {
+            group.entries.push((row, control));
         }
     }
 
@@ -136,7 +167,21 @@ impl Section {
             description: description.into(),
             keywords: Vec::new(),
         };
-        self.entries.push((row, Control::Row(Box::new(control))));
+        self.push(row, Control::Row(Box::new(control)));
+    }
+
+    fn switch(
+        &mut self,
+        title: impl Into<Text>,
+        description: impl Into<Text>,
+        control: impl FnOnce(&mut egui::Ui, &mut App) + 'static,
+    ) {
+        let row = Row {
+            title: title.into(),
+            description: description.into(),
+            keywords: Vec::new(),
+        };
+        self.push(row, Control::Switch(Box::new(control)));
     }
 
     fn wide(
@@ -150,7 +195,7 @@ impl Section {
             description: description.into(),
             keywords: Vec::new(),
         };
-        self.entries.push((row, Control::Wide(Box::new(control))));
+        self.push(row, Control::Wide(Box::new(control)));
     }
 
     fn toggle(
@@ -164,7 +209,7 @@ impl Section {
             description: description.into(),
             keywords: Vec::new(),
         };
-        self.entries.push((row, Control::Toggle(field)));
+        self.push(row, Control::Toggle(field));
     }
 
     fn account_toggle(
@@ -178,7 +223,7 @@ impl Section {
             description: description.into(),
             keywords: Vec::new(),
         };
-        self.entries.push((row, Control::AccountToggle(field)));
+        self.push(row, Control::AccountToggle(field));
     }
 
     fn block(&mut self, keywords: Vec<Text>, draw: impl FnOnce(&mut egui::Ui, &mut App) + 'static) {
@@ -186,221 +231,439 @@ impl Section {
             keywords,
             ..Row::default()
         };
-        self.entries.push((row, Control::Block(Box::new(draw))));
+        self.push(row, Control::Block(Box::new(draw)));
     }
 
-    /// The rows the search leaves, in order.
-    fn visible(self, filter: &Filter) -> (Text, Vec<(Row, Control)>) {
-        let entries = self
-            .entries
+    /// A block that belongs to the row before it, found by the same words.
+    fn attached(
+        &mut self,
+        keywords: Vec<Text>,
+        draw: impl FnOnce(&mut egui::Ui, &mut App) + 'static,
+    ) {
+        let row = Row {
+            keywords,
+            ..Row::default()
+        };
+        self.push(row, Control::Attached(Box::new(draw)));
+    }
+
+    /// The cards the search leaves, each with the rows it leaves in it.
+    fn visible(self, filter: &Filter) -> Visible {
+        let title = self.title;
+        let groups = self
+            .groups
             .into_iter()
-            .filter(|(row, _)| filter.shows(&self.title, row))
+            .filter_map(|Group { label, entries }| {
+                let entries: Vec<_> = entries
+                    .into_iter()
+                    .filter(|(row, _)| filter.shows(&title, label.as_ref(), row))
+                    .collect();
+                (!entries.is_empty()).then_some(Group { label, entries })
+            })
             .collect();
-        (self.title, entries)
+        Visible {
+            kind: self.kind,
+            title,
+            groups,
+        }
+    }
+}
+
+/// What the search leaves of a section.
+struct Visible {
+    kind: SettingsSection,
+    title: Text,
+    groups: Vec<Group>,
+}
+
+impl Visible {
+    fn is_empty(&self) -> bool {
+        self.groups.is_empty()
     }
 
-    /// Draws the section, returning whether anything in it matched.
-    fn show(self, ui: &mut egui::Ui, app: &mut App, filter: &Filter) -> bool {
-        let (title, entries) = self.visible(filter);
-        if entries.is_empty() {
-            return false;
-        }
+    /// Draws the cards, under the section's title when `heading`.
+    fn show(self, ui: &mut egui::Ui, app: &mut App, heading: bool) {
         let palette = app.palette;
-        section(ui, &palette, &title.shown, |ui| {
-            for (row, control) in entries {
-                match control {
-                    Control::Row(control) => widgets::setting_row(
-                        ui,
-                        &palette,
-                        &row.title.shown,
-                        &row.description.shown,
-                        |ui| control(ui, app),
-                    ),
-                    Control::Wide(control) => widgets::setting_row_needing(
-                        ui,
-                        &palette,
-                        &row.title.shown,
-                        &row.description.shown,
-                        f32::INFINITY,
-                        |ui| control(ui, app),
-                    ),
-                    Control::Toggle(field) => {
-                        toggle(ui, app, &row.title.shown, &row.description.shown, field);
-                    }
-                    Control::AccountToggle(field) => {
-                        account_toggle(ui, app, &row.title.shown, &row.description.shown, field);
-                    }
-                    Control::Block(draw) => draw(ui, app),
-                }
+        if heading {
+            ui.add_space(12.0);
+            theme::text(
+                ui,
+                self.title.shown.as_ref(),
+                theme::bold(18.0),
+                palette.text,
+            );
+            ui.add_space(8.0);
+        }
+        for group in self.groups {
+            if let Some(label) = &group.label {
+                ui.add_space(4.0);
+                theme::text(
+                    ui,
+                    label.shown.as_ref(),
+                    theme::semibold(13.0),
+                    palette.secondary,
+                );
+                ui.add_space(6.0);
             }
-        });
-        true
+            card(ui, &palette, |ui| {
+                for (at, (row, control)) in group.entries.into_iter().enumerate() {
+                    if at > 0 && !matches!(control, Control::Attached(_)) {
+                        widgets::setting_divider(ui, divider(&palette));
+                    }
+                    match control {
+                        Control::Row(control) => widgets::setting_row(
+                            ui,
+                            &palette,
+                            &row.title.shown,
+                            &row.description.shown,
+                            |ui| control(ui, app),
+                        ),
+                        Control::Switch(control) => widgets::setting_row_needing(
+                            ui,
+                            &palette,
+                            &row.title.shown,
+                            &row.description.shown,
+                            widgets::SETTING_SWITCH_ROOM,
+                            |ui| control(ui, app),
+                        ),
+                        Control::Wide(control) => widgets::setting_row_needing(
+                            ui,
+                            &palette,
+                            &row.title.shown,
+                            &row.description.shown,
+                            f32::INFINITY,
+                            |ui| control(ui, app),
+                        ),
+                        Control::Toggle(field) => {
+                            toggle(ui, app, &row.title.shown, &row.description.shown, field);
+                        }
+                        Control::AccountToggle(field) => {
+                            account_toggle(
+                                ui,
+                                app,
+                                &row.title.shown,
+                                &row.description.shown,
+                                field,
+                            );
+                        }
+                        Control::Block(draw) | Control::Attached(draw) => draw(ui, app),
+                    }
+                }
+            });
+            ui.add_space(14.0);
+        }
+    }
+}
+
+/// A section's name, in the menu, over its page and in the search.
+fn section_title(locale: Locale, section: SettingsSection) -> Text {
+    // Literal calls, so the titles reach the translation template.
+    match section {
+        SettingsSection::Account => translated(locale, "Account"),
+        SettingsSection::Appearance => translated(locale, "Appearance"),
+        SettingsSection::Text => translated(locale, "Text and zoom"),
+        SettingsSection::Layout => translated(locale, "Layout"),
+        SettingsSection::Chats => translated(locale, "Chats"),
+        SettingsSection::Notifications => translated(locale, "Notifications"),
+        SettingsSection::Privacy => translated(locale, "Privacy"),
+        SettingsSection::System => translated(locale, "System"),
+        SettingsSection::Files => translated(locale, "Files"),
+        SettingsSection::About => translated(locale, "About"),
+    }
+}
+
+/// The icon a section has in the menu and in the list of sections.
+fn section_icon(section: SettingsSection) -> Icon {
+    match section {
+        SettingsSection::Account => Icon::User,
+        SettingsSection::Appearance => Icon::Palette,
+        SettingsSection::Text => Icon::TextAa,
+        SettingsSection::Layout => Icon::PanelLeft,
+        SettingsSection::Chats => Icon::MessageCircle,
+        SettingsSection::Notifications => Icon::Bell,
+        SettingsSection::Privacy => Icon::Shield,
+        SettingsSection::System => Icon::Monitor,
+        SettingsSection::Files => Icon::Folder,
+        SettingsSection::About => Icon::Info,
     }
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let locale = app.locale;
-    let title = crate::i18n::gettext(locale, "Settings");
-    let back = crate::i18n::gettext(locale, "Back (Esc)");
-    let mut index: IndexState = ui
-        .ctx()
-        .data(|data| data.get_temp(index_id()))
-        .unwrap_or_default();
-    // Scrolling by hand lets the section picked last go.
-    if ui.input(|input| input.smooth_scroll_delta != egui::Vec2::ZERO) {
-        index.picked = None;
-    }
-    let jump = index.jump.take();
-    let mut drawn: Vec<(String, f32)> = Vec::new();
-    let heading = Heading {
-        salt: "settings",
-        title: &title,
-        back_label: &back,
-        back: Page::Chats,
+    let filter = Filter::new(&app.settings_search);
+    let searching = !filter.is_empty();
+    let beside = menu_fits(ui.max_rect());
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(list_apart_id(), !beside));
+    // Beside the menu a page is always open, the first until another is
+    // picked; without it the list of pages comes first.
+    let open = if beside {
+        Some(app.settings_section.unwrap_or(SettingsSection::ALL[0]))
+    } else {
+        app.settings_section
     };
-    let aside = column_beside(app, ui, heading, INDEX_WIDTH + INDEX_GAP, |ui, app| {
+    let settings = crate::i18n::gettext(locale, "Settings");
+    let back_label = crate::i18n::gettext(locale, "Back (Esc)");
+    let (title, back) = match open {
+        Some(section) if !beside && !searching => (
+            section_title(locale, section).shown,
+            Action::ShowSettingsSection(None),
+        ),
+        _ => (settings, Action::Open(Page::Chats)),
+    };
+    // Each page keeps its own scrolling: opening one never lands halfway
+    // down because the page before was scrolled.
+    let salt = match open {
+        _ if searching => "settings-search".to_owned(),
+        Some(section) => format!("settings-{section:?}"),
+        None => "settings-list".to_owned(),
+    };
+    let heading = Heading {
+        salt: &salt,
+        title: &title,
+        back_label: &back_label,
+        back,
+    };
+    let mut found: Vec<SettingsSection> = Vec::new();
+    let aside = if beside { MENU_WIDTH + MENU_GAP } else { 0.0 };
+    let menu_room = column_beside(app, ui, heading, aside, |ui, app| {
         let palette = app.palette;
         search(app, ui);
         ui.add_space(6.0);
-        let filter = Filter::new(&app.settings_search);
-        for section in sections(app) {
-            let name = section.title.shown.to_string();
-            let top = ui.cursor().min.y;
-            if section.show(ui, app, &filter) {
-                if jump.as_deref() == Some(name.as_str()) {
-                    ui.scroll_to_rect(
-                        Rect::from_min_size(pos2(ui.min_rect().left(), top), vec2(1.0, 1.0)),
-                        Some(Align::TOP),
-                    );
+        if searching {
+            for section in sections(app) {
+                let visible = section.visible(&filter);
+                if !visible.is_empty() {
+                    found.push(visible.kind);
+                    visible.show(ui, app, true);
                 }
-                drawn.push((name, top));
             }
-        }
-        if drawn.is_empty() {
-            ui.add_space(24.0);
-            theme::paragraph(
-                ui,
-                crate::i18n::gettext(locale, "No settings match “{query}”.")
-                    .replace("{query}", app.settings_search.trim()),
-                theme::regular(14.0),
-                palette.secondary,
-            );
+            if found.is_empty() {
+                ui.add_space(24.0);
+                theme::paragraph(
+                    ui,
+                    crate::i18n::gettext(locale, "No settings match “{query}”.")
+                        .replace("{query}", app.settings_search.trim()),
+                    theme::regular(14.0),
+                    palette.secondary,
+                );
+            }
+        } else if let Some(open) = open {
+            if let Some(section) = sections(app)
+                .into_iter()
+                .find(|section| section.kind == open)
+            {
+                // The page's name stands over it beside the menu; on its
+                // own page it is the title.
+                section.visible(&filter).show(ui, app, beside);
+            }
+        } else {
+            section_list(ui, app);
         }
     });
-    if let Some(aside) = aside {
-        section_index(ui, app, &aside, &drawn, &mut index);
+    if let Some(room) = menu_room {
+        let lit = (!searching).then_some(open).flatten();
+        let found = searching.then_some(found.as_slice());
+        menu(ui, app, room, lit, found);
     }
-    ui.ctx()
-        .data_mut(|data| data.insert_temp(index_id(), index));
 }
 
-/// Room the section index takes left of the settings column, and the gap
-/// between the two.
-const INDEX_WIDTH: f32 = 168.0;
-const INDEX_GAP: f32 = 28.0;
-/// Height of a section's entry in the index, and the least it shrinks to in
-/// a short window before the index gives way.
-const INDEX_ROW: f32 = 32.0;
-const INDEX_ROW_MIN: f32 = 24.0;
-/// How far below the top of the view a section's title may stand and still
-/// count as the section being read.
-const INDEX_READING: f32 = 24.0;
+/// Room the menu takes left of the settings column, and the gap between
+/// the two.
+const MENU_WIDTH: f32 = 184.0;
+const MENU_GAP: f32 = 24.0;
+/// The narrowest the settings column gets beside the menu; with less room
+/// the list of pages comes first and each page has the column to itself.
+const MENU_COLUMN_MIN: f32 = 440.0;
+/// Height of a page's entry in the menu, and the least it shrinks to in a
+/// short window before the list of pages takes its place.
+const MENU_ROW: f32 = 36.0;
+const MENU_ROW_MIN: f32 = 28.0;
+/// The title row over the menu: Back, the title and the gap under them.
+const HEADING_HEIGHT: f32 = 46.0;
 
-/// What the section index keeps between frames: the section asked for and
-/// not scrolled to yet, and the one picked last, which stays lit while the
-/// page is scrolled to its end, where a short last section cannot reach
-/// the top.
-#[derive(Clone, Default)]
-struct IndexState {
-    jump: Option<String>,
-    picked: Option<String>,
+/// Whether the menu has room beside the settings column in `page`.
+fn menu_fits(page: Rect) -> bool {
+    let wide = page.width() - 2.0 * SIDE_MARGIN >= MENU_WIDTH + MENU_GAP + MENU_COLUMN_MIN;
+    let tall = page.height() - 2.0 * TOP_MARGIN - HEADING_HEIGHT
+        >= SettingsSection::ALL.len() as f32 * MENU_ROW_MIN;
+    wide && tall
 }
 
-fn index_id() -> egui::Id {
-    super::pane_id("settings-index")
+fn list_apart_id() -> egui::Id {
+    super::pane_id("settings-list-apart")
 }
 
-/// The sections left of the settings in a wide page: each title, the one
-/// being read lit with the accent's bar, and a click scrolls to it. Not
-/// drawn for a single section, or where the page is too short for all.
-fn section_index(
+/// Whether the last frame drew the list of Settings' pages apart from them,
+/// with no room for the menu beside: Escape then goes back to the list.
+pub fn list_apart(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp(list_apart_id()))
+        .unwrap_or(false)
+}
+
+fn menu_id() -> egui::Id {
+    super::pane_id("settings-menu")
+}
+
+/// The pages of Settings left of them: each with its icon, the one on
+/// screen lit, and while searching, those with nothing found dimmed. A
+/// click opens the page, leaving the search.
+fn menu(
     ui: &mut egui::Ui,
-    app: &App,
-    aside: &Aside,
-    drawn: &[(String, f32)],
-    index: &mut IndexState,
+    app: &mut App,
+    room: Rect,
+    lit: Option<SettingsSection>,
+    found: Option<&[SettingsSection]>,
 ) {
-    if drawn.len() < 2 {
-        return;
-    }
-    let row = (aside.rect.height() / drawn.len() as f32).min(INDEX_ROW);
-    if row < INDEX_ROW_MIN {
-        return;
-    }
     let palette = app.palette;
-    let viewport = aside.viewport;
-    let reading = drawn
-        .iter()
-        .rposition(|(_, top)| *top <= viewport.top() + INDEX_READING)
-        .unwrap_or(0);
-    let picked = index
-        .picked
-        .as_deref()
-        .and_then(|picked| drawn.iter().position(|(name, _)| name == picked))
-        .filter(|&at| aside.at_end && viewport.y_range().contains(drawn[at].1));
-    let lit = picked.unwrap_or(reading);
-    let painter = ui.painter_at(aside.rect);
-    for (at, (name, _)) in drawn.iter().enumerate() {
+    let locale = app.locale;
+    let count = SettingsSection::ALL.len() as f32;
+    let row = (room.height() / count).clamp(MENU_ROW_MIN, MENU_ROW);
+    let painter = ui.painter_at(room);
+    for (at, section) in SettingsSection::ALL.into_iter().enumerate() {
         let rect = Rect::from_min_size(
-            pos2(aside.rect.left(), aside.rect.top() + at as f32 * row),
-            vec2(aside.rect.width(), row),
+            pos2(room.left(), room.top() + at as f32 * row),
+            vec2(room.width(), row),
         );
-        let response = ui.interact(rect, index_id().with(at), Sense::click());
-        let selected = at == lit;
+        let card = rect.shrink2(vec2(0.0, 2.0));
+        let name = section_title(locale, section).shown;
+        let response = ui.interact(rect, menu_id().with(at), Sense::click());
+        let selected = lit == Some(section);
         response
-            .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name));
-        if response.hovered() {
-            painter.rect_filled(
-                rect,
-                CornerRadius::same(theme::RADIUS_SMALL),
-                palette.surface_hover,
-            );
-        }
+            .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &name));
         if selected {
+            widgets::highlight_card(ui, &palette, card, palette.surface_active);
             painter.rect_filled(
                 Rect::from_center_size(
-                    pos2(rect.left() + 1.5, rect.center().y),
-                    vec2(3.0, (row - 14.0).max(10.0)),
+                    pos2(card.left() + 1.5, card.center().y),
+                    vec2(3.0, (card.height() - 16.0).max(10.0)),
                 ),
                 CornerRadius::same(2),
                 palette.accent,
             );
+        } else if response.hovered() {
+            widgets::highlight_card(ui, &palette, card, palette.surface_hover);
         }
+        let empty = found.is_some_and(|found| !found.contains(&section));
         let (font, color) = if selected {
             (theme::semibold(14.0), palette.text)
+        } else if empty {
+            (theme::regular(14.0), palette.secondary.gamma_multiply(0.45))
         } else {
             (theme::regular(14.0), palette.secondary)
         };
-        let mut job = egui::text::LayoutJob::simple_singleline(name.clone(), font, color);
+        let icon_color = if selected { palette.accent } else { color };
+        let icon = Rect::from_center_size(
+            pos2(card.left() + 22.0, card.center().y),
+            vec2(MENU_ICON, MENU_ICON),
+        );
+        theme::paint_icon(ui, section_icon(section), icon, MENU_ICON, icon_color);
+        let mut job = egui::text::LayoutJob::simple_singleline(name.into_owned(), font, color);
         job.wrap = egui::text::TextWrapping {
-            max_width: rect.width() - 22.0,
+            max_width: card.width() - MENU_TEXT_LEFT - 8.0,
             max_rows: 1,
             break_anywhere: true,
             overflow_character: Some('\u{2026}'),
         };
         let galley = crate::bidi::layout_job(ui, job);
         painter.galley(
-            pos2(rect.left() + 14.0, rect.center().y - galley.size().y / 2.0),
+            pos2(
+                card.left() + MENU_TEXT_LEFT,
+                card.center().y - galley.size().y / 2.0,
+            ),
             galley,
             color,
         );
         theme::reveal_focus(&response);
         if response.clicked() {
-            index.jump = Some(name.clone());
-            index.picked = Some(name.clone());
-            ui.ctx().request_repaint();
+            app.actions.push(Action::ShowSettingsSection(Some(section)));
         }
     }
+}
+
+/// The icons in the menu and in the list of pages.
+const MENU_ICON: f32 = 18.0;
+/// Where a page's name starts in the menu, after its icon.
+const MENU_TEXT_LEFT: f32 = 42.0;
+/// Height of a page's row in the list of pages, the room at its ends, and
+/// where its name starts, after the icon.
+const LIST_ROW: f32 = 48.0;
+const LIST_PAD: f32 = 14.0;
+const LIST_TEXT_LEFT: f32 = LIST_PAD + MENU_ICON + 14.0;
+
+/// The pages of Settings as a list, where the window has no room for the
+/// menu beside them: each row opens its page in the list's place.
+fn section_list(ui: &mut egui::Ui, app: &mut App) {
+    let palette = app.palette;
+    let locale = app.locale;
+    ui.add_space(8.0);
+    Frame::new()
+        .fill(card_fill(&palette))
+        .stroke(Stroke::new(1.0, palette.outline))
+        .corner_radius(CornerRadius::same(theme::RADIUS + 2))
+        .inner_margin(Margin::same(4))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (at, section) in SettingsSection::ALL.into_iter().enumerate() {
+                let name = section_title(locale, section).shown;
+                let (rect, response) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), LIST_ROW), Sense::click());
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+                if response.hovered() {
+                    widgets::highlight_card(ui, &palette, rect, palette.surface_hover);
+                }
+                let painter = ui.painter_at(rect);
+                if at > 0 {
+                    painter.hline(
+                        (rect.left() + LIST_TEXT_LEFT)..=(rect.right() - LIST_PAD),
+                        rect.top(),
+                        Stroke::new(1.0, divider(&palette)),
+                    );
+                }
+                let icon = Rect::from_center_size(
+                    pos2(rect.left() + LIST_PAD + MENU_ICON / 2.0, rect.center().y),
+                    vec2(MENU_ICON, MENU_ICON),
+                );
+                theme::paint_icon(ui, section_icon(section), icon, MENU_ICON, palette.accent);
+                let galley = widgets::line(
+                    ui,
+                    &name,
+                    theme::medium(15.0),
+                    palette.text,
+                    rect.width() - LIST_TEXT_LEFT - 2.0 * LIST_PAD - 16.0,
+                    1,
+                );
+                galley.paint(
+                    ui,
+                    pos2(
+                        rect.left() + LIST_TEXT_LEFT,
+                        rect.center().y - galley.size().y / 2.0,
+                    ),
+                    palette.text,
+                );
+                let chevron = Rect::from_center_size(
+                    pos2(rect.right() - LIST_PAD - 8.0, rect.center().y),
+                    vec2(16.0, 16.0),
+                );
+                theme::paint_icon(ui, Icon::ChevronRight, chevron, 16.0, palette.dim);
+                theme::reveal_focus(&response);
+                if response.clicked() {
+                    app.actions.push(Action::ShowSettingsSection(Some(section)));
+                }
+            }
+        });
+    ui.add_space(14.0);
+}
+
+/// The fill of the cards settings stand in.
+fn card_fill(palette: &Palette) -> egui::Color32 {
+    theme::blend(palette.panel, palette.surface, 0.5)
+}
+
+/// The line between two rows of a card.
+fn divider(palette: &Palette) -> egui::Color32 {
+    theme::blend(card_fill(palette), palette.outline, 0.8)
 }
 
 /// A page in the settings column: Back to `back` and the title, then
@@ -419,41 +682,31 @@ pub(super) fn column(
         salt,
         title,
         back_label,
-        back,
+        back: Action::Open(back),
     };
     column_beside(app, ui, heading, 0.0, body);
 }
 
-/// A settings page's heading: Back to `back` and the title. `salt` keeps
-/// each page's scrolling its own.
+/// A settings page's heading: Back, which queues `back`, and the title.
+/// `salt` keeps each page's scrolling its own.
 struct Heading<'a> {
     salt: &'a str,
     title: &'a str,
     back_label: &'a str,
-    back: Page,
-}
-
-/// Where [`column_beside`] left room for something of the page's own left of
-/// the column, and what the page's scrolling shows.
-struct Aside {
-    /// The room left of the column, from where the page's body starts.
-    rect: Rect,
-    /// The part of the page in view.
-    viewport: Rect,
-    /// Whether the page is scrolled as far down as it goes.
-    at_end: bool,
+    back: Action,
 }
 
 /// [`column`], keeping `aside` points left of the column, which the column
-/// and the room beside it share the middle of the page with, when the page
-/// is wide enough for both at the column's full width. Returns that room.
+/// and the room beside it share the middle of the page with. Returns that
+/// room, from where the page's body starts, kept still while the column
+/// scrolls.
 fn column_beside(
     app: &mut App,
     ui: &mut egui::Ui,
     heading: Heading<'_>,
     aside: f32,
     body: impl FnOnce(&mut egui::Ui, &mut App),
-) -> Option<Aside> {
+) -> Option<Rect> {
     let Heading {
         salt,
         title,
@@ -466,11 +719,6 @@ fn column_beside(
     // it reaches the top-right corner, or above it when the window is narrow.
     // Measured where the row stands unscrolled, so scrolling moves it away.
     let page = ui.max_rect();
-    let aside = if aside > 0.0 && page.width() - 2.0 * SIDE_MARGIN >= COLUMN_WIDTH + aside {
-        aside
-    } else {
-        0.0
-    };
     let column_width = (page.width() - 2.0 * SIDE_MARGIN - aside).clamp(0.0, COLUMN_WIDTH);
     let room = super::caption_room(
         ui.ctx(),
@@ -487,8 +735,6 @@ fn column_beside(
         .id_salt(salt)
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            // Where the page's top stands, moved up by its scrolling.
-            let page_top = ui.cursor().min.y;
             // The column keeps a readable width and sits in the middle of a
             // wide window instead of leaving the space on its right empty.
             let full = ui.available_width();
@@ -518,7 +764,7 @@ fn column_beside(
                         )
                         .clicked()
                         {
-                            app.actions.push(Action::Open(back));
+                            app.actions.push(back);
                         }
                         theme::text(ui, title, theme::bold(24.0), palette.text);
                     });
@@ -530,19 +776,17 @@ fn column_beside(
                 },
             );
             ui.add_space(TOP_MARGIN);
-            (placed.inner, page_top)
+            placed.inner
         });
     // The room keeps still beside the scrolling column, level with where the
     // body starts unscrolled.
-    let ((body_top, column_left), page_top) = output.inner;
+    let (body_top, column_left) = output.inner;
     let viewport = output.inner_rect;
-    (aside > 0.0).then(|| Aside {
-        rect: Rect::from_min_max(
+    (aside > 0.0).then(|| {
+        Rect::from_min_max(
             pos2(column_left - aside, viewport.top() + body_top),
-            pos2(column_left - INDEX_GAP, viewport.bottom() - TOP_MARGIN),
-        ),
-        viewport,
-        at_end: page_top + output.content_size.y <= viewport.bottom() + 1.0,
+            pos2(column_left - MENU_GAP, viewport.bottom() - TOP_MARGIN),
+        )
     })
 }
 
@@ -624,7 +868,7 @@ fn sections(app: &App) -> Vec<Section> {
     let locale = app.locale;
     let palette = app.palette;
 
-    let mut appearance = Section::new(translated(locale, "Appearance"));
+    let mut appearance = Section::new(locale, SettingsSection::Appearance);
     let status = app
         .custom_themes
         .status(app.settings.custom_theme.as_deref());
@@ -636,6 +880,15 @@ fn sections(app: &App) -> Vec<Section> {
         Text::default()
     };
     appearance.row(translated(locale, "Theme"), detail, theme_picker);
+    appearance.attached(
+        vec![
+            translated(locale, "Theme"),
+            translated(locale, "Customize…"),
+            translated(locale, "Open themes folder"),
+            translated(locale, "How to make a theme"),
+        ],
+        theme_actions,
+    );
     if pair_rows_shown(app) {
         // Literal calls, so the titles reach the translation template.
         for (base, title) in [
@@ -659,6 +912,20 @@ fn sections(app: &App) -> Vec<Section> {
             });
         }
     }
+    appearance.group(Some(translated(locale, "Interface")));
+    appearance.row(translated(locale, "Language"), "", language_picker);
+    // macOS keeps its own traffic lights over MultiZap's headers.
+    if cfg!(any(windows, target_os = "linux")) {
+        appearance.switch(
+            translated(locale, "Custom title bar"),
+            translated(
+                locale,
+                "Draw MultiZap's own title bar and window buttons instead of the desktop's.",
+            ),
+            custom_titlebar_switch,
+        );
+    }
+    appearance.group(Some(translated(locale, "Colours")));
     // Literal calls, so the titles reach the translation template.
     for (color, title, description) in [
         (
@@ -693,27 +960,14 @@ fn sections(app: &App) -> Vec<Section> {
             } else {
                 wallpaper_label(app.locale, app.settings.wallpaper_color_for(palette.dark))
             };
-            if theme::soft_button(ui, &palette, Some(Icon::ChevronRight), &label, false).clicked() {
+            if page_link(ui, &palette, &label).clicked() {
                 app.actions.push(Action::Open(Page::Wallpaper));
             }
         },
     );
-    appearance.row(translated(locale, "Language"), "", language_picker);
-    // macOS keeps its own traffic lights over MultiZap's headers.
-    if cfg!(any(windows, target_os = "linux")) {
-        appearance.row(
-            translated(locale, "Custom title bar"),
-            translated(
-                locale,
-                "Draw MultiZap's own title bar and window buttons instead of the desktop's.",
-            ),
-            custom_titlebar_switch,
-        );
-    }
-
     // How text reads: its typeface, the size of messages, and the zoom
     // over everything.
-    let mut text = Section::new(translated(locale, "Text and zoom"));
+    let mut text = Section::new(locale, SettingsSection::Text);
     text.row(
         translated(locale, "Font"),
         translated(
@@ -767,12 +1021,21 @@ fn sections(app: &App) -> Vec<Section> {
 
     let layout = layout_section(app);
 
-    let mut chats = Section::new(translated(locale, "Chats"));
+    let mut chats = Section::new(locale, SettingsSection::Chats);
     chats.toggle(
         translated(locale, "Enter sends"),
         keyed(translated(locale, "When off, Ctrl+Enter sends.")),
         |settings| &mut settings.enter_sends,
     );
+    // macOS has no public API to pause other apps' media.
+    if crate::media_pause::SUPPORTED {
+        chats.toggle(
+            translated(locale, "Pause other media while recording or playing"),
+            translated(locale, "Music and videos in other apps resume afterwards."),
+            |settings| &mut settings.pause_other_media,
+        );
+    }
+    chats.group(None);
     chats.account_toggle(
         translated(locale, "Download files automatically"),
         translated(
@@ -789,15 +1052,8 @@ fn sections(app: &App) -> Vec<Section> {
         ),
         |settings| &mut settings.history_prefetch,
     );
-    // macOS has no public API to pause other apps' media.
-    if crate::media_pause::SUPPORTED {
-        chats.toggle(
-            translated(locale, "Pause other media while recording or playing"),
-            translated(locale, "Music and videos in other apps resume afterwards."),
-            |settings| &mut settings.pause_other_media,
-        );
-    }
-    chats.row(
+    chats.group(None);
+    chats.switch(
         translated(locale, "Keep chats archived"),
         translated(
             locale,
@@ -856,7 +1112,7 @@ fn sections(app: &App) -> Vec<Section> {
         },
     );
 
-    let mut notifications = Section::new(translated(locale, "Notifications"));
+    let mut notifications = Section::new(locale, SettingsSection::Notifications);
     notifications.account_toggle(
         translated(locale, "Desktop notifications"),
         translated(
@@ -872,7 +1128,6 @@ fn sections(app: &App) -> Vec<Section> {
             translated(locale, "When off, they say only “New message”."),
             |settings| &mut settings.notification_content,
         );
-        notifications.row(title, description, |ui, app| sound_control(ui, app, false));
         notifications.row(
             translated(locale, "Limit repeat notifications"),
             translated(
@@ -902,6 +1157,8 @@ fn sections(app: &App) -> Vec<Section> {
                 theme::reveal_focus(&response.response);
             },
         );
+        notifications.group(Some(translated(locale, "Sounds")));
+        notifications.row(title, description, |ui, app| sound_control(ui, app, false));
         notifications.toggle(
             translated(locale, "Play sounds for group messages"),
             translated(
@@ -914,7 +1171,8 @@ fn sections(app: &App) -> Vec<Section> {
         notifications.row(title, description, |ui, app| sound_control(ui, app, true));
     }
 
-    let mut privacy = Section::new(translated(locale, "Privacy"));
+    let mut privacy = Section::new(locale, SettingsSection::Privacy);
+    privacy.group(Some(translated(locale, "Messages")));
     let receipts_note = if app.account_receipts_off {
         translated(locale, "Off for your account, so only groups get them.")
     } else {
@@ -930,41 +1188,7 @@ fn sections(app: &App) -> Vec<Section> {
         "",
         |settings| &mut settings.send_typing,
     );
-    app_lock_rows(app, &mut privacy);
-    privacy.row(
-        translated(locale, "Blocked contacts"),
-        "",
-        move |ui, app| {
-            if theme::pill_button(
-                ui,
-                &app.palette,
-                &crate::i18n::gettext(locale, "Manage"),
-                false,
-            )
-            .clicked()
-            {
-                app.actions
-                    .push(Action::ShowDialog(Dialog::BlockedContacts));
-            }
-        },
-    );
-    privacy.row(
-        translated(locale, "AI assistants (MCP)"),
-        translated(
-            locale,
-            "Let an AI client read the chats you choose and write drafts you send yourself.",
-        ),
-        move |ui, app| {
-            let label = if app.account().settings.mcp.enabled {
-                crate::i18n::gettext(app.locale, "On")
-            } else {
-                crate::i18n::gettext(app.locale, "Off")
-            };
-            if theme::soft_button(ui, &palette, Some(Icon::ChevronRight), &label, false).clicked() {
-                app.actions.push(Action::Open(Page::Assistants));
-            }
-        },
-    );
+    privacy.group(Some(translated(locale, "WhatsApp account")));
     // The account values live on the phone: they are shown once fetched and
     // edited only while connected with a fresh snapshot.
     let editable = app.is_connected() && app.account_privacy.editable();
@@ -1024,7 +1248,37 @@ fn sections(app: &App) -> Vec<Section> {
         });
     }
 
-    let mut system = Section::new(translated(locale, "System"));
+    privacy.row(
+        translated(locale, "Blocked contacts"),
+        "",
+        move |ui, app| {
+            if page_link(ui, &palette, &crate::i18n::gettext(locale, "Manage")).clicked() {
+                app.actions
+                    .push(Action::ShowDialog(Dialog::BlockedContacts));
+            }
+        },
+    );
+    privacy.group(Some(translated(locale, "This computer")));
+    app_lock_rows(app, &mut privacy);
+    privacy.row(
+        translated(locale, "AI assistants (MCP)"),
+        translated(
+            locale,
+            "Let an AI client read the chats you choose and write drafts you send yourself.",
+        ),
+        move |ui, app| {
+            let label = if app.account().settings.mcp.enabled {
+                crate::i18n::gettext(app.locale, "On")
+            } else {
+                crate::i18n::gettext(app.locale, "Off")
+            };
+            if page_link(ui, &palette, &label).clicked() {
+                app.actions.push(Action::Open(Page::Assistants));
+            }
+        },
+    );
+
+    let mut system = Section::new(locale, SettingsSection::System);
     // A closed Mac app stays in the Dock, which brings its window back, so
     // on macOS the same setting decides only the menu-bar item.
     if cfg!(target_os = "macos") {
@@ -1044,7 +1298,7 @@ fn sections(app: &App) -> Vec<Section> {
         );
     }
     if app.start_with_system.is_some() {
-        system.row(
+        system.switch(
             translated(locale, "Start at login"),
             translated(locale, "Starts in the tray, without a window."),
             move |ui, app| {
@@ -1068,6 +1322,7 @@ fn sections(app: &App) -> Vec<Section> {
             },
         );
     }
+    system.group(None);
     system.toggle(
         translated(locale, "Check for updates"),
         translated(
@@ -1104,6 +1359,7 @@ fn sections(app: &App) -> Vec<Section> {
             "For WhatsApp, media, and updates. Empty uses ALL_PROXY or HTTPS_PROXY.",
         ),
     };
+    system.group(None);
     system.row(translated(locale, "Proxy"), description, move |ui, app| {
         let id = super::pane_id("settings-proxy-draft");
         let mut draft = ui
@@ -1149,7 +1405,7 @@ fn sections(app: &App) -> Vec<Section> {
         },
     );
 
-    let mut account_section = Section::new(translated(locale, "Account"));
+    let mut account_section = Section::new(locale, SettingsSection::Account);
     account_section.block(
         vec![
             translated(locale, "Your name"),
@@ -1165,7 +1421,7 @@ fn sections(app: &App) -> Vec<Section> {
         |ui, app| account(app, ui),
     );
 
-    let mut files = Section::new(translated(locale, "Files"));
+    let mut files = Section::new(locale, SettingsSection::Files);
     // The account on screen: each number keeps its own archive and media.
     let state = app.account().dirs.state.clone();
     let open_folder = crate::i18n::gettext(locale, "Open folder");
@@ -1222,18 +1478,6 @@ fn sections(app: &App) -> Vec<Section> {
             }
         },
     );
-    files.block(
-        vec![
-            translated(locale, "Storage used"),
-            translated(locale, "Media cache"),
-            translated(locale, "Images"),
-            translated(locale, "Videos and GIFs"),
-            translated(locale, "Stickers"),
-            translated(locale, "Other"),
-            translated(locale, "Clear…"),
-        ],
-        storage_usage,
-    );
     let log = app.dirs.log_file();
     files.row(
         translated(locale, "Log"),
@@ -1252,8 +1496,20 @@ fn sections(app: &App) -> Vec<Section> {
             }
         },
     );
-
-    let mut about_section = Section::new(translated(locale, "About"));
+    files.group(None);
+    files.block(
+        vec![
+            translated(locale, "Storage used"),
+            translated(locale, "Media cache"),
+            translated(locale, "Images"),
+            translated(locale, "Videos and GIFs"),
+            translated(locale, "Stickers"),
+            translated(locale, "Other"),
+            translated(locale, "Clear…"),
+        ],
+        storage_usage,
+    );
+    let mut about_section = Section::new(locale, SettingsSection::About);
     about_section.block(
         vec![
             "MultiZap".into(),
@@ -1263,7 +1519,9 @@ fn sections(app: &App) -> Vec<Section> {
         |ui, app| about(app, ui),
     );
 
+    // In the order of `SettingsSection::ALL`, the menu's.
     vec![
+        account_section,
         appearance,
         text,
         layout,
@@ -1271,7 +1529,6 @@ fn sections(app: &App) -> Vec<Section> {
         notifications,
         privacy,
         system,
-        account_section,
         files,
         about_section,
     ]
@@ -1281,7 +1538,7 @@ fn sections(app: &App) -> Vec<Section> {
 /// opens on, the rail's destinations and the chat list's rows.
 fn layout_section(app: &App) -> Section {
     let locale = app.locale;
-    let mut layout = Section::new(translated(locale, "Layout"));
+    let mut layout = Section::new(locale, SettingsSection::Layout);
     layout.row(
         translated(locale, "Account column"),
         translated(
@@ -1298,6 +1555,7 @@ fn layout_section(app: &App) -> Section {
         ),
         start_page_picker,
     );
+    layout.group(None);
     layout.row(
         translated(locale, "Navigation rail"),
         translated(
@@ -1320,7 +1578,7 @@ fn layout_section(app: &App) -> Section {
             }
         },
     );
-    layout.block(
+    layout.attached(
         vec![
             translated(locale, "Navigation rail"),
             translated(locale, "Calls"),
@@ -1332,6 +1590,7 @@ fn layout_section(app: &App) -> Section {
         ],
         rail_editor,
     );
+    layout.group(None);
     layout.row(
         translated(locale, "Chat list density"),
         translated(locale, "How tall each chat's row is in the list."),
@@ -1563,7 +1822,7 @@ fn app_lock_rows(app: &App, privacy: &mut Section) {
     );
     if app.app_lock.form.is_some() {
         // Found by the same words as its row, so a search keeps them together.
-        privacy.block(
+        privacy.attached(
             vec![
                 translated(locale, "App lock"),
                 translated(locale, "Lock after"),
@@ -1705,73 +1964,79 @@ fn keyed(text: Text) -> Text {
     }
 }
 
-/// The theme menu and the button that opens the themes folder.
+/// The theme menu.
 fn theme_picker(ui: &mut egui::Ui, app: &mut App) {
     let palette = app.palette;
-    ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-        let selected = app
-            .settings
-            .custom_theme
-            .as_deref()
-            .map(|name| fastframe_theme::display_name(name).to_owned())
-            .unwrap_or_else(|| app.settings.theme.said(app.locale).into_owned());
-        let response = egui::ComboBox::from_id_salt("appearance_theme")
-            .selected_text(" ")
-            .width(200.0_f32.min(ui.available_width()))
-            .height(320.0)
-            .show_ui(ui, |ui| {
-                let dark = system_dark(ui.ctx());
-                for &choice in ThemeChoice::ALL {
-                    if swatch_option(
-                        ui,
-                        &palette,
-                        &choice.said(app.locale),
-                        app.settings.custom_theme.is_none() && app.settings.theme == choice,
-                        &app.settings.choice_palette(choice, dark),
-                    ) {
-                        app.actions.push(Action::SetTheme(choice));
-                    }
+    let selected = app
+        .settings
+        .custom_theme
+        .as_deref()
+        .map(|name| fastframe_theme::display_name(name).to_owned())
+        .unwrap_or_else(|| app.settings.theme.said(app.locale).into_owned());
+    let response = egui::ComboBox::from_id_salt("appearance_theme")
+        .selected_text(" ")
+        .width(200.0_f32.min(ui.available_width()))
+        .height(320.0)
+        .show_ui(ui, |ui| {
+            let dark = system_dark(ui.ctx());
+            for &choice in ThemeChoice::ALL {
+                if swatch_option(
+                    ui,
+                    &palette,
+                    &choice.said(app.locale),
+                    app.settings.custom_theme.is_none() && app.settings.theme == choice,
+                    &app.settings.choice_palette(choice, dark),
+                ) {
+                    app.actions.push(Action::SetTheme(choice));
                 }
-                if app.custom_themes.picker_themes().next().is_some() {
-                    ui.separator();
+            }
+            if app.custom_themes.picker_themes().next().is_some() {
+                ui.separator();
+            }
+            for custom in app.custom_themes.picker_themes() {
+                if swatch_option(
+                    ui,
+                    &palette,
+                    fastframe_theme::display_name(&custom.filename),
+                    app.settings.custom_theme.as_deref() == Some(custom.filename.as_str()),
+                    &custom.palette,
+                ) {
+                    app.actions
+                        .push(Action::SetCustomTheme(custom.filename.clone()));
                 }
-                for custom in app.custom_themes.picker_themes() {
-                    if swatch_option(
-                        ui,
-                        &palette,
-                        fastframe_theme::display_name(&custom.filename),
-                        app.settings.custom_theme.as_deref() == Some(custom.filename.as_str()),
-                        &custom.palette,
-                    ) {
-                        app.actions
-                            .push(Action::SetCustomTheme(custom.filename.clone()));
-                    }
-                }
-            });
-        theme::reveal_focus(&response.response);
-        let rect = response.response.rect;
-        let text = widgets::line(
-            ui,
-            &selected,
-            theme::regular(14.0),
-            palette.text,
-            rect.width() - 36.0,
-            1,
-        );
-        text.paint(
-            ui,
-            egui::pos2(rect.left() + 8.0, rect.center().y - text.size().y / 2.0),
-            palette.text,
-        );
-        response.response.widget_info(|| {
-            let mut info = egui::WidgetInfo::labeled(
-                egui::Role::ComboBox,
-                ui.is_enabled(),
-                crate::i18n::gettext(app.locale, "Theme"),
-            );
-            info.current_text_value = Some(selected.to_owned());
-            info
+            }
         });
+    theme::reveal_focus(&response.response);
+    let rect = response.response.rect;
+    let text = widgets::line(
+        ui,
+        &selected,
+        theme::regular(14.0),
+        palette.text,
+        rect.width() - 36.0,
+        1,
+    );
+    text.paint(
+        ui,
+        egui::pos2(rect.left() + 8.0, rect.center().y - text.size().y / 2.0),
+        palette.text,
+    );
+    response.response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(
+            egui::Role::ComboBox,
+            ui.is_enabled(),
+            crate::i18n::gettext(app.locale, "Theme"),
+        );
+        info.current_text_value = Some(selected.to_owned());
+        info
+    });
+}
+
+/// What else the theme row offers, under it: the editor, the themes folder
+/// and the guide to making a theme.
+fn theme_actions(ui: &mut egui::Ui, app: &mut App) {
+    let palette = app.palette;
+    ui.horizontal_wrapped(|ui| {
         if theme::soft_button(
             ui,
             &palette,
@@ -1806,7 +2071,60 @@ fn theme_picker(ui: &mut egui::Ui, app: &mut App) {
             app.actions.push(Action::OpenUrl(THEMES_GUIDE.to_owned()));
         }
     });
+    ui.add_space(10.0);
 }
+
+/// A button that opens a page or dialog of its own: what the setting is now,
+/// then a chevron pointing on.
+fn page_link(ui: &mut egui::Ui, palette: &Palette, value: &str) -> egui::Response {
+    let text = widgets::line(
+        ui,
+        value,
+        theme::medium(13.0),
+        palette.text,
+        PAGE_LINK_TEXT_MAX,
+        1,
+    );
+    let size = vec2(text.size().x + 12.0 + 4.0 + PAGE_LINK_CHEVRON + 10.0, 32.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let fill = if response.hovered() {
+            palette.surface_hover
+        } else {
+            palette.surface
+        };
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(theme::RADIUS), fill);
+        text.paint(
+            ui,
+            pos2(rect.left() + 12.0, rect.center().y - text.size().y / 2.0),
+            palette.text,
+        );
+        let chevron = Rect::from_center_size(
+            pos2(
+                rect.right() - 10.0 - PAGE_LINK_CHEVRON / 2.0,
+                rect.center().y,
+            ),
+            vec2(PAGE_LINK_CHEVRON, PAGE_LINK_CHEVRON),
+        );
+        theme::paint_icon(
+            ui,
+            Icon::ChevronRight,
+            chevron,
+            PAGE_LINK_CHEVRON,
+            palette.secondary,
+        );
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), value));
+    theme::reveal_focus(&response);
+    theme::focus_outline(ui, response.id, rect, theme::RADIUS as f32);
+    response
+}
+
+/// The widest a [`page_link`]'s text grows before it is cut short, and its
+/// chevron.
+const PAGE_LINK_TEXT_MAX: f32 = 200.0;
+const PAGE_LINK_CHEVRON: f32 = 14.0;
 
 /// Whether the appearance is dark while the choice is Follow system: what
 /// `App::apply_theme` resolves it to, whatever palette is drawn now.
@@ -2762,22 +3080,27 @@ pub(super) fn section(
     ui.add_space(12.0);
     theme::text(ui, title, theme::bold(18.0), palette.text);
     ui.add_space(8.0);
+    card(ui, palette, add_contents);
+    ui.add_space(8.0);
+}
+
+/// The card a group of settings rows stands in.
+fn card(ui: &mut egui::Ui, palette: &Palette, add_contents: impl FnOnce(&mut egui::Ui)) {
     Frame::new()
-        .fill(theme::blend(palette.panel, palette.surface, 0.5))
+        .fill(card_fill(palette))
         .stroke(Stroke::new(1.0, palette.outline))
         .corner_radius(CornerRadius::same(theme::RADIUS + 2))
         // Every row ends with its own gap, so the bottom margin is smaller.
         .inner_margin(Margin {
             left: 20,
             right: 20,
-            top: 16,
-            bottom: 6,
+            top: 14,
+            bottom: 4,
         })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add_contents(ui);
         });
-    ui.add_space(8.0);
 }
 
 /// The profile picture's side in Settings > Account.
@@ -3418,14 +3741,22 @@ mod tests {
     }
 
     fn titles(section: Section, filter: &Filter) -> Vec<String> {
-        let (_, rows) = section.visible(filter);
-        rows.into_iter()
+        section
+            .visible(filter)
+            .groups
+            .into_iter()
+            .flat_map(|group| group.entries)
             .map(|(row, _)| row.title.shown.into_owned())
             .collect()
     }
 
+    /// How many rows the search leaves in `section`.
+    fn count(section: Section, filter: &Filter) -> usize {
+        titles(section, filter).len()
+    }
+
     fn window(locale: Locale) -> Section {
-        let mut window = Section::new(translated(locale, "Notifications"));
+        let mut window = Section::new(locale, SettingsSection::Notifications);
         window.toggle("Check for updates", "Ask GitHub once a day.", |settings| {
             &mut settings.check_for_updates
         });
@@ -3443,7 +3774,7 @@ mod tests {
     fn an_empty_search_shows_every_row() {
         let filter = Filter::new("  ");
         assert!(filter.is_empty());
-        assert_eq!(window(Locale::English).visible(&filter).1.len(), 3);
+        assert_eq!(count(window(Locale::English), &filter), 3);
     }
 
     #[test]
@@ -3504,14 +3835,58 @@ mod tests {
 
     #[test]
     fn blocks_are_found_by_their_keywords() {
-        let mut account = Section::new(translated(Locale::English, "Account"));
+        let mut account = Section::new(Locale::English, SettingsSection::Account);
         account.block(
             vec![translated(Locale::English, "Unlink this computer")],
             |_, _| {},
         );
-        assert_eq!(account.visible(&Filter::new("unlink")).1.len(), 1);
-        let mut account = Section::new(translated(Locale::English, "Account"));
+        assert_eq!(count(account, &Filter::new("unlink")), 1);
+        let mut account = Section::new(Locale::English, SettingsSection::Account);
         account.block(Vec::new(), |_, _| {});
-        assert!(account.visible(&Filter::new("unlink")).1.is_empty());
+        assert!(account.visible(&Filter::new("unlink")).is_empty());
+    }
+
+    /// A card's label keeps the card whole, as a section's title keeps the
+    /// section, and a card the search leaves nothing in is left out.
+    #[test]
+    fn a_matching_card_label_keeps_its_rows_and_empty_cards_go() {
+        let section = || {
+            let mut privacy = Section::new(Locale::English, SettingsSection::Privacy);
+            privacy.group(Some(translated(Locale::English, "Messages")));
+            privacy.toggle("Send read receipts", "", |settings| {
+                &mut settings.check_for_updates
+            });
+            privacy.group(Some(translated(Locale::English, "This computer")));
+            privacy.toggle("App lock", "", |settings| &mut settings.group_sounds);
+            privacy.attached(vec![translated(Locale::English, "App lock")], |_, _| {});
+            privacy
+        };
+        let found = section().visible(&Filter::new("computer"));
+        assert_eq!(found.groups.len(), 1, "only the labelled card");
+        assert_eq!(found.groups[0].entries.len(), 2, "its row and its form");
+        let found = section().visible(&Filter::new("receipts"));
+        assert_eq!(found.groups.len(), 1);
+        assert_eq!(
+            found.groups[0]
+                .label
+                .as_ref()
+                .map(|label| label.source.as_ref()),
+            Some("Messages")
+        );
+    }
+
+    /// Every section the menu lists is built, once, in the menu's order.
+    #[test]
+    fn the_sections_follow_the_menu() {
+        let root = tempfile::tempdir().unwrap();
+        let (app, _events) = App::headless(
+            crate::paths::AppDirs::under(root.path()),
+            Settings::default(),
+        );
+        let kinds: Vec<_> = sections(&app)
+            .into_iter()
+            .map(|section| section.kind)
+            .collect();
+        assert_eq!(kinds, SettingsSection::ALL);
     }
 }

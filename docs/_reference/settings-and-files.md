@@ -121,8 +121,15 @@ attach the archive, keys, or full logs from older releases.
 Changes on the Settings page are saved to `settings.json` immediately. The
 search field at the top (`Ctrl+F`, Command+F on macOS) finds a setting by its
 name or description, in the interface language or in English.
-In a wide window, the names of the sections stand in a column at the left of
-the page, the one you are reading highlighted; click one to go to it.
+Settings show one page at a time: **Account**, **Appearance**, **Text and
+zoom**, **Layout**, **Chats**, **Notifications**, **Privacy**, **System**,
+**Files** and **About**, each in cards of related settings. In a wide window
+the pages stand in a menu at the left, each with its icon, the one on screen
+highlighted. In a narrower one the list of pages comes first and each opens
+in its place; Back or Escape returns to the list. The search looks through
+every page and shows what it finds under each page's name; the menu dims the
+pages with nothing found, and a click on one opens it and leaves the search.
+Settings open on **Account** at first, and afterwards on the page you left.
 
 **Appearance**
 
@@ -222,6 +229,9 @@ the page, the one you are reading highlighted; click one to go to it.
 
 - **Enter sends**: when off, Enter adds a line and `Ctrl+Enter` (Command+Enter
   on macOS) sends.
+- **Pause other media while recording or playing**: pause music and videos in
+  other apps while you record, or while a voice message, audio, or video plays
+  with sound, and resume them afterwards. Linux and Windows only.
 - **Download files automatically**: attachments up to 64 MiB download as they
   come into view. When off, click one to download it. Visible stickers still
   download automatically. Larger attachments download only when clicked.
@@ -245,9 +255,6 @@ the page, the one you are reading highlighted; click one to go to it.
   whose phone has not sent its own **Keep chats archived**; once a phone has,
   MultiZap follows the phone for that account. It does not change the phone's
   setting.
-- **Pause other media while recording or playing**: pause music and videos in
-  other apps while you record, or while a voice message, audio, or video plays
-  with sound, and resume them afterwards. Linux and Windows only.
 - **Locked chats code**: the local code that opens the **Locked** tab. It hides
   chats and adds no encryption beyond the encrypted message archive.
 
@@ -261,20 +268,22 @@ the page, the one you are reading highlighted; click one to go to it.
   sender, the text, or a picture, as behind the app lock, and plays only the
   message sound. Clicking one still opens the message. Applies to every
   account.
-- **Message sound** and **Mention sound**: Pidgin's sounds, the system sound,
+- **Limit repeat notifications**: off by default. Choose **Direct messages**,
+  **Groups**, or **Direct messages and groups**. A limited chat sends one
+  notification (and its sound), then stays quiet for 10 minutes. Reading the
+  chat, here or on another device, starts over. In groups, a mention of you or a reply to you always
+  notifies. Settings for this account.
+- **Message sound** and **Mention sound**, under **Sounds**: Pidgin's sounds, the system sound,
   none, or an audio file. On macOS, Pidgin's sounds and the system sound play
   with the notification, so Do Not Disturb, Focus, and the notification
   settings for MultiZap silence them; an audio file of your own plays
   regardless.
 - **Play sounds for group messages**: when off, only mentions and replies to
   you make a sound in groups.
-- **Limit repeat notifications**: off by default. Choose **Direct messages**,
-  **Groups**, or **Direct messages and groups**. A limited chat sends one
-  notification (and its sound), then stays quiet for 10 minutes. Reading the
-  chat, here or on another device, starts over. In groups, a mention of you or a reply to you always
-  notifies. Settings for this account.
 
-**Privacy**
+**Privacy** has three cards: **Messages**, what this computer tells your
+contacts; **WhatsApp account**, kept on WhatsApp's servers; and **This
+computer**.
 
 - **Send read receipts**: the blue ticks others see, subject to the account
   setting below. When account read receipts are off, read ticks are also hidden

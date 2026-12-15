@@ -675,6 +675,10 @@ pub struct App {
     pub update_arguments: Vec<String>,
     /// What the Settings page is filtered by.
     pub settings_search: String,
+    /// The page of Settings on screen, kept for the next time they open;
+    /// `None` is the first beside the menu, or the list of them where the
+    /// menu has no room.
+    pub settings_section: Option<crate::model::SettingsSection>,
     pub focus_settings_search: bool,
     pub quit_requested: bool,
     pub window_focused: bool,
@@ -1550,6 +1554,7 @@ impl App {
             update_inspecting: false,
             update_arguments: Vec::new(),
             settings_search: String::new(),
+            settings_section: None,
             focus_settings_search: false,
             quit_requested: false,
             window_focused: false,
@@ -8860,7 +8865,7 @@ impl App {
                 self.emoji_start = None;
                 self.mention_start = None;
                 if opens_chats {
-                    // Settings open unfiltered next time.
+                    // Settings open unfiltered next time, on the page left.
                     self.settings_search.clear();
                     self.refocus_composer(ctx);
                 }
@@ -11139,6 +11144,11 @@ impl App {
                 self.focus_settings_search = true;
             }
             Action::SearchSettings(text) => self.settings_search = text,
+            Action::ShowSettingsSection(section) => {
+                self.page = Page::Settings;
+                self.settings_section = section;
+                self.settings_search.clear();
+            }
             Action::FocusComposer => {
                 self.focus_search = false;
                 self.focus_composer = true;

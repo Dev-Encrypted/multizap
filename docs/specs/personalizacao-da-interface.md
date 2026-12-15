@@ -132,8 +132,16 @@ quando muda.
   mensagens, zoom) e **Layout** (coluna de contas, página inicial, trilho,
   lista de conversas). O idioma fica em Aparência, onde já estava e dentro da
   primeira tela; a barra de título é aparência da janela.
-- Em janela larga, um índice das seções fica à esquerda da coluna e leva à
-  seção clicada. A busca continua cobrindo tudo.
+- As Configurações mostram uma seção por vez, nesta ordem: Conta, Aparência,
+  Texto e zoom, Layout, Conversas, Notificações, Privacidade, Sistema,
+  Arquivos e Sobre. Cada seção agrupa as opções em cartões, com linhas
+  divisórias entre elas e um rótulo quando o cartão precisa de um (Cores,
+  Interface, Sons, Mensagens, Conta do WhatsApp, Este computador). Em janela
+  larga, um menu com o ícone de cada seção fica à esquerda da coluna; em
+  janela estreita, a lista de seções vem primeiro e cada seção abre no lugar
+  dela, com Voltar ou Esc de volta à lista. A busca continua cobrindo tudo.
+  (Revisto em 14/12/2026: antes era uma página longa com um índice que rolava
+  até a seção.)
 
 ## Abordagem
 
@@ -166,8 +174,8 @@ quando muda.
 - Coluna compacta no macOS: os botões de semáforo moram no cabeçalho da coluna;
   no modo compacto eles precisam caber ou passar para o trilho, como quando a
   coluna está oculta.
-- Muitas linhas novas nas Configurações: a divisão em seções e o índice existem
-  para que a página continue fácil de percorrer.
+- Muitas linhas novas nas Configurações: a divisão em seções e o menu existem
+  para que cada página continue curta e fácil de percorrer.
 
 ## Critério de pronto
 
