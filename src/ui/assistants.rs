@@ -7,7 +7,8 @@ use egui::{Rect, Sense, pos2, vec2};
 
 use crate::app::App;
 use crate::i18n::{Locale, gettext, ngettext};
-use crate::model::{Action, Chat, McpAction, Page};
+use crate::mcp::policy;
+use crate::model::{Action, McpAction, Page};
 use crate::theme::{self, Icon};
 
 use super::settings::{account_toggle, column, section};
@@ -354,15 +355,15 @@ fn account(ui: &mut egui::Ui, app: &mut App) {
 fn scope(ui: &mut egui::Ui, app: &mut App) {
     let palette = app.palette;
     let locale = app.locale;
-    let access = app.account().settings.mcp.clone();
-    let shareable = |chat: &&Chat| !chat.locked && !chat.is_parent_group;
-    let chosen = app
-        .chats
-        .iter()
-        .filter(shareable)
-        .filter(|chat| access.covers(chat))
-        .count();
-    let description = if access.all_chats {
+    let all_chats = app.account().settings.mcp.all_chats;
+    let chosen = {
+        let coverage = app.account().settings.mcp.coverage();
+        app.chats
+            .iter()
+            .filter(|chat| coverage.covers(chat))
+            .count()
+    };
+    let description = if all_chats {
         gettext(
             locale,
             "Every chat but locked ones. Locked chats are never shared.",
@@ -383,33 +384,20 @@ fn scope(ui: &mut egui::Ui, app: &mut App) {
         &gettext(locale, "Chats"),
         &description,
         |ui| {
-            if theme::soft_button(
-                ui,
-                &palette,
-                None,
-                &gettext(locale, "Chosen"),
-                !access.all_chats,
-            )
-            .clicked()
-                && access.all_chats
+            if theme::soft_button(ui, &palette, None, &gettext(locale, "Chosen"), !all_chats)
+                .clicked()
+                && all_chats
             {
                 app.actions.push(Action::Mcp(McpAction::ShareAll(false)));
             }
-            if theme::soft_button(
-                ui,
-                &palette,
-                None,
-                &gettext(locale, "All"),
-                access.all_chats,
-            )
-            .clicked()
-                && !access.all_chats
+            if theme::soft_button(ui, &palette, None, &gettext(locale, "All"), all_chats).clicked()
+                && !all_chats
             {
                 app.actions.push(Action::Mcp(McpAction::ShareAll(true)));
             }
         },
     );
-    if access.all_chats {
+    if all_chats {
         return;
     }
     let width = ui.available_width();
@@ -424,14 +412,16 @@ fn scope(ui: &mut egui::Ui, app: &mut App) {
     );
     ui.add_space(6.0);
     let needle = crate::util::search_key(app.mcp.chat_filter.trim());
-    let mut chats: Vec<(String, String, bool)> = app
-        .chats
-        .iter()
-        .filter(shareable)
-        .map(|chat| (chat, app.chat_title(chat)))
-        .filter(|(_, title)| needle.is_empty() || app.name_matches(title, &needle))
-        .map(|(chat, title)| (chat.id.clone(), title, access.covers(chat)))
-        .collect();
+    let mut chats: Vec<(String, String, bool)> = {
+        let coverage = app.account().settings.mcp.coverage();
+        app.chats
+            .iter()
+            .filter(|chat| policy::shareable(chat))
+            .map(|chat| (chat, app.chat_title(chat)))
+            .filter(|(_, title)| needle.is_empty() || app.name_matches(title, &needle))
+            .map(|(chat, title)| (chat.id.clone(), title, coverage.covers(chat)))
+            .collect()
+    };
     // The chosen first, then by name, so what is shared stays in view.
     chats.sort_by(|a, b| {
         b.2.cmp(&a.2)
