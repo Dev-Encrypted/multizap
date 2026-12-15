@@ -393,27 +393,32 @@ fn key_row(ui: &mut egui::Ui, app: &mut App, provider: AiProvider) {
     let palette = app.palette;
     let locale = app.locale;
     let held = app.settings.ai.has_key(provider);
+    // One key changes at a time: while any is being saved or deleted, the
+    // buttons wait, and the row says which key it is.
+    let busy = app.ai.key_busy();
+    let elsewhere = app
+        .ai
+        .key_status
+        .clone()
+        .filter(|status| busy && status.provider() != provider);
     let status = app
         .ai
         .key_status
         .clone()
         .filter(|status| status.provider() == provider);
-    let help = match &status {
-        Some(KeyStatus::Saving(_)) => gettext(locale, "Saving…").into_owned(),
-        Some(KeyStatus::Deleting(_)) => gettext(locale, "Deleting…").into_owned(),
-        Some(KeyStatus::Failed(_, error)) => {
-            gettext(locale, "The OS keyring said: {error}").replace("{error}", error)
+    let help = match (&elsewhere, &status) {
+        (Some(KeyStatus::Deleting(other)), _) => {
+            gettext(locale, "Deleting the key for {provider}…")
+                .replace("{provider}", &other.name(locale))
         }
-        _ if held => gettext(locale, "Key saved in the OS keyring.").into_owned(),
-        _ if !provider.needs_key() => gettext(
-            locale,
-            "Optional: a server on this computer may need none. Kept in the OS keyring.",
-        )
-        .into_owned(),
-        _ => gettext(locale, "Kept in the OS keyring, never in MultiZap's files.").into_owned(),
+        (Some(other), _) => gettext(locale, "Saving the key for {provider}…")
+            .replace("{provider}", &other.provider().name(locale)),
+        (None, status) => key_help(locale, provider, held, status.as_ref()),
     };
-    let busy = app.ai.key_busy();
     widgets::setting_row(ui, &palette, &gettext(locale, "API key"), &help, |ui| {
+        if busy {
+            ui.disable();
+        }
         if held {
             if theme::soft_button(
                 ui,
@@ -447,6 +452,30 @@ fn key_row(ui: &mut egui::Ui, app: &mut App, provider: AiProvider) {
             app.actions.push(Action::Ai(AiAction::SaveKey));
         }
     });
+}
+
+/// What the key row of `provider` says under its name, from how its last
+/// change went (`status`) and whether a key is `held`.
+fn key_help(
+    locale: Locale,
+    provider: AiProvider,
+    held: bool,
+    status: Option<&KeyStatus>,
+) -> String {
+    match status {
+        Some(KeyStatus::Saving(_)) => gettext(locale, "Saving…").into_owned(),
+        Some(KeyStatus::Deleting(_)) => gettext(locale, "Deleting…").into_owned(),
+        Some(KeyStatus::Failed(_, error)) => {
+            gettext(locale, "The OS keyring said: {error}").replace("{error}", error)
+        }
+        _ if held => gettext(locale, "Key saved in the OS keyring.").into_owned(),
+        _ if !provider.needs_key() => gettext(
+            locale,
+            "Optional: a server on this computer may need none. Kept in the OS keyring.",
+        )
+        .into_owned(),
+        _ => gettext(locale, "Kept in the OS keyring, never in MultiZap's files.").into_owned(),
+    }
 }
 
 /// What this account lets the built-in AI read.

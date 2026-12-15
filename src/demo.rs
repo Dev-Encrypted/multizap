@@ -26279,6 +26279,43 @@ mod tests {
             .is_disabled()
     }
 
+    /// While one provider's key is being saved, no key can be saved or
+    /// deleted, for that provider or another: the buttons say so rather
+    /// than ignore a click, and the row says which key is busy.
+    #[test]
+    fn the_key_buttons_wait_while_a_key_is_being_saved() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = app();
+        apply_flags(&mut app, Some("ai-settings"));
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        assert!(!button_disabled(&mut app, &ctx, "Save"));
+        let done = app.ai.hold_key_job(crate::ai::AiProvider::Anthropic, true);
+        render(&mut app, &ctx);
+        assert!(
+            button_disabled(&mut app, &ctx, "Save"),
+            "another provider's key is being saved"
+        );
+        let said = accessible_labels(&mut app, &ctx);
+        assert!(
+            said.iter()
+                .any(|label| label.contains("Saving") && label.contains("Anthropic")),
+            "{said:?}"
+        );
+        done.send(Ok(())).unwrap();
+        render(&mut app, &ctx);
+        render(&mut app, &ctx);
+        assert!(!button_disabled(&mut app, &ctx, "Save"));
+        // A key held: Delete waits the same way.
+        app.settings
+            .ai
+            .mark_key(crate::ai::AiProvider::OpenAi, true);
+        let _done = app.ai.hold_key_job(crate::ai::AiProvider::Gemini, false);
+        render(&mut app, &ctx);
+        assert!(button_disabled(&mut app, &ctx, "Delete"));
+    }
+
     /// A button that cannot act yet must say so, on screen and to screen
     /// readers, instead of looking like any other button and ignoring clicks.
     #[test]

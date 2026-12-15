@@ -145,6 +145,28 @@ impl Ai {
     pub(crate) fn set_caller(&mut self, caller: crate::ai::Caller) {
         self.runner.set_caller(caller);
     }
+
+    /// Leaves `provider`'s key being saved (`saving`) or deleted until the
+    /// returned sender says how it went.
+    #[cfg(test)]
+    pub(crate) fn hold_key_job(
+        &mut self,
+        provider: AiProvider,
+        saving: bool,
+    ) -> mpsc::Sender<Result<(), String>> {
+        let (sender, done) = mpsc::channel();
+        self.key_job = Some(KeyJob {
+            provider,
+            saving,
+            done,
+        });
+        self.key_status = Some(if saving {
+            KeyStatus::Saving(provider)
+        } else {
+            KeyStatus::Deleting(provider)
+        });
+        sender
+    }
 }
 
 /// Saves or deletes a key in the OS keyring.
