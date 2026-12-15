@@ -56,7 +56,9 @@ written out as the name that person has in MultiZap (their contact name, the
 name on their profile, or their number).
 A group where an unread message mentions you, or everyone, shows **@**
 beside its unread count in the chat list, even when muted, and opening it shows
-the oldest unread mention. The smiley opens emoji
+the oldest unread mention. A filled **@** means an unread message names you; an
+outlined one means the unread mentions only call everyone with `@all`. When
+both are unread, the filled one shows. The smiley opens emoji
 (searchable), GIFs, and stickers,
 including the stickers used on the phone. GIF searches and trending results
 load 24 at a time; **Load more** below the grid fetches the next page. A failed
@@ -1288,6 +1290,9 @@ on Wayland to bring it forward, the window uses the activation token the
 desktop sent with the click, so GNOME's busy cursor stops as soon as it
 appears.
 Reading a chat removes its tracked notifications, including Windows toasts.
+A message notification waits a second before it appears or plays its sound: a
+message you read meanwhile on your phone or another device, as you do while
+chatting there, neither shows nor rings. Calls notify at once.
 On Windows, while every display is off, MultiZap leaves new-message notifications
 to the phone instead of queuing desktop banners to appear when the display turns on.
 Fastframe provides the same delivery and cancellation interface on each platform. macOS

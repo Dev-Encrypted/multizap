@@ -495,7 +495,10 @@ pub fn populate(app: &mut App) {
         chat.locked = sample.locked;
         // Someone in Rust Berlin mentioned us among its unread messages.
         if sample.name == "Rust Berlin" {
-            chat.unread_mention = Some(format!("{}-2", sample.id));
+            chat.unread_mention = Some(crate::model::UnreadMention {
+                id: format!("{}-2", sample.id),
+                kind: crate::model::MentionKind::Us,
+            });
         }
         let mut conversation = Conversation {
             complete: true,
@@ -2549,6 +2552,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
     for part in page.split(',').map(str::trim) {
         match part {
             "history-date" => history_date_sample(app),
+            "mentions" => everyone_mention_sample(app),
             "chat" | "" => {}
             // Another language than the machine's, for screenshots:
             // `--demo-page chat,lang=en`.
@@ -5263,6 +5267,38 @@ fn unlink(app: &mut App) {
     app.conversations.clear();
     app.open_chat = None;
     app.me = None;
+}
+
+/// Family's newest message calls everyone with `@all`, unread, beside Rust
+/// Berlin's mention of us, so the chat list shows both kinds of "@" (#1418).
+fn everyone_mention_sample(app: &mut App) {
+    const TEXT: &str = "@all Dinner on Sunday moves to 14:00";
+    let family = SAMPLES[4].id;
+    let at = crate::util::now() - 10 * 60;
+    let Some(message) = app
+        .conversations
+        .get_mut(family)
+        .and_then(|conversation| conversation.messages.last_mut())
+    else {
+        return;
+    };
+    message.content = Content::text(TEXT);
+    message.mentions = vec![crate::mentions::everyone_ref()];
+    message.timestamp = at;
+    let id = message.id.clone();
+    let Some(chat) = app.chats.iter_mut().find(|chat| chat.id == family) else {
+        return;
+    };
+    chat.unread = 1;
+    chat.last_activity = at;
+    chat.unread_mention = Some(crate::model::UnreadMention {
+        id,
+        kind: crate::model::MentionKind::Everyone,
+    });
+    if let Some(last) = chat.last.as_mut() {
+        TEXT.clone_into(&mut last.summary);
+        TEXT.clone_into(&mut last.full);
+    }
 }
 
 /// Builds synthetic history rows spanning multiple dates for the scrolling-date demo.
@@ -30853,6 +30889,72 @@ mod bubble_detail_tests {
                 "{id}: no line of its own for the time ({footer:?} in {frame:?})"
             );
         }
+    }
+
+    /// The chat list's "@" fills its round for a mention of us and only
+    /// outlines it for an `@all` (#1418), each "@" readable on its row.
+    #[test]
+    fn the_chat_list_tells_a_mention_of_us_from_an_everyone_mention() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("mentions"));
+        let kinds: Vec<_> = app
+            .chats
+            .iter()
+            .filter_map(|chat| Some((chat.id.as_str(), chat.mention_badge()?)))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (SAMPLES[1].id, crate::model::MentionKind::Us),
+                (SAMPLES[4].id, crate::model::MentionKind::Everyone),
+            ]
+        );
+        let shapes = frames(&mut app, &ctx, egui::vec2(1180.0, 780.0));
+        let rounds: Vec<&egui::epaint::CircleShape> = shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Circle(circle) if circle.radius > 9.0 && circle.radius <= 10.0 => {
+                    Some(circle)
+                }
+                _ => None,
+            })
+            .collect();
+        let filled = rounds
+            .iter()
+            .filter(|circle| circle.fill == app.palette.accent && circle.stroke.is_empty())
+            .count();
+        let outlined: Vec<_> = rounds
+            .iter()
+            .filter(|circle| {
+                circle.fill == egui::Color32::TRANSPARENT
+                    && circle.stroke.width == crate::ui::widgets::EVERYONE_RING
+            })
+            .collect();
+        assert_eq!(filled, 1, "the mention of us: {rounds:?}");
+        assert_eq!(outlined.len(), 1, "the @all: {rounds:?}");
+        let ats: Vec<egui::Color32> = shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == "@" => Some(
+                    text.galley
+                        .job
+                        .sections
+                        .first()
+                        .map_or(text.fallback_color, |section| section.format.color),
+                ),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ats.len(), 2, "{ats:?}");
+        assert!(ats.contains(&app.palette.on_accent), "{ats:?}");
+        let ink = outlined[0].stroke.color;
+        assert!(ats.contains(&ink), "the @all's @ is in its ring's ink");
+        assert!(
+            crate::theme::contrast(ink, app.palette.panel) >= 4.5,
+            "the @all reads on the list"
+        );
     }
 
     /// A chat with unsent text shows it in its row, after an accent

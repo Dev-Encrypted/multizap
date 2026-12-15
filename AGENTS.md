@@ -264,7 +264,9 @@ protocol. These notes are for coding agents and new contributors.
   Each message a group receives refreshes its chat row, and with it the unread
   mention (`Archive::unread_mention`). That counts out the unread window on the
   `messages_incoming` index and reads only rows in `messages_mentioning`:
-  reading the window's rows made a long catch-up quadratic.
+  reading the window's rows made a long catch-up quadratic. It also says
+  whether one names us or they only call everyone (`model::MentionKind`,
+  filled or outlined "@"), reading past an `@all` only until one names us.
   `catch_up_bench::catch_up_bench` (ignored) measures a catch-up.
 - `src/model.rs` holds the app's own types. Views never touch a protobuf;
   the worker translates in `classify()` and `parse_conversation()`.
@@ -876,7 +878,10 @@ protocol. These notes are for coding agents and new contributors.
   id, so the reader lands on the announced message. It is applied as one
   `Action::OpenNotified` with its account, a pane action like
   `OpenUnreadIn`: an account gone meanwhile opens and marks read nothing in
-  the one on screen. macOS has no title bar:
+  the one on screen. A message's notification, sound included, waits
+  `READ_ELSEWHERE_GRACE` (1 s) on its own thread for its account's chat to be
+  read on another device, which takes it back unshown (#1452); a call's does
+  not wait. macOS has no title bar:
   the content runs to the top. `src/macos.rs` keeps native application menus alive across window
   recreation; `fastframe_titlebar::align_traffic_lights` centres the traffic
   lights on the chat header. Linking retains

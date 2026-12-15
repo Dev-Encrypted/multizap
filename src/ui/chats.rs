@@ -1951,7 +1951,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
                 count: chat.unread,
                 marked_unread: chat.marked_unread,
                 // A mention calls even in a muted chat, as on WhatsApp.
-                mention: chat.unread > 0 && chat.unread_mention.is_some(),
+                mention: chat.mention_badge(),
                 community: community
                     .as_ref()
                     .map(|(name, color)| (name.as_str(), *color)),
@@ -2102,7 +2102,8 @@ struct RowHead<'a> {
     unread: bool,
     count: u32,
     marked_unread: bool,
-    mention: bool,
+    /// Whom the unread mentions call, for the "@".
+    mention: Option<crate::model::MentionKind>,
     /// A community chat's badge at the name line's end: the community's
     /// name, or Announcements, and its colour.
     community: Option<(&'a str, egui::Color32)>,
@@ -2219,8 +2220,9 @@ fn paint_row_head(
         );
         badge_right -= width + 6.0;
     }
-    if head.mention {
-        let width = widgets::mention_badge(ui, palette, pos2(badge_right - 10.0, line_y + 8.0));
+    if let Some(kind) = head.mention {
+        let at = pos2(badge_right - 10.0, line_y + 8.0);
+        let width = widgets::mention_badge(ui, palette, at, kind, readable(palette.accent));
         badge_right -= width + 6.0;
     }
     if muted {
@@ -2821,13 +2823,21 @@ fn unread_announcement(locale: crate::i18n::Locale, title: &str, chat: &Chat) ->
     // message is asked for by itself, where the template can find it.
     let state = if chat.marked_unread && count == 0 {
         gettext(locale, "unread").into_owned()
-    } else if chat.unread_mention.is_some() {
-        ngettext(
-            locale,
-            "{} unread message, mentioned you",
-            "{} unread messages, mentioned you",
-            count,
-        )
+    } else if let Some(kind) = chat.mention_badge() {
+        match kind {
+            crate::model::MentionKind::Us => ngettext(
+                locale,
+                "{} unread message, mentioned you",
+                "{} unread messages, mentioned you",
+                count,
+            ),
+            crate::model::MentionKind::Everyone => ngettext(
+                locale,
+                "{} unread message, mentioned everyone",
+                "{} unread messages, mentioned everyone",
+                count,
+            ),
+        }
         .replace("{}", &count.to_string())
     } else {
         ngettext(locale, "{} unread message", "{} unread messages", count)
@@ -2995,6 +3005,32 @@ mod tests {
         );
     }
 
+    /// A screen reader hears whom the unread mentions call, as the "@" shows
+    /// it (#1418).
+    #[test]
+    fn the_announcement_tells_a_mention_of_us_from_an_everyone_mention() {
+        use crate::model::{MentionKind, UnreadMention};
+        let locale = crate::i18n::Locale::English;
+        let mut chat = Chat::new("1-2@g.us".to_owned(), "Club".to_owned());
+        chat.unread = 2;
+        chat.unread_mention = Some(UnreadMention {
+            id: "m1".into(),
+            kind: MentionKind::Everyone,
+        });
+        assert_eq!(
+            unread_announcement(locale, "Club", &chat),
+            "Club, 2 unread messages, mentioned everyone"
+        );
+        chat.unread_mention = Some(UnreadMention {
+            id: "m1".into(),
+            kind: MentionKind::Us,
+        });
+        assert_eq!(
+            unread_announcement(locale, "Club", &chat),
+            "Club, 2 unread messages, mentioned you"
+        );
+    }
+
     /// The title measures its room from the list the header draws: New chat,
     /// and Hide the chat list only when the window is wide enough to show the
     /// list beside a chat. Calls, Starred and Settings are in the rail.
@@ -3072,7 +3108,7 @@ mod tests {
                             unread: true,
                             count: 1,
                             marked_unread: false,
-                            mention: false,
+                            mention: None,
                             community: None,
                             muted: false,
                             pinned: false,

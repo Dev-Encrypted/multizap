@@ -143,6 +143,28 @@ fn before_showing(cancelled: &mut tokio::sync::oneshot::Receiver<Stop>) -> Optio
     }
 }
 
+/// How long a message's notification, and its sound, waits for the message
+/// to be read on another of our devices. Chatting on the phone, each message
+/// reaches us a fraction of a second before the phone's read does (74 to
+/// 561 ms over 160 messages, #1452). Shown at once, each message read there
+/// rang here, and only its banner was taken back. WhatsApp Web does not ring
+/// for a message read elsewhere either. A call does not wait.
+const READ_ELSEWHERE_GRACE: Duration = Duration::from_secs(1);
+
+/// [`before_showing`], after waiting up to `grace` for the chat to be read
+/// (a `Close`) or the notification to be released (shown at once, as it may
+/// not wait any longer).
+async fn after_grace(
+    cancelled: &mut tokio::sync::oneshot::Receiver<Stop>,
+    grace: Duration,
+) -> Option<bool> {
+    match tokio::time::timeout(grace, &mut *cancelled).await {
+        Err(_) => Some(true),
+        Ok(Ok(Stop::Release)) => Some(false),
+        Ok(Ok(Stop::Close) | Err(_)) => None,
+    }
+}
+
 /// Cancellation is registered before delivery starts, so reading a chat while
 /// its notification is still being delivered cannot leave a stale notification.
 #[derive(Default)]
@@ -323,11 +345,11 @@ impl Notifications {
         wake: impl Fn() + Send + 'static,
         limited: bool,
     ) {
-        let key = match target.message {
-            Some(_) => target.chat.clone(),
-            None => call_key(&target.chat),
+        let (key, grace) = match target.message {
+            Some(_) => (target.chat.clone(), READ_ELSEWHERE_GRACE),
+            None => (call_key(&target.chat), Duration::ZERO),
         };
-        let cancelled = self.register(&target.account, &key);
+        let mut cancelled = self.register(&target.account, &key);
         // A limited chat's wait ends again if the desktop does not show this.
         let failed: Box<dyn FnOnce() + Send> = if limited {
             self.undo_throttle(&target.account, &target.chat)
@@ -354,10 +376,23 @@ impl Notifications {
                         undo();
                     }
                 };
+                let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                else {
+                    failed();
+                    return;
+                };
+                // Read on another device meanwhile: nothing rings or shows.
+                let Some(may_wait) = runtime.block_on(after_grace(&mut cancelled, grace)) else {
+                    return;
+                };
                 if !played_by_notification(&sound) {
                     play_sound(sound.clone());
                 }
                 deliver(
+                    &runtime,
+                    may_wait,
                     locale,
                     &title,
                     &body,
@@ -519,6 +554,8 @@ fn notification_app_id() -> &'static str {
 /// thread only keeps MultiZap's account-scoped cancellation and click routing.
 #[expect(clippy::too_many_arguments)]
 fn deliver(
+    runtime: &tokio::runtime::Runtime,
+    may_wait: bool,
     locale: crate::i18n::Locale,
     title: &str,
     body: &str,
@@ -533,9 +570,6 @@ fn deliver(
     use fastframe_notifications::{App, Client, Event, Notification};
     static CLIENT: std::sync::OnceLock<Result<Client, fastframe_notifications::Error>> =
         std::sync::OnceLock::new();
-    let Some(may_wait) = before_showing(&mut cancelled) else {
-        return;
-    };
     let client = match CLIENT.get_or_init(|| {
         Client::new(
             App::new(notification_app_id(), "MultiZap")
@@ -551,16 +585,6 @@ fn deliver(
         )
     }) {
         Ok(client) => client,
-        Err(_) => {
-            failed();
-            return;
-        }
-    };
-    let runtime = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
         Err(_) => {
             failed();
             return;
@@ -728,6 +752,86 @@ mod tests {
             next.try_recv(),
             Err(tokio::sync::oneshot::error::TryRecvError::Closed)
         );
+    }
+
+    fn after_grace_of(
+        cancelled: &mut tokio::sync::oneshot::Receiver<Stop>,
+        grace: Duration,
+    ) -> Option<bool> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(after_grace(cancelled, grace))
+    }
+
+    /// A message read on another device within the grace neither rings nor
+    /// shows (#1452): the read takes it back before it is delivered, as soon
+    /// as it comes, and only for that account's chat.
+    #[test]
+    fn a_message_read_elsewhere_within_the_grace_is_never_shown() {
+        let notifications = Arc::new(Mutex::new(Notifications::default()));
+        let (one, two) = (account("1"), account("2"));
+        let (mut read, mut other_account) = {
+            let mut notifications = notifications.lock().unwrap();
+            (
+                notifications.register(&one, "a"),
+                notifications.register(&two, "a"),
+            )
+        };
+        let reader = {
+            let notifications = Arc::clone(&notifications);
+            let one = one.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                notifications.lock().unwrap().clear(&one, "a");
+            })
+        };
+        let started = Instant::now();
+        assert_eq!(
+            after_grace_of(&mut read, Duration::from_secs(30)),
+            None,
+            "read elsewhere: not shown"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the read ends the wait at once"
+        );
+        reader.join().unwrap();
+        assert_eq!(
+            after_grace_of(&mut other_account, Duration::from_millis(10)),
+            Some(true),
+            "the same chat in another account still notifies"
+        );
+    }
+
+    /// A message nobody read is shown once the grace is over, and may wait
+    /// for a click; one released meanwhile is shown at once without waiting.
+    #[test]
+    fn an_unread_message_is_shown_after_the_grace() {
+        let mut notifications = Notifications::default();
+        let one = account("1");
+        let mut unread = notifications.register(&one, "a");
+        let started = Instant::now();
+        assert_eq!(
+            after_grace_of(&mut unread, Duration::from_millis(30)),
+            Some(true)
+        );
+        assert!(started.elapsed() >= Duration::from_millis(30));
+        let mut released = notifications.register(&one, "b");
+        notifications.release_oldest();
+        notifications.release_oldest();
+        assert_eq!(
+            after_grace_of(&mut released, Duration::from_secs(30)),
+            Some(false)
+        );
+        // A call waits for nothing.
+        let mut call = notifications.register(&one, &call_key("a"));
+        assert_eq!(after_grace_of(&mut call, Duration::ZERO), Some(true));
+        notifications.clear_call(&one, "a");
+        let mut call = notifications.register(&one, &call_key("a"));
+        notifications.clear_call(&one, "a");
+        assert_eq!(after_grace_of(&mut call, Duration::ZERO), None);
     }
 
     #[test]

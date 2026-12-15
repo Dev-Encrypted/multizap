@@ -2768,7 +2768,7 @@ mod tests {
             unread: 1,
             marked_unread: false,
             muted: false,
-            mention: false,
+            mention: None,
             open,
         };
         let opens = |action: Option<Action>, account: &str, chat: &str| {

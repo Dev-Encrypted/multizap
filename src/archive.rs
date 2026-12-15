@@ -3051,15 +3051,23 @@ impl Archive {
     }
 
     /// The oldest of a chat's `unread` newest incoming messages that mentions
-    /// us (under any id in `ours`) or everyone.
+    /// us (under any id in `ours`) or everyone, and whether any of them names
+    /// us rather than only everyone (#1418).
     ///
     /// It runs for every message a group receives, so it does not read the
     /// window's messages: each row is a page to find and decrypt, and a
     /// catch-up into a group with many unread messages grew quadratically.
     /// The window's oldest second is counted out on `messages_incoming`, from
     /// the index alone, and only the messages that mention someone are read,
-    /// through `messages_mentioning`.
-    pub fn unread_mention(&self, chat: &str, unread: u32, ours: &[&str]) -> Result<Option<String>> {
+    /// through `messages_mentioning`. Looking past an `@all` for one that
+    /// names us reads no more of them than a window whose mentions all name
+    /// others already did, and it stops at the first that names us.
+    pub fn unread_mention(
+        &self,
+        chat: &str,
+        unread: u32,
+        ours: &[&str],
+    ) -> Result<Option<crate::model::UnreadMention>> {
         if unread == 0 {
             return Ok(None);
         }
@@ -3100,6 +3108,7 @@ impl Archive {
                 (row.get::<_, i64>(3)?, row.get::<_, i64>(4)?),
             ))
         })?;
+        let mut oldest = None;
         for row in rows {
             let (id, mentions, timestamp, position) = row?;
             if Some(timestamp) == oldest_second
@@ -3111,14 +3120,26 @@ impl Archive {
             }
             let mentions: Vec<crate::model::MentionRef> =
                 serde_json::from_str(&mentions).unwrap_or_default();
-            if mentions
+            let calls_us =
+                |mention: &crate::model::MentionRef| crate::mentions::names_us(mention, ours);
+            if !mentions.iter().any(calls_us) {
+                continue;
+            }
+            let named = mentions
                 .iter()
-                .any(|mention| crate::mentions::names_us(mention, ours))
-            {
-                return Ok(Some(id));
+                .any(|mention| calls_us(mention) && !crate::mentions::is_everyone(mention));
+            let id = oldest.get_or_insert(id);
+            if named {
+                return Ok(Some(crate::model::UnreadMention {
+                    id: id.clone(),
+                    kind: crate::model::MentionKind::Us,
+                }));
             }
         }
-        Ok(None)
+        Ok(oldest.map(|id| crate::model::UnreadMention {
+            id,
+            kind: crate::model::MentionKind::Everyone,
+        }))
     }
 
     pub fn message(&self, chat: &str, id: &str) -> Result<Option<Message>> {
@@ -7269,7 +7290,7 @@ pub(crate) mod tests {
         chat: &str,
         unread: u32,
         ours: &[&str],
-    ) -> Option<String> {
+    ) -> Option<crate::model::UnreadMention> {
         let mut statement = archive
             .connection
             .prepare(
@@ -7286,23 +7307,31 @@ pub(crate) mod tests {
             })
             .unwrap();
         let mut oldest = None;
+        let mut named = false;
         for row in rows {
             let (id, mentions) = row.unwrap();
             let mentions: Vec<crate::model::MentionRef> =
                 serde_json::from_str(&mentions).unwrap_or_default();
-            if mentions
-                .iter()
-                .any(|mention| crate::mentions::names_us(mention, ours))
-            {
-                oldest = Some(id);
+            for mention in &mentions {
+                if crate::mentions::names_us(mention, ours) {
+                    oldest = Some(id.clone());
+                    named |= !crate::mentions::is_everyone(mention);
+                }
             }
         }
-        oldest
+        oldest.map(|id| crate::model::UnreadMention {
+            id,
+            kind: if named {
+                crate::model::MentionKind::Us
+            } else {
+                crate::model::MentionKind::Everyone
+            },
+        })
     }
 
     /// The indexed lookup agrees with reading every unread message, with many
-    /// messages to a second, history order, our own messages and timer
-    /// notices mixed in.
+    /// messages to a second, history order, our own messages, timer notices
+    /// and `@all` mentions mixed in.
     #[test]
     fn the_indexed_unread_mention_matches_reading_every_message() {
         let archive = Archive::in_memory().expect("opens");
@@ -7333,15 +7362,17 @@ pub(crate) mod tests {
                 format!("m{n}")
             };
             let mut row = message(chat, &id, 1_000 + next(80) as i64, next(5) == 0);
-            row.mentions = match next(6) {
+            row.mentions = match next(12) {
                 0 => vec![ping.clone()],
-                1 => vec![other.clone()],
+                1 | 2 => vec![other.clone()],
+                3 | 4 => vec![crate::mentions::everyone_ref()],
+                5 => vec![other.clone(), crate::mentions::everyone_ref()],
                 _ => Vec::new(),
             };
             row.history_order = (next(3) == 0).then(|| next(1_000) as i64);
             archive.insert_message(&row, None).expect("insert");
         }
-        let mut found = 0;
+        let (mut us, mut everyone) = (0, 0);
         for unread in 0..=count + 5 {
             let indexed = archive.unread_mention(chat, unread, &ours).unwrap();
             assert_eq!(
@@ -7349,9 +7380,14 @@ pub(crate) mod tests {
                 unread_mention_by_reading(&archive, chat, unread, &ours),
                 "{unread} unread"
             );
-            found += usize::from(indexed.is_some());
+            match indexed.map(|mention| mention.kind) {
+                Some(crate::model::MentionKind::Us) => us += 1,
+                Some(crate::model::MentionKind::Everyone) => everyone += 1,
+                None => {}
+            }
         }
-        assert!(found > 300, "the mentions were found: {found}");
+        assert!(us > 300, "the mentions of us were found: {us}");
+        assert!(everyone > 0, "windows with only @all were found");
     }
 
     /// Counting out the unread window reads the index alone.
@@ -7407,16 +7443,68 @@ pub(crate) mod tests {
         let ours = [me, "98765@lid"];
         assert_eq!(archive.unread_mention(chat, 0, &ours).unwrap(), None);
         assert_eq!(archive.unread_mention(chat, 1, &ours).unwrap(), None);
+        let id = |unread| {
+            archive
+                .unread_mention(chat, unread, &ours)
+                .unwrap()
+                .map(|mention| mention.id)
+        };
+        assert_eq!(id(2).as_deref(), Some("lid"));
         assert_eq!(
-            archive.unread_mention(chat, 2, &ours).unwrap().as_deref(),
-            Some("lid")
-        );
-        assert_eq!(
-            archive.unread_mention(chat, 4, &ours).unwrap().as_deref(),
+            id(4).as_deref(),
             Some("first"),
             "the oldest unread one, not one already read"
         );
         assert_eq!(archive.unread_mention(chat, 4, &[]).unwrap(), None);
+    }
+
+    /// The "@" tells a mention of us from an `@all` (#1418): one that names
+    /// us outranks any number of `@all`s, wherever it is in the window,
+    /// while opening the chat still goes to the oldest unread mention.
+    #[test]
+    fn a_mention_of_us_outranks_mentions_of_everyone() {
+        use crate::model::{MentionKind, UnreadMention};
+        let archive = Archive::in_memory().expect("opens");
+        let chat = "1-4@g.us";
+        archive.ensure_chat(chat, "Club").expect("chat");
+        let me = "15550001111@s.whatsapp.net";
+        let us = crate::model::MentionRef {
+            user: "15550001111".into(),
+            id: me.into(),
+        };
+        let rows = [
+            ("named", 100, vec![us.clone()]),
+            ("all-1", 200, vec![crate::mentions::everyone_ref()]),
+            ("both", 300, vec![crate::mentions::everyone_ref(), us]),
+            ("all-2", 400, vec![crate::mentions::everyone_ref()]),
+            ("plain", 500, Vec::new()),
+        ];
+        for (id, timestamp, mentions) in rows {
+            let mut row = message(chat, id, timestamp, false);
+            row.mentions = mentions;
+            archive.insert_message(&row, None).expect("insert");
+        }
+        let ours = [me];
+        let mention = |id: &str, kind| {
+            Some(UnreadMention {
+                id: id.into(),
+                kind,
+            })
+        };
+        let unread = |count| archive.unread_mention(chat, count, &ours).unwrap();
+        assert_eq!(unread(1), None);
+        assert_eq!(unread(2), mention("all-2", MentionKind::Everyone));
+        assert_eq!(
+            unread(3),
+            mention("both", MentionKind::Us),
+            "an @all beside our own mention still names us"
+        );
+        assert_eq!(
+            unread(4),
+            mention("all-1", MentionKind::Us),
+            "the oldest stays the one opened; a newer one names us"
+        );
+        assert_eq!(unread(5), mention("named", MentionKind::Us));
     }
 
     #[test]

@@ -500,7 +500,8 @@ pub struct UnreadRow {
     pub unread: u32,
     pub marked_unread: bool,
     pub muted: bool,
-    pub mention: bool,
+    /// Whom its unread mentions call, for the "@".
+    pub mention: Option<crate::model::MentionKind>,
     /// Whether it is the chat open in the window.
     pub open: bool,
 }
@@ -4025,7 +4026,7 @@ impl App {
                     unread: chat.unread,
                     marked_unread: chat.marked_unread,
                     muted: chat.muted(now),
-                    mention: chat.unread > 0 && chat.unread_mention.is_some(),
+                    mention: chat.mention_badge(),
                     open: index == active && self.open_chat.as_deref() == Some(chat.id.as_str()),
                     chat: chat.id,
                 });
@@ -8951,7 +8952,8 @@ impl App {
                 let mention = self
                     .chat(&id)
                     .filter(|_| self.open_chat.as_deref() != Some(id.as_str()))
-                    .and_then(|chat| chat.unread_mention.clone());
+                    .and_then(|chat| chat.unread_mention.as_ref())
+                    .map(|mention| mention.id.clone());
                 match mention {
                     Some(message) => self.apply(Action::OpenMessage { chat: id, message }, ctx),
                     None => self.open_chat(id),
@@ -31295,7 +31297,10 @@ mod tests {
         let id = "1-2@g.us";
         let mut club = Chat::new(id.into(), "Club".into());
         club.unread = 3;
-        club.unread_mention = Some("m2".into());
+        club.unread_mention = Some(crate::model::UnreadMention {
+            id: "m2".into(),
+            kind: crate::model::MentionKind::Everyone,
+        });
         app.chats = vec![club, Chat::new("3@s.whatsapp.net".into(), "Ada".into())];
         app.conversations.entry(id.into()).or_default().merge(
             (1..=4).map(|n| message(id, &format!("m{n}"), n)).collect(),

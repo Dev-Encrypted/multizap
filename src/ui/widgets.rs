@@ -577,19 +577,43 @@ pub fn icon_badge(
     outer
 }
 
-/// "@" in the round of a count badge: an unread message mentions us.
-pub fn mention_badge(ui: &Ui, palette: &Palette, at: egui::Pos2) -> f32 {
-    let galley =
-        ui.painter()
-            .layout_no_wrap("@".to_owned(), theme::semibold(12.0), palette.on_accent);
+/// Width of the ring [`mention_badge`] draws for an `@all`.
+pub const EVERYONE_RING: f32 = 1.5;
+
+/// "@" in the round of a count badge: an unread message mentions us. A
+/// mention of us by name fills the round, as the count does; one that only
+/// calls everyone (`@all`) is the round's outline, in `ink`, the accent made
+/// readable on the row, so the two differ in shape as well as colour (#1418).
+pub fn mention_badge(
+    ui: &Ui,
+    palette: &Palette,
+    at: egui::Pos2,
+    kind: crate::model::MentionKind,
+    ink: Color32,
+) -> f32 {
+    let text = match kind {
+        crate::model::MentionKind::Us => palette.on_accent,
+        crate::model::MentionKind::Everyone => ink,
+    };
+    let galley = ui
+        .painter()
+        .layout_no_wrap("@".to_owned(), theme::semibold(12.0), text);
     let rect = Rect::from_center_size(at, vec2(20.0, 20.0));
+    match kind {
+        crate::model::MentionKind::Us => {
+            ui.painter()
+                .circle_filled(rect.center(), 10.0, palette.accent);
+        }
+        crate::model::MentionKind::Everyone => {
+            ui.painter().circle_stroke(
+                rect.center(),
+                10.0 - EVERYONE_RING / 2.0,
+                egui::Stroke::new(EVERYONE_RING, ink),
+            );
+        }
+    }
     ui.painter()
-        .circle_filled(rect.center(), 10.0, palette.accent);
-    ui.painter().galley(
-        rect.center() - galley.size() / 2.0,
-        galley,
-        palette.on_accent,
-    );
+        .galley(rect.center() - galley.size() / 2.0, galley, text);
     20.0
 }
 

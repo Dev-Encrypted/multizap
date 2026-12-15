@@ -349,7 +349,7 @@ pub struct Chat {
     pub notification_sound: Option<crate::settings::NotificationSound>,
     /// The oldest unread message that mentions us (or everyone), which the
     /// chat list marks with "@" and opening the chat shows.
-    pub unread_mention: Option<String>,
+    pub unread_mention: Option<UnreadMention>,
     /// This chat's own voice message speed; `None` follows Settings.
     pub voice_speed: Option<f32>,
     /// Parent WhatsApp Community JID when this group belongs to a community.
@@ -491,6 +491,15 @@ impl Chat {
     /// Counted unread, or marked unread with nothing pending.
     pub fn looks_unread(&self) -> bool {
         self.unread > 0 || self.marked_unread
+    }
+
+    /// Whom the "@" beside the unread count says the unread mentions call,
+    /// while there are unread messages.
+    pub fn mention_badge(&self) -> Option<MentionKind> {
+        self.unread_mention
+            .as_ref()
+            .filter(|_| self.unread > 0)
+            .map(|mention| mention.kind)
     }
 
     /// Whether Leave is offered. `ours` holds every id we may be listed
@@ -674,6 +683,23 @@ pub struct Message {
     /// JPEG preview sent with an attachment or link.
     #[serde(default)]
     pub thumbnail: Option<Vec<u8>>,
+}
+
+/// Whom a chat's unread mentions call, as the chat list's "@" tells apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MentionKind {
+    /// At least one unread message names us.
+    Us,
+    /// Every unread mention is `@all`, which calls the whole group.
+    Everyone,
+}
+
+/// A chat's oldest unread message that mentions us or everyone, which
+/// opening the chat shows, and whom its unread mentions call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnreadMention {
+    pub id: String,
+    pub kind: MentionKind,
 }
 
 /// Raw WhatsApp mention token and its canonical id.
