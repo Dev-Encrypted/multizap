@@ -5971,4 +5971,34 @@ mod tests {
             assert!(!app.drafts.contains_key(ANA), "{case}: taken back");
         }
     }
+
+    /// `list_accounts` counts only the unread chats an assistant can see,
+    /// as `list_chats` with `unread_only` lists them: archived ones too,
+    /// never a chat left unshared, whose number would tell of it.
+    #[test]
+    fn an_account_s_unread_chats_are_those_an_assistant_sees() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.chats[1].unread = 1;
+        app.chats[1].archived = true;
+        app.chats[2].unread = 4;
+        for n in 4..=5 {
+            let mut unshared = Chat::new(format!("1555000000{n}@s.whatsapp.net"), "Other".into());
+            unshared.unread = 3;
+            app.chats.push(unshared);
+        }
+        let access = &mut app.account_mut().settings.mcp;
+        access.all_chats = false;
+        access.chats = vec![ANA.into(), GROUP.into(), SECRET.into()];
+        let accounts = ok(run(&mut app, Call::ListAccounts));
+        let unread = ok(run(
+            &mut app,
+            Call::ListChats(ListChatsArgs {
+                unread_only: true,
+                ..ListChatsArgs::default()
+            }),
+        ));
+        assert_eq!(unread["chats"].as_array().unwrap().len(), 2, "{unread}");
+        assert_eq!(accounts["accounts"][0]["unread_chats"], 2, "{accounts}");
+    }
 }
