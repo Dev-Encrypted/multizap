@@ -190,6 +190,35 @@ const VOICE_FETCH_HOLD: Duration = Duration::from_secs(10);
 /// check runs here, not in the per-frame lookups, so repaints never wait on it.
 pub(crate) const PICTURE_CHECK: Duration = Duration::from_secs(5);
 
+/// Puts the chat at `index`, just filed, where sorting the whole list newest
+/// first would, moving only the rows between its old place and its new one.
+/// Each update used to sort every chat again, which with 5,000 chats was
+/// nine tenths of what a catch-up cost the window (`burst_bench`). A list out
+/// of order anywhere else is still sorted whole, so the result is always
+/// that stable sort's.
+fn settle_by_activity(chats: &mut [Chat], index: usize) {
+    let key = |chat: &Chat| std::cmp::Reverse(chat.last_activity);
+    let others_sorted = chats[..index].is_sorted_by_key(key)
+        && chats[index + 1..].is_sorted_by_key(key)
+        && (index == 0
+            || index + 1 == chats.len()
+            || key(&chats[index - 1]) <= key(&chats[index + 1]));
+    if !others_sorted {
+        chats.sort_by_key(key);
+        return;
+    }
+    let own = key(&chats[index]);
+    // A stable sort keeps rows of the same activity in their order, so the
+    // chat goes after those before it and before those after it.
+    let before = chats[..index].partition_point(|chat| key(chat) <= own);
+    if before < index {
+        chats[before..=index].rotate_right(1);
+    } else {
+        let after = chats[index + 1..].partition_point(|chat| key(chat) < own);
+        chats[index..=index + after].rotate_left(1);
+    }
+}
+
 /// Loaded chat history and paging state.
 #[derive(Default)]
 pub struct Conversation {
@@ -6220,12 +6249,17 @@ impl App {
         }
         let newly_locked = chat.locked && self.chat(&chat.id).is_none_or(|known| !known.locked);
         let locked_id = chat.id.clone();
-        match self.chats.iter_mut().find(|known| known.id == chat.id) {
-            Some(existing) => *existing = chat,
-            None => self.chats.push(chat),
-        }
-        self.chats
-            .sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
+        let index = match self.chats.iter().position(|known| known.id == chat.id) {
+            Some(index) => {
+                self.chats[index] = chat;
+                index
+            }
+            None => {
+                self.chats.push(chat);
+                self.chats.len() - 1
+            }
+        };
+        settle_by_activity(&mut self.chats, index);
         // The starred query hides locked chats. Drop the row now, before the
         // reload comes back, so the open panel does not keep painting it.
         if newly_locked {
@@ -31799,6 +31833,41 @@ mod tests {
         app.apply(Action::SetChatFilter(ChatFilter::All), &ctx);
         assert!(!app.show_archived, "choosing a filter leaves the archive");
         assert_eq!(names(&app), ["Ada"]);
+    }
+
+    /// Filing one chat leaves the list exactly as sorting it whole, newest
+    /// first, would: rows of the same activity keep their order, a chat moves
+    /// up or down or stays, and a list out of order elsewhere is sorted too.
+    #[test]
+    fn settling_one_chat_matches_sorting_the_whole_list() {
+        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut next = |bound: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % bound
+        };
+        let ids = |list: &[Chat]| list.iter().map(|chat| chat.id.clone()).collect::<Vec<_>>();
+        for round in 0..5_000 {
+            let len = next(12) as usize + 1;
+            let mut chats: Vec<Chat> = (0..len)
+                .map(|n| {
+                    let mut chat = Chat::new(format!("{n}@s.whatsapp.net"), String::new());
+                    chat.last_activity = next(5) as i64;
+                    chat
+                })
+                .collect();
+            // One list in four is left out of order.
+            if round % 4 != 0 {
+                chats.sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
+            }
+            let index = next(len as u64) as usize;
+            chats[index].last_activity = next(5) as i64;
+            let mut expected = chats.clone();
+            expected.sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
+            settle_by_activity(&mut chats, index);
+            assert_eq!(ids(&chats), ids(&expected), "round {round}");
+        }
     }
 
     #[test]
