@@ -1147,7 +1147,7 @@ fn sticker_hash(sha256: Option<&[u8]>, enc_sha256: Option<&[u8]>) -> Option<Stri
 struct BehindASearch {
     /// The newest search typed while the scan ran, dropped when the queue
     /// ends the worker.
-    pending: Option<String>,
+    pending: Option<(String, crate::backend::SearchTicket)>,
     /// The other commands, in the order they arrived.
     run: Vec<Command>,
     /// A shutdown is waiting behind them.
@@ -1170,7 +1170,7 @@ fn behind_a_search(queued: Vec<Command>) -> BehindASearch {
     };
     for command in queued {
         match command {
-            Command::SearchMessages { query } => sorted.pending = Some(query),
+            Command::SearchMessages { query, ticket } => sorted.pending = Some((query, ticket)),
             Command::Shutdown => {
                 sorted.shutdown = true;
                 break;
@@ -1534,7 +1534,7 @@ pub async fn run(
             command = next_command(&mut early, &mut inbox) => {
                 match command {
                     Some(Command::Shutdown) | None => break,
-                    Some(Command::SearchMessages { query }) => {
+                    Some(Command::SearchMessages { query, ticket }) => {
                         // Scanning the archive takes seconds, and everything
                         // else the worker does waits behind it: keep only the
                         // newest query the reader typed, so one scan replaces
@@ -1542,7 +1542,7 @@ pub async fn run(
                         // in the order they arrived, and the inbox is read
                         // again afterwards, since a retained command can wait
                         // on the network while the reader types.
-                        let mut queued = vec![Command::SearchMessages { query }];
+                        let mut queued = vec![Command::SearchMessages { query, ticket }];
                         let mut pending = None;
                         let mut removed = false;
                         loop {
@@ -1573,8 +1573,8 @@ pub async fn run(
                                 break 'commands;
                             }
                         }
-                        if let Some(query) = pending {
-                            worker.handle_command(Command::SearchMessages { query }).await;
+                        if let Some((query, ticket)) = pending {
+                            worker.handle_command(Command::SearchMessages { query, ticket }).await;
                         }
                     }
                     Some(command) => worker.handle_command(command).await,
@@ -8599,7 +8599,7 @@ impl Worker {
                 self.prefetch.configure(on, focused);
             }
             Command::LoadUntil { chat, id, before } => self.load_until(chat, id, before),
-            Command::SearchMessages { query } => self.search_messages(query),
+            Command::SearchMessages { query, ticket } => self.search_messages(query, &ticket),
             Command::SearchChatMessages {
                 chat,
                 query,
@@ -12695,10 +12695,16 @@ impl Worker {
         }
     }
 
-    /// Loads archived messages needed to scroll to a quote.
-    fn search_messages(&mut self, query: String) {
-        match self.archive.search_messages(&query, 50) {
-            Ok(mut messages) => {
+    /// Searches every chat for the chat list, until the window cancels
+    /// `ticket`: it wants no answer then, and gets none.
+    fn search_messages(&mut self, query: String, ticket: &crate::backend::SearchTicket) {
+        // Cancelled while it queued: nobody would read its hits.
+        if ticket.cancelled() {
+            return;
+        }
+        match self.archive.search_messages_unless(&query, 50, ticket) {
+            Ok(None) => {}
+            Ok(Some(mut messages)) => {
                 for message in &mut messages {
                     self.polish(message);
                 }
@@ -17122,13 +17128,21 @@ mod tests {
         assert!(events.try_recv().is_err(), "only one recovery is requested");
     }
 
+    /// The window's search of the chat list for `query`.
+    fn search(query: &str) -> Command {
+        Command::SearchMessages {
+            query: query.into(),
+            ticket: Default::default(),
+        }
+    }
+
     /// A shutdown queued behind a search keeps the commands before it, which
     /// is how an unsent draft survives quitting while the search was scanning.
     #[test]
     fn a_shutdown_behind_a_search_keeps_the_commands_queued_before_it() {
         let behind = behind_a_search(vec![
-            Command::SearchMessages { query: "a".into() },
-            Command::SearchMessages { query: "ab".into() },
+            search("a"),
+            search("ab"),
             Command::SaveDraft {
                 chat: "1@s.whatsapp.net".into(),
                 text: "unsent".into(),
@@ -17190,10 +17204,7 @@ mod tests {
     /// scan queued behind the removal is dropped rather than freezing it.
     #[test]
     fn a_search_behind_an_account_removal_is_dropped() {
-        let behind = behind_a_search(vec![
-            Command::SearchMessages { query: "a".into() },
-            Command::RemoveAccount,
-        ]);
+        let behind = behind_a_search(vec![search("a"), Command::RemoveAccount]);
         assert!(behind.removed, "the removal is reported");
         assert!(behind.pending.is_none(), "the removal drops the scan");
         assert!(
@@ -17203,14 +17214,48 @@ mod tests {
         );
     }
 
+    /// A search the window cancelled answers nothing, and the account's
+    /// worker answers the next one.
+    #[tokio::test]
+    async fn a_cancelled_search_answers_nothing() {
+        let (mut worker, events, _commands, _wa) = super::receipt_tests::worker();
+        let mut row = crate::archive::tests::message("1@s.whatsapp.net", "m1", 10, false);
+        row.content = crate::model::Content::text("Fixture text");
+        worker
+            .archive
+            .ensure_chat("1@s.whatsapp.net", "Fixture")
+            .unwrap();
+        worker.archive.insert_message(&row, None).unwrap();
+        while events.try_recv().is_ok() {}
+        let cancelled = crate::backend::SearchTicket::default();
+        cancelled.cancel();
+        worker
+            .handle_command(Command::SearchMessages {
+                query: "fixture".into(),
+                ticket: cancelled,
+            })
+            .await;
+        worker.handle_command(search("text")).await;
+        let answers: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+            .filter_map(|event| match event {
+                Event::SearchHits { query, messages } => {
+                    assert_eq!(messages.len(), 1);
+                    Some(query)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(answers, ["text"]);
+    }
+
     /// Nothing in the queue ends the worker: the newest search runs.
     #[test]
     fn a_queue_that_does_not_end_the_worker_keeps_the_newest_search() {
-        let behind = behind_a_search(vec![
-            Command::SearchMessages { query: "a".into() },
-            Command::SearchMessages { query: "ab".into() },
-        ]);
-        assert_eq!(behind.pending.as_deref(), Some("ab"));
+        let behind = behind_a_search(vec![search("a"), search("ab")]);
+        assert_eq!(
+            behind.pending.as_ref().map(|(query, _)| query.as_str()),
+            Some("ab")
+        );
         assert!(behind.run.is_empty(), "{:?}", behind.run);
     }
 

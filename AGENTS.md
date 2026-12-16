@@ -281,6 +281,12 @@ protocol. These notes are for coding agents and new contributors.
   whether one names us or they only call everyone (`model::MentionKind`,
   filled or outlined "@"), reading past an `@all` only until one names us.
   `catch_up_bench::catch_up_bench` (ignored) measures a catch-up.
+  The chat list's search scans every chat on the account's worker, which
+  answers nothing else meanwhile: the worker keeps only the newest search
+  queued behind a scan (`behind_a_search`), and the window cancels the scan
+  it asked for once its text changes (`backend::SearchTicket`), which stops
+  it inside SQLite through the progress-handler guard an assistant's search
+  uses (`mcp_access::Deadline`). `search_typing_bench` (ignored) measures it.
 - `src/model.rs` holds the app's own types. Views never touch a protobuf;
   the worker translates in `classify()` and `parse_conversation()`.
 - A motion photo is a photo plus a short clip sent as a second message in an

@@ -157,6 +157,135 @@ fn round(
     }
 }
 
+/// Someone typing `word` into the chat list's search a letter every `gap`,
+/// longer than the window's wait before it asks (`SEARCH_DELAY`), so every
+/// letter reaches the worker as a search, and cancels the one before it, as
+/// the window does once its text changes. The worker takes commands as its
+/// own loop does: a search runs only once the searches queued behind it are
+/// gathered, the newest kept (`behind_a_search`). The answer is how long
+/// the last letter's hits took from the moment it was sent.
+fn typing(
+    runtime: &tokio::runtime::Runtime,
+    worker: &mut Worker,
+    events: &std::sync::mpsc::Receiver<Event>,
+    word: &str,
+    gap: Duration,
+) -> Duration {
+    let (commands, mut inbox) = mpsc::unbounded_channel::<Command>();
+    let prefixes: Vec<String> = (1..=word.chars().count())
+        .map(|letters| word.chars().take(letters).collect())
+        .collect();
+    let last = prefixes.last().unwrap().clone();
+    let sent_last = Arc::new(std::sync::Mutex::new(None::<Instant>));
+    let producer = {
+        let sent_last = sent_last.clone();
+        std::thread::spawn(move || {
+            let count = prefixes.len();
+            let mut previous: Option<crate::backend::SearchTicket> = None;
+            for (n, query) in prefixes.into_iter().enumerate() {
+                if n + 1 == count {
+                    *sent_last.lock().unwrap() = Some(Instant::now());
+                }
+                if let Some(previous) = previous.take() {
+                    previous.cancel();
+                }
+                let ticket = crate::backend::SearchTicket::default();
+                previous = Some(ticket.clone());
+                commands
+                    .send(Command::SearchMessages { query, ticket })
+                    .unwrap();
+                if n + 1 < count {
+                    std::thread::sleep(gap);
+                }
+            }
+        })
+    };
+    let waited = runtime.block_on(async {
+        loop {
+            let first = inbox.recv().await.expect("the last letter's search");
+            let mut queued = vec![first];
+            queued.extend(std::iter::from_fn(|| inbox.try_recv().ok()));
+            let sorted = behind_a_search(queued);
+            for command in sorted.run {
+                worker.handle_command(command).await;
+            }
+            if let Some((query, ticket)) = sorted.pending {
+                worker
+                    .handle_command(Command::SearchMessages { query, ticket })
+                    .await;
+            }
+            while let Ok(event) = events.try_recv() {
+                if let Event::SearchHits { query, .. } = event
+                    && query == last
+                {
+                    return sent_last.lock().unwrap().unwrap().elapsed();
+                }
+            }
+        }
+    });
+    producer.join().unwrap();
+    while events.try_recv().is_ok() {}
+    waited
+}
+
+/// What typing a word into the chat list's search costs the last letter:
+/// its hits after every letter before it reached the worker as a search,
+/// beside the same search alone. Run it alone:
+///
+/// ```sh
+/// cargo test --release --lib search_typing_bench -- --ignored --nocapture
+/// ```
+///
+/// `MULTIZAP_BENCH_SAMPLES` (7), `MULTIZAP_BENCH_CHATS` (40) and
+/// `MULTIZAP_BENCH_SIZE` (100,000 messages) change it.
+#[test]
+#[ignore = "a benchmark: run alone with --ignored --nocapture"]
+fn search_typing_bench() {
+    let samples = setting("MULTIZAP_BENCH_SAMPLES", 7);
+    let chats = setting("MULTIZAP_BENCH_CHATS", 40);
+    let size = setting("MULTIZAP_BENCH_SIZE", 100_000);
+    let folder = tempfile::tempdir().unwrap();
+    let (mut worker, events, _commands, _wa) = super::receipt_tests::worker();
+    worker.archive =
+        Archive::open_encrypted_for_test(&folder.path().join("archive.db"), &[7; 32]).unwrap();
+    fill(&worker.archive, 0, size, chats);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    println!("search typing: {size} messages in {chats} chats, encrypted; {samples} samples each");
+    for word in ["reuniao", "absent"] {
+        let mut alone: Vec<Duration> = (0..samples + 2)
+            .map(|_| {
+                let started = Instant::now();
+                runtime.block_on(worker.handle_command(Command::SearchMessages {
+                    query: word.into(),
+                    ticket: Default::default(),
+                }));
+                while events.try_recv().is_ok() {}
+                started.elapsed()
+            })
+            .skip(2)
+            .collect();
+        let (alone_median, alone_p95) = summary(&mut alone);
+        println!(
+            "  {word:<8} alone: median {alone_median:8.2} ms  p95 {alone_p95:8.2} ms  n={samples}"
+        );
+        for gap in [300, 500] {
+            let gap = Duration::from_millis(gap);
+            typing(&runtime, &mut worker, &events, word, gap);
+            let mut last: Vec<Duration> = (0..samples)
+                .map(|_| typing(&runtime, &mut worker, &events, word, gap))
+                .collect();
+            let (median, p95) = summary(&mut last);
+            println!(
+                "  {word:<8} typed a letter every {:>3} ms: last letter's hits median {median:8.2} ms  p95 {p95:8.2} ms  n={samples}",
+                gap.as_millis()
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "a benchmark: run alone with --ignored --nocapture"]
 fn search_queue_bench() {
@@ -190,6 +319,7 @@ fn search_queue_bench() {
     };
     let window = |query: &str| Command::SearchMessages {
         query: query.into(),
+        ticket: Default::default(),
     };
     let cases: [(&str, &dyn Fn() -> Option<Command>); 5] = [
         ("no search", &|| None),

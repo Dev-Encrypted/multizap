@@ -562,6 +562,24 @@ fn search_pattern(needle: &str) -> Option<String> {
     })
 }
 
+/// The window's search of every chat, [`Archive::search_messages`], on
+/// `connection`.
+fn search_messages_on(connection: &Connection, needle: &str, limit: usize) -> Result<Vec<Message>> {
+    let sql = format!(
+        "SELECT {SEARCH_COLUMNS}
+         FROM messages
+         WHERE json_valid(content) AND {SEARCHED_TEXT} LIKE ?1 ESCAPE '\\'
+         ORDER BY timestamp DESC, COALESCE(history_order, 9223372036854775807) DESC, rowid DESC
+         LIMIT ?2"
+    );
+    let mut statement = connection.prepare(&sql)?;
+    let rows = statement.query_map(
+        params![search_pattern(needle), limit as i64],
+        searched_message,
+    )?;
+    rows.collect()
+}
+
 /// A message from a row of [`SEARCH_COLUMNS`].
 fn searched_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
     let content: String = row.get(6)?;
@@ -2311,19 +2329,32 @@ impl Archive {
     /// Searches visible message text, filenames, polls, contacts, and places,
     /// ignoring case and accents as the chat list's search does.
     pub fn search_messages(&self, needle: &str, limit: usize) -> Result<Vec<Message>> {
-        let sql = format!(
-            "SELECT {SEARCH_COLUMNS}
-             FROM messages
-             WHERE json_valid(content) AND {SEARCHED_TEXT} LIKE ?1 ESCAPE '\\'
-             ORDER BY timestamp DESC, COALESCE(history_order, 9223372036854775807) DESC, rowid DESC
-             LIMIT ?2"
-        );
-        let mut statement = self.connection.prepare(&sql)?;
-        let rows = statement.query_map(
-            params![search_pattern(needle), limit as i64],
-            searched_message,
-        )?;
-        rows.collect()
+        search_messages_on(&self.connection, needle, limit)
+    }
+
+    /// [`Archive::search_messages`], stopped inside SQLite once `ticket` is
+    /// cancelled, which answers `None`. Stopping a read leaves the
+    /// connection, and any batch open on it, as they were.
+    pub fn search_messages_unless(
+        &mut self,
+        needle: &str,
+        limit: usize,
+        ticket: &crate::backend::SearchTicket,
+    ) -> Result<Option<Vec<Message>>> {
+        let found = {
+            let watched = ticket.clone();
+            let connection =
+                mcp_access::Deadline::when(&mut self.connection, move || watched.cancelled())?;
+            search_messages_on(&connection, needle, limit)
+        };
+        match found {
+            Err(error)
+                if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted) =>
+            {
+                Ok(None)
+            }
+            found => found.map(Some),
+        }
     }
 
     /// Runs `sql` on the archive, for tests that need a row it cannot read.
@@ -4779,6 +4810,51 @@ pub(crate) mod tests {
                 .search_chat_messages(chat, "", Some(25), Some(100), 50)
                 .expect("day only")),
             vec!["m3".to_owned()]
+        );
+    }
+
+    /// A search of every chat the window cancelled stops inside SQLite and
+    /// answers `None`, and the connection carries on: a batch open around it
+    /// keeps its writes, and the next search, cancellable or not, finds what
+    /// it should.
+    #[test]
+    fn a_cancelled_search_stops_and_the_archive_carries_on() {
+        let mut archive = Archive::in_memory().expect("opens");
+        archive
+            .ensure_chat("1@s.whatsapp.net", "Fixture")
+            .expect("chat");
+        archive.begin_batch().unwrap();
+        // Enough rows that the scan runs many times the steps between two
+        // looks at the ticket, so it is stopped mid-way.
+        for n in 0..300 {
+            let mut row = message("1@s.whatsapp.net", &format!("slow-{n}"), 100 + n, false);
+            row.content = Content::text(format!("Reunião número {n}"));
+            archive.insert_message(&row, None).unwrap();
+        }
+        let cancelled = crate::backend::SearchTicket::default();
+        cancelled.cancel();
+        assert!(
+            archive
+                .search_messages_unless("reuniao", 500, &cancelled)
+                .expect("stopped, not an error")
+                .is_none()
+        );
+        archive
+            .ensure_chat("2@s.whatsapp.net", "Written after")
+            .unwrap();
+        archive.end_batch().unwrap();
+        assert_eq!(archive.count_messages_for_test().unwrap(), 300);
+        assert!(archive.chat("2@s.whatsapp.net").unwrap().is_some());
+        let wanted = crate::backend::SearchTicket::default();
+        let hits = archive
+            .search_messages_unless("reuniao", 500, &wanted)
+            .unwrap()
+            .expect("not cancelled");
+        assert_eq!(hits.len(), 300);
+        assert_eq!(
+            archive.search_messages("reuniao", 500).unwrap().len(),
+            300,
+            "the ticket went with its search"
         );
     }
 

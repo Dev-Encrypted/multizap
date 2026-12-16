@@ -35,11 +35,21 @@ const IDS_AT_MOST: i64 = 1_000;
 /// An assistant's search's deadline, set on the worker's connection for as
 /// long as this lives: dropping it takes the deadline off again, whether
 /// the search ended, failed or panicked, so it never stops a later query.
-struct Deadline<'a>(&'a mut Connection);
+/// The window's search of the chat list stops the same way once the window
+/// no longer wants it (`Archive::search_messages_unless`).
+pub(super) struct Deadline<'a>(&'a mut Connection);
 
 impl<'a> Deadline<'a> {
     fn set(connection: &'a mut Connection, deadline: Instant) -> Result<Self> {
-        connection.progress_handler(SEARCH_STEPS, Some(move || Instant::now() >= deadline))?;
+        Self::when(connection, move || Instant::now() >= deadline)
+    }
+
+    /// Stops whatever runs on `connection` meanwhile once `stop` says so.
+    pub(super) fn when(
+        connection: &'a mut Connection,
+        stop: impl FnMut() -> bool + Send + 'static,
+    ) -> Result<Self> {
+        connection.progress_handler(SEARCH_STEPS, Some(stop))?;
         Ok(Self(connection))
     }
 }

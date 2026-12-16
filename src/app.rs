@@ -6726,14 +6726,28 @@ impl App {
         found
     }
 
-    /// Asks the archive to be scanned for the chat list's search text.
+    /// Asks the archive to be scanned for the chat list's search text. A
+    /// scan asked for earlier is not wanted any more, and stops.
     fn request_search(&mut self) {
         self.search_due = None;
+        self.cancel_search_scan();
         let query = self.search.trim().to_owned();
         if query.is_empty() || self.locked_folder_open() || self.secret_code_matched() {
             return;
         }
-        self.backend.send(Command::SearchMessages { query });
+        let ticket = crate::backend::SearchTicket::default();
+        self.search_ticket = Some(ticket.clone());
+        self.backend.send(Command::SearchMessages { query, ticket });
+    }
+
+    /// Stops the scan of the archive the chat list's search asked for last,
+    /// whose hits the window would no longer show. Over a long history a scan
+    /// takes seconds, and the account's worker answers nothing else meanwhile,
+    /// the search typed after it included.
+    fn cancel_search_scan(&mut self) {
+        if let Some(ticket) = self.search_ticket.take() {
+            ticket.cancel();
+        }
     }
 
     /// Asks for the open chat's matches, for the query and day in force.
@@ -11504,6 +11518,9 @@ impl App {
                 }
             }
             Action::Search(text) => {
+                if text.trim() != self.search.trim() {
+                    self.cancel_search_scan();
+                }
                 self.search = text;
                 self.search_selected = None;
                 // The names and previews compared for the last text are not
@@ -30388,12 +30405,45 @@ mod tests {
         app.tick(&ctx);
         let queries: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok())
             .filter_map(|command| match command {
-                Command::SearchMessages { query } => Some(query),
+                Command::SearchMessages { query, .. } => Some(query),
                 _ => None,
             })
             .collect();
         assert_eq!(queries, ["eng"]);
         assert!(app.search_due.is_none());
+    }
+
+    /// The scan the chat list's search asked for is cancelled once the text
+    /// changes, or a newer scan is asked for, and not for spaces around it.
+    #[test]
+    fn changing_the_search_cancels_the_scan_it_asked_for() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = App::headless(AppDirs::under(directory.path()), Settings::default()).0;
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let mut scan = |app: &mut App| {
+            app.search_due = Some(Instant::now());
+            app.tick(&ctx);
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .find_map(|command| match command {
+                    Command::SearchMessages { ticket, .. } => Some(ticket),
+                    _ => None,
+                })
+                .expect("a scan")
+        };
+        app.apply(Action::Search("eng".into()), &ctx);
+        let first = scan(&mut app);
+        app.apply(Action::Search("eng ".into()), &ctx);
+        assert!(!first.cancelled(), "the same words");
+        app.apply(Action::Search("engi".into()), &ctx);
+        assert!(first.cancelled(), "another word");
+        let second = scan(&mut app);
+        assert!(!second.cancelled());
+        let third = scan(&mut app);
+        assert!(second.cancelled(), "a newer scan replaces it");
+        app.apply(Action::Search(String::new()), &ctx);
+        assert!(third.cancelled(), "the search was cleared");
     }
 
     /// An answer to an earlier scan cannot end the wait a later keystroke
@@ -30427,7 +30477,7 @@ mod tests {
         app.tick(&ctx);
         let queries: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok())
             .filter_map(|command| match command {
-                Command::SearchMessages { query } => Some(query),
+                Command::SearchMessages { query, .. } => Some(query),
                 _ => None,
             })
             .collect();

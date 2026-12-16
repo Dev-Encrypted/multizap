@@ -166,6 +166,24 @@ pub struct SendTurn {
     pub gate: crate::model::UploadGate,
 }
 
+/// The window's word that it no longer wants a search of the chat list it
+/// asked for: the text changed, so the scan stops inside SQLite rather than
+/// holding the account's worker, and the search typed after it, for seconds
+/// over a long history.
+#[derive(Clone, Debug, Default)]
+pub struct SearchTicket(Arc<std::sync::atomic::AtomicBool>);
+
+impl SearchTicket {
+    /// Stops the search, or keeps it from starting.
+    pub fn cancel(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn cancelled(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
 #[derive(Debug)]
 pub enum Command {
     FetchBlocklist,
@@ -391,9 +409,11 @@ pub enum Command {
         id: String,
         before: PageKey,
     },
-    /// Searches visible archived message text.
+    /// Searches visible archived message text, unless the window cancels
+    /// `ticket` first.
     SearchMessages {
         query: String,
+        ticket: SearchTicket,
     },
     /// Searches one chat, optionally inside a Unix-second day range.
     SearchChatMessages {
