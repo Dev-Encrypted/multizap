@@ -1690,6 +1690,13 @@ impl App {
             state.set_undoer(undo);
             state.cursor.set_char_range(Some(after));
             egui::TextEdit::store_state(ctx, id, state);
+            if !self.composer_mentions.is_empty() {
+                self.replaced_mentions = Some(super::ReplacedMentions {
+                    owner: self.composer_owner(),
+                    text: self.composer.clone(),
+                    mentions: std::mem::take(&mut self.composer_mentions),
+                });
+            }
         }
         self.composer = text;
         // What an assistant wrote counts as the person's draft, never as a

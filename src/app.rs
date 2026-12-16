@@ -1107,6 +1107,20 @@ pub struct ComposerMention {
     name: String,
 }
 
+/// The mentions an undoable replacement of the composer's text took away
+/// (`put_in_composer`), with the text they were picked in and the composer
+/// that held it: Ctrl+Z brings that text back, and they come back with it.
+#[derive(Clone, Debug)]
+pub struct ReplacedMentions {
+    owner: ComposerOwner,
+    text: String,
+    mentions: Vec<ComposerMention>,
+}
+
+/// Which composer holds the text: the open chat, the message being edited and
+/// the undo epoch, as `App::prepare_composer_undo` tells them apart.
+type ComposerOwner = (Option<ChatId>, Option<String>, u64);
+
 impl Pending {
     /// Whether the composer can preview the file as an image.
     pub fn is_picture_file(path: &std::path::Path) -> bool {
@@ -9428,6 +9442,7 @@ impl App {
                     // A keystroke in what an assistant wrote is the person
                     // looking at it: typed back to what it was, it is theirs
                     // all the same.
+                    self.restore_replaced_mentions(&chat);
                     self.review_assistant_draft(chat);
                     self.note_keystroke();
                 } else {
@@ -14247,6 +14262,39 @@ impl App {
 
     fn invalidate_composer_undo(&mut self) {
         self.composer_undo_epoch = self.composer_undo_epoch.wrapping_add(1);
+    }
+
+    fn composer_owner(&self) -> ComposerOwner {
+        (
+            self.open_chat.clone(),
+            self.editing.clone(),
+            self.composer_undo_epoch,
+        )
+    }
+
+    /// Gives back the mentions an assistant's text took away once the
+    /// composer holds again, in the same composer, the text they were picked
+    /// in: Ctrl+Z restores text and cursor only. Another composer's history
+    /// cannot bring that text back, so its mentions are let go.
+    fn restore_replaced_mentions(&mut self, chat: &str) {
+        let Some(replaced) = &self.replaced_mentions else {
+            return;
+        };
+        if replaced.owner != self.composer_owner() {
+            self.replaced_mentions = None;
+            return;
+        }
+        if self.open_chat.as_deref() != Some(chat) || replaced.text != self.composer {
+            return;
+        }
+        let Some(replaced) = self.replaced_mentions.take() else {
+            return;
+        };
+        for mention in replaced.mentions {
+            if !self.composer_mentions.contains(&mention) {
+                self.composer_mentions.push(mention);
+            }
+        }
     }
 
     /// Keep the fixed editor id for focus/cursor handling, but discard undo

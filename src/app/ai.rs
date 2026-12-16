@@ -1066,6 +1066,52 @@ mod tests {
         );
     }
 
+    /// Ctrl+Z after a suggested reply gives back the mentions picked in the
+    /// text it replaced, once that text is back in the same composer: the
+    /// undo history keeps text and cursor only.
+    #[test]
+    fn undoing_a_suggested_reply_brings_back_its_mentions() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ctx = egui::Context::default();
+        let mira = crate::app::ComposerMention {
+            id: "15550000009@s.whatsapp.net".into(),
+            name: "Mira Example".into(),
+        };
+        let picked = "Hi @Mira Example ";
+        let replace = |app: &mut App| {
+            app.composer = picked.into();
+            app.composer_mentions = vec![mira.clone()];
+            app.put_in_composer(&ctx, "Suggested".into(), true);
+        };
+        let typed = |app: &mut App, text: &str| {
+            app.composer = text.into();
+            app.apply(
+                Action::Composing {
+                    chat: ANA.into(),
+                    composing: true,
+                },
+                &ctx,
+            );
+        };
+        replace(&mut app);
+        assert!(app.composer_mentions.is_empty(), "the suggestion has none");
+        typed(&mut app, "Hi @Mira");
+        assert!(
+            app.composer_mentions.is_empty(),
+            "not the text they were in"
+        );
+        typed(&mut app, picked);
+        assert_eq!(app.composer_mentions, std::slice::from_ref(&mira));
+        assert!(app.replaced_mentions.is_none(), "given back once");
+        // Another composer's history cannot bring that text back.
+        replace(&mut app);
+        app.invalidate_composer_undo();
+        typed(&mut app, picked);
+        assert!(app.composer_mentions.is_empty());
+        assert!(app.replaced_mentions.is_none());
+    }
+
     /// Takes the suggested reply into the composer and hands back how the
     /// worker is to answer its `AssistantDraft`, with the other commands.
     fn use_suggestion(
