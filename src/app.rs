@@ -7208,6 +7208,7 @@ impl App {
         self.backend.send(Command::SaveDraft {
             chat: chat.to_owned(),
             text: text.to_owned(),
+            unlinks: self.unlinks,
         });
     }
 
@@ -8228,6 +8229,7 @@ impl App {
                 target.backend.send(Command::SaveDraft {
                     chat: chat.clone(),
                     text: caption.clone(),
+                    unlinks: target.unlinks,
                 });
                 target.drafts.insert(chat.clone(), caption);
                 target.draft_mentions.insert(chat, selected);
@@ -17013,7 +17015,7 @@ mod tests {
         );
         assert!(!app.has_draft(chat));
         let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
-        assert!(sent.iter().any(|command| matches!(command, Command::SaveDraft { chat: id, text } if id == chat && text.is_empty())));
+        assert!(sent.iter().any(|command| matches!(command, Command::SaveDraft { chat: id, text, .. } if id == chat && text.is_empty())));
         assert!(sent.iter().any(|command| matches!(command,
             Command::SendFiles { chat: id, caption: Some(caption), mentions, quoting: Some(quote), .. }
             if id == chat && caption == "Hello @fixture-member" && mentions == &[member] && quote.id == "synthetic-quote")));
@@ -18580,7 +18582,7 @@ mod tests {
         let stored: Vec<_> = sent(&mut commands)
             .into_iter()
             .filter_map(|command| match command {
-                Command::SaveDraft { chat, text } => Some((chat, text)),
+                Command::SaveDraft { chat, text, .. } => Some((chat, text)),
                 _ => None,
             })
             .collect();
@@ -19844,7 +19846,7 @@ mod tests {
         app.window_gone();
         assert!(sent(&mut beside).iter().any(|command| matches!(
             command,
-            Command::SaveDraft { chat, text } if chat == grace && text == "typed beside"
+            Command::SaveDraft { chat, text, .. } if chat == grace && text == "typed beside"
         )));
     }
 
@@ -26115,7 +26117,7 @@ mod tests {
         app.shutdown();
         let saved: Vec<(String, String)> = std::iter::from_fn(|| commands.try_recv().ok())
             .filter_map(|command| match command {
-                Command::SaveDraft { chat, text } => Some((chat, text)),
+                Command::SaveDraft { chat, text, .. } => Some((chat, text)),
                 _ => None,
             })
             .collect();
@@ -29031,7 +29033,7 @@ mod tests {
         assert!(app.focus_composer);
         assert!(
             std::iter::from_fn(|| commands.try_recv().ok()).any(|command| matches!(command,
-                Command::SaveDraft { chat: saved, text } if saved == chat && text == "Reply fixture")),
+                Command::SaveDraft { chat: saved, text, .. } if saved == chat && text == "Reply fixture")),
             "the returned text is a draft again"
         );
         assert!(error_toasts(&app)[0].contains("replying to"));
@@ -29660,7 +29662,7 @@ mod tests {
         );
         assert!(
             std::iter::from_fn(|| commands.try_recv().ok()).any(|command| matches!(command,
-                Command::SaveDraft { chat: saved, text } if saved == chat && text == "Reply fixture"))
+                Command::SaveDraft { chat: saved, text, .. } if saved == chat && text == "Reply fixture"))
         );
         // A draft the chat already has is kept.
         events

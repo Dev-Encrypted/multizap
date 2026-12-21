@@ -337,9 +337,12 @@ pub enum Command {
         result: Result<Option<(PathBuf, crate::archive::chat_export::Counts)>, String>,
     },
     /// Stores the open chat's unsent text, so it survives a restart.
+    /// `unlinks` is `Account::unlinks` when it was written: the worker drops
+    /// one from a link that has since ended, as it does an `AssistantDraft`.
     SaveDraft {
         chat: ChatId,
         text: String,
+        unlinks: u64,
     },
     /// Stores the chat's draft as an assistant wrote it: the text and its
     /// mark go in together, so the archive never holds the text without the

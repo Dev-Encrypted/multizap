@@ -5884,7 +5884,7 @@ mod tests {
                     assert!(!app.assistant_drafts.contains_key(ANA));
                     assert!(commands.iter().any(|command| matches!(
                         command,
-                        Command::SaveDraft { chat, text } if chat == ANA && text == "Hi"
+                        Command::SaveDraft { chat, text, .. } if chat == ANA && text == "Hi"
                     )));
                 }
                 "closed" => {
@@ -5892,7 +5892,7 @@ mod tests {
                     assert!(!app.assistant_drafts.contains_key(ANA));
                     assert!(commands.iter().any(|command| matches!(
                         command,
-                        Command::SaveDraft { chat, text } if chat == ANA && text.is_empty()
+                        Command::SaveDraft { chat, text, .. } if chat == ANA && text.is_empty()
                     )));
                 }
                 _ => {
@@ -6040,7 +6040,7 @@ mod tests {
                 assert!(!first.assistant_drafts.contains_key(ANA));
                 assert!(commands_of(&mut commands).iter().any(|command| matches!(
                     command,
-                    Command::SaveDraft { chat, text } if chat == ANA && text == "Hi"
+                    Command::SaveDraft { chat, text, .. } if chat == ANA && text == "Hi"
                 )));
             }
             assert_eq!(
@@ -6164,7 +6164,7 @@ mod tests {
                 assert_eq!(app.drafts.get(ANA).map(String::as_str), Some("Mine"));
                 assert!(commands_of(&mut commands).iter().any(|command| matches!(
                     command,
-                    Command::SaveDraft { chat, text } if chat == ANA && text == "Mine"
+                    Command::SaveDraft { chat, text, .. } if chat == ANA && text == "Mine"
                 )));
             } else {
                 assert!(started.elapsed() >= QUIT_DRAFT_WAIT, "it waited");
@@ -6282,7 +6282,7 @@ mod tests {
         app.flush_open_drafts();
         assert!(commands_of(&mut commands).iter().any(|command| matches!(
             command,
-            Command::SaveDraft { chat, text } if chat == ANA && text == "Assistant's, edited"
+            Command::SaveDraft { chat, text, .. } if chat == ANA && text == "Assistant's, edited"
         )));
     }
 
@@ -6335,7 +6335,7 @@ mod tests {
             let stored: Vec<String> = commands_of(&mut commands)
                 .into_iter()
                 .filter_map(|command| match command {
-                    Command::SaveDraft { chat, text } if chat == ANA => Some(text),
+                    Command::SaveDraft { chat, text, .. } if chat == ANA => Some(text),
                     _ => None,
                 })
                 .collect();

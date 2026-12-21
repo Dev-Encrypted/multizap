@@ -1318,7 +1318,7 @@ mod tests {
         assert!(
             commands.iter().any(|command| matches!(
                 command,
-                Command::SaveDraft { chat, text } if chat == ANA && text == suggestion
+                Command::SaveDraft { chat, text, .. } if chat == ANA && text == suggestion
             )),
             "stored as the person's draft"
         );

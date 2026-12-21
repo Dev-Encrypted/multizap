@@ -8689,7 +8689,13 @@ impl Worker {
                 });
             }
             // Stores the open chat's unsent text, or clears it when empty.
-            Command::SaveDraft { chat, text } => {
+            // Text written for a link that has since ended would bring it
+            // into the next link's archive, which unlinking emptied.
+            Command::SaveDraft {
+                chat,
+                text,
+                unlinks,
+            } if self.same_link(unlinks) => {
                 let at = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|elapsed| elapsed.as_secs() as i64)
@@ -8698,6 +8704,7 @@ impl Worker {
                     log::warn!("could not store a draft: {error}");
                 }
             }
+            Command::SaveDraft { .. } => {}
             // One written for a link that has since ended would bring its
             // text into the next link's archive. The window hears how it
             // went: it tells the assistant only once the archive holds it.
@@ -17475,6 +17482,7 @@ mod tests {
             Command::SaveDraft {
                 chat: "1@s.whatsapp.net".into(),
                 text: "unsent".into(),
+                unlinks: 0,
             },
             Command::Shutdown,
         ]);
@@ -21708,6 +21716,7 @@ mod tests {
             .handle_command(Command::SaveDraft {
                 chat: chat.into(),
                 text: "Read it later".into(),
+                unlinks: 0,
             })
             .await;
         assert!(marked_drafts(&worker).is_empty());
@@ -21745,6 +21754,41 @@ mod tests {
                 Event::Drafts(drafts) | Event::AssistantDrafts(drafts) if !drafts.is_empty()
             )),
             "no draft goes without its mark: {emitted:?}"
+        );
+    }
+
+    /// The person's own draft, written for a link that has since ended (the
+    /// window had not yet heard of the logout), never reaches the archive
+    /// the next link fills; one of the link the worker serves does.
+    #[tokio::test]
+    async fn a_draft_from_an_ended_link_is_not_stored() {
+        let (mut worker, _events, _, _) = receipt_tests::worker();
+        let chat = "15550000002@s.whatsapp.net";
+        worker.archive.ensure_chat(chat, "Ana").unwrap();
+        // The worker announced a logout the window has not counted yet.
+        worker.logged_out = 1;
+        worker
+            .handle_command(Command::SaveDraft {
+                chat: chat.into(),
+                text: "Written for the old number".into(),
+                unlinks: 0,
+            })
+            .await;
+        assert!(worker.archive.drafts().unwrap().is_empty());
+        worker
+            .handle_command(Command::SaveDraft {
+                chat: chat.into(),
+                text: "Written for this number".into(),
+                unlinks: 1,
+            })
+            .await;
+        assert_eq!(
+            worker.archive.drafts().unwrap(),
+            [crate::archive::Draft {
+                chat: chat.to_owned(),
+                text: "Written for this number".to_owned(),
+                assistant: false,
+            }]
         );
     }
 
