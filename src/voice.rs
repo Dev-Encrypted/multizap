@@ -272,6 +272,12 @@ pub fn mono_at_rate(interleaved: &[f32], channels: u16, rate: u32) -> Vec<f32> {
         .chunks_exact(channels)
         .map(|frame| frame.iter().sum::<f32>() / channels as f32)
         .collect();
+    mono_resampled(mono, rate)
+}
+
+/// `mono`, sampled at `rate`, resampled to `RATE`; returned as it is when it
+/// already is.
+pub fn mono_resampled(mono: Vec<f32>, rate: u32) -> Vec<f32> {
     if rate == RATE || rate == 0 || mono.is_empty() {
         return mono;
     }

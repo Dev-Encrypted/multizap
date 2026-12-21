@@ -645,11 +645,25 @@ fn decode_file(path: &Path) -> Result<Vec<f32>, String> {
     // the file claims: a file at a higher rate or with more channels gets a
     // shorter time, never more memory.
     let limit = voice::RATE as usize * 2 * voice::LONGEST_CLIP_SECONDS as usize;
-    let interleaved: Vec<f32> = decoder.take(limit + 1).collect();
-    if interleaved.len() > limit || too_long(interleaved.len(), channels, rate) {
+    // Mixed down to mono as it decodes: collecting the interleaved samples
+    // first held every channel of an hour at once beside its mono copy,
+    // three times the memory of what plays.
+    let width = usize::from(channels.max(1));
+    let mut mono = Vec::new();
+    let mut frame = Vec::with_capacity(width);
+    let mut decoded = 0;
+    for sample in decoder.take(limit + 1) {
+        decoded += 1;
+        frame.push(sample);
+        if frame.len() == width {
+            mono.push(frame.iter().sum::<f32>() / width as f32);
+            frame.clear();
+        }
+    }
+    if decoded > limit || too_long(decoded, channels, rate) {
         return Err("Could not decode the audio: it is too long to play".to_owned());
     }
-    Ok(voice::mono_at_rate(&interleaved, channels, rate))
+    Ok(voice::mono_resampled(mono, rate))
 }
 
 /// Whether `samples` interleaved over `channels` at `rate` last longer than
@@ -1635,6 +1649,49 @@ mod tests {
             heard.len()
         );
         assert!(levels.len() >= 15, "{}", levels.len());
+    }
+
+    /// A file decoded through rodio is mixed to mono as it decodes, and the
+    /// result is the same as mixing the whole interleaved decode afterwards
+    /// (achado O-03).
+    #[test]
+    fn a_stereo_file_mixes_to_mono_as_it_decodes() {
+        let rate = 44_100_u32;
+        let frames = rate as usize / 2;
+        let mut data = Vec::with_capacity(frames * 4);
+        for n in 0..frames {
+            let t = n as f32 / rate as f32;
+            let left = ((t * 440.0 * std::f32::consts::TAU).sin() * 12_000.0) as i16;
+            let right = ((t * 660.0 * std::f32::consts::TAU).sin() * 8_000.0) as i16;
+            data.extend_from_slice(&left.to_le_bytes());
+            data.extend_from_slice(&right.to_le_bytes());
+        }
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16_u32.to_le_bytes());
+        wav.extend_from_slice(&1_u16.to_le_bytes());
+        wav.extend_from_slice(&2_u16.to_le_bytes());
+        wav.extend_from_slice(&rate.to_le_bytes());
+        wav.extend_from_slice(&(rate * 4).to_le_bytes());
+        wav.extend_from_slice(&4_u16.to_le_bytes());
+        wav.extend_from_slice(&16_u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&data);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stereo.wav");
+        std::fs::write(&path, &wav).unwrap();
+        let interleaved: Vec<f32> = rodio::Decoder::try_from(std::fs::File::open(&path).unwrap())
+            .unwrap()
+            .collect();
+        assert_eq!(interleaved.len(), frames * 2);
+        let expected = voice::mono_at_rate(&interleaved, 2, rate);
+        let samples = decode_file(&path).expect("decodes");
+        assert_eq!(samples, expected);
+        let seconds = samples.len() as f64 / f64::from(voice::RATE);
+        assert!((0.49..0.51).contains(&seconds), "{seconds}");
     }
 
     /// An M4A whose index (moov) follows its audio, as many recorders and
