@@ -600,10 +600,14 @@ pub enum Command {
         outcome: MessageRemovalOutcome,
     },
     /// Selects files with the desktop picker for the composer. `documents`
-    /// stages them to go as documents, pictures included.
+    /// stages them to go as documents, pictures included. `unlinks` is the
+    /// interface's `Account::unlinks` as it opened, and comes back with the
+    /// files: a picker left open across an unlink stages nothing in the next
+    /// link.
     PickFiles {
         chat: ChatId,
         documents: bool,
+        unlinks: u64,
     },
     /// Sends files with the caption on the first.
     SendFiles {
@@ -1360,6 +1364,7 @@ pub enum Command {
         chat: ChatId,
         paths: Vec<PathBuf>,
         documents: bool,
+        unlinks: u64,
     },
     /// Internal uploaded attachment ready for archiving and sending.
     Outbound {
@@ -1839,11 +1844,13 @@ pub enum Event {
         token: u64,
         cleared: bool,
     },
-    /// Files selected for the composer, to go as documents when `documents`.
+    /// Files selected for the composer, to go as documents when `documents`,
+    /// under the `unlinks` their `Command::PickFiles` carried.
     Picked {
         chat: ChatId,
         paths: Vec<PathBuf>,
         documents: bool,
+        unlinks: u64,
     },
     /// Live incoming message, for desktop notification when `notify` and
     /// for ending its sender's typing state either way.

@@ -5264,10 +5264,14 @@ impl App {
                     self.maybe_notify(&chat, &message);
                 }
             }
+            // Picked for a link since unlinked: its chat, if one of the same
+            // id is open now, belongs to another number.
+            Event::Picked { unlinks, .. } if unlinks != self.unlinks => {}
             Event::Picked {
                 chat,
                 paths,
                 documents,
+                ..
             } => {
                 if live && self.open_chat.as_deref() == Some(chat.as_str()) {
                     if documents {
@@ -10826,7 +10830,11 @@ impl App {
             }
             Action::Attach { documents } => {
                 if let Some(chat) = self.open_chat.clone() {
-                    self.backend.send(Command::PickFiles { chat, documents });
+                    self.backend.send(Command::PickFiles {
+                        chat,
+                        documents,
+                        unlinks: self.unlinks,
+                    });
                 }
             }
             Action::OpenCamera => {
@@ -31154,6 +31162,7 @@ mod tests {
                 chat: chat.into(),
                 paths: vec!["/fixture/b.pdf".into()],
                 documents: true,
+                unlinks: 0,
             })
             .unwrap();
         events
@@ -31161,6 +31170,7 @@ mod tests {
                 chat: "gone@s.whatsapp.net".into(),
                 paths: vec!["/fixture/c.png".into()],
                 documents: false,
+                unlinks: 0,
             })
             .unwrap();
         app.handle_events();
@@ -31177,6 +31187,50 @@ mod tests {
         assert_eq!(app.attachment_drafts.len(), 1);
     }
 
+    /// Files chosen in a picker left open across an unlink belong to the
+    /// number that went: the next one, with a chat of the same id open,
+    /// stages none of them and keeps none in its drafts. Files picked in
+    /// this link still stage.
+    #[test]
+    fn files_picked_before_an_unlink_stage_nothing_in_the_next_link() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        app.link = LinkStatus::Connected;
+        let ctx = egui::Context::default();
+        let chat = "fixture@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.open_chat = Some(chat.into());
+        app.apply(Action::Attach { documents: false }, &ctx);
+        let asked = std::iter::from_fn(|| commands.try_recv().ok())
+            .find_map(|command| match command {
+                Command::PickFiles { unlinks, .. } => Some(unlinks),
+                _ => None,
+            })
+            .expect("the picker opened");
+
+        app.handle_link(LinkStatus::LoggedOut, true);
+        // The next number links, and a chat with the same id is open.
+        app.link = LinkStatus::Connected;
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.open_chat = Some(chat.into());
+        let picked = |unlinks| Event::Picked {
+            chat: chat.into(),
+            paths: vec!["/fixture/a.png".into()],
+            documents: false,
+            unlinks,
+        };
+        events.send(picked(asked)).unwrap();
+        app.handle_events();
+        assert!(app.pending.is_empty(), "staged in the next link");
+        assert!(app.attachment_drafts.is_empty(), "kept for the next link");
+
+        events.send(picked(app.unlinks)).unwrap();
+        app.handle_events();
+        assert_eq!(app.pending.len(), 1, "picked in this link");
+    }
+
     #[test]
     fn picked_documents_are_sent_as_documents_in_the_order_they_were_staged() {
         let root = tempfile::tempdir().unwrap();
@@ -31190,7 +31244,7 @@ mod tests {
         app.apply(Action::Attach { documents: true }, &ctx);
         assert!(matches!(
             commands.try_recv(),
-            Ok(Command::PickFiles { chat: id, documents: true }) if id == chat
+            Ok(Command::PickFiles { chat: id, documents: true, .. }) if id == chat
         ));
         app.stage(Pending::File("/fixture/a.png".into()));
         events
@@ -31198,6 +31252,7 @@ mod tests {
                 chat: chat.into(),
                 paths: vec!["/fixture/b.png".into(), "/fixture/c.pdf".into()],
                 documents: true,
+                unlinks: 0,
             })
             .unwrap();
         app.handle_events();

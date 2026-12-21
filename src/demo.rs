@@ -28906,6 +28906,7 @@ mod tests {
                 crate::backend::Command::PickFiles {
                     chat: id,
                     documents,
+                    ..
                 } if *id == chat => Some(*documents),
                 _ => None,
             });

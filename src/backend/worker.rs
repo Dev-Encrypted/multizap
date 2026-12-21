@@ -9291,7 +9291,11 @@ impl Worker {
                     )),
                 }
             }
-            Command::PickFiles { chat, documents } => {
+            Command::PickFiles {
+                chat,
+                documents,
+                unlinks,
+            } => {
                 let commands = self.commands.clone();
                 let locale = self.locale;
 
@@ -9304,6 +9308,7 @@ impl Worker {
                         chat,
                         paths,
                         documents,
+                        unlinks,
                     });
                 });
             }
@@ -9329,10 +9334,12 @@ impl Worker {
                 chat,
                 paths,
                 documents,
+                unlinks,
             } => self.emit(Event::Picked {
                 chat,
                 paths,
                 documents,
+                unlinks,
             }),
             Command::SendFiles {
                 chat,
@@ -32829,6 +32836,26 @@ mod missing_attachment_tests {
         assert!(!worker.dirs.archive_erase_pending().exists());
         assert_eq!(worker.archive.meta("me_name").unwrap(), None);
         let _ = std::fs::remove_dir_all(&worker.dirs.state);
+    }
+
+    /// The picker's files go back to the interface under the unlinks their
+    /// request carried, which it tells a picker from an earlier link by.
+    #[tokio::test]
+    async fn picked_files_carry_the_unlinks_of_their_request() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        worker
+            .handle_command(Command::Picked {
+                chat: "fixture@s.whatsapp.net".into(),
+                paths: vec!["/fixture/a.png".into()],
+                documents: false,
+                unlinks: 7,
+            })
+            .await;
+        assert!(
+            events
+                .try_iter()
+                .any(|event| matches!(event, Event::Picked { unlinks: 7, .. }))
+        );
     }
 
     #[test]
