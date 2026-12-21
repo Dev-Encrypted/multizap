@@ -1241,6 +1241,18 @@ fn is_pane_action(action: &Action) -> bool {
     )
 }
 
+/// Whether `action`, queued by the pane beside, opens one of the rail's
+/// pages: the window's to apply, in its own pane. The pane beside has no rail
+/// and always shows chats; the Calls, Updates and Settings pages are those of
+/// the account on screen, and a shortcut for one typed in the pane beside
+/// opens it there, as the rail would. Applied as the account beside, it would
+/// change a page that pane never draws, and its chat would stop counting as
+/// seen while it stays on screen.
+fn opens_window_page(action: &Action) -> bool {
+    matches!(action, Action::ToggleSettings)
+        || matches!(action, Action::Open(page) if *page != Page::Chats)
+}
+
 /// Whether `message` in `account`'s `chat` is an audio sticker with a sound.
 fn sticker_sound_in(account: &Account, chat: &str, message: &str) -> bool {
     account
@@ -2055,8 +2067,9 @@ impl App {
         let mine: Vec<Action> = self.actions.drain(queued..).collect();
         for action in mine {
             // What concerns the panes themselves is the window's own to
-            // apply: the account beside cannot swap with itself.
-            if is_pane_action(&action) {
+            // apply: the account beside cannot swap with itself, and has no
+            // pages but its chats.
+            if is_pane_action(&action) || (beside && opens_window_page(&action)) {
                 self.actions.push(action);
             } else {
                 self.deferred_account_actions.push((id.clone(), action));
@@ -8878,10 +8891,13 @@ impl App {
             .start_page
             .resolve(self.settings.last_page)
             .page();
+        // The account in the pane beside stays on its chats: that pane has
+        // no other page, and draws only them.
         let accounts: Vec<AccountId> = self
             .accounts
             .iter()
             .map(|account| account.id.clone())
+            .filter(|id| self.beside.as_ref() != Some(id))
             .collect();
         for id in accounts {
             self.apply_as(&id, Action::Open(page.clone()), ctx);
@@ -8929,7 +8945,7 @@ impl App {
                 }
             }
             for action in self.actions.drain(queued..) {
-                if is_pane_action(&action) {
+                if is_pane_action(&action) || (beside && opens_window_page(&action)) {
                     window.push(action);
                 } else {
                     pending.push(action);
@@ -9070,6 +9086,11 @@ impl App {
             }
             Action::Open(page) => {
                 let opens_chats = page == Page::Chats;
+                // A page opens in the window's own pane, which takes the
+                // keyboard, though the shortcut was typed in the pane beside.
+                if !opens_chats && !crate::ui::in_side_pane() {
+                    self.beside_focus = false;
+                }
                 // Privacy can change on the phone at any time, and nothing
                 // announces it: read it again whenever Settings opens.
                 if page == Page::Settings && self.page != Page::Settings && self.is_connected() {
@@ -18348,6 +18369,77 @@ mod tests {
             sent.push(command);
         }
         sent
+    }
+
+    /// The rail's shortcuts typed in the pane beside open their page in the
+    /// window's own pane, which takes the keyboard, as the rail would: the
+    /// pane beside has no rail and keeps its chats, so the chat it shows is
+    /// still read.
+    #[test]
+    fn page_shortcuts_typed_beside_open_in_the_windows_own_pane() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, mut beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        let grace = "15550000003@s.whatsapp.net";
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        app.accounts[1].open_chat = Some(grace.into());
+        app.window_focused = true;
+        app.beside_focus = true;
+        let command = if cfg!(target_os = "macos") {
+            egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND
+        } else {
+            egui::Modifiers::CTRL | egui::Modifiers::COMMAND
+        };
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key: egui::Key::Comma,
+                    physical_key: Some(egui::Key::Comma),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: command,
+                }],
+                ..Default::default()
+            },
+            |ui| {
+                app.as_beside(|app| crate::ui::keys::handle(app, ui.ctx()));
+            },
+        );
+        output.textures_delta.clear();
+        app.apply_actions(&ctx);
+        assert_eq!(app.accounts[0].page, Page::Settings);
+        assert_eq!(app.accounts[1].page, Page::Chats);
+        assert!(!app.beside_focus, "the keyboard follows the page");
+
+        app.beside_focus = true;
+        app.as_beside(|app| app.actions.push(Action::Open(Page::Updates)));
+        app.apply_actions(&ctx);
+        assert_eq!(app.accounts[0].page, Page::Updates);
+        assert_eq!(app.accounts[1].page, Page::Chats);
+
+        sent(&mut beside);
+        let mut update = Chat::new(grace.into(), "Grace".into());
+        update.unread = 1;
+        app.as_beside(|app| app.handle_chat_updated(update, true));
+        assert_eq!(
+            marked_read(&mut beside),
+            [grace.to_owned()],
+            "the chat beside is on screen and read"
+        );
+    }
+
+    /// The start page opens in the window's own pane; the account beside
+    /// stays on its chats, the only page its pane draws.
+    #[test]
+    fn the_start_page_leaves_the_pane_beside_on_its_chats() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        app.settings.start_page = crate::settings::StartPage::Calls;
+        app.start_page_pending = true;
+        app.apply_actions(&ctx);
+        assert_eq!(app.accounts[0].page, Page::Calls);
+        assert_eq!(app.accounts[1].page, Page::Chats);
     }
 
     /// A voice message recorded in the pane beside is that account's: only

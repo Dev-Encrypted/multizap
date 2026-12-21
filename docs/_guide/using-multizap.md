@@ -1241,6 +1241,9 @@ drawn.
   read, and it comes back when the window is wide again.
 - The keyboard belongs to the pane you last clicked in. Files you drop go to the
   pane they are dropped on.
+- The pane beside has no rail: a page's shortcut typed there, such as
+  `Ctrl+,` or `Ctrl+Shift+2`, opens that page on the left, which then has the
+  keyboard.
 - The arrows on the strip swap the two numbers; the cross closes the pane. A
   number that is not linked cannot be opened beside, and MultiZap remembers the
   pane for the next run.
