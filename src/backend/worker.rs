@@ -13092,6 +13092,10 @@ impl Worker {
     /// The interface already shows the new text; the archive takes it only
     /// once WhatsApp accepts the edit, and a refusal puts the original back.
     fn edit_text(&mut self, chat: ChatId, id: String, text: String, mentions: Vec<String>) {
+        if self.still_going_out(&chat, &id) {
+            self.emit_message(&chat, &id);
+            return;
+        }
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
             self.emit(Event::Error(
                 crate::i18n::gettext(self.locale, "Not connected to WhatsApp").into_owned(),
@@ -13473,7 +13477,30 @@ impl Worker {
         }
     }
 
+    /// Whether our message `id` is still going out, or failed to, telling
+    /// the person so: WhatsApp may not hold it, so it can be neither edited
+    /// nor deleted for everyone, and an edit could overtake it.
+    fn still_going_out(&self, chat: &str, id: &str) -> bool {
+        let going = self
+            .archive
+            .message(chat, id)
+            .ok()
+            .flatten()
+            .is_some_and(|row| {
+                row.from_me && matches!(row.status, Delivery::Pending | Delivery::Failed)
+            });
+        if going {
+            self.emit(Event::Error(
+                crate::i18n::gettext(self.locale, "This message hasn't been sent yet").into_owned(),
+            ));
+        }
+        going
+    }
+
     fn revoke(&mut self, chat: ChatId, id: String) {
+        if self.still_going_out(&chat, &id) {
+            return;
+        }
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
             self.emit(Event::Error(
                 crate::i18n::gettext(self.locale, "Not connected to WhatsApp").into_owned(),
@@ -24394,6 +24421,44 @@ mod receipt_tests {
         assert_eq!(shown(&worker).as_deref(), Some("👏"));
     }
 
+    /// A message of ours still going out, or one that failed, is neither
+    /// edited nor deleted for everyone: nothing is asked of WhatsApp, the row
+    /// stays as it was, and the person is told why.
+    #[tokio::test]
+    async fn a_message_not_gone_out_is_neither_edited_nor_revoked() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        let (_store, bot) = offline_bot().await;
+        worker.client = Some(bot.client());
+        for (id, status) in [("pending", Delivery::Pending), ("failed", Delivery::Failed)] {
+            worker.store_message(
+                Message {
+                    status,
+                    ..own_message(id, 1)
+                },
+                None,
+                None,
+            );
+            let _ = events.try_iter().count();
+            worker.edit_text(PEER.into(), id.into(), "Edited fixture".into(), Vec::new());
+            worker.revoke(PEER.into(), id.into());
+            let row = worker.archive.message(PEER, id).unwrap().unwrap();
+            assert_eq!(row.content, Content::text("hi"), "{id}");
+            assert!(!row.edited, "{id}");
+            assert!(worker.edits.is_empty(), "{id}: no edit was started");
+            let errors: Vec<String> = events
+                .try_iter()
+                .filter_map(|event| match event {
+                    Event::Error(error) => Some(error),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                errors,
+                ["This message hasn't been sent yet"; 2].map(str::to_owned),
+                "{id}"
+            );
+        }
+    }
 
     /// A WhatsApp client over a fixture store that never connects: sends
     /// through it fail, and nothing leaves this computer.

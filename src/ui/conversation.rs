@@ -7578,6 +7578,14 @@ fn status_opens_info(
     }
 }
 
+/// Whether our message went out: one still pending, or failed, may never
+/// have reached WhatsApp, so an edit or a deletion for everyone would name a
+/// message it does not hold, and could reach the recipient before the
+/// message itself.
+pub(crate) fn gone_out(message: &Message) -> bool {
+    !matches!(message.status, Delivery::Pending | Delivery::Failed)
+}
+
 fn not_sent(message: &Message) -> bool {
     message.from_me && message.status == Delivery::Failed
 }
@@ -8181,6 +8189,7 @@ fn selection_can_revoke(messages: &[Message], selected: &[String], now: i64) -> 
                     message.content,
                     Content::Revoked | Content::DisappearingTimer { .. }
                 )
+                || !gone_out(message)
                 || now - message.timestamp > crate::app::REVOKE_WINDOW.as_secs() as i64
             {
                 return false;
@@ -8540,6 +8549,7 @@ fn context_menu(
     let channel = view.chat.is_channel();
     let can_edit = !channel
         && message.from_me
+        && gone_out(message)
         && matches!(message.content, Content::Text { .. })
         && age <= crate::app::EDIT_WINDOW.as_secs() as i64;
     let can_revoke = !channel && revoke_blocker(message, view.now).is_none();
@@ -8906,12 +8916,14 @@ pub(crate) fn delete_for_everyone_action(chat: &str, message: &str) -> Action {
 pub(crate) enum RevokeBlocker {
     NotOurs,
     Deleted,
+    /// Still going out, or it failed to: WhatsApp may not hold it.
+    NotSent,
     TooOld,
 }
 
 impl RevokeBlocker {
     #[cfg(test)]
-    const ALL: [Self; 3] = [Self::NotOurs, Self::Deleted, Self::TooOld];
+    const ALL: [Self; 4] = [Self::NotOurs, Self::Deleted, Self::NotSent, Self::TooOld];
 
     /// The reason, translated, as Shift+Delete says it.
     fn said(self, locale: crate::i18n::Locale) -> String {
@@ -8919,6 +8931,7 @@ impl RevokeBlocker {
         match self {
             Self::NotOurs => gettext(locale, "Only messages you sent"),
             Self::Deleted => gettext(locale, "This message was deleted"),
+            Self::NotSent => gettext(locale, "This message hasn't been sent yet"),
             Self::TooOld => gettext(locale, "The time limit has passed"),
         }
         .into_owned()
@@ -8932,6 +8945,8 @@ pub(crate) fn revoke_blocker(message: &Message, now: i64) -> Option<RevokeBlocke
         Some(RevokeBlocker::NotOurs)
     } else if matches!(message.content, Content::Revoked) {
         Some(RevokeBlocker::Deleted)
+    } else if !gone_out(message) {
+        Some(RevokeBlocker::NotSent)
     } else if now - message.timestamp > crate::app::REVOKE_WINDOW.as_secs() as i64 {
         Some(RevokeBlocker::TooOld)
     } else {
@@ -13272,6 +13287,17 @@ mod tests {
             ..ours.clone()
         };
         assert_eq!(revoke_blocker(&theirs, 0), Some(RevokeBlocker::NotOurs));
+        for status in [Delivery::Pending, Delivery::Failed] {
+            let unsent = Message {
+                status,
+                ..ours.clone()
+            };
+            assert_eq!(
+                revoke_blocker(&unsent, 0),
+                Some(RevokeBlocker::NotSent),
+                "{status:?}"
+            );
+        }
         let deleted = Message {
             content: Content::Revoked,
             ..ours
@@ -13391,6 +13417,14 @@ mod tests {
             now
         ));
         second.timestamp = now;
+        for status in [Delivery::Pending, Delivery::Failed] {
+            second.status = status;
+            assert!(
+                !selection_can_revoke(&[first.clone(), second.clone()], &selected, now),
+                "{status:?}"
+            );
+        }
+        second.status = first.status;
         second.content = Content::Revoked;
         assert!(!selection_can_revoke(
             &[first.clone(), second],

@@ -4367,6 +4367,7 @@ impl App {
     /// Whether an outgoing message is still editable.
     pub fn can_edit(&self, message: &Message) -> bool {
         message.from_me
+            && crate::ui::conversation::gone_out(message)
             && matches!(message.content, Content::Text { .. })
             && crate::util::now() - message.timestamp <= EDIT_WINDOW.as_secs() as i64
     }
@@ -4374,6 +4375,7 @@ impl App {
     /// Whether an outgoing message can still be revoked for everyone.
     pub fn can_revoke(&self, message: &Message) -> bool {
         message.from_me
+            && crate::ui::conversation::gone_out(message)
             && !matches!(message.content, Content::Revoked)
             && crate::util::now() - message.timestamp <= REVOKE_WINDOW.as_secs() as i64
     }
@@ -15784,6 +15786,43 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Arrow-Up edits the newest message of ours that went out: one still
+    /// going out, or one that failed, may not be on WhatsApp, so it can be
+    /// neither edited nor deleted for everyone.
+    #[test]
+    fn messages_that_have_not_gone_out_are_not_edited_or_deleted_for_everyone() {
+        let mut app = app();
+        let chat = "source@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Source".into()));
+        let own = |id: &str, status| {
+            let mut row = message(chat, id, crate::util::now());
+            row.from_me = true;
+            row.content = Content::text("Synthetic text");
+            row.status = status;
+            row
+        };
+        let messages = vec![
+            own("sent", Delivery::Sent),
+            own("pending", Delivery::Pending),
+            own("failed", Delivery::Failed),
+        ];
+        assert!(app.can_edit(&messages[0]) && app.can_revoke(&messages[0]));
+        for unsent in &messages[1..] {
+            assert!(!app.can_edit(unsent), "{}", unsent.id);
+            assert!(!app.can_revoke(unsent), "{}", unsent.id);
+        }
+        app.conversations.insert(
+            chat.into(),
+            Conversation {
+                messages,
+                requested: true,
+                ..Default::default()
+            },
+        );
+        app.open_chat(chat.into());
+        assert_eq!(app.previous_own_editable().as_deref(), Some("sent"));
     }
 
     /// Editing owns a distinct history from another message and the draft.
