@@ -280,7 +280,9 @@ impl App {
             // One call at a time: an offer to another account while a call is
             // up is declined there, and its later updates are not this call's.
             if update.phase == CallPhase::Incoming {
-                self.backend.send(Command::DeclineCall);
+                self.backend.send(Command::DeclineCall {
+                    generation: update.generation,
+                });
             }
             return;
         }
@@ -746,11 +748,11 @@ impl App {
                 self.send_call_command(Command::SetCallCameraDevice(device));
             }
             Action::AnswerCall => {
-                if let Some(call) = &self.call
-                    && self.call_answering != Some(call.generation)
+                if let Some(generation) = self.call.as_ref().map(|call| call.generation)
+                    && self.call_answering != Some(generation)
                 {
-                    self.call_answering = Some(call.generation);
-                    self.send_call_command(Command::AnswerCall);
+                    self.call_answering = Some(generation);
+                    self.send_call_command(Command::AnswerCall { generation });
                     // Answered from the strip, the call takes the screen, as it would have
                     // had it never been put aside; a locked chat's call stays behind the bar.
                     if !self.call_is_private() {
@@ -758,12 +760,19 @@ impl App {
                     }
                 }
             }
+            // Each names the call on screen, so the worker never applies it to another call that
+            // took that one's place before it read the command. With no call on screen there is
+            // nothing to decline or end.
             Action::DeclineCall => {
-                self.send_call_command(Command::DeclineCall);
+                if let Some(generation) = self.call.as_ref().map(|call| call.generation) {
+                    self.send_call_command(Command::DeclineCall { generation });
+                }
                 self.dismiss_call();
             }
             Action::HangupCall => {
-                self.send_call_command(Command::HangupCall);
+                if let Some(generation) = self.call.as_ref().map(|call| call.generation) {
+                    self.send_call_command(Command::HangupCall { generation });
+                }
                 self.dismiss_call();
             }
             Action::SetCallMuted(muted) => self.send_call_command(Command::SetCallMuted(muted)),
@@ -968,14 +977,14 @@ mod tests {
         assert!(
             !sent(&mut commands)
                 .iter()
-                .any(|command| matches!(command, Command::HangupCall)),
+                .any(|command| matches!(command, Command::HangupCall { .. })),
             "none of that hangs up"
         );
         app.apply(Action::HangupCall, &ctx);
         assert!(
             sent(&mut commands)
                 .iter()
-                .any(|command| matches!(command, Command::HangupCall)),
+                .any(|command| matches!(command, Command::HangupCall { .. })),
             "the hang-up button does"
         );
     }
@@ -1097,7 +1106,7 @@ mod tests {
         assert!(
             !sent
                 .iter()
-                .any(|command| matches!(command, Command::DeclineCall)),
+                .any(|command| matches!(command, Command::DeclineCall { .. })),
             "nothing is declined: {sent:?}"
         );
         let said =
@@ -1397,7 +1406,7 @@ mod tests {
         let answers = |commands: Vec<Command>| {
             commands
                 .into_iter()
-                .filter(|command| matches!(command, Command::AnswerCall))
+                .filter(|command| matches!(command, Command::AnswerCall { .. }))
                 .count()
         };
         app.handle_call_update(update(1, CallPhase::Incoming));
@@ -1416,6 +1425,47 @@ mod tests {
         assert!(!app.call_being_answered());
         app.apply(Action::AnswerCall, &ctx);
         assert_eq!(answers(sent(&mut commands)), 1);
+    }
+
+    /// Every answer, decline and hang-up names the call on screen, so the worker never applies it
+    /// to a call that took that one's place before it read the command. With no call on screen
+    /// there is nothing to decline or end.
+    #[test]
+    fn answer_decline_and_hang_up_name_the_call_on_screen() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        let calls = |commands: Vec<Command>| -> Vec<Command> {
+            commands
+                .into_iter()
+                .filter(|command| {
+                    matches!(
+                        command,
+                        Command::AnswerCall { .. }
+                            | Command::DeclineCall { .. }
+                            | Command::HangupCall { .. }
+                    )
+                })
+                .collect()
+        };
+        app.handle_call_update(update(7, CallPhase::Incoming));
+        app.apply(Action::AnswerCall, &ctx);
+        app.apply(Action::HangupCall, &ctx);
+        assert!(matches!(
+            calls(sent(&mut commands)).as_slice(),
+            [
+                Command::AnswerCall { generation: 7 },
+                Command::HangupCall { generation: 7 }
+            ]
+        ));
+        app.handle_call_update(update(8, CallPhase::Incoming));
+        app.apply(Action::DeclineCall, &ctx);
+        assert!(matches!(
+            calls(sent(&mut commands)).as_slice(),
+            [Command::DeclineCall { generation: 8 }]
+        ));
+        app.apply(Action::HangupCall, &ctx);
+        assert!(calls(sent(&mut commands)).is_empty());
     }
 
     #[test]
@@ -1443,7 +1493,7 @@ mod tests {
                 .filter(|command| {
                     matches!(
                         command,
-                        Command::AnswerCall
+                        Command::AnswerCall { .. }
                             | Command::SetCallMuted(_)
                             | Command::SetCallSpeakerMuted(_)
                     )
@@ -1457,7 +1507,7 @@ mod tests {
         assert!(matches!(
             calls(sent(&mut second)).as_slice(),
             [
-                Command::AnswerCall,
+                Command::AnswerCall { .. },
                 Command::SetCallMuted(true),
                 Command::SetCallSpeakerMuted(true)
             ]
@@ -1476,7 +1526,7 @@ mod tests {
         app.active = 0;
         assert!(matches!(
             sent(&mut second).as_slice(),
-            [Command::DeclineCall]
+            [Command::DeclineCall { generation: 2 }]
         ));
         assert_eq!(app.call.as_ref().map(|call| call.generation), Some(1));
         assert_eq!(app.call_account, Some(AccountId::first()));
@@ -1657,7 +1707,7 @@ mod tests {
         assert!(
             sent(&mut commands)
                 .iter()
-                .any(|command| matches!(command, Command::HangupCall)),
+                .any(|command| matches!(command, Command::HangupCall { .. })),
             "and to end it if the offer already went"
         );
         assert!(app.call.is_none(), "the screen goes at once");
@@ -1761,7 +1811,7 @@ mod tests {
         assert!(
             sent(&mut commands)
                 .iter()
-                .any(|command| matches!(command, Command::DeclineCall))
+                .any(|command| matches!(command, Command::DeclineCall { .. }))
         );
         assert!(app.call.is_none());
         assert_eq!(app.call_tone(), None);
@@ -1824,7 +1874,9 @@ mod tests {
         assert!(
             !sent(&mut commands).iter().any(|command| matches!(
                 command,
-                Command::AnswerCall | Command::DeclineCall | Command::HangupCall
+                Command::AnswerCall { .. }
+                    | Command::DeclineCall { .. }
+                    | Command::HangupCall { .. }
             )),
             "nothing is answered or declined"
         );
@@ -1866,7 +1918,9 @@ mod tests {
         assert!(
             !sent(&mut commands).iter().any(|command| matches!(
                 command,
-                Command::AnswerCall | Command::DeclineCall | Command::HangupCall
+                Command::AnswerCall { .. }
+                    | Command::DeclineCall { .. }
+                    | Command::HangupCall { .. }
             )),
             "putting it aside answers nothing"
         );
@@ -1878,7 +1932,7 @@ mod tests {
         assert!(
             sent(&mut commands)
                 .iter()
-                .any(|command| matches!(command, Command::AnswerCall))
+                .any(|command| matches!(command, Command::AnswerCall { .. }))
         );
 
         let directory = tempfile::tempdir().unwrap();
@@ -1891,7 +1945,7 @@ mod tests {
         assert!(
             sent(&mut commands)
                 .iter()
-                .any(|command| matches!(command, Command::DeclineCall))
+                .any(|command| matches!(command, Command::DeclineCall { .. }))
         );
     }
 

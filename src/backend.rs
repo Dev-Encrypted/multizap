@@ -613,11 +613,22 @@ pub enum Command {
         video: bool,
     },
     /// Answers the ringing incoming call with the real `<accept>`.
-    AnswerCall,
-    /// Declines the ringing incoming call with the real `<reject>`.
-    DeclineCall,
-    /// Ends the current call.
-    HangupCall,
+    ///
+    /// `generation` is the call the window showed. The worker ignores the command when it holds
+    /// another call: the one shown may have ended, and another begun ringing, before the worker
+    /// read the command, and that one must not be picked up for it.
+    AnswerCall {
+        generation: u64,
+    },
+    /// Declines the ringing incoming call with the real `<reject>`, for the call `generation`
+    /// names, as [`Command::AnswerCall`] does.
+    DeclineCall {
+        generation: u64,
+    },
+    /// Ends the call `generation` names, as [`Command::AnswerCall`] does.
+    HangupCall {
+        generation: u64,
+    },
     /// Mutes or unmutes the current call's microphone through the engine.
     SetCallMuted(bool),
     /// Silences the call's speaker here, or lets it play again; the peer is not told.

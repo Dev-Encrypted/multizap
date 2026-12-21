@@ -297,7 +297,7 @@ impl Worker {
                     // Hung up while the offer was on its way: it is ended with the peer at once,
                     // and filed like any call nobody answered.
                     log::info!("[CALL] the call was hung up while it was being placed");
-                    self.hangup_call().await;
+                    self.hangup_call(generation).await;
                 } else {
                     self.emit_call(update);
                 }
@@ -372,7 +372,7 @@ impl Worker {
                 self.call = Some(runtime);
                 if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                     log::info!("[CALL] the call was hung up while it was being placed");
-                    self.hangup_call().await;
+                    self.hangup_call(generation).await;
                 } else {
                     self.emit_call(update);
                 }
@@ -446,7 +446,7 @@ impl Worker {
                 let update = runtime.call.update();
                 self.call = Some(runtime);
                 if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                    self.hangup_call().await;
+                    self.hangup_call(generation).await;
                 } else {
                     self.emit_call(update);
                 }
@@ -502,7 +502,25 @@ impl Worker {
         });
     }
 
-    pub(super) async fn answer_call(&mut self) {
+    /// Whether `generation` names the call this worker holds. Answering, declining and hanging up
+    /// say which call they are for: the call the window showed may have ended, and another begun
+    /// ringing, before the worker read the command, and that one must not be answered, declined or
+    /// ended in its place.
+    fn holds_call(&self, generation: u64) -> bool {
+        let Some(runtime) = self.call.as_ref() else {
+            return false;
+        };
+        if runtime.call.generation() != generation {
+            log::info!("[CALL] ignoring a command for a call that is no longer the current one");
+            return false;
+        }
+        true
+    }
+
+    pub(super) async fn answer_call(&mut self, generation: u64) {
+        if !self.holds_call(generation) {
+            return;
+        }
         // A second Accept that arrived while the first was being answered finds the offer already
         // spent. The call it names is the one just picked up, so it is not ours to fail.
         if self
@@ -584,7 +602,10 @@ impl Worker {
         }
     }
 
-    pub(super) async fn decline_call(&mut self) {
+    pub(super) async fn decline_call(&mut self, generation: u64) {
+        if !self.holds_call(generation) {
+            return;
+        }
         let client = self.client.clone();
         let update = match self.call.as_mut() {
             Some(runtime) => runtime.call.decline(client.as_ref()).await,
@@ -595,7 +616,10 @@ impl Worker {
         }
     }
 
-    pub(super) async fn hangup_call(&mut self) {
+    pub(super) async fn hangup_call(&mut self, generation: u64) {
+        if !self.holds_call(generation) {
+            return;
+        }
         let client = self.client.clone();
         let update = match self.call.as_mut() {
             Some(runtime) => Some(runtime.call.hangup(client.as_ref()).await),
@@ -1903,8 +1927,9 @@ mod tests {
     async fn a_second_answer_leaves_the_answered_call_up() {
         let (mut worker, events, _, _) = super::super::receipt_tests::worker();
         let call = Call::test_answered(crate::calls::test_offers::GROUP);
+        let generation = call.generation();
         worker.call = Some(CallRuntime::new(call, None));
-        worker.answer_call().await;
+        worker.answer_call(generation).await;
         let call = &worker.call.as_ref().expect("the call is still here").call;
         assert_eq!(call.phase(), calls::CallPhase::Accepted);
         let events: Vec<Event> = events.try_iter().collect();
@@ -1925,8 +1950,9 @@ mod tests {
         let (mut worker, events, _, _) = super::super::receipt_tests::worker();
         assert!(worker.client.is_none(), "the test worker has no connection");
         let call = Call::ringing(GROUP.to_owned(), Box::new(group_offer(Vec::new())), false);
+        let generation = call.generation();
         worker.call = Some(CallRuntime::new(call, None));
-        worker.decline_call().await;
+        worker.decline_call(generation).await;
         assert!(worker.call.is_none(), "the call slot is free at once");
         assert!(!worker.call_busy(), "so the next offer can ring");
         let ended = events
@@ -1947,8 +1973,9 @@ mod tests {
         use crate::calls::test_offers::{GROUP, group_offer};
         let (mut worker, events, _, _) = super::super::receipt_tests::worker();
         let call = Call::ringing(GROUP.to_owned(), Box::new(group_offer(Vec::new())), false);
+        let generation = call.generation();
         worker.call = Some(CallRuntime::new(call, None));
-        worker.answer_call().await;
+        worker.answer_call(generation).await;
         assert!(worker.call.is_none(), "the call slot is free at once");
         let events: Vec<Event> = events.try_iter().collect();
         assert!(
@@ -1959,6 +1986,44 @@ mod tests {
             event,
             Event::Call(update) if update.phase == calls::CallPhase::Failed
         )));
+    }
+
+    /// Answering, declining and hanging up name the call they are for. A call that ended, with
+    /// another ringing in its place before the worker read the command, leaves the new one alone:
+    /// it is not picked up, declined or ended for the call the reader saw.
+    #[tokio::test]
+    async fn a_command_for_a_call_that_ended_leaves_the_next_one_ringing() {
+        use crate::calls::test_offers::{CALL_ID, GROUP, group_offer};
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let first = Call::ringing(GROUP.to_owned(), Box::new(group_offer(Vec::new())), false);
+        let gone = first.generation();
+        worker.call = Some(CallRuntime::new(first, None));
+        assert!(worker.call_resolved(CALL_ID, None), "the first call ends");
+        assert!(worker.call.is_none());
+        let second = Call::ringing(GROUP.to_owned(), Box::new(group_offer(Vec::new())), false);
+        let ringing = second.generation();
+        worker.call = Some(CallRuntime::new(second, None));
+        let _ = events.try_iter().count();
+
+        worker.answer_call(gone).await;
+        worker.decline_call(gone).await;
+        worker.hangup_call(gone).await;
+        let call = &worker
+            .call
+            .as_ref()
+            .expect("the second call is still here")
+            .call;
+        assert_eq!(call.generation(), ringing);
+        assert_eq!(
+            call.phase(),
+            calls::CallPhase::Incoming,
+            "and still ringing"
+        );
+        assert!(events.try_iter().next().is_none(), "nothing was done to it");
+
+        // Named, it is the one ended.
+        worker.hangup_call(ringing).await;
+        assert!(worker.call.is_none());
     }
 
     /// A group call reaches the window under the app's own ids, without our own roster entry, and
