@@ -6495,9 +6495,11 @@ impl Worker {
                 return;
             }
             // A late answer to an edit sent from here must not replace what
-            // the phone did since.
-            self.edits.remove(&(chat.clone(), target.clone()));
+            // the phone did since. Only what the archive took counts: an
+            // edit older than the one shown changes nothing, and must not
+            // keep an edit sent from here, accepted later, out of the archive.
             if revoke {
+                self.edits.remove(&(chat.clone(), target.clone()));
                 if self.revoke_here(&chat, &target) {
                     self.emit_message(&chat, &target);
                     self.emit_chat(&chat);
@@ -6522,6 +6524,7 @@ impl Worker {
                     &mentions,
                     Some(edited_at),
                 ) {
+                    self.edits.remove(&(chat.clone(), target.clone()));
                     self.emit_message(&chat, &target);
                     self.emit_chat(&chat);
                     self.media_changed(&chat, Some(&existing.content), Some(&content));
@@ -25258,6 +25261,60 @@ mod receipt_tests {
                 .status,
             Delivery::Read
         );
+    }
+
+    /// An edit from another of our devices that arrives late, older than the
+    /// edit the message shows, changes nothing in the archive, and so does
+    /// not stand in the way of an edit sent from here meanwhile: once
+    /// WhatsApp accepts that one, it is what the archive shows.
+    #[test]
+    fn an_older_edit_from_elsewhere_does_not_drop_an_edit_sent_from_here() {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        let now = crate::util::now();
+        let (message, info) = sent_elsewhere(PEER, "original", now - 10);
+        worker.ingest(&message, &info);
+        let shown_at = (now - 5) * 1000;
+        worker
+            .archive
+            .set_edited_content(
+                PEER,
+                "original",
+                &Content::text("shown"),
+                &[],
+                Some(shown_at),
+            )
+            .unwrap();
+        let generation = worker.begin_edit(PEER, "original");
+        let (_, edit_info) = sent_elsewhere(PEER, "late-edit", now - 1);
+        let late = {
+            let mut key = wa::MessageKey::default();
+            key.id = Some("original".into());
+            let mut protocol = wa::message::ProtocolMessage::default();
+            protocol.r#type = Some(wa::message::protocol_message::Type::MESSAGE_EDIT);
+            protocol.key = MessageField::some(key);
+            protocol.edited_message = MessageField::some(wa::Message::text("made before"));
+            protocol.timestamp_ms = Some(shown_at - 2000);
+            let mut proto = wa::Message::default();
+            proto.protocol_message = MessageField::some(protocol);
+            proto
+        };
+        worker.ingest(&Arc::new(late), &edit_info);
+        let content = |worker: &Worker| {
+            worker
+                .archive
+                .message(PEER, "original")
+                .unwrap()
+                .unwrap()
+                .content
+        };
+        assert_eq!(content(&worker), Content::text("shown"));
+        worker.edit_settled(
+            PEER.into(),
+            "original".into(),
+            generation,
+            Ok((Content::text("sent from here"), Vec::new())),
+        );
+        assert_eq!(content(&worker), Content::text("sent from here"));
     }
 
     #[tokio::test]
