@@ -3998,6 +3998,15 @@ pub(crate) mod tests {
             .unwrap();
     }
 
+    /// Makes reading the deletion barriers of single messages fail, as a
+    /// damaged table would.
+    pub(crate) fn break_message_removals(archive: &super::Archive) {
+        archive
+            .connection
+            .execute_batch("ALTER TABLE message_removals RENAME TO message_removals_broken")
+            .unwrap();
+    }
+
     /// Makes filing the message `id` fail, as a full disk would.
     pub(crate) fn reject_message(archive: &super::Archive, id: &str) {
         archive

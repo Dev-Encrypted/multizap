@@ -7797,9 +7797,20 @@ impl Worker {
                 }
             }
             for mut message in chat.messages {
-                if self.message_was_removed(&id, &message.id) {
-                    removed += 1;
-                    continue;
+                // A barrier that cannot be read keeps the message out, as a
+                // deletion would, but it counts as failed: it may never have
+                // been deleted, so the chunk must not mark the chat's start.
+                match self.archive.message_removed(&id, &message.id) {
+                    Ok(false) => {}
+                    Ok(true) => {
+                        removed += 1;
+                        continue;
+                    }
+                    Err(error) => {
+                        log::warn!("could not check a history message's deletion state: {error}");
+                        failed += 1;
+                        continue;
+                    }
                 }
                 if let Some(edit) = message.sealed_edit.take() {
                     sealed += 1;
@@ -8121,7 +8132,11 @@ impl Worker {
                 // again is the only way back to it.
                 let _ = self.archive.set_history_start(&id);
             }
-            filed.push((id, count, chat.more_on_phone));
+            // Nor does the answer tell the window the phone has nothing
+            // older: it would stop asking for the page that holds the
+            // message that did not land.
+            let more_on_phone = chat.more_on_phone.filter(|more| *more || failed == 0);
+            filed.push((id, count, more_on_phone));
         }
         self.pump_poll_votes();
         self.pump_poll_history();
@@ -33323,6 +33338,40 @@ mod older_history_tests {
         worker.apply_history(history, true);
         assert!(worker.archive.message(CHAT, "m200").unwrap().is_some());
         assert!(!worker.archive.history_start(CHAT).unwrap());
+    }
+
+    /// The reader's page whose last chunk says nothing older remains, but
+    /// one of whose messages did not land, is answered as one with more to
+    /// ask for: told the phone was exhausted, the window would never ask
+    /// for that page again.
+    #[test]
+    fn a_page_with_a_failed_message_keeps_the_chat_open_to_asking() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        crate::archive::tests::reject_message(&worker.archive, "m50");
+        waiting(&mut worker, true);
+        let mut history = chat_removal_tests::history(CHAT, &[50, 75]);
+        history.chats[0].more_on_phone = Some(false);
+        let filed = worker.apply_history(history, false);
+        worker.answer_older(filed, None);
+        assert_eq!(fetched(&drain(&events)), Some(true));
+        assert!(!worker.archive.history_start(CHAT).unwrap());
+    }
+
+    /// A deletion barrier that cannot be read keeps a history message out,
+    /// but does not count it as deleted: the chunk neither marks the chat's
+    /// start nor tells the window the phone has nothing older.
+    #[test]
+    fn an_unreadable_deletion_barrier_is_not_a_deletion() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        crate::archive::tests::break_message_removals(&worker.archive);
+        waiting(&mut worker, true);
+        let mut history = chat_removal_tests::history(CHAT, &[50]);
+        history.chats[0].more_on_phone = Some(false);
+        let filed = worker.apply_history(history, false);
+        worker.answer_older(filed, None);
+        assert_eq!(fetched(&drain(&events)), Some(true));
+        assert!(!worker.archive.history_start(CHAT).unwrap());
+        assert!(worker.archive.message(CHAT, "m50").unwrap().is_none());
     }
 
     /// A chat the phone said it holds nothing older for is never asked again,
