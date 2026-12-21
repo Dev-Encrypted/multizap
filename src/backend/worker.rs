@@ -573,12 +573,52 @@ async fn download_attachment(
     path: &Path,
     limit: u64,
 ) -> Result<PathBuf, String> {
-    fetch_attachment(client, downloadable, dir, path, limit, false, None, None).await
+    fetch_attachment(client, downloadable, dir, path, limit, false, None, None)
+        .await
+        .map_err(String::from)
 }
 
-/// Asks the phone to re-upload media whose download failed with `error`
-/// because the server no longer has it, and returns its new direct path.
-/// Any other failure comes back as `error`.
+/// A failed attachment download: the text the bubble shows, and whether
+/// WhatsApp's servers no longer have the file, which a re-upload from the
+/// phone can repair.
+#[derive(Debug)]
+struct DownloadFailure {
+    text: String,
+    expired: bool,
+}
+
+impl DownloadFailure {
+    /// Reads the HTTP status the library keeps in the error's chain: a media
+    /// host that answered 403, 404 or 410 no longer serves the file. The
+    /// error's text is not consulted for it, since it may carry any number
+    /// (a size, a host, a path).
+    fn of(error: &(dyn std::error::Error + 'static)) -> Self {
+        use whatsapp_rust::ErrorChainExt;
+        Self {
+            text: error.to_string(),
+            expired: matches!(error.http_status(), Some(403 | 404 | 410)),
+        }
+    }
+}
+
+impl From<String> for DownloadFailure {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            expired: false,
+        }
+    }
+}
+
+impl From<DownloadFailure> for String {
+    fn from(failure: DownloadFailure) -> Self {
+        failure.text
+    }
+}
+
+/// Asks the phone to re-upload media whose download failed because the
+/// server no longer has it, and returns its new direct path. Any other
+/// failure comes back as its text.
 async fn request_reupload(
     client: &Client,
     chat: &Jid,
@@ -586,16 +626,14 @@ async fn request_reupload(
     participant: Option<&Jid>,
     is_from_me: bool,
     media_key: &[u8],
-    error: String,
+    failure: DownloadFailure,
 ) -> Result<String, String> {
-    let expired = ["403", "404", "410"]
-        .iter()
-        .any(|code| error.contains(code));
     let target = whatsapp_rust::MessageId::new(id)
         .and_then(|id| whatsapp_rust::MessageRef::new(chat, id, participant, is_from_me));
-    let (true, Ok(target), Ok(media_key)) = (expired, target, <&[u8; 32]>::try_from(media_key))
+    let (true, Ok(target), Ok(media_key)) =
+        (failure.expired, target, <&[u8; 32]>::try_from(media_key))
     else {
-        return Err(error);
+        return Err(failure.text);
     };
     let request = MediaReuploadRequest { target, media_key };
     match client.media_reupload().request(&request).await {
@@ -627,9 +665,9 @@ async fn fetch_attachment(
     keep_others: bool,
     cache: Option<&Path>,
     progress: Option<Progress>,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, DownloadFailure> {
     if downloadable.file_length().is_some_and(|size| size > limit) {
-        return Err(ATTACHMENT_LIMIT_ERROR.to_owned());
+        return Err(ATTACHMENT_LIMIT_ERROR.to_owned().into());
     }
     debug_assert_eq!(path.parent(), Some(dir));
     let (target, temporary, file) = stage_attachment(path, cache).await?;
@@ -647,14 +685,14 @@ async fn fetch_attachment(
             drop(writer);
             // The staging file is removed on the way out if it was not
             // published.
-            publish_download(&temporary, &target, keep_others && target == path, cache).await
+            Ok(publish_download(&temporary, &target, keep_others && target == path, cache).await?)
         }
         Err(error) => {
-            let error = error.to_string();
-            if error.contains(ATTACHMENT_LIMIT_ERROR) {
-                Err(ATTACHMENT_LIMIT_ERROR.to_owned())
+            let failure = DownloadFailure::of(&error);
+            if failure.text.contains(ATTACHMENT_LIMIT_ERROR) {
+                Err(ATTACHMENT_LIMIT_ERROR.to_owned().into())
             } else {
-                Err(error)
+                Err(failure)
             }
         }
     }
@@ -12267,8 +12305,8 @@ impl Worker {
                 .await
                 {
                     Ok(path) => Ok(path),
-                    Err(error) => {
-                        let text = error.to_string();
+                    Err(failure) => {
+                        let text = failure.text.clone();
                         let Some(jid) = jid.as_ref().filter(|_| reupload) else {
                             return Err(text);
                         };
@@ -12279,23 +12317,22 @@ impl Worker {
                             participant.as_ref(),
                             is_from_me,
                             &media_key,
-                            text.clone(),
+                            failure,
                         )
                         .await?;
                         match refreshed(direct_path) {
-                            Some(again) => {
-                                fetch_attachment(
-                                    &client,
-                                    &*again,
-                                    &dir,
-                                    &path,
-                                    limit,
-                                    keep_others,
-                                    Some(&cache_path),
-                                    progress,
-                                )
-                                .await
-                            }
+                            Some(again) => fetch_attachment(
+                                &client,
+                                &*again,
+                                &dir,
+                                &path,
+                                limit,
+                                keep_others,
+                                Some(&cache_path),
+                                progress,
+                            )
+                            .await
+                            .map_err(String::from),
                             None => Err(text),
                         }
                     }
@@ -12386,20 +12423,23 @@ impl Worker {
         tokio::spawn(async move {
             let path = media_path(&dir, &chat, &format!("{id}-{suffix}"), &mime, None);
             let result = with_attachment_deadline(attachment_deadline(size), async {
-                let error = match download_attachment(
+                let failure = match fetch_attachment(
                     &client,
                     &*video,
                     &dir,
                     &path,
                     ATTACHMENT_DOWNLOAD_LIMIT,
+                    false,
+                    None,
+                    None,
                 )
                 .await
                 {
                     Ok(path) => return Ok(path),
-                    Err(error) => error,
+                    Err(failure) => failure,
                 };
                 let (Some(jid), Some(mut audio)) = (jid, sound) else {
-                    return Err(error);
+                    return Err(failure.text);
                 };
                 let media_key = audio.media_key.clone().unwrap_or_default();
                 audio.direct_path = Some(
@@ -12410,7 +12450,7 @@ impl Worker {
                         participant.as_ref(),
                         is_from_me,
                         &media_key,
-                        error,
+                        failure,
                     )
                     .await?,
                 );
@@ -16174,12 +16214,12 @@ async fn fetch_sticker_sound(
         ATTACHMENT_DOWNLOAD_LIMIT,
     );
     with_attachment_deadline(attachment_deadline(size), async {
-        let error = match client.download(&sound.audio, limits).await {
+        let failure = match client.download(&sound.audio, limits).await {
             Ok(bytes) => return Ok(bytes),
-            Err(error) => error.to_string(),
+            Err(error) => DownloadFailure::of(&error),
         };
         let Some(origin) = &sound.origin else {
-            return Err(error);
+            return Err(failure.text);
         };
         let mut audio = sound.audio.clone();
         let media_key = audio.media_key.clone().unwrap_or_default();
@@ -16191,7 +16231,7 @@ async fn fetch_sticker_sound(
                 origin.participant.as_ref(),
                 origin.from_me,
                 &media_key,
-                error,
+                failure,
             )
             .await?,
         );
@@ -17324,6 +17364,59 @@ fn clear_boundary(
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    /// A download error as the library builds one: text for people, the HTTP
+    /// status as a typed cause.
+    #[derive(Debug)]
+    struct Refused {
+        text: &'static str,
+        status: Option<whatsapp_rust::http::HttpStatusError>,
+    }
+
+    impl std::fmt::Display for Refused {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.text)
+        }
+    }
+
+    impl std::error::Error for Refused {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.status
+                .as_ref()
+                .map(|status| status as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    #[test]
+    fn only_the_hosts_status_says_media_left_the_servers() {
+        let refused = |text, status: Option<u16>| {
+            DownloadFailure::of(&Refused {
+                text,
+                status: status.map(|status| whatsapp_rust::http::HttpStatusError { status }),
+            })
+        };
+        for status in [403, 404, 410] {
+            let failure = refused("media host refused the reference", Some(status));
+            assert!(failure.expired, "{status}");
+            assert_eq!(failure.text, "media host refused the reference");
+        }
+        // A number in the text, a size or a host's port, is not a status.
+        for text in [
+            "read 4104 bytes before the connection closed",
+            "connect to mmg.example:403 timed out",
+            "Download media not found/expired with status: 404",
+        ] {
+            assert!(!refused(text, None).expired, "{text}");
+        }
+        for status in [401, 429, 500, 503] {
+            assert!(
+                !refused("Download failed", Some(status)).expired,
+                "{status}"
+            );
+        }
+        // A local failure never asks the phone for anything.
+        assert!(!DownloadFailure::from("disk full: 403 files".to_owned()).expired);
+    }
 
     #[test]
     fn only_chat_history_chunks_say_history_is_loading() {
