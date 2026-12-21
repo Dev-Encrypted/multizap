@@ -846,14 +846,23 @@ mod tests {
     }
 
     /// Requests that wait for `gate` before answering "late", recording
-    /// what each was asked.
-    fn held(app: &mut App) -> (mpsc::Sender<()>, Arc<Mutex<Vec<AiRequest>>>) {
+    /// what each was asked, and saying on the receiver handed back each time
+    /// one is asked: a loaded machine may start a request's thread late.
+    fn held(
+        app: &mut App,
+    ) -> (
+        mpsc::Sender<()>,
+        Arc<Mutex<Vec<AiRequest>>>,
+        mpsc::Receiver<()>,
+    ) {
         let (release, gate) = mpsc::channel::<()>();
         let gate = Mutex::new(gate);
+        let (called, calls) = mpsc::channel::<()>();
         let asked = Arc::new(Mutex::new(Vec::new()));
         let seen = asked.clone();
         app.ai.set_caller(Arc::new(move |request, cancelled, _| {
             seen.lock().unwrap().push(request.clone());
+            let _ = called.send(());
             let _ = gate.lock().unwrap().recv();
             if cancelled.load(Ordering::Relaxed) {
                 Err(AiError::Cancelled)
@@ -861,7 +870,7 @@ mod tests {
                 Ok("late".into())
             }
         }));
-        (release, asked)
+        (release, asked, calls)
     }
 
     #[test]
@@ -924,7 +933,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut app = app(root.path());
         app.account_mut().settings.ai.all_chats = true;
-        let (release, asked) = held(&mut app);
+        let (release, asked, _) = held(&mut app);
         let ctx = egui::Context::default();
         app.apply(start(AiTask::PendingQuestions, ANA), &ctx);
         release.send(()).unwrap();
@@ -943,7 +952,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut app = app(root.path());
         app.account_mut().settings.ai.all_chats = true;
-        let (release, _) = held(&mut app);
+        let (release, _, _) = held(&mut app);
         let ctx = egui::Context::default();
         app.apply(start(AiTask::Summarize, ANA), &ctx);
         assert!(app.ai.runner.busy());
@@ -974,7 +983,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut app = app(root.path());
         app.account_mut().settings.ai.all_chats = true;
-        let (_release, _) = held(&mut app);
+        let (_release, _, _) = held(&mut app);
         app.ai.runner.set_timeout(Duration::from_millis(50));
         let ctx = egui::Context::default();
         app.apply(start(AiTask::Summarize, ANA), &ctx);
@@ -994,7 +1003,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut app = app(root.path());
         app.account_mut().settings.ai.all_chats = true;
-        let (release, _) = held(&mut app);
+        let (release, _, _) = held(&mut app);
         let ctx = egui::Context::default();
         app.apply(start(AiTask::Summarize, ANA), &ctx);
         app.apply(Action::CloseDialog, &ctx);
@@ -1009,7 +1018,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut app = app(root.path());
         app.account_mut().settings.ai.all_chats = true;
-        let (release, asked) = held(&mut app);
+        let (release, asked, calls) = held(&mut app);
         let ctx = egui::Context::default();
         app.apply(start(AiTask::Summarize, ANA), &ctx);
         let first = app.ai.view.as_ref().unwrap().generation;
@@ -1021,6 +1030,13 @@ mod tests {
         // The second's answer, "late", is not JSON: only it is read.
         assert_eq!(settle(&mut app), Answer::Failed(AiError::Unreadable));
         assert_eq!(app.ai.view.as_ref().unwrap().task, AiTask::PendingQuestions);
+        // Both were asked, the first's thread however late it started: the
+        // answer read may be the second's before the first is even called.
+        for _ in 0..2 {
+            calls
+                .recv_timeout(Duration::from_secs(30))
+                .expect("each request was asked");
+        }
         assert_eq!(asked.lock().unwrap().len(), 2);
     }
 
@@ -1037,7 +1053,7 @@ mod tests {
         )
         .unwrap();
         app.accounts.push(second);
-        let (release, _) = held(&mut app);
+        let (release, _, _) = held(&mut app);
         let ctx = egui::Context::default();
         app.apply(start(AiTask::Summarize, ANA), &ctx);
         app.active = 1;
@@ -1053,7 +1069,7 @@ mod tests {
         let mut app = app(root.path());
         app.account_mut().settings.ai.all_chats = true;
         app.account_mut().settings.ai.chats = vec![ANA.into()];
-        let (_release, _) = held(&mut app);
+        let (_release, _, _) = held(&mut app);
         let ctx = egui::Context::default();
         app.apply(start(AiTask::Summarize, ANA), &ctx);
         app.handle_link(LinkStatus::LoggedOut, true);
@@ -1482,7 +1498,7 @@ mod tests {
             .unwrap()
             .messages
             .push(message(ANA, "long", 400, false, &long));
-        let (release, asked) = held(&mut app);
+        let (release, asked, _) = held(&mut app);
         let ctx = egui::Context::default();
         app.apply(
             Action::Ai(AiAction::Translate {
@@ -1577,16 +1593,27 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut app = app(root.path());
         app.settings.ai = crate::ai::AiSettings::default();
-        app.ai.keys = Arc::new(|_, _| {
-            std::thread::sleep(Duration::from_millis(300));
+        // A keyring that answers only once the test lets it, after the
+        // window last looked: only quitting can hear its answer.
+        let (release, gate) = mpsc::channel::<()>();
+        let gate = Mutex::new(gate);
+        app.ai.keys = Arc::new(move |_, _| {
+            let _ = gate.lock().unwrap().recv();
             Ok(())
         });
         *app.ai.key_draft = "sk-test-key".into();
         let ctx = egui::Context::default();
         app.apply(Action::Ai(AiAction::SaveKey), &ctx);
         assert!(app.ai.key_busy());
+        app.poll_ai();
+        assert!(app.ai.key_busy(), "the keyring has not answered");
+        release.send(()).unwrap();
         app.shutdown();
         assert!(app.settings.ai.has_key(AiProvider::Anthropic));
+        // Quitting handed the settings to the writer, which a loaded disk
+        // may take longer to finish than quitting waits for: what matters
+        // here is what it was handed.
+        assert!(app.files.flush(Duration::from_secs(60)));
         assert!(
             Settings::load(&app.dirs.settings_file())
                 .ai
