@@ -246,7 +246,7 @@ impl Output {
     }
 
     /// Has the shared output play again, without waiting for it. It pauses
-    /// itself once nothing has played for [`IDLE_PAUSE`], and a player
+    /// itself once nothing has played for `IDLE_PAUSE`, and a player
     /// connected after that, to a place taken earlier, plays nothing until
     /// the output's thread resumes it, as it does for each place it hands
     /// out: connect, then call this.

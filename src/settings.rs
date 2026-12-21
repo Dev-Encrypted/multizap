@@ -1305,7 +1305,7 @@ const SECRET_FIELDS: &[&str] = &[
 ];
 
 impl std::fmt::Debug for Settings {
-    /// The settings as their file holds them, with what [`SECRET_FIELDS`]
+    /// The settings as their file holds them, with what `SECRET_FIELDS`
     /// names left out, so that no `{:?}`, in a log or a failed assertion,
     /// ever shows a key, a verifier or a proxy's password.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

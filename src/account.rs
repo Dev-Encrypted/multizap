@@ -672,7 +672,7 @@ impl ChatList {
 
     /// Files `chat` in place of the one with its id, or adds it, and moves it
     /// where the list's newest-first order puts it
-    /// ([`crate::app::settle_by_activity`]), keeping the index.
+    /// (`crate::app::settle_by_activity`), keeping the index.
     pub fn upsert_by_activity(&mut self, chat: Chat) {
         let at = match self.position(&chat.id) {
             Some(at) => {

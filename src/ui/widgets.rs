@@ -531,7 +531,7 @@ fn badge_rect(at: egui::Pos2, width: f32) -> Rect {
     )
 }
 
-/// Chat-row unread badge, placed as [`badge_rect`] says.
+/// Chat-row unread badge, placed as `badge_rect` says.
 pub fn badge(ui: &Ui, palette: &Palette, at: egui::Pos2, count: u32, muted: bool) -> f32 {
     let galley =
         ui.painter()

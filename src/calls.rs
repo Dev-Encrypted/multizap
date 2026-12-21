@@ -547,7 +547,7 @@ pub enum VideoTick {
     RemoteFrom { sender: Jid, image: Arc<ColorImage> },
     /// The peer's picture could not be decoded: the peer is asked for a keyframe.
     Lost,
-    /// Camera `camera` of the call's line ([`FrameLine::next_camera`]) is open and delivering.
+    /// Camera `camera` of the call's line (`FrameLine::next_camera`) is open and delivering.
     CameraUp { camera: u64 },
     /// Camera `camera` could not open, or did not open in time, and has stopped. `asked` says
     /// whether the person turned it on, as opposed to a call that started with it.
@@ -979,7 +979,7 @@ pub struct VideoPipeline {
 impl VideoPipeline {
     /// Starts the peer's decoder and the camera. The returned receiver carries both directions'
     /// frames to the UI, and what became of the camera, which opens on its own without being
-    /// waited for ([`CameraCapture::start`]).
+    /// waited for (`CameraCapture::start`).
     pub fn start(
         device: Option<String>,
         call_id: &str,
@@ -1103,7 +1103,7 @@ impl VideoPipeline {
 
     /// Starts capturing from `device` again, reusing the frame channel the UI already drains.
     /// Returns at once: the camera before it lets go of the device on its own thread, and the new
-    /// one waits for that before opening it ([`claim_camera`]). The person asked for this camera,
+    /// one waits for that before opening it (`claim_camera`). The person asked for this camera,
     /// so a failure to open it is reported as theirs ([`VideoTick::CameraFailed`]).
     pub fn resume_camera(&mut self, device: Option<String>) -> Result<()> {
         if let Some(mut previous) = self.camera.take() {
