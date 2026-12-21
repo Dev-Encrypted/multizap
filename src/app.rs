@@ -19152,9 +19152,9 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let (mut app, _main, _beside) = two_panes(directory.path());
             let (first, second) = (app.accounts[0].id.clone(), app.accounts[1].id.clone());
-            app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+            app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())].into();
             app.accounts[0].open_chat = Some(ada.into());
-            app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+            app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())].into();
             app.accounts[1].open_chat = Some(grace.into());
             app.beside_focus = true;
             app.as_beside(|app| app.actions.push(action.clone()));
