@@ -193,9 +193,6 @@ pub struct SendTurn {
     /// Resolved once the attachment has gone out or failed, so the next one
     /// may follow it.
     pub done: tokio::sync::oneshot::Sender<()>,
-    /// The linked session it was staged in: after a sign-out it is dropped,
-    /// never archived or sent from the account linked next.
-    pub generation: u64,
     /// Settles this attachment's send against the reader's cancel.
     pub gate: crate::model::UploadGate,
 }
@@ -1332,6 +1329,19 @@ pub enum Command {
         /// Its place in the chat's line, for an attachment that waits for the
         /// one staged before it.
         turn: Option<SendTurn>,
+        /// The linked session it was asked for in: after a sign-out it is
+        /// dropped, never archived or sent from the account linked next.
+        generation: u64,
+        /// What goes back to the window should it not go out after all.
+        returned: Returned,
+    },
+    /// Internal: an attachment's upload (or its encoding, or reading its
+    /// file) failed, so it goes back to the window with `error`, already in
+    /// the reader's language.
+    UploadFailed {
+        chat: ChatId,
+        returned: Returned,
+        error: String,
     },
     /// Phone numbers a group's metadata named, as (privacy id, number).
     LearnNumbers(Vec<(String, String)>),
@@ -2229,7 +2239,7 @@ pub enum ArchiveFailure {
 }
 
 /// Why the worker refused a send.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Blocked,
     /// There is no WhatsApp connection.
@@ -2241,6 +2251,21 @@ pub enum Refusal {
     QuoteUnavailable,
     /// View-once sends must be one photo, not a document or batch.
     UnsupportedViewOnce,
+    /// It was taken on but could not go out: its upload failed, its chat
+    /// stopped taking messages meanwhile, or this computer could not keep
+    /// it. The text says why, in the reader's language.
+    Failed(String),
+}
+
+/// What an attachment gives back should it not go out once its upload has
+/// begun: the content as it was asked to go, its reply, and the worker's count
+/// of [`Command::Unlinked`] when it was asked, so that, as for any refusal,
+/// one from before an unlink restores nothing into the next link.
+#[derive(Debug)]
+pub struct Returned {
+    pub quoting: Option<crate::model::ReplyTarget>,
+    pub unsent: Unsent,
+    pub unlinks: u64,
 }
 
 /// The content of a refused send.

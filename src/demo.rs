@@ -4633,8 +4633,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             "unsent-voice" => {
                 let chat = SAMPLES[0].id;
                 app.open_chat = Some(chat.to_owned());
-                app.unsent_voice =
-                    Some((chat.to_owned(), vec![0.0; crate::voice::RATE as usize * 6]));
+                app.unsent_voice
+                    .insert(chat.to_owned(), vec![0.0; crate::voice::RATE as usize * 6]);
             }
             // A photo of the album coming in, and a file going out.
             "transfers" => {
@@ -16194,7 +16194,7 @@ mod tests {
         let clip = vec![0.25; crate::voice::RATE as usize * 6];
         app.actions.push(crate::model::Action::OpenChat(other));
         render(&mut app, &ctx);
-        app.unsent_voice = Some((own.clone(), clip.clone()));
+        app.unsent_voice.insert(own.clone(), clip.clone());
         let discard = |ctx: &egui::Context| {
             ctx.data(|data| data.get_temp::<egui::Rect>(egui::Id::unique("unsent-voice-discard")))
         };
@@ -16217,7 +16217,7 @@ mod tests {
             "another chat does not send the clip"
         );
         assert!(discard(&ctx).is_none(), "another chat does not show it");
-        assert!(app.unsent_voice.is_some());
+        assert!(!app.unsent_voice.is_empty());
         app.actions
             .push(crate::model::Action::OpenChat(own.clone()));
         render(&mut app, &ctx);
@@ -16232,9 +16232,9 @@ mod tests {
                     if *chat == own && samples.len() == clip.len())),
             "Enter sends the clip again"
         );
-        assert!(app.unsent_voice.is_none());
+        assert!(app.unsent_voice.is_empty());
         // The strip's X discards a clip without sending it.
-        app.unsent_voice = Some((own, clip));
+        app.unsent_voice.insert(own, clip);
         render(&mut app, &ctx);
         let pos = discard(&ctx).unwrap().center();
         let click = |pressed| egui::Event::PointerButton {
@@ -16250,7 +16250,7 @@ mod tests {
         );
         frame_with(&mut app, &ctx, vec![click(false)]);
         render(&mut app, &ctx);
-        assert!(app.unsent_voice.is_none());
+        assert!(app.unsent_voice.is_empty());
         assert!(
             !app.backend
                 .take_demo_commands()

@@ -3682,7 +3682,7 @@ mod tests {
         app.attach(&ctx);
         app.open_chat(ANA.into());
         app.composer = "Hi".into();
-        app.unsent_voice = Some((ANA.into(), vec![0.0; 800]));
+        app.unsent_voice.insert(ANA.into(), vec![0.0; 800]);
         window_frame(&mut app, &ctx, 0.0, false, vec![]);
         let call = draft_in(&mut app, "1", ANA, "See you at 8", true);
         answer_now(&mut app, &ctx, call);
@@ -3697,7 +3697,10 @@ mod tests {
             "{commands:?}"
         );
         assert_eq!(app.composer, "See you at 8");
-        assert!(app.unsent_voice.is_some(), "the voice message still waits");
+        assert!(
+            !app.unsent_voice.is_empty(),
+            "the voice message still waits"
+        );
         window_frame(&mut app, &ctx, 0.2, false, tap_enter());
         let commands = app.backend.take_demo_commands();
         assert_eq!(sent_texts(&commands), ["See you at 8"]);

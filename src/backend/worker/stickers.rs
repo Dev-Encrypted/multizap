@@ -1263,6 +1263,8 @@ impl Worker {
             return;
         };
         let publisher = self.me_name.clone().unwrap_or_default();
+        let returned = self.returned(None, Unsent::Sticker);
+        let generation = self.privacy_generation;
         let commands = self.commands.clone();
         let media = self.dirs.media_cache_dir();
         let me = self.me();
@@ -1283,6 +1285,8 @@ impl Worker {
                         row: Box::new(row),
                         raw,
                         turn: None,
+                        generation,
+                        returned,
                     });
                 }
                 Err(error) => {

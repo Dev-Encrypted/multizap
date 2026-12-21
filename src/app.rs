@@ -3264,13 +3264,7 @@ impl App {
         self.draft_mentions.remove(id);
         self.attachment_drafts.remove(id);
         self.assistant_drafts.remove(id);
-        if self
-            .unsent_voice
-            .as_ref()
-            .is_some_and(|(chat, _)| chat == id)
-        {
-            self.unsent_voice = None;
-        }
+        self.unsent_voice.remove(id);
         self.typing.remove(id);
         self.unread_kept.remove(id);
         if self.scroll_chat_into_view.as_deref() == Some(id) {
@@ -6326,7 +6320,7 @@ impl App {
                 self.draft_mentions.clear();
                 self.attachment_drafts.clear();
                 self.assistant_drafts.clear();
-                self.unsent_voice = None;
+                self.unsent_voice.clear();
                 self.unlinks += 1;
                 self.backend.send(Command::Unlinked);
                 // And so did what it shared with AI assistants, and what
@@ -7079,7 +7073,9 @@ impl App {
                 }
             }
             Unsent::Voice(samples) => {
-                self.unsent_voice = Some((chat, samples));
+                // Each chat keeps its own: a second refusal elsewhere must
+                // not drop the first.
+                self.unsent_voice.insert(chat, samples);
                 self.focus_composer = open;
             }
             Unsent::Files {
@@ -7140,6 +7136,8 @@ impl App {
                 self.locale,
                 "Not sent: view-once mode is available for one photo at a time.",
             ),
+            // Already in the reader's language.
+            Refusal::Failed(text) => std::borrow::Cow::Owned(text),
         }
     }
 
@@ -10733,7 +10731,12 @@ impl App {
                 self.send_recording();
                 self.refocus_composer(ctx);
             }
-            Action::DiscardUnsentVoice => self.unsent_voice = None,
+            Action::DiscardUnsentVoice => {
+                // The strip offering it is the open chat's.
+                if let Some(chat) = self.open_chat.clone() {
+                    self.unsent_voice.remove(&chat);
+                }
+            }
             Action::CancelUpload(id) => {
                 // Too late if the worker has committed the send: the strip
                 // stays until its message has gone, rather than leaving ahead
@@ -14122,10 +14125,7 @@ impl App {
         self.recording_chat = None;
         let Some(recorder) = self.recording.take() else {
             if let Some(chat) = self.open_chat.clone()
-                && self
-                    .unsent_voice
-                    .as_ref()
-                    .is_some_and(|(unsent, _)| *unsent == chat)
+                && self.unsent_voice.contains_key(&chat)
             {
                 if self
                     .reply_to
@@ -14140,7 +14140,7 @@ impl App {
                     );
                     return;
                 }
-                let Some((_, samples)) = self.unsent_voice.take() else {
+                let Some(samples) = self.unsent_voice.remove(&chat) else {
                     return;
                 };
                 let quoting = self.reply_to.take();
@@ -19245,8 +19245,11 @@ mod tests {
             account.chats = vec![Chat::new(group.into(), "Both".into())];
             account.open_chat = Some(group.into());
         }
-        app.unsent_voice = Some((group.into(), vec![0.1; 10]));
-        assert_eq!(app.as_beside(|app| app.unsent_voice.is_some()), Some(false));
+        app.unsent_voice.insert(group.into(), vec![0.1; 10]);
+        assert_eq!(
+            app.as_beside(|app| !app.unsent_voice.is_empty()),
+            Some(false)
+        );
         app.as_beside(|app| app.actions.push(Action::SendRecording));
         app.apply_actions(&ctx);
         assert!(
@@ -19255,7 +19258,7 @@ mod tests {
                 .any(|command| matches!(command, Command::SendVoice { .. })),
             "the pane has nothing to send"
         );
-        assert!(app.unsent_voice.is_some());
+        assert!(!app.unsent_voice.is_empty());
         app.apply(Action::SendRecording, &ctx);
         assert!(
             sent(&mut main)
@@ -30276,6 +30279,92 @@ mod tests {
         );
     }
 
+    /// Uploads that failed in two chats each come back to their own chat,
+    /// saying why: two voice messages are both kept, and a picture waits
+    /// with its caption in the chat not on screen. A failure from before an
+    /// unlink restores nothing.
+    #[test]
+    fn failed_uploads_come_back_to_their_own_chats() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, _commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let chat = "fixture@s.whatsapp.net";
+        let other = "other@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.chats.push(Chat::new(other.into(), "Other".into()));
+        app.open_chat = Some(chat.into());
+        let first = vec![0.25; 480];
+        let second = vec![0.5; 480];
+        let failed = |text: &str| Refusal::Failed(text.into());
+        for event in [
+            refused(
+                chat,
+                None,
+                Unsent::Voice(first.clone()),
+                failed("Could not send the voice message: fixture"),
+            ),
+            refused(
+                other,
+                None,
+                Unsent::Voice(second.clone()),
+                failed("Could not send the voice message: fixture"),
+            ),
+            refused(
+                other,
+                None,
+                Unsent::Image {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![0; 4],
+                    view_once: false,
+                    caption: Some("Caption fixture".into()),
+                },
+                failed("Could not send the picture: fixture"),
+            ),
+        ] {
+            events.send(event).unwrap();
+        }
+        app.handle_events();
+        assert_eq!(
+            app.unsent_voice,
+            HashMap::from([(chat.to_owned(), first), (other.to_owned(), second)])
+        );
+        assert!(
+            app.pending.is_empty(),
+            "the open chat's composer takes none"
+        );
+        let draft = app.attachment_drafts.get(other).expect("the picture waits");
+        assert!(matches!(
+            draft.pending.as_slice(),
+            [staged] if matches!(staged.item, Pending::Picture { width: 1, height: 1, .. })
+        ));
+        assert_eq!(
+            app.drafts.get(other).map(String::as_str),
+            Some("Caption fixture")
+        );
+        assert_eq!(
+            error_toasts(&app),
+            [
+                "Could not send the voice message: fixture",
+                "Could not send the picture: fixture"
+            ]
+        );
+        // From before an unlink: nothing comes back.
+        app.unsent_voice.clear();
+        app.unlinks = 1;
+        events
+            .send(refused(
+                chat,
+                None,
+                Unsent::Voice(vec![0.75; 480]),
+                failed("Could not send the voice message: fixture"),
+            ))
+            .unwrap();
+        app.handle_events();
+        assert!(app.unsent_voice.is_empty());
+    }
+
     #[test]
     fn a_refused_voice_message_is_sent_again_only_from_its_chat_or_discarded() {
         let root = tempfile::tempdir().unwrap();
@@ -30297,7 +30386,10 @@ mod tests {
             ))
             .unwrap();
         app.handle_events();
-        assert_eq!(app.unsent_voice, Some((chat.to_owned(), clip.clone())));
+        assert_eq!(
+            app.unsent_voice,
+            HashMap::from([(chat.to_owned(), clip.clone())])
+        );
         assert_eq!(app.reply_to.as_deref(), Some("original"));
         assert!(app.composer.is_empty(), "the composer stays empty");
         // Another chat's Send neither sends nor drops the clip.
@@ -30305,7 +30397,7 @@ mod tests {
         app.reply_to = None;
         app.apply(Action::SendRecording, &ctx);
         assert!(commands.try_recv().is_err());
-        assert!(app.unsent_voice.is_some());
+        assert!(!app.unsent_voice.is_empty());
         // Back in its chat, with the reply cancelled, it goes out unquoted
         // because the user chose so.
         app.open_chat = Some(chat.into());
@@ -30315,7 +30407,7 @@ mod tests {
             Ok(Command::SendVoice { chat: sent, samples, quoting: None })
                 if sent == chat && samples == clip
         ));
-        assert!(app.unsent_voice.is_none());
+        assert!(app.unsent_voice.is_empty());
         // Refused again: sending with the reply armed quotes it, and an active
         // recording is never preempted by the retained clip.
         events
@@ -30330,7 +30422,10 @@ mod tests {
         app.record_here(crate::audio::Recorder::rehearsal());
         app.apply(Action::SendRecording, &ctx);
         assert!(app.recording.is_none());
-        assert!(app.unsent_voice.is_some(), "the retained clip still waits");
+        assert!(
+            !app.unsent_voice.is_empty(),
+            "the retained clip still waits"
+        );
         let _ = std::iter::from_fn(|| commands.try_recv().ok()).count();
         app.reply_to = Some("original".into());
         app.apply(Action::SendRecording, &ctx);
@@ -30344,7 +30439,7 @@ mod tests {
             .unwrap();
         app.handle_events();
         app.apply(Action::DiscardUnsentVoice, &ctx);
-        assert!(app.unsent_voice.is_none());
+        assert!(app.unsent_voice.is_empty());
         app.apply(Action::SendRecording, &ctx);
         assert!(commands.try_recv().is_err());
     }
@@ -30384,7 +30479,7 @@ mod tests {
         let restored_nothing = |app: &App| {
             app.composer.is_empty()
                 && app.pending.is_empty()
-                && app.unsent_voice.is_none()
+                && app.unsent_voice.is_empty()
                 && !app.drafts.contains_key(chat)
                 && !app.attachment_drafts.contains_key(chat)
         };
@@ -30446,7 +30541,7 @@ mod tests {
         app.handle_events();
         assert_eq!(app.composer, "Fixture text");
         assert_eq!(app.pending.len(), 1);
-        assert_eq!(app.unsent_voice, Some((chat.to_owned(), clip)));
+        assert_eq!(app.unsent_voice, HashMap::from([(chat.to_owned(), clip)]));
     }
 
     #[test]
@@ -30572,7 +30667,7 @@ mod tests {
             let target = app.reply_to.clone().unwrap();
             let unsent = if voice {
                 let samples = vec![0.0; 10];
-                app.unsent_voice = Some((recipient.into(), samples.clone()));
+                app.unsent_voice.insert(recipient.into(), samples.clone());
                 app.apply(Action::SendRecording, &ctx);
                 Unsent::Voice(samples)
             } else {
@@ -30594,7 +30689,7 @@ mod tests {
             assert!(!app.attachment_drafts.contains_key(recipient));
             assert!(!app.drafts.contains_key(recipient));
             assert!(app.reply_to.is_none());
-            assert!(app.unsent_voice.is_none());
+            assert!(app.unsent_voice.is_empty());
             app.chats.push(Chat::new(
                 recipient.into(),
                 "Recreated recipient fixture".into(),
@@ -30970,7 +31065,7 @@ mod tests {
                         height: 2,
                     }),
                     4 => {
-                        app.unsent_voice = Some((recipient.into(), vec![0.0; 10]));
+                        app.unsent_voice.insert(recipient.into(), vec![0.0; 10]);
                         Action::SendRecording
                     }
                     5 => {
@@ -31035,7 +31130,7 @@ mod tests {
                         assert_eq!(app.pending.len(), 1);
                     }
                     if (4..=5).contains(&kind) {
-                        assert!(app.unsent_voice.is_some());
+                        assert!(!app.unsent_voice.is_empty());
                         assert!(app.recording.is_none());
                     }
                 }

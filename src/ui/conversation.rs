@@ -1719,11 +1719,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<e
             // voice messages, so the field goes without their buttons.
             let text_only = chat.can_publish();
             // A refused voice message waits in its own chat only.
-            let unsent_voice = app
-                .unsent_voice
-                .as_ref()
-                .filter(|(unsent, _)| *unsent == chat.id)
-                .map(|(_, samples)| samples.len());
+            let unsent_voice = app.unsent_voice.get(&chat.id).map(Vec::len);
             if let Some(samples) = unsent_voice
                 && app.editing.is_none()
             {

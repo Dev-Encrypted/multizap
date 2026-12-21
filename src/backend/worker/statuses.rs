@@ -639,22 +639,22 @@ impl Worker {
     /// The chat a reply to status `id` goes to, with the quote it carries
     /// and the copy of it the reply's bubble shows.
     fn status_quote(&self, id: &str) -> Result<(ChatId, wa::ContextInfo, Quoted), Refusal> {
-        let unavailable = Refusal::QuoteUnavailable;
+        const UNAVAILABLE: Refusal = Refusal::QuoteUnavailable;
         let status = self
             .archive
             .status(id)
-            .map_err(|_| unavailable)?
+            .map_err(|_| UNAVAILABLE)?
             .filter(|status| !status.from_me)
-            .ok_or(unavailable)?;
+            .ok_or(UNAVAILABLE)?;
         let raw = self
             .archive
             .status_raw(id)
-            .map_err(|_| unavailable)?
-            .ok_or(unavailable)?;
-        let original = wa::Message::decode_from_slice(&raw).map_err(|_| unavailable)?;
+            .map_err(|_| UNAVAILABLE)?
+            .ok_or(UNAVAILABLE)?;
+        let original = wa::Message::decode_from_slice(&raw).map_err(|_| UNAVAILABLE)?;
         let chat = self.canonical_str(&status.sender);
-        let sender = Self::jid_of(&status.sender).ok_or(unavailable)?;
-        let destination = Self::jid_of(&chat).ok_or(unavailable)?;
+        let sender = Self::jid_of(&status.sender).ok_or(UNAVAILABLE)?;
+        let destination = Self::jid_of(&chat).ok_or(UNAVAILABLE)?;
         let feed = Jid::status_broadcast();
         let mut context = whatsapp_rust::wacore::proto_helpers::build_quote_context_with_info(
             status.id.clone(),

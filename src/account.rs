@@ -264,9 +264,10 @@ pub struct Account {
     /// Account baseline, advanced on unlink without reusing an old destination lifetime.
     /// Reply target in the open chat.
     pub(crate) reply_to: Option<crate::model::ReplyTarget>,
-    /// A voice message the worker refused, kept with its chat so it can be
-    /// sent again from that chat or discarded. Its chat is this account's.
-    pub(crate) unsent_voice: Option<(ChatId, Vec<f32>)>,
+    /// Voice messages the worker refused or could not send, one per chat,
+    /// each kept so it can be sent again from its chat or discarded. Their
+    /// chats are this account's.
+    pub(crate) unsent_voice: HashMap<ChatId, Vec<f32>>,
     /// How many times this account was unlinked in this run. Each unlink
     /// sends the worker `Command::Unlinked`, and every refusal hands back the
     /// count as of its command, so a send queued before an unlink restores
@@ -748,7 +749,7 @@ impl Account {
             mention_start: None,
             mention_selected: 0,
             reply_to: None,
-            unsent_voice: None,
+            unsent_voice: HashMap::new(),
             unlinks: 0,
             editing: None,
             composing: false,

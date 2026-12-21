@@ -81,8 +81,8 @@ mod turns;
 mod write_batching;
 
 use super::{
-    Command, Event, GroupEdit, LinkStatus, MessageRemovalOutcome, Refusal, SendTurn, Unsent, Waker,
-    read_sync::ReadSync,
+    Command, Event, GroupEdit, LinkStatus, MessageRemovalOutcome, Refusal, Returned, SendTurn,
+    Unsent, Waker, read_sync::ReadSync,
 };
 use crate::app::PAGE;
 use crate::archive::Archive;
@@ -9085,7 +9085,15 @@ impl Worker {
                 row,
                 raw,
                 turn,
-            } => self.outbound(chat, *row, raw, turn),
+                generation,
+                returned,
+            } => self.outbound(chat, *row, raw, turn, generation, returned),
+            // Its upload failed: nothing went out, so it comes back whole.
+            Command::UploadFailed {
+                chat,
+                returned,
+                error,
+            } => self.give_back(chat, returned, Refusal::Failed(error)),
             Command::SendSticker {
                 chat,
                 path,
@@ -11274,21 +11282,21 @@ impl Worker {
         };
         let id = target.id.as_str();
         let source = target.source_chat(chat);
-        let unavailable = Refusal::QuoteUnavailable;
+        const UNAVAILABLE: Refusal = Refusal::QuoteUnavailable;
         if id.is_empty() {
-            return Err(unavailable);
+            return Err(UNAVAILABLE);
         }
         let row = self
             .archive
             .message(source, id)
-            .map_err(|_| unavailable)?
-            .ok_or(unavailable)?;
+            .map_err(|_| UNAVAILABLE)?
+            .ok_or(UNAVAILABLE)?;
         if matches!(row.content, Content::Revoked) {
-            return Err(unavailable);
+            return Err(UNAVAILABLE);
         }
-        let raw = self.archive.raw(source, id).map_err(|_| unavailable)?;
+        let raw = self.archive.raw(source, id).map_err(|_| UNAVAILABLE)?;
         let original = match (raw, &row.content) {
-            (Some(raw), _) => wa::Message::decode_from_slice(&raw).map_err(|_| unavailable)?,
+            (Some(raw), _) => wa::Message::decode_from_slice(&raw).map_err(|_| UNAVAILABLE)?,
             (
                 None,
                 Content::PhoneOnly {
@@ -11297,16 +11305,16 @@ impl Worker {
                     ..
                 },
             ) => quoted_view_once(*once),
-            (None, _) => return Err(unavailable),
+            (None, _) => return Err(UNAVAILABLE),
         };
-        let jid = Self::jid_of(chat).ok_or(unavailable)?;
-        let source_jid = Self::jid_of(source).ok_or(unavailable)?;
-        let sender = Self::jid_of(&row.sender).ok_or(unavailable)?;
+        let jid = Self::jid_of(chat).ok_or(UNAVAILABLE)?;
+        let source_jid = Self::jid_of(source).ok_or(UNAVAILABLE)?;
+        let sender = Self::jid_of(&row.sender).ok_or(UNAVAILABLE)?;
         if source != chat
             && (row.private_reply_recipient().is_none()
                 || self.canonical_str(&row.sender) != self.canonical_str(chat))
         {
-            return Err(unavailable);
+            return Err(UNAVAILABLE);
         }
         let mut context = whatsapp_rust::wacore::proto_helpers::build_quote_context_with_info(
             row.id.clone(),
@@ -11372,6 +11380,34 @@ impl Worker {
             reason,
             unlinks: self.unlinks,
         });
+    }
+
+    /// Hands an attachment that will not go out after all back to the app,
+    /// under the unlinks counted when it was asked for: one asked for before
+    /// an unlink restores nothing into the next link.
+    fn give_back(&self, chat: ChatId, returned: Returned, reason: Refusal) {
+        let Returned {
+            quoting,
+            unsent,
+            unlinks,
+        } = returned;
+        self.emit(Event::SendRefused {
+            chat,
+            quoting,
+            unsent,
+            reason,
+            unlinks,
+        });
+    }
+
+    /// What goes back to the app should an attachment asked for now not go
+    /// out once its upload has begun.
+    fn returned(&self, quoting: Option<crate::model::ReplyTarget>, unsent: Unsent) -> Returned {
+        Returned {
+            quoting,
+            unsent,
+            unlinks: self.unlinks,
+        }
     }
 
     /// Dispatches composed text with its explicit quote target and restores it on refusal.
@@ -13610,7 +13646,6 @@ impl Worker {
         let (done, next) = oneshot::channel();
         let turn = SendTurn {
             done,
-            generation: self.privacy_generation,
             gate: UploadGate::default(),
         };
         (self.send_turns.insert(chat.clone(), next), turn)
@@ -13669,6 +13704,7 @@ impl Worker {
         {
             crate::mentions::push_everyone_id(&mut mentions);
         }
+        let generation = self.privacy_generation;
         for (index, path) in paths.into_iter().enumerate() {
             let client = client.clone();
             // Like the caption, the reply belongs to the first file.
@@ -13684,6 +13720,12 @@ impl Worker {
             } else {
                 Vec::new()
             };
+            // Each file comes back alone, the first with the caption and
+            // the reply, should it not go out.
+            let returned = self.returned(
+                if index == 0 { quoting.clone() } else { None },
+                unsent(vec![path.clone()], caption.clone()),
+            );
             let (previous, turn) = self.send_turn(&chat);
             let name = path
                 .file_name()
@@ -13755,18 +13797,18 @@ impl Worker {
                             row: Box::new(row),
                             raw,
                             turn: Some(turn),
+                            generation,
+                            returned,
                         });
                     }
                     // Cancelled on purpose: nothing to tell.
                     Err(_) if uploading.cancelled() => {}
                     Err(error) => {
-                        let _ = commands.send(Command::Sent {
+                        let _ = commands.send(Command::UploadFailed {
                             chat,
-                            id: String::new(),
-                            error: Some(
-                                crate::i18n::gettext(locale, "Could not send the file: {error}")
-                                    .replace("{error}", &failure_text(locale, &error.to_string())),
-                            ),
+                            returned,
+                            error: crate::i18n::gettext(locale, "Could not send the file: {error}")
+                                .replace("{error}", &failure_text(locale, &error.to_string())),
                         });
                     }
                 }
@@ -13812,6 +13854,10 @@ impl Worker {
         {
             crate::mentions::push_everyone_id(&mut mentions);
         }
+        // The pixels and caption are kept until it goes out, to come back
+        // should it not.
+        let returned = self.returned(quoting, unsent(rgba.clone(), caption.clone()));
+        let generation = self.privacy_generation;
         let (previous, turn) = self.send_turn(&chat);
         let commands = self.commands.clone();
         let dir = self.dirs.media_cache_dir();
@@ -13869,17 +13915,17 @@ impl Worker {
                         row: Box::new(row),
                         raw,
                         turn: Some(turn),
+                        generation,
+                        returned,
                     });
                 }
                 Err(_) if uploading.cancelled() => {}
                 Err(error) => {
-                    let _ = commands.send(Command::Sent {
+                    let _ = commands.send(Command::UploadFailed {
                         chat,
-                        id: String::new(),
-                        error: Some(
-                            crate::i18n::gettext(locale, "Could not send the picture: {error}")
-                                .replace("{error}", &failure_text(locale, &error.to_string())),
-                        ),
+                        returned,
+                        error: crate::i18n::gettext(locale, "Could not send the picture: {error}")
+                            .replace("{error}", &failure_text(locale, &error.to_string())),
                     });
                 }
             }
@@ -13905,6 +13951,10 @@ impl Worker {
             self.refuse(chat, quoting, Unsent::Voice(samples), Refusal::Offline);
             return;
         };
+        // The recording as it was made comes back should the message not go
+        // out; the copy sent is normalized.
+        let returned = self.returned(quoting, Unsent::Voice(samples.clone()));
+        let generation = self.privacy_generation;
         let commands = self.commands.clone();
         let dir = self.dirs.media_cache_dir();
         let me = self.me();
@@ -13935,19 +13985,19 @@ impl Worker {
                         row: Box::new(row),
                         raw,
                         turn: None,
+                        generation,
+                        returned,
                     });
                 }
                 Err(error) => {
-                    let _ = commands.send(Command::Sent {
+                    let _ = commands.send(Command::UploadFailed {
                         chat,
-                        id: String::new(),
-                        error: Some(
-                            crate::i18n::gettext(
-                                locale,
-                                "Could not send the voice message: {error}",
-                            )
-                            .replace("{error}", &failure_text(locale, &error.to_string())),
-                        ),
+                        returned,
+                        error: crate::i18n::gettext(
+                            locale,
+                            "Could not send the voice message: {error}",
+                        )
+                        .replace("{error}", &failure_text(locale, &error.to_string())),
                     });
                 }
             }
@@ -14007,6 +14057,8 @@ impl Worker {
             self.refuse(chat, quoting, Unsent::Sticker, Refusal::Offline);
             return;
         };
+        let returned = self.returned(quoting, Unsent::Sticker);
+        let generation = self.privacy_generation;
         let sound = self.sticker_sound(&path);
         let commands = self.commands.clone();
         let dir = self.dirs.media_cache_dir();
@@ -14040,16 +14092,16 @@ impl Worker {
                         row: Box::new(row),
                         raw,
                         turn: None,
+                        generation,
+                        returned,
                     });
                 }
                 Err(error) => {
-                    let _ = commands.send(Command::Sent {
+                    let _ = commands.send(Command::UploadFailed {
                         chat,
-                        id: String::new(),
-                        error: Some(
-                            crate::i18n::gettext(locale, "Could not send the sticker: {error}")
-                                .replace("{error}", &failure_text(locale, &error.to_string())),
-                        ),
+                        returned,
+                        error: crate::i18n::gettext(locale, "Could not send the sticker: {error}")
+                            .replace("{error}", &failure_text(locale, &error.to_string())),
                     });
                 }
             }
@@ -14069,6 +14121,8 @@ impl Worker {
             self.refuse(chat, quoting, Unsent::Gif, Refusal::Offline);
             return;
         };
+        let returned = self.returned(quoting, Unsent::Gif);
+        let generation = self.privacy_generation;
         let commands = self.commands.clone();
         let dir = self.dirs.media_cache_dir();
         let me = self.me();
@@ -14112,51 +14166,71 @@ impl Worker {
                         row: Box::new(row),
                         raw,
                         turn: None,
+                        generation,
+                        returned,
                     });
                 }
                 Err(error) => {
-                    let _ = commands.send(Command::Sent {
+                    let _ = commands.send(Command::UploadFailed {
                         chat,
-                        id: String::new(),
-                        error: Some(
-                            crate::i18n::gettext(locale, "Could not send the GIF: {error}")
-                                .replace("{error}", &failure_text(locale, &error.to_string())),
-                        ),
+                        returned,
+                        error: crate::i18n::gettext(locale, "Could not send the GIF: {error}")
+                            .replace("{error}", &failure_text(locale, &error.to_string())),
                     });
                 }
             }
         });
     }
 
-    /// Archives and sends an uploaded attachment message, then resolves its turn.
-    fn outbound(&mut self, chat: ChatId, row: Message, raw: Vec<u8>, turn: Option<SendTurn>) {
+    /// Archives and sends an uploaded attachment message, then resolves its
+    /// turn. An attachment that does not go out goes back to the window.
+    #[allow(clippy::too_many_arguments)]
+    fn outbound(
+        &mut self,
+        chat: ChatId,
+        row: Message,
+        raw: Vec<u8>,
+        turn: Option<SendTurn>,
+        generation: u64,
+        returned: Returned,
+    ) {
+        // Asked for before a sign-out: the account it was meant for is gone,
+        // and so is its window's draft. Dropping `done` lets the next one in
+        // line go.
+        if generation != self.privacy_generation {
+            return;
+        }
+        let cached = row.content.media().and_then(|media| media.path.clone());
         let done = match turn {
-            // Staged before a sign-out: the account it was meant for is gone.
-            // Dropping `done` lets the next one in line go.
-            Some(turn) if turn.generation != self.privacy_generation => return,
             // The reader cancelled first, even if this was already queued: the
             // strip has left, so nothing may reach the chat. Past this point
             // a cancel finds the message committed and changes nothing.
             Some(turn) if !turn.gate.commit() => {
-                if let Some(path) = row.content.media().and_then(|media| media.path.clone()) {
-                    self.drop_cached_media(&[path]);
-                }
+                self.drop_cached_media(&cached.into_iter().collect::<Vec<_>>());
                 return;
             }
             Some(turn) => Some(turn.done),
             None => None,
         };
-        let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
-            self.emit(Event::Error(
-                crate::i18n::gettext(self.locale, "Not connected to WhatsApp").into_owned(),
-            ));
-            return;
-        };
-        let Ok(mut message) = wa::Message::decode_from_slice(&raw) else {
-            self.emit(Event::Error(
+        // As before the upload, a client that lost its socket meanwhile
+        // still takes the send, which fails and marks the row not sent.
+        let ready = match (
+            self.client.clone().zip(Self::jid_of(&chat)),
+            wa::Message::decode_from_slice(&raw),
+        ) {
+            (None, _) => Err(Refusal::Offline),
+            (_, Err(_)) => Err(Refusal::Failed(
                 crate::i18n::gettext(self.locale, "Could not encode the attachment").into_owned(),
-            ));
-            return;
+            )),
+            (Some(target), Ok(message)) => Ok((target, message)),
+        };
+        let ((client, jid), mut message) = match ready {
+            Ok(ready) => ready,
+            Err(reason) => {
+                self.drop_cached_media(&cached.into_iter().collect::<Vec<_>>());
+                self.give_back(chat, returned, reason);
+                return;
+            }
         };
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let raw = attachment_archive_raw(&message);
@@ -21514,7 +21588,15 @@ mod tests {
                 Some("Original")
             );
             let id = row.id.clone();
-            worker.outbound(row.chat.clone(), row, raw.encode_to_vec(), None);
+            let generation = worker.privacy_generation;
+            worker.outbound(
+                row.chat.clone(),
+                row,
+                raw.encode_to_vec(),
+                None,
+                generation,
+                send_order_tests::nothing_back(),
+            );
             let archived = wa::Message::decode_from_slice(
                 &worker
                     .archive
@@ -32021,6 +32103,15 @@ mod send_order_tests {
     use super::*;
     use tokio::sync::oneshot::error::TryRecvError;
 
+    /// What an attachment with nothing to restore gives back.
+    pub(super) fn nothing_back() -> Returned {
+        Returned {
+            quoting: None,
+            unsent: Unsent::Sticker,
+            unlinks: 0,
+        }
+    }
+
     #[test]
     fn attachments_to_one_chat_go_out_one_after_another() {
         let (mut worker, _, _, _) = receipt_tests::worker();
@@ -32045,7 +32136,15 @@ mod send_order_tests {
         let mut next = next.unwrap();
         let row = crate::archive::tests::message(&chat, "attachment", 100, true);
         // The test worker has no client, so `outbound` gives up and drops `done`.
-        worker.outbound(chat, row, Vec::new(), Some(turn));
+        let generation = worker.privacy_generation;
+        worker.outbound(
+            chat,
+            row,
+            Vec::new(),
+            Some(turn),
+            generation,
+            nothing_back(),
+        );
         assert!(matches!(next.try_recv(), Err(TryRecvError::Closed)));
     }
 
@@ -32072,7 +32171,15 @@ mod send_order_tests {
             caption: None,
             media: attachment,
         };
-        worker.outbound(chat.clone(), row, Vec::new(), Some(turn));
+        let generation = worker.privacy_generation;
+        worker.outbound(
+            chat.clone(),
+            row,
+            Vec::new(),
+            Some(turn),
+            generation,
+            nothing_back(),
+        );
         assert!(matches!(next.try_recv(), Err(TryRecvError::Closed)));
         assert!(
             worker
@@ -32098,7 +32205,15 @@ mod send_order_tests {
         let (_, turn) = worker.send_turn(&chat);
         let gate = turn.gate.clone();
         let row = crate::archive::tests::message(&chat, "attachment", 100, true);
-        worker.outbound(chat, row, Vec::new(), Some(turn));
+        let generation = worker.privacy_generation;
+        worker.outbound(
+            chat,
+            row,
+            Vec::new(),
+            Some(turn),
+            generation,
+            nothing_back(),
+        );
         assert!(!gate.cancel());
         assert!(!gate.is_cancelled());
     }
@@ -32110,9 +32225,17 @@ mod send_order_tests {
         let (_, turn) = worker.send_turn(&chat);
         let (next, _) = worker.send_turn(&chat);
         let mut next = next.unwrap();
+        let staged = worker.privacy_generation;
         worker.privacy_generation = worker.privacy_generation.wrapping_add(1);
         let row = crate::archive::tests::message(&chat, "attachment", 100, true);
-        worker.outbound(chat.clone(), row, Vec::new(), Some(turn));
+        worker.outbound(
+            chat.clone(),
+            row,
+            Vec::new(),
+            Some(turn),
+            staged,
+            nothing_back(),
+        );
         assert!(matches!(next.try_recv(), Err(TryRecvError::Closed)));
         // Dropped before the connection is looked at, so nothing is reported.
         assert!(
@@ -32126,6 +32249,56 @@ mod send_order_tests {
                 .message(&chat, "attachment")
                 .unwrap()
                 .is_none()
+        );
+    }
+
+    fn reply() -> crate::model::ReplyTarget {
+        crate::model::ReplyTarget::from("original")
+    }
+
+    fn given_back(events: &std::sync::mpsc::Receiver<Event>) -> Vec<(Unsent, Refusal, u64)> {
+        events
+            .try_iter()
+            .filter_map(|event| match event {
+                Event::SendRefused {
+                    unsent,
+                    reason,
+                    unlinks,
+                    quoting,
+                    ..
+                } => {
+                    assert_eq!(quoting, Some(reply()), "the reply comes back with it");
+                    Some((unsent, reason, unlinks))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A failed upload hands back what it carried, with the reply and the
+    /// unlinks counted when it was asked for, not the worker's count now:
+    /// one from before an unlink must restore nothing into the next link.
+    #[tokio::test]
+    async fn a_failed_upload_comes_back_whole() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        let samples = vec![0.25_f32; 480];
+        worker.unlinks = 3;
+        let returned = worker.returned(Some(reply()), Unsent::Voice(samples.clone()));
+        worker.unlinks = 4;
+        worker
+            .handle_command(Command::UploadFailed {
+                chat: "1@s.whatsapp.net".into(),
+                returned,
+                error: "Could not send the voice message: fixture".into(),
+            })
+            .await;
+        assert_eq!(
+            given_back(&events),
+            [(
+                Unsent::Voice(samples),
+                Refusal::Failed("Could not send the voice message: fixture".into()),
+                3
+            )]
         );
     }
 }
