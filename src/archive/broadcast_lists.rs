@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 use rusqlite::{OptionalExtension, params};
 
-use super::{Archive, ChatKind, Reactions, Result, kind_name};
+use super::{Archive, ChatKind, Reactions, Result, kind_name, merged_edit_columns};
 
 /// What moving one broadcast-list chat did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -241,25 +241,24 @@ impl Archive {
             // A person's messages in the chat with them are filed under that
             // chat's id, as they arrive.
             transaction.execute(
-                "INSERT INTO messages (chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, broadcast_list)
-                 SELECT ?2, id, ?2, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, ?1
+                &format!(
+                    "INSERT INTO messages (chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, edited_at, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, broadcast_list)
+                 SELECT ?2, id, ?2, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, edited_at, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, ?1
                  FROM messages WHERE chat = ?1 AND id IN (SELECT value FROM json_each(?3))
                  ON CONFLICT(chat, id) DO UPDATE SET
-                    content = CASE WHEN excluded.edited > messages.edited THEN excluded.content ELSE messages.content END,
+                    {edit},
                     sender_name = COALESCE(messages.sender_name, excluded.sender_name),
                     status = MAX(messages.status, excluded.status),
                     quoted = COALESCE(messages.quoted, excluded.quoted),
                     reactions = CASE WHEN messages.reactions = '[]' THEN excluded.reactions ELSE messages.reactions END,
-                    edited = MAX(messages.edited, excluded.edited),
-                    raw = COALESCE(messages.raw, excluded.raw),
                     thumbnail = COALESCE(messages.thumbnail, excluded.thumbnail),
-                    mentions = CASE WHEN excluded.edited > messages.edited OR messages.mentions = '[]'
-                        THEN excluded.mentions ELSE messages.mentions END,
                     forwarded = MAX(messages.forwarded, excluded.forwarded),
                     delivered_at = COALESCE(messages.delivered_at, excluded.delivered_at),
                     read_at = COALESCE(messages.read_at, excluded.read_at),
                     history_order = COALESCE(messages.history_order, excluded.history_order),
                     broadcast_list = COALESCE(messages.broadcast_list, excluded.broadcast_list)",
+                    edit = merged_edit_columns(),
+                ),
                 params![list, chat, ids],
             )?;
             self.settle_duplicates(chat, copies, Reactions::Both)?;

@@ -425,6 +425,29 @@ enum Reactions {
     Both,
 }
 
+/// For a merge's upsert of a message the target chat already holds: whether
+/// the copy merged in (`excluded`) has the later edit. It does when it is
+/// edited and the copy there is not, or when both are and its edit was made
+/// later, both times known, as `set_edited_content` orders a live edit. The
+/// body, mentions, raw message and edit time of the winner go together: an
+/// edit time left behind lets a history snapshot older than the edit shown
+/// replace it (`older_edit` in the worker reads it).
+const MERGED_EDIT_WINS: &str = "(excluded.edited > messages.edited
+    OR (excluded.edited AND messages.edited AND excluded.edited_at > messages.edited_at))";
+
+/// The merge upsert's assignments that follow [`MERGED_EDIT_WINS`].
+fn merged_edit_columns() -> String {
+    format!(
+        "content = CASE WHEN {MERGED_EDIT_WINS} THEN excluded.content ELSE messages.content END,
+         edited = MAX(messages.edited, excluded.edited),
+         edited_at = CASE WHEN {MERGED_EDIT_WINS} THEN excluded.edited_at ELSE messages.edited_at END,
+         raw = CASE WHEN {MERGED_EDIT_WINS} THEN COALESCE(excluded.raw, messages.raw)
+             ELSE COALESCE(messages.raw, excluded.raw) END,
+         mentions = CASE WHEN {MERGED_EDIT_WINS} OR messages.mentions = '[]'
+             THEN excluded.mentions ELSE messages.mentions END"
+    )
+}
+
 /// Whether a merge may replace this content with another copy's: an
 /// unsupported or unreadable placeholder, or a phone-only one other than
 /// view-once, which is the message's final state on a linked device.
@@ -1773,26 +1796,25 @@ impl Archive {
         )?;
         let copies = self.duplicate_copies(&lid_chat, &phone_chat)?;
         transaction.execute(
-            "INSERT INTO messages (chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, broadcast_list)
-             SELECT ?2, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, broadcast_list
+            &format!(
+                "INSERT INTO messages (chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, edited_at, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, broadcast_list)
+             SELECT ?2, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, edited_at, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, broadcast_list
              FROM messages WHERE chat = ?1 AND timestamp > COALESCE(
                 (SELECT through FROM chat_removals WHERE chat = ?2), -1)
              ON CONFLICT(chat, id) DO UPDATE SET
-                content = CASE WHEN excluded.edited > messages.edited THEN excluded.content ELSE messages.content END,
+                {edit},
                 sender_name = COALESCE(messages.sender_name, excluded.sender_name),
                 status = MAX(messages.status, excluded.status),
                 quoted = COALESCE(messages.quoted, excluded.quoted),
                 reactions = CASE WHEN messages.reactions = '[]' THEN excluded.reactions ELSE messages.reactions END,
-                edited = MAX(messages.edited, excluded.edited),
-                raw = COALESCE(messages.raw, excluded.raw),
                 thumbnail = COALESCE(messages.thumbnail, excluded.thumbnail),
-                mentions = CASE WHEN excluded.edited > messages.edited OR messages.mentions = '[]'
-                    THEN excluded.mentions ELSE messages.mentions END,
                 forwarded = MAX(messages.forwarded, excluded.forwarded),
                 delivered_at = COALESCE(messages.delivered_at, excluded.delivered_at),
                 read_at = COALESCE(messages.read_at, excluded.read_at),
                 history_order = COALESCE(messages.history_order, excluded.history_order),
                 broadcast_list = COALESCE(messages.broadcast_list, excluded.broadcast_list)",
+                edit = merged_edit_columns(),
+            ),
             params![lid_chat, phone_chat],
         )?;
         Self::move_message_metadata(&transaction, &lid_chat, &phone_chat)?;
@@ -6528,6 +6550,71 @@ pub(crate) mod tests {
             history.archived = true;
             archive.upsert_chat(&history).unwrap();
             assert!(!archive.chat(phone).unwrap().unwrap().archived);
+        }
+    }
+
+    /// A message edited under a privacy id keeps when that edit was made
+    /// once the id maps to a number, so an older edit replayed later cannot
+    /// replace it; where both chats hold an edited copy, the later edit
+    /// wins, with its own mentions and time.
+    #[test]
+    fn privacy_id_mapping_keeps_the_later_edit_and_its_time() {
+        let lid = "2@lid";
+        let phone = "1@s.whatsapp.net";
+        let text = |chat: &str, archive: &Archive| match archive
+            .message(chat, "m")
+            .unwrap()
+            .unwrap()
+            .content
+        {
+            Content::Text { text, .. } => text,
+            other => panic!("not text: {other:?}"),
+        };
+        let mention = |user: &str| crate::model::MentionRef {
+            user: user.into(),
+            id: format!("{user}@s.whatsapp.net"),
+        };
+        // (the phone chat's copy, edited at, its edit), (the privacy id's).
+        for (there, merged, kept, time) in [
+            (None, (2000, "new"), "new", 2000),
+            (Some((1000, "old")), (2000, "new"), "new", 2000),
+            (Some((2000, "new")), (1000, "old"), "new", 2000),
+        ] {
+            let archive = Archive::in_memory().unwrap();
+            archive.ensure_chat(lid, "Fixture").unwrap();
+            archive
+                .insert_message(&message(lid, "m", 100, false), None)
+                .unwrap();
+            let (at, edit) = merged;
+            archive
+                .set_edited_content(lid, "m", &Content::text(edit), &[mention(edit)], Some(at))
+                .unwrap();
+            if let Some((at, edit)) = there {
+                archive.ensure_chat(phone, "Fixture").unwrap();
+                archive
+                    .insert_message(&message(phone, "m", 100, false), None)
+                    .unwrap();
+                archive
+                    .set_edited_content(
+                        phone,
+                        "m",
+                        &Content::text(edit),
+                        &[mention(edit)],
+                        Some(at),
+                    )
+                    .unwrap();
+            }
+            archive.put_lid("2", "1").unwrap();
+            assert_eq!(text(phone, &archive), kept);
+            assert_eq!(archive.edited_at(phone, "m").unwrap(), Some(time));
+            let row = archive.message(phone, "m").unwrap().unwrap();
+            assert_eq!(row.mentions, vec![mention(kept)]);
+            assert!(
+                !archive
+                    .set_edited_content(phone, "m", &Content::text("older"), &[], Some(1500))
+                    .unwrap(),
+                "an edit made before the one shown does not replace it"
+            );
         }
     }
 
