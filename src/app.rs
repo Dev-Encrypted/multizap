@@ -2290,6 +2290,21 @@ impl App {
         }
     }
 
+    /// Refuses, and says so, to record or to start playing sound while a call is on screen,
+    /// ringing or up: the call has the microphone and the speakers, so a voice message would record
+    /// the call, and a clip or a video would play over it, into the call's own echo canceller.
+    /// What already plays may still be paused.
+    fn refused_for_call(&mut self) -> bool {
+        if !self.call_live() {
+            return false;
+        }
+        self.toast_error(crate::i18n::gettext(
+            self.locale,
+            "Not available during a call",
+        ));
+        true
+    }
+
     /// What an account's pane holds that is not a field the window shares.
     fn clear_pane_rest(&mut self) {
         self.image_preview = None;
@@ -10444,6 +10459,7 @@ impl App {
             Action::ToggleVideoSound => self.video.toggle_mute(),
             Action::CycleVideoSpeed => self.video.cycle_speed(),
             Action::ExpandVideo { message, path } => self.expand_video(message, path, ctx),
+            Action::SeekVoice { .. } if !self.player.is_playing() && self.refused_for_call() => {}
             Action::SeekVoice {
                 message,
                 path,
@@ -10462,6 +10478,7 @@ impl App {
                     self.toast_error(error);
                 }
             }
+            Action::ToggleVoice if !self.player.is_playing() && self.refused_for_call() => {}
             Action::ToggleVoice => {
                 if let Err(error) = self.player.toggle_current() {
                     self.toast_error(error);
@@ -10485,7 +10502,10 @@ impl App {
                         self.locale,
                         "A voice message is being recorded in another chat",
                     ));
-                } else if self.open_chat.is_some() && self.recording.is_none() {
+                } else if self.open_chat.is_some()
+                    && self.recording.is_none()
+                    && !self.refused_for_call()
+                {
                     self.picker = None;
                     self.composer_tools_open = false;
                     self.silence_for_recording();
@@ -13174,6 +13194,14 @@ impl App {
     /// Plays or pauses a video in its message. A video message, the round
     /// kind, sends its played receipt like a voice message.
     fn play_video(&mut self, message: String, path: PathBuf) {
+        let pausing = self.video.is_active() && self.video.message() == Some(message.as_str());
+        if !pausing && self.refused_for_call() {
+            // The Updates viewer starts a post's video once per visit: this was its visit.
+            if self.showing_status(&message) {
+                self.video_status = Some(message);
+            }
+            return;
+        }
         // A status's video plays in the Updates viewer, which no chat owns.
         if self.showing_status(&message) {
             self.player.stop();
@@ -13266,6 +13294,11 @@ impl App {
         let Some(chat) = self.open_chat.clone() else {
             return;
         };
+        // The viewer plays what it opens on; a video already playing only moves there.
+        let playing = self.video.is_active() && self.video.message() == Some(message.as_str());
+        if !playing && self.refused_for_call() {
+            return;
+        }
         // A motion photo's clip plays over its photo, which stays the item.
         let photo = self
             .conversations
@@ -13320,6 +13353,10 @@ impl App {
             .and_then(|chat| self.conversations.get(chat))
             .is_some_and(|conversation| conversation.message(&message).is_some())
         {
+            return;
+        }
+        let pausing = self.player.is_playing() && self.player.current() == Some(message.as_str());
+        if !pausing && self.refused_for_call() {
             return;
         }
         self.video.stop();
@@ -13608,6 +13645,10 @@ impl App {
         // account; this is the chat the run played in.
         let account = self.account().id.clone();
         if self.voice_chat.as_ref() != Some(&(account.clone(), chat.clone())) {
+            return;
+        }
+        // A call came on screen while the clip played: the run ends with it.
+        if self.call_live() {
             return;
         }
         let Some(next) = self.next_voice_after(&chat, finished) else {
@@ -26895,6 +26936,100 @@ mod tests {
             waveform: Vec::new(),
         };
         row
+    }
+
+    /// While a call is on screen, ringing or up, the microphone and the
+    /// speakers are the call's: no voice message is recorded and no clip or
+    /// video starts, and the reader is told why; a run of voice messages ends
+    /// quietly. Before, a voice message recorded the call and a clip played
+    /// over it.
+    #[test]
+    fn a_call_on_screen_keeps_the_microphone_and_the_speakers() {
+        let mut app = app();
+        let (backend, _commands) = Backend::recording();
+        app.backend = backend;
+        // Were the recording let through, it would be a simulated one.
+        app.backend.set_offline(true);
+        let ctx = egui::Context::default();
+        let chat = "15550002222@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.open_chat = Some(chat.into());
+        app.conversations.entry(chat.into()).or_default().merge(
+            vec![
+                voice(chat, "first", 1, Some("first.ogg")),
+                voice(chat, "second", 2, Some("second.ogg")),
+            ],
+            false,
+        );
+        app.handle_call_update(crate::calls::CallUpdate {
+            generation: 1,
+            chat: chat.into(),
+            direction: crate::model::CallDirection::Outgoing,
+            video: false,
+            phase: crate::calls::CallPhase::Active,
+            started: Some(Instant::now()),
+            muted: false,
+            camera_on: false,
+            speaker_muted: false,
+            remote_video: false,
+            video_requested: false,
+            outcome: None,
+            peer_audio: None,
+            lost_devices: Vec::new(),
+            microphone: None,
+            speaker: None,
+            camera: None,
+            group: None,
+        });
+        let refused = |app: &mut App| {
+            let said = app
+                .toasts
+                .iter()
+                .any(|toast| toast.message == "Not available during a call");
+            app.toasts.clear();
+            said
+        };
+        app.toasts.clear();
+
+        app.apply(Action::StartRecording, &ctx);
+        assert!(app.recording.is_none(), "nothing is recorded");
+        assert!(refused(&mut app));
+
+        app.apply(
+            Action::PlayVoice {
+                message: "first".into(),
+                path: "first.ogg".into(),
+            },
+            &ctx,
+        );
+        assert!(app.voice_chat.is_none(), "no clip starts");
+        assert!(refused(&mut app));
+        app.apply(
+            Action::SeekVoice {
+                message: "first".into(),
+                path: "first.ogg".into(),
+                fraction: 0.5,
+            },
+            &ctx,
+        );
+        assert!(app.voice_chat.is_none());
+        assert!(refused(&mut app));
+
+        app.apply(
+            Action::PlayVideo {
+                message: "first".into(),
+                path: "first.mp4".into(),
+            },
+            &ctx,
+        );
+        assert_eq!(app.video.message(), None, "no video starts");
+        assert!(refused(&mut app));
+
+        // A run that was playing when the call came ends with its clip.
+        app.voice_chat = Some((app.account().id.clone(), chat.into()));
+        app.voice_finished("first");
+        assert!(app.actions.is_empty(), "the next clip does not start");
+        assert!(app.toasts.is_empty());
     }
 
     /// Every Save as dialog opens where the last one ended, whichever
