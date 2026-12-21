@@ -24413,7 +24413,15 @@ mod tests {
         app.apply_theme(&ctx);
         assert!(!app.theme_transition.active(), "switched at once");
         assert_eq!(app.palette.accent, orange.color32());
-        assert_eq!(app.palette.link, orange.color32());
+        // Links start from the accent but are moved toward the text until
+        // they read on the panels, which this orange alone does not.
+        let palette = app.palette;
+        for background in [palette.panel, palette.window, palette.chat, palette.surface] {
+            assert!(
+                crate::theme::contrast(palette.link, background) >= 4.5,
+                "the link reads on {background:?}"
+            );
+        }
         assert_eq!(app.palette.bubble_in, bubble.color32());
         assert_ne!(app.palette.bubble_out, Palette::dark().bubble_out);
         assert_eq!(app.settings.dark_colors.accent, Some(orange));

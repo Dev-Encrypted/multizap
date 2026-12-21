@@ -446,6 +446,14 @@ impl Palette {
             }
         }
         self.derive(&given);
+        // Links take the accent, and a colour picked by hand may be too close
+        // to the panels and the chat behind them to read: move it toward the
+        // text only as far as 4.5:1 needs, as secondary text is. (On a bubble
+        // of one's own colour [`Palette::on_bubble`] does the same.)
+        if accent.is_some() {
+            let backgrounds = [self.panel, self.window, self.chat, self.surface];
+            self.link = readable_on_all(&backgrounds, self.link, self.text, 4.5);
+        }
         // Your own bubbles follow a chosen accent unless they have a colour
         // of their own.
         self.chosen_bubbles.outgoing |= bubble_out.is_some() || accent.is_some();
@@ -2807,6 +2815,24 @@ mod tests {
         .collect()
     }
 
+    /// Links take the accent, so an accent too close to the panels and the
+    /// chat to read as text is moved toward the text until links read at
+    /// 4.5:1 on every one of them, while an accent that already reads stays
+    /// as picked.
+    #[test]
+    fn a_picked_accent_keeps_links_readable() {
+        let pale = Color32::from_rgb(0xf5, 0xe6, 0x63);
+        let light = Palette::light().with_own_colors(Some(pale), None, None);
+        for background in [light.panel, light.window, light.chat, light.surface] {
+            assert!(contrast(light.link, background) >= 4.5);
+        }
+        assert_ne!(light.link, pale, "a pale yellow on white cannot be a link");
+        assert_eq!(light.accent, pale, "the accent itself is not touched");
+        let blue = Color32::from_rgb(0x8a, 0xb4, 0xf8);
+        let dark = Palette::dark().with_own_colors(Some(blue), None, None);
+        assert_eq!(dark.link, blue, "an accent that reads is left alone");
+    }
+
     /// An accent of one's own derives what a palette file with only that
     /// accent derives, so it reads as the theme would have chosen it; your
     /// own bubbles follow it unless they have a colour of their own.
@@ -2817,6 +2843,9 @@ mod tests {
             let file = format!(r##"{{"base":"{name}","colors":{{"accent":"#e05a2b"}}}}"##);
             let read: Palette = fastframe_theme::parse_palette(&file).unwrap();
             let painted = base.with_own_colors(Some(accent), None, None);
+            // A file's link is its accent as it stands; a colour picked by
+            // hand is moved toward the text only until links read, so the
+            // link is the one thing that may differ.
             assert_eq!(
                 painted,
                 Palette {
@@ -2824,11 +2853,14 @@ mod tests {
                         incoming: false,
                         outgoing: true,
                     },
+                    link: painted.link,
                     ..read
                 },
                 "{name}"
             );
-            assert_eq!(painted.link, accent);
+            for background in [painted.panel, painted.window, painted.chat, painted.surface] {
+                assert!(contrast(painted.link, background) >= 4.5, "{name}: link");
+            }
             assert_eq!(painted.read, accent);
             assert_eq!(
                 painted.accent_hover,
