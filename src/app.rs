@@ -12320,10 +12320,11 @@ impl App {
         }
     }
 
-    /// What a screen reader hears for a toast. One raised by an account that
-    /// is not on screen shows over another account's chats, so it is said
-    /// with its account's name first: "Studio: History loaded".
-    fn toast_said(&self, message: &str) -> String {
+    /// What a toast shows, and what a screen reader hears for it. One raised
+    /// by an account that is not on screen shows over another account's
+    /// chats, so it names its account first, by `Account::display_label`:
+    /// "Studio: History loaded".
+    fn toast_text(&self, message: &str) -> String {
         if !self.events_hidden {
             return message.to_owned();
         }
@@ -12452,7 +12453,7 @@ impl App {
     /// Create waits until they come from WhatsApp itself
     /// (`Account::community_unconfirmed`), whichever dialog asks. An account that is not on screen still names
     /// the groups left out and a refused description, as its other toasts
-    /// do (the screen reader hears its name first, `toast_said`), since
+    /// do (they name it first, `toast_text`), since
     /// nothing else would tell once its community is made.
     fn community_created(
         &mut self,
@@ -12614,9 +12615,9 @@ impl App {
     }
 
     pub fn toast(&mut self, message: impl Into<String>) {
-        let message = message.into();
-        let said = self.toast_said(&message);
-        self.announcer.say(crate::announcer::Category::Toast, said);
+        let message = self.toast_text(&message.into());
+        self.announcer
+            .say(crate::announcer::Category::Toast, message.clone());
         self.toasts.push(Toast {
             message,
             kind: ToastKind::Info,
@@ -12696,9 +12697,9 @@ impl App {
     }
 
     pub fn toast_error(&mut self, message: impl Into<String>) {
-        let message = message.into();
-        let said = self.toast_said(&message);
-        self.announcer.say(crate::announcer::Category::Error, said);
+        let message = self.toast_text(&message.into());
+        self.announcer
+            .say(crate::announcer::Category::Error, message.clone());
         log::warn!("an operation failed; details are shown in the window");
         // Errors stay until dismissed: a repeat moves to the end instead of
         // stacking, and only the newest few are kept.
@@ -20173,9 +20174,9 @@ mod tests {
         );
     }
 
-    /// A hidden account's toasts are spoken with its name first, since they
-    /// show over the chats of the account on screen: a message of its own,
-    /// and its way back online after a drop that was never announced.
+    /// A hidden account's toasts show and are spoken with its name first,
+    /// since they show over the chats of the account on screen: a message of
+    /// its own, and its way back online after a drop that was never announced.
     #[test]
     fn a_hidden_accounts_toasts_name_the_account() {
         let directory = tempfile::tempdir().unwrap();
@@ -20195,11 +20196,11 @@ mod tests {
         assert!(spoken.contains("Studio: Contact saved"), "{spoken}");
         assert!(spoken.contains("Studio: Back online"), "{spoken}");
         assert!(!spoken.contains("Connection lost"), "{spoken}");
-        // The toasts show as upstream shows them.
+        // The toast on screen names the account too, not only its announcement.
         assert!(
             app.toasts
                 .iter()
-                .any(|toast| toast.message == "Contact saved")
+                .any(|toast| toast.message == "Studio: Contact saved")
         );
     }
 
@@ -26551,12 +26552,13 @@ mod tests {
         app.active = 0;
         let shown: Vec<_> = app.toasts.iter().map(|toast| &toast.message).collect();
         assert!(
-            shown.contains(&&"Book club could not be added to the community.".to_owned()),
+            shown.contains(&&"Studio: Book club could not be added to the community.".to_owned()),
             "{shown:?}"
         );
         assert!(
             shown.contains(
-                &&"The community was created, but its description could not be saved.".to_owned()
+                &&"Studio: The community was created, but its description could not be saved."
+                    .to_owned()
             ),
             "{shown:?}"
         );
