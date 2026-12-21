@@ -14183,7 +14183,9 @@ impl Worker {
     }
 
     /// Archives and sends an uploaded attachment message, then resolves its
-    /// turn. An attachment that does not go out goes back to the window.
+    /// turn. The upload took a while: the chat is asked again whether it
+    /// takes messages (the contact may have been blocked meanwhile), and an
+    /// attachment that does not go out goes back to the window.
     #[allow(clippy::too_many_arguments)]
     fn outbound(
         &mut self,
@@ -14218,6 +14220,11 @@ impl Worker {
             self.client.clone().zip(Self::jid_of(&chat)),
             wa::Message::decode_from_slice(&raw),
         ) {
+            _ if self.blocklist.contains(&self.canonical_str(&chat)) => Err(Refusal::Blocked),
+            _ if !self.destination_writable(&chat) => Err(Refusal::Failed(
+                crate::i18n::gettext(self.locale, "This conversation is read-only in MultiZap")
+                    .into_owned(),
+            )),
             (None, _) => Err(Refusal::Offline),
             (_, Err(_)) => Err(Refusal::Failed(
                 crate::i18n::gettext(self.locale, "Could not encode the attachment").into_owned(),
@@ -32256,6 +32263,27 @@ mod send_order_tests {
         crate::model::ReplyTarget::from("original")
     }
 
+    /// A voice message uploaded while its row waits, cached as the upload
+    /// leaves it.
+    fn uploaded_voice(worker: &Worker, chat: &str) -> (Message, Vec<u8>, PathBuf) {
+        let cache = worker.dirs.media_cache_dir();
+        std::fs::create_dir_all(&cache).unwrap();
+        let cached = cache.join("synthetic-voice.ogg");
+        std::fs::write(&cached, b"ogg").unwrap();
+        let mut row = crate::archive::tests::message(chat, "attachment", 100, true);
+        let mut attachment = media(None, None, None, None);
+        attachment.path = Some(cached.clone());
+        row.content = Content::Audio {
+            media: attachment,
+            seconds: Some(1),
+            voice_note: true,
+            waveform: Vec::new(),
+        };
+        let mut message = wa::Message::default();
+        message.audio_message = MessageField::some(wa::message::AudioMessage::default());
+        (row, message.encode_to_vec(), cached)
+    }
+
     fn given_back(events: &std::sync::mpsc::Receiver<Event>) -> Vec<(Unsent, Refusal, u64)> {
         events
             .try_iter()
@@ -32273,6 +32301,20 @@ mod send_order_tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Lets a send that was spawned report back.
+    async fn settle() {
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    fn sends(commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>) -> usize {
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter(|command| matches!(command, Command::Sent { .. }))
+            .count()
     }
 
     /// A failed upload hands back what it carried, with the reply and the
@@ -32300,6 +32342,52 @@ mod send_order_tests {
                 3
             )]
         );
+    }
+
+    /// The contact was blocked while the upload ran: the voice message is
+    /// neither filed nor sent, its cached copy goes, and it comes back. With
+    /// the block lifted, the same upload is filed and goes out.
+    #[tokio::test]
+    async fn an_attachment_whose_chat_was_blocked_during_its_upload_comes_back() {
+        let (_session, bot) = receipt_tests::offline_bot().await;
+        let (mut worker, events, mut commands, _) = receipt_tests::worker();
+        worker.client = Some(bot.client());
+        let chat: ChatId = "15551234567@s.whatsapp.net".into();
+        let samples = vec![0.5_f32; 480];
+        worker.blocklist.ids = Some([chat.clone()].into());
+        let (row, raw, cached) = uploaded_voice(&worker, &chat);
+        let returned = worker.returned(Some(reply()), Unsent::Voice(samples.clone()));
+        let generation = worker.privacy_generation;
+        worker.outbound(chat.clone(), row, raw, None, generation, returned);
+        settle().await;
+        assert_eq!(
+            given_back(&events),
+            [(Unsent::Voice(samples.clone()), Refusal::Blocked, 0)]
+        );
+        assert!(
+            worker
+                .archive
+                .message(&chat, "attachment")
+                .unwrap()
+                .is_none()
+        );
+        assert!(!cached.exists(), "its cached copy goes with it");
+        assert_eq!(sends(&mut commands), 0, "nothing went out");
+
+        worker.blocklist.ids = Some(HashSet::new());
+        let (row, raw, _) = uploaded_voice(&worker, &chat);
+        let returned = worker.returned(Some(reply()), Unsent::Voice(samples));
+        worker.outbound(chat.clone(), row, raw, None, generation, returned);
+        settle().await;
+        assert!(given_back(&events).is_empty());
+        assert!(
+            worker
+                .archive
+                .message(&chat, "attachment")
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(sends(&mut commands), 1, "the send was attempted once");
     }
 }
 
