@@ -258,14 +258,24 @@ impl Worker {
             .turns
             .download(turns::Wanted::Status(id.clone()), clicked);
         tokio::spawn(async move {
-            // Its own deadline starts once it has a turn.
-            let _turn = turn.await;
+            // Its own deadline starts once it has a turn, which an account
+            // that signs out meanwhile never gives (`Turns::let_go`).
+            let Some(turn) = turn.await else {
+                return;
+            };
             let path = media_path(&dir, &sender, &id, &media.mime(), None);
             let result = with_attachment_deadline(
                 attachment_deadline(media.downloadable().file_length()),
                 download_attachment(&client, media.downloadable(), &dir, &path, media.limit()),
             )
             .await;
+            if turns::account_left(&turn) {
+                // The sign-out emptied the cache this went to.
+                if let Ok(path) = &result {
+                    let _ = tokio::fs::remove_file(path).await;
+                }
+                return;
+            }
             let _ = commands.send(Command::StatusDownloaded {
                 session,
                 id,

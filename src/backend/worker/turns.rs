@@ -102,10 +102,16 @@ impl Turns {
         self.waiting.remove(wanted);
     }
 
-    /// Forgets the downloads of an account that went away. Their tasks keep
-    /// the turns they hold until they end.
-    pub(super) fn forget_waiting(&mut self) {
-        self.waiting.clear();
+    /// Lets go of the downloads and lookups of an account that went away.
+    /// Those still waiting get no turn ([`Turns::download`] and
+    /// [`Turns::avatar`] end with `None`), and those running learn it from
+    /// their turn ([`account_left`]). The next account's take fresh turns:
+    /// the old tasks keep theirs until they end.
+    pub(super) fn let_go(&mut self) {
+        for turns in [&self.clicked, &self.automatic, &self.avatars] {
+            turns.close();
+        }
+        *self = Self::default();
     }
 
     /// Waits for a turn for one profile-picture lookup and its download.
@@ -115,6 +121,12 @@ impl Turns {
         let avatars = self.avatars.clone();
         async move { avatars.acquire_owned().await.ok() }
     }
+}
+
+/// Whether the account a running download or lookup was for went away
+/// while it ran ([`Turns::let_go`]).
+pub(super) fn account_left(turn: &OwnedSemaphorePermit) -> bool {
+    turn.semaphore().is_closed()
 }
 
 #[cfg(test)]
@@ -173,6 +185,43 @@ mod tests {
         assert!(soon(&mut waiting).await.flatten().is_some());
         turns.settled(&message("late"));
         assert_eq!(turns.waiting.len(), AUTOMATIC_DOWNLOADS);
+    }
+
+    /// An account that signs out lets go of its turns: what waits gets none,
+    /// what runs learns its account left, and the next account's downloads
+    /// and lookups do not wait behind the old ones.
+    #[tokio::test]
+    async fn signing_out_lets_go_of_the_turns() {
+        let mut turns = Turns::default();
+        let mut running = Vec::new();
+        for n in 0..AUTOMATIC_DOWNLOADS {
+            let turn = turns.download(message(&n.to_string()), false);
+            running.push(soon(turn).await.flatten().expect("a free turn"));
+        }
+        let mut lookups = Vec::new();
+        for _ in 0..AVATAR_LOOKUPS {
+            lookups.push(soon(turns.avatar()).await.flatten().expect("a free turn"));
+        }
+        let waiting = turns.download(message("late"), false);
+        let looking = turns.avatar();
+        tokio::pin!(waiting, looking);
+        assert!(soon(&mut waiting).await.is_none());
+        assert!(soon(&mut looking).await.is_none());
+        assert!(!account_left(&running[0]));
+
+        turns.let_go();
+        assert!(
+            matches!(soon(&mut waiting).await, Some(None)),
+            "no turn for it"
+        );
+        assert!(matches!(soon(&mut looking).await, Some(None)));
+        assert!(account_left(&running[0]));
+        assert!(account_left(&lookups[0]));
+        assert!(turns.waiting.is_empty());
+        let next = turns.download(message("next"), false);
+        let next = soon(next).await.flatten().expect("a turn of its own");
+        assert!(!account_left(&next));
+        assert!(soon(turns.avatar()).await.flatten().is_some());
     }
 
     /// Profile pictures are looked up a few at a time.

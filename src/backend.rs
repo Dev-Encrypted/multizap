@@ -1286,8 +1286,9 @@ pub enum Command {
         id: String,
         error: Option<String>,
     },
-    /// Internal attachment-download result.
+    /// Internal attachment-download result, under `session`.
     Downloaded {
+        session: u64,
         card: Option<usize>,
         chat: ChatId,
         id: String,
@@ -1304,14 +1305,16 @@ pub enum Command {
         hash: String,
         result: Result<PathBuf, String>,
     },
-    /// Internal profile-picture result.
+    /// Internal profile-picture result, under `session`.
     AvatarFetched {
+        session: u64,
         id: String,
         full: bool,
         path: Option<PathBuf>,
     },
-    /// Internal retryable profile-picture failure.
+    /// Internal retryable profile-picture failure, under `session`.
     AvatarFailed {
+        session: u64,
         id: String,
         full: bool,
         force: bool,

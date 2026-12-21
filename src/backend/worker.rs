@@ -698,6 +698,16 @@ async fn fetch_attachment(
     }
 }
 
+/// Deletes a file a download published after its account signed out, if it
+/// lies in the account's cache, which the sign-out already emptied. One
+/// saved to the person's own download folder stays, as the files saved
+/// there before the sign-out do.
+async fn forget_cached(path: &Path, cache: &Path) {
+    if path.starts_with(cache) {
+        let _ = tokio::fs::remove_file(path).await;
+    }
+}
+
 /// Opens the actual staging file before downloading, trying the cache on local failure.
 async fn stage_attachment(
     path: &Path,
@@ -5961,6 +5971,13 @@ impl Worker {
             path.push(suffix);
             let _ = std::fs::remove_file(path);
         }
+        // Downloads and lookups still waiting for a turn never start, and
+        // those running learn it before they publish, so none of them puts
+        // a file back into the caches emptied here, nor reports to the next
+        // account (`Turns::let_go`).
+        self.turns.let_go();
+        self.downloads.clear();
+        self.sticker_downloads.clear();
         let _ = std::fs::remove_dir_all(self.dirs.avatar_cache_dir());
         let _ = std::fs::remove_dir_all(self.dirs.media_cache_dir());
         self.emit(Event::Chats(Vec::new()));
@@ -5982,7 +5999,6 @@ impl Worker {
         self.early.clear();
         // Downloads still running belong to the account that went away.
         self.status_downloads.clear();
-        self.turns.forget_waiting();
         self.privacy_reveal_at = None;
         self.privacy_attempts = 0;
         self.privacy_warned = false;
@@ -10892,12 +10908,20 @@ impl Worker {
                     ));
                 }
             }
+            // A download or a picture asked for before a sign-out belongs to
+            // the account that left: its chat and id may name one of the
+            // next account's, and its failure would queue a lookup there.
             Command::Downloaded {
+                session,
                 card,
                 chat,
                 id,
                 result,
-            } => self.downloaded(chat, id, card, result),
+            } => {
+                if session == self.account_session {
+                    self.downloaded(chat, id, card, result);
+                }
+            }
             Command::DownloadMotion { chat, message } => self.download_motion(chat, message),
             Command::MotionDownloaded { chat, id, result } => {
                 let result = result
@@ -10912,15 +10936,27 @@ impl Worker {
                     result,
                 });
             }
-            Command::AvatarFetched { id, full, path } => {
-                self.emit(Event::Avatar { id, full, path })
+            Command::AvatarFetched {
+                session,
+                id,
+                full,
+                path,
+            } => {
+                if session == self.account_session {
+                    self.emit(Event::Avatar { id, full, path });
+                }
             }
             Command::AvatarFailed {
+                session,
                 id,
                 full,
                 force,
                 attempt,
-            } => self.avatar_failed(id, full, force, attempt),
+            } => {
+                if session == self.account_session {
+                    self.avatar_failed(id, full, force, attempt);
+                }
+            }
             Command::LearnNumbers(numbers) => {
                 for (lid, pn) in numbers {
                     self.learn_lid(&lid, &pn);
@@ -12554,9 +12590,14 @@ impl Worker {
             turns::Wanted::Message(chat.clone(), id.clone(), card),
             manual,
         );
+        let session = self.account_session;
         tokio::spawn(async move {
-            // Its own deadline starts once it has a turn.
-            let _turn = turn.await;
+            // Its own deadline starts once it has a turn. No turn comes once
+            // the account signed out while this one waited: nothing of the
+            // account that left is fetched.
+            let Some(turn) = turn.await else {
+                return;
+            };
             let cache_id = card.map_or_else(|| id.clone(), |index| format!("{id}-card-{index}"));
             let cache_path = media_path(&cache, &chat, &cache_id, &mime, file_name.as_deref());
             let named = file_name
@@ -12614,7 +12655,16 @@ impl Worker {
                 }
             })
             .await;
+            if turns::account_left(&turn) {
+                // Signed out while it ran: the sign-out emptied the cache
+                // already, and the file must not come back into it.
+                if let Ok(path) = &result {
+                    forget_cached(path, &cache).await;
+                }
+                return;
+            }
             let _ = commands.send(Command::Downloaded {
+                session,
                 card,
                 chat,
                 id,
@@ -13039,8 +13089,13 @@ impl Worker {
         let commands = self.commands.clone();
         let community = self.archive.is_community(&id);
         let turn = self.turns.avatar();
+        let session = self.account_session;
         tokio::spawn(async move {
-            let _turn = turn.await;
+            // As for a download: nothing of an account that signed out
+            // while this waited is looked up.
+            let Some(turn) = turn.await else {
+                return;
+            };
             let fetched = async {
                 let mut picture = None;
                 let mut failed = false;
@@ -13087,13 +13142,26 @@ impl Worker {
                 download_avatar(picture.url, path).await.map(Some)
             }
             .await;
+            if turns::account_left(&turn) {
+                // The sign-out emptied the pictures' cache already.
+                if let Ok(Some(path)) = &fetched {
+                    let _ = tokio::fs::remove_file(path).await;
+                }
+                return;
+            }
             match fetched {
                 Ok(path) => {
-                    let _ = commands.send(Command::AvatarFetched { id, full, path });
+                    let _ = commands.send(Command::AvatarFetched {
+                        session,
+                        id,
+                        full,
+                        path,
+                    });
                 }
                 Err(error) => {
                     log::debug!("no picture yet: {error}");
                     let _ = commands.send(Command::AvatarFailed {
+                        session,
                         id,
                         full,
                         force,
@@ -29548,6 +29616,56 @@ mod receipt_tests {
         );
     }
 
+    /// A picture or an attachment asked for before a sign-out that answers
+    /// after it belongs to the account that left: its failure queues no
+    /// lookup for the next one, its picture is not shown, and its file is
+    /// not filed against a message of the same chat and id.
+    #[tokio::test]
+    async fn answers_from_before_a_sign_out_are_dropped() {
+        let (mut worker, events, _, _) = worker();
+        let before = worker.account_session;
+        worker.account_session = before.wrapping_add(1);
+        worker
+            .handle_command(Command::AvatarFailed {
+                session: before,
+                id: PEER.to_owned(),
+                full: false,
+                force: true,
+                attempt: 0,
+            })
+            .await;
+        assert!(worker.pending_avatars.is_empty());
+        worker
+            .handle_command(Command::AvatarFetched {
+                session: before,
+                id: PEER.to_owned(),
+                full: false,
+                path: Some(PathBuf::from("picture.jpg")),
+            })
+            .await;
+        let photo = incoming("photo", 1);
+        worker.archive.insert_message(&photo, None).unwrap();
+        let before_download = worker.archive.message(PEER, "photo").unwrap();
+        worker
+            .handle_command(Command::Downloaded {
+                session: before,
+                card: None,
+                chat: PEER.to_owned(),
+                id: "photo".into(),
+                result: Ok(PathBuf::from("photo.jpg")),
+            })
+            .await;
+        assert_eq!(
+            worker.archive.message(PEER, "photo").unwrap(),
+            before_download
+        );
+        assert!(
+            !events
+                .try_iter()
+                .any(|event| matches!(event, Event::Avatar { .. } | Event::Media { .. }))
+        );
+    }
+
     /// Consecutive failures count toward the fallback, so the retry loop ends
     /// with the cached picture instead of asking every tick.
     #[tokio::test]
@@ -29566,6 +29684,7 @@ mod receipt_tests {
         for _ in 0..3 {
             worker
                 .handle_command(Command::AvatarFailed {
+                    session: worker.account_session,
                     id: PEER.to_owned(),
                     full: false,
                     force: true,

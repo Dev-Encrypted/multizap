@@ -109,6 +109,7 @@ impl Worker {
         };
         let path = self.avatar_file(&id, full);
         let commands = self.commands.clone();
+        let session = self.account_session;
         tokio::spawn(async move {
             let fetched = async {
                 let picture = match known {
@@ -130,11 +131,17 @@ impl Worker {
             .await;
             match fetched {
                 Ok(path) => {
-                    let _ = commands.send(Command::AvatarFetched { id, full, path });
+                    let _ = commands.send(Command::AvatarFetched {
+                        session,
+                        id,
+                        full,
+                        path,
+                    });
                 }
                 Err(error) => {
                     log::debug!("no channel picture yet: {error}");
                     let _ = commands.send(Command::AvatarFailed {
+                        session,
                         id,
                         full,
                         force,
