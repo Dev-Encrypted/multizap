@@ -1090,9 +1090,47 @@ fn resolve_wallpaper_path(dirs: &AccountDirs, settings: &mut AccountSettings) {
     }
 }
 
+/// Deletes a removed account's folders, then its archive key (`key`, its
+/// keyring identity), once its worker has stopped. A removal that failed is
+/// tried again until it succeeds, so each step takes what an earlier attempt
+/// already deleted as done. Tests never reach the keyring.
+pub(crate) fn delete_files(dirs: &AccountDirs, key: Option<&str>) -> std::io::Result<()> {
+    let deleted = |path: &std::path::Path| match std::fs::remove_dir_all(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    };
+    let state = deleted(&dirs.state);
+    let cache = deleted(&dirs.cache);
+    // The key outlives the archive only by mistake: forget it once the
+    // archive is gone, never before.
+    let forgotten = match key {
+        Some(identity) if !dirs.archive_db().exists() && cfg!(not(test)) => {
+            crate::archive::forget_archive_key(identity).map_err(std::io::Error::other)
+        }
+        _ => Ok(()),
+    };
+    state.and(cache).and(forgotten)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Deleting a removed account's files takes what an earlier attempt
+    /// already deleted as done, so a removal cut short can run again.
+    #[test]
+    fn deleting_an_accounts_files_again_finishes_what_was_left() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = AppDirs::under(root.path()).account(&AccountId::parse("3").unwrap());
+        dirs.ensure().unwrap();
+        std::fs::write(dirs.archive_db(), b"archive").unwrap();
+        std::fs::write(dirs.cache.join("picture.jpg"), b"picture").unwrap();
+        // An earlier attempt got as far as the session and archive.
+        std::fs::remove_dir_all(&dirs.state).unwrap();
+        delete_files(&dirs, Some("archive-00")).unwrap();
+        assert!(!dirs.state.exists() && !dirs.cache.exists());
+        delete_files(&dirs, Some("archive-00")).unwrap();
+    }
 
     fn account(root: &std::path::Path) -> Account {
         Account::detached(

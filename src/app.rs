@@ -560,7 +560,9 @@ pub struct App {
     pub settings: Settings,
     /// Writes settings and the account roster on a thread of its own, so
     /// a save never stalls the window; flushed at exit and before a suspend.
-    pub files: fastframe_file::Writer,
+    pub files: std::sync::Arc<fastframe_file::Writer>,
+    /// Removed accounts whose files a thread of their own is deleting.
+    removals: removal::Removals,
     /// Reads through the current window's native clipboard when available.
     clipboard_reader: ClipboardReader,
     /// Resolved interface language, from the setting or the system locale.
@@ -1426,8 +1428,18 @@ impl App {
     ) -> std::io::Result<Self> {
         crate::proxy::configure(&settings.proxy);
         let mut roster = AccountRoster::load(&dirs.accounts_file())?;
+        // The default roster lists account 1 again: the removals still
+        // pending stay, and `sanitize` drops one that names it.
+        let default_keeping_removals = |roster: &mut AccountRoster| {
+            let mut fresh = AccountRoster {
+                removing: std::mem::take(&mut roster.removing),
+                ..AccountRoster::default()
+            };
+            fresh.sanitize();
+            *roster = fresh;
+        };
         if roster.order.is_empty() {
-            roster = AccountRoster::default();
+            default_keeping_removals(&mut roster);
         }
         let mut accounts = Vec::new();
         for id in &roster.order {
@@ -1437,8 +1449,8 @@ impl App {
             accounts.push(Account::spawn(&dirs, id, &settings, waker)?);
         }
         if accounts.is_empty() {
+            default_keeping_removals(&mut roster);
             accounts.push(Account::spawn(&dirs, AccountId::first(), &settings, waker)?);
-            roster = AccountRoster::default();
         }
         let active = roster
             .order
@@ -1447,6 +1459,7 @@ impl App {
             .unwrap_or(0)
             .min(accounts.len() - 1);
         let mut app = Self::with_accounts(dirs, settings, roster, accounts, active, waker.clone());
+        app.resume_removals();
         app.pauses_media = true;
         app.call_tones = crate::call_tones::Tones::new(true);
         app.badge = Some(crate::notify::Badge::new(fastframe_desktop::desktop_entry(
@@ -1622,7 +1635,8 @@ impl App {
             locale,
             settings_dirty: false,
             last_settings_save: Instant::now(),
-            files: fastframe_file::Writer::new(),
+            files: std::sync::Arc::new(fastframe_file::Writer::new()),
+            removals: removal::Removals::default(),
             clipboard_reader: ClipboardReader::default(),
             roster,
             accounts,
@@ -2489,7 +2503,6 @@ impl App {
             self.park_composer();
             self.clear_account_ui();
         }
-        self.accounts[index].backend.shutdown();
         // The backend ends its call on the way out; the surface goes with it.
         let removed = self.accounts[index].id.clone();
         self.forget_call_of(&removed);
@@ -2497,21 +2510,18 @@ impl App {
         // that no longer exists.
         self.notifications.clear_account(&removed);
         let dirs = self.accounts[index].dirs.clone();
-        // The key outlives the archive only by mistake: forget it once the
-        // archive is gone, never before.
+        // Worked out while the folder exists, and kept with the pending
+        // removal, since the key must be forgotten once the archive is gone.
         let key = crate::archive::archive_key_identity(&dirs.archive_db()).ok();
-        let state_error = std::fs::remove_dir_all(&dirs.state).err();
-        let cache_error = std::fs::remove_dir_all(&dirs.cache)
-            .err()
-            .filter(|error| error.kind() != std::io::ErrorKind::NotFound);
-        if let Some(identity) = key
-            && !dirs.archive_db().exists()
-            && cfg!(not(test))
-            && let Err(error) = crate::archive::forget_archive_key(&identity)
-        {
-            log::warn!("could not delete a removed account's archive key: {error:#}");
-        }
+        let backend = std::mem::replace(&mut self.accounts[index].backend, Backend::detached().0);
         self.accounts.remove(index);
+        // Named in the roster before anything is deleted: the thread that
+        // deletes starts once that roster is queued, below, and waits for it
+        // to reach the disk (`Removals::start`).
+        self.roster.removing.push(crate::settings::PendingRemoval {
+            id: removed.0.clone(),
+            key: key.clone(),
+        });
         if !self.offers_all_unread_now() {
             // One number left: the rail offers that list no more.
             self.show_all_unread = false;
@@ -2535,12 +2545,14 @@ impl App {
         }
         self.settle_beside();
         self.save_roster();
+        self.removals.start(
+            Some(backend),
+            dirs,
+            key,
+            self.files.clone(),
+            self.waker.clone(),
+        );
         self.report_presence();
-        if let Some(error) = state_error.or(cache_error) {
-            let message =
-                crate::i18n::gettext(self.locale, "Could not delete the removed account's files");
-            self.toast_error(format!("{message}: {error}"));
-        }
     }
 
     /// Updates the linked app while no window exists.
@@ -12965,6 +12977,7 @@ impl App {
         // Before this frame's pages: a reader who moved on ends the wait.
         self.end_pending_follow(ctx);
         self.handle_events();
+        self.poll_removals();
         self.forget_vanished_pictures(Instant::now());
         for uri in std::mem::take(&mut self.stale_images) {
             crate::image_cache::forget(ctx, &uri);
@@ -15560,6 +15573,7 @@ pub(crate) mod ai;
 mod burst_bench;
 mod calls;
 pub(crate) mod mcp;
+mod removal;
 pub use calls::CallPerson;
 
 /// The composer characters in `start..end`, if the range is a real one.
@@ -18055,7 +18069,7 @@ mod tests {
     }
 
     /// Two accounts, the second with a recording backend; the first on screen.
-    fn two_accounts(
+    pub(super) fn two_accounts(
         directory: &std::path::Path,
     ) -> (App, tokio::sync::mpsc::UnboundedReceiver<Command>) {
         let dirs = AppDirs::under(directory);
@@ -19799,6 +19813,7 @@ mod tests {
             active: "1".into(),
             order: vec!["1".into(), "2".into()],
             beside: Some("2".into()),
+            removing: Vec::new(),
         };
         let mut app = App::with_accounts(
             dirs,
@@ -21598,13 +21613,15 @@ mod tests {
         let (release, gate) = std::sync::mpsc::channel::<()>();
         let gate = std::sync::Mutex::new(gate);
         let (written, writes) = std::sync::mpsc::channel();
-        app.files = fastframe_file::Writer::with_write(move |path, contents, access| {
-            gate.lock().unwrap().recv().unwrap();
-            written
-                .send((path.to_owned(), contents.to_vec(), access))
-                .unwrap();
-            Ok(())
-        });
+        app.files = std::sync::Arc::new(fastframe_file::Writer::with_write(
+            move |path, contents, access| {
+                gate.lock().unwrap().recv().unwrap();
+                written
+                    .send((path.to_owned(), contents.to_vec(), access))
+                    .unwrap();
+                Ok(())
+            },
+        ));
         app.settings.check_for_updates = false;
         app.save_settings();
         assert!(writes.try_recv().is_err(), "nothing written yet");

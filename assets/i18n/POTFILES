@@ -69,3 +69,4 @@ src/ai/transcript.rs
 src/app/ai.rs
 src/ui/ai.rs
 src/backend/worker/leave_group.rs
+src/app/removal.rs

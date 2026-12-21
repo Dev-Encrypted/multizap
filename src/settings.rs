@@ -1729,6 +1729,23 @@ pub struct AccountRoster {
     /// The account shown beside the active one, in a pane of its own.
     #[serde(default)]
     pub beside: Option<String>,
+    /// Accounts taken off the list whose files are not all deleted yet:
+    /// written before their deletion starts, so a deletion that fails or is
+    /// cut short (the process ending) is tried again at the next start
+    /// instead of leaving the account's archive, session and key behind.
+    #[serde(default)]
+    pub removing: Vec<PendingRemoval>,
+}
+
+/// A removed account whose files are still to be deleted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingRemoval {
+    pub id: String,
+    /// The keyring identity of its archive's key, a digest of the folder's
+    /// path: kept because it can only be worked out while the folder exists,
+    /// and the key must not outlive the archive.
+    #[serde(default)]
+    pub key: Option<String>,
 }
 
 impl Default for AccountRoster {
@@ -1738,6 +1755,7 @@ impl Default for AccountRoster {
             active: "1".into(),
             order: vec!["1".into()],
             beside: None,
+            removing: Vec::new(),
         }
     }
 }
@@ -1771,9 +1789,21 @@ impl AccountRoster {
         {
             self.beside = None;
         }
+        // A pending removal deletes only what no listed account owns: an id
+        // that is listed again (a hand-edited file, or account 1 brought back
+        // as the default) is a live account, and its files stay.
+        let mut pending = HashSet::new();
+        let order = &self.order;
+        self.removing.retain(|removal| {
+            crate::model::AccountId::is_safe(&removal.id)
+                && !order.contains(&removal.id)
+                && pending.insert(removal.id.clone())
+        });
+        // Nor is an id still being deleted handed to a new account.
         let highest = self
             .order
             .iter()
+            .chain(self.removing.iter().map(|removal| &removal.id))
             .filter_map(|id| id.parse::<u32>().ok())
             .max()
             .unwrap_or(1);
@@ -2926,6 +2956,7 @@ mod tests {
             active: "../etc".into(),
             order: vec!["1".into(), "..".into(), "/tmp".into()],
             beside: None,
+            removing: Vec::new(),
         };
         roster.sanitize();
         assert_eq!(roster.order, ["1".to_string()]);
@@ -2940,9 +2971,43 @@ mod tests {
             active: "1".into(),
             order: vec!["1".into(), "1".into(), "2".into()],
             beside: None,
+            removing: Vec::new(),
         };
         roster.sanitize();
         assert_eq!(roster.order, ["1".to_string(), "2".to_string()]);
+    }
+
+    /// A removal still pending survives the file, deletes nothing a listed
+    /// account owns, and keeps its id from being handed out again.
+    #[test]
+    fn a_pending_removal_never_names_a_listed_account() {
+        let pending = |id: &str| PendingRemoval {
+            id: id.into(),
+            key: Some("archive-00".into()),
+        };
+        let mut roster = AccountRoster {
+            next_id: 2,
+            active: "1".into(),
+            order: vec!["1".into()],
+            beside: None,
+            removing: vec![pending("1"), pending(".."), pending("7"), pending("7")],
+        };
+        roster.sanitize();
+        assert_eq!(roster.removing, [pending("7")]);
+        assert_eq!(roster.next_id, 8, "an id being deleted is not reused");
+        assert_eq!(roster.allocate().0, "8");
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("accounts.json");
+        std::fs::write(&path, serde_json::to_string(&roster).unwrap()).unwrap();
+        assert_eq!(AccountRoster::load(&path).unwrap().removing, [pending("7")]);
+        // A file written before removals were kept reads as none pending.
+        std::fs::write(
+            &path,
+            r#"{"next_id": 3, "active": "1", "order": ["1", "2"]}"#,
+        )
+        .unwrap();
+        assert!(AccountRoster::load(&path).unwrap().removing.is_empty());
     }
 
     #[test]

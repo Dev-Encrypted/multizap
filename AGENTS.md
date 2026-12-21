@@ -195,7 +195,11 @@ protocol. These notes are for coding agents and new contributors.
   files beside it stay untouched: only an older build makes them), copies and reads back the archive's
   keyring key before moving it, and moves SQLite side files before their
   database. Removing an account deletes its folders after its backend has
-  stopped, then its keyring entry. A worker whose archive will not open keeps
+  stopped, then its keyring entry, on a thread of its own (`app/removal.rs`):
+  the account leaves the list at once, and `AccountRoster::removing` names it
+  (with its key's identity) before anything is deleted, so a deletion that
+  fails or is cut short runs again at the next start; an id listed again is
+  never deleted, nor handed to a new account. A worker whose archive will not open keeps
   the newest download folder and Keep chats archived it is told (`hold_setting`)
   and applies them first once it opens, since the window sends them only at
   start and on a change and Start over builds the worker afterwards (#1472);
