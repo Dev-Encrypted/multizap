@@ -288,10 +288,22 @@ impl Worker {
             .insert((chat.clone(), source_id.clone()), id.clone());
         self.emit(Event::InteractiveReplyState {
             chat: chat.clone(),
-            message: source_id,
+            message: source_id.clone(),
             pending: true,
         });
-        self.store_message(row, Some(message.encode_to_vec()), None);
+        if !self.store_message(row, Some(message.encode_to_vec()), None) {
+            // Not sent, as it would never show here: the card takes a click
+            // again.
+            self.interactive_sending
+                .remove(&(chat.clone(), source_id.clone()));
+            self.emit(Event::InteractiveReplyState {
+                chat,
+                message: source_id,
+                pending: false,
+            });
+            self.emit(Event::Error(self.not_stored_text()));
+            return;
+        }
         tokio::spawn(send_outgoing(
             client,
             self.commands.clone(),
@@ -675,6 +687,39 @@ mod tests {
         }
         assert!(response(&request, 1, None).is_none());
         assert!(response(&request, 3, Some(3)).is_none());
+    }
+
+    /// A reply the archive will not keep is not sent, and its card takes a
+    /// click again.
+    #[tokio::test]
+    async fn a_reply_the_archive_will_not_keep_is_not_sent() {
+        let (_session, bot) = super::super::super::receipt_tests::offline_bot().await;
+        let (mut worker, events, mut commands, _) = worker();
+        worker.client = Some(bot.client());
+        let (request, choice, _) = requests().remove(0);
+        let mut source = own_message("source", 123);
+        source.from_me = false;
+        source.sender = PEER.into();
+        source.content = classify(&request).unwrap();
+        worker
+            .archive
+            .insert_message(&source, Some(&request.encode_to_vec()))
+            .unwrap();
+        crate::archive::tests::reject_our_messages(&worker.archive);
+        worker.reply_interactive(PEER.into(), "source".into(), 0, choice);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(worker.interactive_sending.is_empty());
+        let events: Vec<_> = events.try_iter().collect();
+        assert!(events.iter().any(|event| matches!(event,
+            Event::InteractiveReplyState { message, pending: false, .. } if message == "source")));
+        assert!(events.iter().any(|event| matches!(event,
+            Event::Error(text) if text == "Not sent: MultiZap could not save the message on this computer.")));
+        assert!(
+            !std::iter::from_fn(|| commands.try_recv().ok())
+                .any(|command| matches!(command, super::super::super::Command::Sent { .. })),
+            "nothing went out"
+        );
+        assert_eq!(worker.archive.messages(PEER, None, 10).unwrap().len(), 1);
     }
 
     #[tokio::test]
