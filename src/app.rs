@@ -6207,6 +6207,13 @@ impl App {
                 self.interactive_sending.clear();
                 self.poll_creating = false;
                 self.poll_draft = Default::default();
+                // So did the dialog it had open, which may name its chats,
+                // messages or contacts: confirmed after linking again, it
+                // would act on the next number. A number lookup's dialog
+                // stays, its request ended above, for a retry once linked.
+                if !matches!(self.dialog, Some(Dialog::NewContact | Dialog::NewChat)) {
+                    self.dialog = None;
+                }
                 self.notifications.clear_account(&account);
                 self.chats.clear();
                 self.conversations.clear();
@@ -20342,6 +20349,29 @@ mod tests {
             text.contains("This unlinks Work on this computer"),
             "{text}"
         );
+    }
+
+    /// Unlinking closes the account's own dialog, which named its chats, and
+    /// leaves the one on screen alone when it is another account that goes.
+    #[test]
+    fn unlinking_closes_the_accounts_dialog() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        let chat = "15550003333@s.whatsapp.net".to_owned();
+        app.dialog = Some(Dialog::ConfirmDeleteChat(chat.clone()));
+        app.accounts[1].dialog = Some(Dialog::ConfirmClearChat(chat.clone()));
+        app.active = 1;
+        app.events_hidden = true;
+        app.handle_link(LinkStatus::LoggedOut, false);
+        app.events_hidden = false;
+        app.active = 0;
+        assert!(app.accounts[1].dialog.is_none());
+        assert!(
+            matches!(&app.dialog, Some(Dialog::ConfirmDeleteChat(open)) if *open == chat),
+            "the account on screen keeps its own"
+        );
+        app.handle_link(LinkStatus::LoggedOut, true);
+        assert!(app.dialog.is_none());
     }
 
     /// A hidden account's toasts show and are spoken with its name first,
