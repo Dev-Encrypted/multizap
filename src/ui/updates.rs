@@ -120,17 +120,20 @@ pub fn groups(app: &App) -> Vec<Group> {
 pub fn grouped(statuses: &[StatusUpdate], name: impl Fn(&StatusUpdate) -> String) -> Vec<Group> {
     let now = crate::util::now();
     let mut groups: Vec<Group> = Vec::new();
+    // Each poster's run by sender: a search of the runs for every post made
+    // the page cost posts times posters each frame.
+    let mut runs: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     for status in statuses.iter().filter(|status| status.is_live(now)) {
-        match groups
-            .iter_mut()
-            .find(|group| group.sender == status.sender)
-        {
-            Some(group) => group.statuses.push(status.clone()),
-            None => groups.push(Group {
-                sender: status.sender.clone(),
-                name: name(status),
-                statuses: vec![status.clone()],
-            }),
+        match runs.get(status.sender.as_str()) {
+            Some(&at) => groups[at].statuses.push(status.clone()),
+            None => {
+                runs.insert(&status.sender, groups.len());
+                groups.push(Group {
+                    sender: status.sender.clone(),
+                    name: name(status),
+                    statuses: vec![status.clone()],
+                });
+            }
         }
     }
     for group in &mut groups {
@@ -158,44 +161,48 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
     let mut actions = Vec::new();
     // The rows start right under the header, as the chat header's line.
     ui.spacing_mut().item_spacing.y = 0.0;
-    egui::ScrollArea::vertical()
+    let area = egui::ScrollArea::vertical()
         .id_salt("status-list")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            if groups.is_empty() {
-                let (title, body) = if app.statuses_loaded {
-                    (
-                        gettext(app.locale, "No updates"),
-                        gettext(
-                            app.locale,
-                            "Status updates from your contacts, and the ones you post, appear here for 24 hours.",
-                        ),
-                    )
-                } else {
-                    (
-                        gettext(app.locale, "Loading…"),
-                        gettext(app.locale, "Reading this account's status updates."),
-                    )
-                };
-                Frame::new()
-                    .inner_margin(Margin::symmetric(24, 0))
-                    .show(ui, |ui| {
-                        widgets::empty_state(
-                            ui,
-                            &palette,
-                            Icon::CircleDashed,
-                            title.as_ref(),
-                            body.as_ref(),
-                        );
-                    });
-                return;
-            }
-            for group in &groups {
+        .auto_shrink([false, false]);
+    if !groups.is_empty() {
+        // Every row is `ROW_HEIGHT` tall and the rows touch, so only those
+        // in view are laid out.
+        area.show_rows(ui, theme::ROW_HEIGHT, groups.len(), |ui, range| {
+            for group in &groups[range] {
                 row(app, ui, group, &mut actions);
             }
         });
-    app.actions.extend(actions);
+        app.actions.extend(actions);
+        return;
+    }
+    area.show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let (title, body) = if app.statuses_loaded {
+            (
+                gettext(app.locale, "No updates"),
+                gettext(
+                    app.locale,
+                    "Status updates from your contacts, and the ones you post, appear here for 24 hours.",
+                ),
+            )
+        } else {
+            (
+                gettext(app.locale, "Loading…"),
+                gettext(app.locale, "Reading this account's status updates."),
+            )
+        };
+        Frame::new()
+            .inner_margin(Margin::symmetric(24, 0))
+            .show(ui, |ui| {
+                widgets::empty_state(
+                    ui,
+                    &palette,
+                    Icon::CircleDashed,
+                    title.as_ref(),
+                    body.as_ref(),
+                );
+            });
+    });
 }
 
 /// What a poster's row says under their name: how many posts, and how many
@@ -1388,5 +1395,50 @@ mod tests {
         let groups = grouped(&statuses, |status| status.sender.clone());
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].statuses[0].id, "fresh");
+    }
+
+    /// The list lays out only the posters in view, newest first, and a
+    /// poster's posts stay together however they arrived (achado M-24).
+    #[test]
+    fn many_posters_lay_out_only_the_rows_in_view() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _events) = App::headless(
+            crate::paths::AppDirs::under(directory.path()),
+            crate::settings::Settings::default(),
+        );
+        let now = crate::util::now();
+        let posters = 300;
+        app.statuses = (0..posters * 2)
+            .map(|n| {
+                let poster = n % posters;
+                status(
+                    &format!("post-{n}"),
+                    &format!("49170{poster:08}@s.whatsapp.net"),
+                    now - 60 - n as i64,
+                    false,
+                )
+            })
+            .collect();
+        app.statuses_loaded = true;
+        let groups = groups(&app);
+        assert_eq!(groups.len(), posters);
+        assert!(groups.iter().all(|group| group.statuses.len() == 2));
+        assert_eq!(groups[0].sender, format!("49170{:08}@s.whatsapp.net", 0));
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 600.0))),
+                ..Default::default()
+            },
+            |ui| list(&mut app, ui),
+        );
+        output.textures_delta.clear();
+        let laid_out = groups
+            .iter()
+            .filter(|group| ctx.read_response(row_id(&group.sender)).is_some())
+            .count();
+        assert!(ctx.read_response(row_id(&groups[0].sender)).is_some());
+        assert!(laid_out < 20, "{laid_out} of {posters} rows laid out");
     }
 }

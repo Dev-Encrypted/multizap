@@ -134,37 +134,49 @@ impl Entry {
 /// row with a count. `calls` runs newest first, and so do the rows; each
 /// row's first call is its newest.
 pub fn rows(calls: &[Message]) -> Vec<Vec<&Message>> {
-    let mut rows: Vec<Vec<&Message>> = Vec::new();
-    for message in calls {
-        let Some(entry) = Entry::of(message) else {
+    fold(calls, |message| message)
+}
+
+/// [`rows`] over anything that names a call: the history folds positions
+/// in the call log, so it copies only the rows it draws.
+fn fold<'a, T: Copy>(
+    calls: impl IntoIterator<Item = T>,
+    message: impl Fn(T) -> &'a Message,
+) -> Vec<Vec<T>> {
+    let mut rows: Vec<Vec<T>> = Vec::new();
+    for call in calls {
+        let this = message(call);
+        let Some(entry) = Entry::of(this) else {
             continue;
         };
-        let joins = rows.last().and_then(|row| row.last()).is_some_and(|last| {
+        let joins = rows.last().and_then(|row| row.last()).is_some_and(|&last| {
+            let last = message(last);
             Entry::of(last).is_some_and(|before| {
-                last.chat == message.chat
+                last.chat == this.chat
                     && before.from_me == entry.from_me
                     && before.missed() == entry.missed()
                     && before.group == entry.group
             })
         });
         match rows.last_mut() {
-            Some(row) if joins => row.push(message),
-            _ => rows.push(vec![message]),
+            Some(row) if joins => row.push(call),
+            _ => rows.push(vec![call]),
         }
     }
     rows
 }
 
-/// The calls the Calls tab lists: a locked chat's stay out while its folder
-/// is closed.
-fn visible_calls(app: &App) -> Vec<Message> {
+/// The positions in the call log of the calls the Calls tab lists: a locked
+/// chat's stay out while its folder is closed.
+fn visible_calls(app: &App) -> Vec<usize> {
     app.call_log
         .iter()
-        .filter(|message| {
+        .enumerate()
+        .filter(|(_, message)| {
             app.chat(&message.chat)
                 .is_none_or(|chat| !chat.locked || app.locked_folder_open())
         })
-        .cloned()
+        .map(|(at, _)| at)
         .collect()
 }
 
@@ -224,9 +236,11 @@ fn history(app: &mut App, ui: &mut egui::Ui) {
     // The chip picks rows after they fold, so a row reads as it does
     // under All.
     let missed_only = app.call_filter == CallFilter::Missed;
-    let shown =
-        |row: &Vec<&Message>| !missed_only || Entry::of(row[0]).is_some_and(|entry| entry.missed());
-    let folded = rows(&calls);
+    let log = &app.call_log;
+    let shown = |row: &Vec<usize>| {
+        !missed_only || Entry::of(&log[row[0]]).is_some_and(|entry| entry.missed())
+    };
+    let folded = fold(calls, |at| &log[at]);
     if !folded.iter().any(shown) {
         Frame::new()
             .inner_margin(Margin::symmetric(24, 0))
@@ -242,33 +256,46 @@ fn history(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     let needle = crate::util::search_key(app.calls_search.trim());
-    let rows: Vec<Vec<Message>> = folded
+    let rows: Vec<Vec<usize>> = folded
         .into_iter()
-        .filter(|row| shown(row) && matches(app, &row[0].chat, &needle))
-        .map(|row| row.into_iter().cloned().collect())
+        .filter(|row| shown(row) && matches(app, &log[row[0]].chat, &needle))
         .collect();
     let mut actions = Vec::new();
-    egui::ScrollArea::vertical()
+    let area = egui::ScrollArea::vertical()
         .id_salt("call-history")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            if rows.is_empty() {
-                ui.add_space(12.0);
-                ui.vertical_centered(|ui| {
-                    theme::text(
-                        ui,
-                        gettext(app.locale, "No matching calls"),
-                        theme::regular(13.0),
-                        palette.secondary,
-                    );
-                });
-            }
-            for row in &rows {
-                history_row(app, ui, row, &mut actions);
-            }
+        .auto_shrink([false, false]);
+    if rows.is_empty() {
+        area.show(ui, |ui| {
             ui.add_space(12.0);
+            ui.vertical_centered(|ui| {
+                theme::text(
+                    ui,
+                    gettext(app.locale, "No matching calls"),
+                    theme::regular(13.0),
+                    palette.secondary,
+                );
+            });
         });
+        return;
+    }
+    // Every row is `ROW_HEIGHT` tall and the rows touch, so only those in
+    // view are laid out, each copied from the log as it is drawn: the log
+    // holds up to `CALL_LOG_LIMIT` calls, and drawing and copying them all
+    // each frame made the page cost the whole history.
+    ui.spacing_mut().item_spacing.y = 0.0;
+    area.show_rows(ui, theme::ROW_HEIGHT, rows.len(), |ui, range| {
+        let last = range.end == rows.len();
+        for index in range {
+            let row: Vec<Message> = rows[index]
+                .iter()
+                .map(|&at| app.call_log[at].clone())
+                .collect();
+            history_row(app, ui, &row, &mut actions);
+        }
+        if last {
+            ui.add_space(12.0);
+        }
+    });
     app.actions.extend(actions);
 }
 
@@ -553,7 +580,7 @@ const FREQUENT: usize = 3;
 
 /// The people called most often, most first, from the call history; the
 /// newer call breaks a tie. Groups and ourselves stay out.
-pub fn frequent(calls: &[Message], me: Option<&str>) -> Vec<String> {
+pub fn frequent<'a>(calls: impl IntoIterator<Item = &'a Message>, me: Option<&str>) -> Vec<String> {
     let mut counts: Vec<(String, usize, i64)> = Vec::new();
     for message in calls {
         if !matches!(
@@ -588,8 +615,8 @@ fn new_call_list(app: &mut App, ui: &mut egui::Ui) {
     let needle = crate::util::search_key(app.new_call_search.trim());
     let contacts = super::dialogs::contact_choices(app, &needle);
     let frequent: Vec<String> = if needle.is_empty() {
-        let calls = visible_calls(app);
-        frequent(&calls, app.me.as_deref())
+        let calls = visible_calls(app).into_iter().map(|at| &app.call_log[at]);
+        frequent(calls, app.me.as_deref())
             .into_iter()
             .filter(|chat| !app.chat(chat).is_some_and(|chat| chat.locked))
             .collect()
@@ -1169,6 +1196,63 @@ mod tests {
         });
         output.textures_delta.clear();
         width
+    }
+
+    /// A long history lays out only the rows in view, in the order and
+    /// folding it had, and scrolling reaches the oldest (achado M-24): the
+    /// log holds up to `CALL_LOG_LIMIT` calls, and laying out and copying
+    /// every one each frame made the page cost the whole history.
+    #[test]
+    fn a_long_history_lays_out_only_the_rows_in_view() {
+        let (_root, mut app, ctx) = calls_app();
+        let people = [
+            "4917000000101@s.whatsapp.net",
+            "4917000000102@s.whatsapp.net",
+        ];
+        app.call_log = (0..crate::archive::CALL_LOG_LIMIT)
+            .map(|n| {
+                call(
+                    people[n % 2],
+                    &format!("call-{n}"),
+                    n % 3 == 0,
+                    10_000 - n as i64,
+                    CallStatus::Answered,
+                )
+            })
+            .collect();
+        frame(&mut app, &ctx, vec![]);
+        let laid_out = |ctx: &egui::Context, n: usize| {
+            ctx.read_response(row_id(people[n % 2], &format!("call-{n}")))
+                .is_some()
+        };
+        let count = (0..crate::archive::CALL_LOG_LIMIT)
+            .filter(|&n| laid_out(&ctx, n))
+            .count();
+        assert!(laid_out(&ctx, 0), "the newest call is drawn");
+        assert!(
+            count < 20,
+            "{count} rows laid out in a 600-point list of {}",
+            crate::archive::CALL_LOG_LIMIT
+        );
+        // Scrolled to the bottom, the oldest call has its row.
+        for _ in 0..80 {
+            frame(
+                &mut app,
+                &ctx,
+                vec![
+                    egui::Event::PointerMoved(egui::pos2(200.0, 300.0)),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: vec2(0.0, -2_000.0),
+                        modifiers: egui::Modifiers::NONE,
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Unknown,
+                    },
+                ],
+            );
+        }
+        frame(&mut app, &ctx, vec![]);
+        assert!(laid_out(&ctx, crate::archive::CALL_LOG_LIMIT - 1));
     }
 
     fn group_entry(chat: &str, id: &str, count: Option<u32>) -> Message {
