@@ -3329,11 +3329,29 @@ impl App {
             self.emoji_jump = None;
             self.dialog = None;
             self.drop_recording_of_this_account(Some(id));
-            if !self.events_hidden {
+            // The camera and the player are the window's: they stop only for
+            // this account's chat, never under the other pane.
+            if self.holds_for_this_account(self.camera_chat.as_ref(), Some(id)) {
                 self.camera = None;
+            }
+            if self.holds_for_this_account(self.voice_clip_chat.as_ref(), Some(id)) {
                 self.player.stop();
+                self.voice_clip_chat = None;
             }
         }
+    }
+
+    /// Whether what the window holds for `held` (the camera, the player, the
+    /// video) was taken for the account being applied, in `chat` when one is
+    /// named. A chat id means something only in its own account.
+    fn holds_for_this_account(
+        &self,
+        held: Option<&(AccountId, ChatId)>,
+        chat: Option<&str>,
+    ) -> bool {
+        held.is_some_and(|(account, held_chat)| {
+            *account == self.account().id && chat.is_none_or(|chat| held_chat == chat)
+        })
     }
 
     /// Whether the main pane can show the open chat: on the chat list's
@@ -6284,11 +6302,17 @@ impl App {
                     self.reply_to = None;
                     self.composer.clear();
                     self.composer_mentions.clear();
-                    // The camera was for one of its chats: it stops too.
-                    self.camera = None;
+                    // The camera, when it was for one of its chats, stops too;
+                    // the other pane's is its own.
+                    if self.holds_for_this_account(self.camera_chat.as_ref(), None) {
+                        self.camera = None;
+                    }
                     // The viewer, its album and the thumbnails it cached belong
-                    // to the account that left: close it and release the clip.
-                    self.video.stop();
+                    // to the account that left: close it and release its clip,
+                    // leaving a video the other pane plays.
+                    if self.holds_for_this_account(self.video_chat.as_ref(), None) {
+                        self.video.stop();
+                    }
                     self.image_preview = None;
                     self.viewer_media.clear();
                     self.viewer_media_chat = None;
@@ -19108,6 +19132,43 @@ mod tests {
         app.accounts[1].open_chat = None;
         app.settle_capture();
         assert!(app.camera.is_none());
+    }
+
+    /// A chat locked, deleted or unlinked in one pane takes the camera and
+    /// the player only when they were for it: the other pane's photo and
+    /// voice message carry on.
+    #[test]
+    fn leaving_a_chat_beside_leaves_the_other_panes_camera_and_player() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ada = "15550000001@s.whatsapp.net";
+        let grace = "15550000003@s.whatsapp.net";
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.accounts[0].open_chat = Some(ada.into());
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        app.accounts[1].open_chat = Some(grace.into());
+        app.camera = Some(crate::camera::Viewfinder::showing(
+            crate::demo::camera_frame(),
+        ));
+        app.camera_chat = app.open_target();
+        app.player.hold_playing("clip");
+        app.voice_clip_chat = app.open_target();
+
+        app.as_beside(|app| app.leave_chat(grace));
+        assert!(app.camera.is_some(), "the first pane's photo carries on");
+        assert_eq!(
+            app.player.status("clip").state,
+            crate::audio::State::Playing
+        );
+        app.as_beside(|app| app.handle_link(LinkStatus::LoggedOut, true));
+        assert!(app.camera.is_some(), "an unlink beside leaves it too");
+
+        app.leave_chat(ada);
+        assert!(app.camera.is_none(), "its own chat takes it");
+        assert_ne!(
+            app.player.status("clip").state,
+            crate::audio::State::Playing
+        );
     }
 
     /// A run of voice messages in the pane beside carries on as that account:
