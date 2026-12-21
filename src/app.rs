@@ -5137,6 +5137,17 @@ impl App {
                     } else {
                         self.stage_files(paths);
                     }
+                } else {
+                    // The reader moved to another chat or account while the
+                    // picker was open: the files wait in their own chat's
+                    // draft, as a refused attachment's would, rather than
+                    // being lost.
+                    let pending = if documents {
+                        Pending::Document
+                    } else {
+                        Pending::File
+                    };
+                    self.restore_attachments(&chat, paths.into_iter().map(pending), None, false);
                 }
             }
             Event::InteractiveReplyState {
@@ -30057,6 +30068,48 @@ mod tests {
                 (Some(vec![PathBuf::from("/fixture/b.png")]), None),
             ]
         );
+    }
+
+    /// Files chosen after the reader left their chat wait in that chat's
+    /// draft, kind kept, and come back when it opens; a chat removed
+    /// meanwhile gets nothing.
+    #[test]
+    fn files_picked_after_leaving_their_chat_wait_in_its_draft() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, _commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let chat = "fixture@s.whatsapp.net";
+        let other = "other@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.chats.push(Chat::new(other.into(), "Other".into()));
+        app.open_chat = Some(other.into());
+        events
+            .send(Event::Picked {
+                chat: chat.into(),
+                paths: vec!["/fixture/b.pdf".into()],
+                documents: true,
+            })
+            .unwrap();
+        events
+            .send(Event::Picked {
+                chat: "gone@s.whatsapp.net".into(),
+                paths: vec!["/fixture/c.png".into()],
+                documents: false,
+            })
+            .unwrap();
+        app.handle_events();
+        assert!(app.pending.is_empty(), "the open chat takes none of them");
+        let draft = app
+            .attachment_drafts
+            .get(chat)
+            .expect("its chat keeps them");
+        assert!(matches!(
+            draft.pending.iter().map(|staged| &staged.item).collect::<Vec<_>>().as_slice(),
+            [Pending::Document(path)] if path == std::path::Path::new("/fixture/b.pdf")
+        ));
+        assert!(!app.attachment_drafts.contains_key("gone@s.whatsapp.net"));
+        assert_eq!(app.attachment_drafts.len(), 1);
     }
 
     #[test]
