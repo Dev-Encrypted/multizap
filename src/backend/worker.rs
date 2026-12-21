@@ -96,6 +96,9 @@ use crate::privacy::{self, PrivacyChoice, PrivacyKind};
 const SYNC_QUIET: Duration = Duration::from_secs(20);
 /// Profile-picture cache lifetime.
 const AVATAR_FRESH: Duration = Duration::from_secs(24 * 60 * 60);
+/// The whole download of one profile picture, at most a few hundred KiB: a
+/// server that stops sending mid-picture must not hold its blocking thread.
+const AVATAR_DOWNLOAD_TIME: Duration = Duration::from_secs(30);
 /// Phone history-request timeout.
 const PHONE_PATIENCE: Duration = Duration::from_secs(30);
 /// Phone history-request batch size.
@@ -13969,8 +13972,14 @@ impl Worker {
             let outcome = async {
                 let url = gif.mp4.clone();
                 let bytes = tokio::task::spawn_blocking(move || {
+                    // A body that stops arriving would otherwise hold this
+                    // send, and a blocking thread, for good: the agent bounds
+                    // only the connection and the answer's headers.
                     crate::proxy::agent()
                         .get(&url)
+                        .config()
+                        .timeout_global(Some(attachment_deadline(None)))
+                        .build()
                         .call()
                         .and_then(|mut response| response.body_mut().read_to_vec())
                         .map_err(|error| error.to_string())
@@ -15610,6 +15619,9 @@ async fn download_avatar(url: String, path: PathBuf) -> Result<PathBuf, String> 
     let bytes = tokio::task::spawn_blocking(move || {
         crate::proxy::agent()
             .get(&url)
+            .config()
+            .timeout_global(Some(AVATAR_DOWNLOAD_TIME))
+            .build()
             .call()
             .and_then(|mut response| response.body_mut().read_to_vec())
             .map_err(|error| error.to_string())

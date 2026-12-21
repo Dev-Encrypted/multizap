@@ -14,6 +14,11 @@ use whatsapp_rust::wacore::net::WHATSAPP_WEB_WS_URL;
 
 /// Time allowed to reach the proxy and open the tunnel.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Longest wait for an HTTP response's headers once the request is sent. It
+/// bounds a server that accepts and then never answers; the body itself has
+/// no deadline here, since media downloads run as long as they need (callers
+/// with small answers set a whole-request deadline of their own).
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest proxy reply header accepted for an HTTP tunnel.
 const MAX_REPLY: usize = 8 * 1024;
 const ENV_VARS: [&str; 4] = ["ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy"];
@@ -397,8 +402,15 @@ pub fn agent() -> ureq::Agent {
     if let Some(agent) = &configured().read().unwrap_or_else(|e| e.into_inner()).agent {
         return agent.clone();
     }
+    // ureq has no deadline of its own: without these a proxy, or a server,
+    // that stops answering holds the request forever, and with it every
+    // avatar, GIF and whatsapp-rust request made through this agent. The
+    // connection budget is the WebSocket tunnel's (`CONNECT_TIMEOUT`), and
+    // it covers reaching the proxy, its negotiation and TLS.
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .proxy(ureq_proxy())
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_recv_response(Some(RESPONSE_TIMEOUT))
         .build()
         .into();
     configured()
@@ -462,6 +474,19 @@ impl ProxyTransportFactory {
 mod tests {
     use super::*;
     use tokio::net::TcpListener;
+
+    /// The shared agent, proxied or not, gives up on a connection or a
+    /// response that never comes instead of waiting forever, and leaves a
+    /// long body (a media download) without a deadline.
+    #[test]
+    fn the_shared_agent_bounds_connecting_and_waiting_for_an_answer() {
+        let agent = agent();
+        let timeouts = agent.config().timeouts();
+        assert_eq!(timeouts.connect, Some(CONNECT_TIMEOUT));
+        assert_eq!(timeouts.recv_response, Some(RESPONSE_TIMEOUT));
+        assert_eq!(timeouts.global, None);
+        assert_eq!(timeouts.recv_body, None);
+    }
 
     #[test]
     fn parses_supported_schemes() {
