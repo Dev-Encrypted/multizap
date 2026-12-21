@@ -1326,6 +1326,7 @@ fn is_pane_action(action: &Action) -> bool {
     matches!(
         action,
         Action::SwitchAccount(_)
+            | Action::OpenOwnPage { .. }
             | Action::OpenBeside(_)
             | Action::CloseBeside
             | Action::SwitchPaneFocus
@@ -1355,9 +1356,9 @@ fn opens_window_page(action: &Action) -> bool {
 /// window's pages show the account on screen, whose statuses and communities
 /// are not these. So the window first shows the account beside, swapping the
 /// panes as the pane's own button does, then opens the page there as that
-/// account. Applied as the account beside, it would change a page that pane
-/// never draws, close its open chat for nothing, and its chat would stop
-/// counting as seen.
+/// account (`Action::OpenOwnPage`). Applied as the account beside, it would
+/// change a page that pane never draws, close its open chat for nothing, and
+/// its chat would stop counting as seen.
 fn opens_own_page(action: &Action) -> bool {
     matches!(
         action,
@@ -2196,8 +2197,13 @@ impl App {
             // apply: the account beside cannot swap with itself, and has no
             // pages but its chats.
             if beside && opens_own_page(&action) {
-                self.actions.push(Action::SwitchAccount(id.clone()));
-                self.actions.push(action);
+                // One window action: `draw_views`, around the whole frame,
+                // would otherwise keep the page with the account on screen
+                // and apply it there before the switch.
+                self.actions.push(Action::OpenOwnPage {
+                    account: id.clone(),
+                    page: Box::new(action),
+                });
             } else if is_pane_action(&action) || (beside && opens_window_page(&action)) {
                 self.actions.push(action);
             } else {
@@ -9429,8 +9435,10 @@ impl App {
             }
             for action in self.actions.drain(queued..) {
                 if beside && opens_own_page(&action) {
-                    window.push(Action::SwitchAccount(id.clone()));
-                    window.push(action);
+                    window.push(Action::OpenOwnPage {
+                        account: id.clone(),
+                        page: Box::new(action),
+                    });
                 } else if is_pane_action(&action) || (beside && opens_window_page(&action)) {
                     window.push(action);
                 } else {
@@ -12751,6 +12759,14 @@ impl App {
             // Route through the configured window-close behavior.
             Action::CloseWindow => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::SwitchAccount(id) => self.switch_account(&id),
+            Action::OpenOwnPage { account, page } => {
+                self.switch_account(&account);
+                // Only as the account it belongs to, should the switch not
+                // have happened.
+                if self.account().id == account {
+                    self.apply(*page, ctx);
+                }
+            }
             Action::OpenBeside(id) => self.open_beside(&id),
             Action::CloseBeside => self.close_beside(),
             Action::SwitchPaneFocus => self.switch_pane_focus(ctx),
@@ -19674,7 +19690,9 @@ mod tests {
     /// and the pane draws no page: the window shows that account, swapping
     /// the panes, and opens the page there. Neither account's page changes
     /// where it is not drawn, and the account that was on screen keeps its
-    /// chat open beside.
+    /// chat open beside. Queued as the window's frame queues it (the pane
+    /// beside drawn inside `draw_views`, which keeps the main pane's actions
+    /// with the account on screen) as well as by the pane alone.
     #[test]
     fn a_status_or_community_opened_beside_opens_with_its_account_on_screen() {
         let ctx = egui::Context::default();
@@ -19687,7 +19705,10 @@ mod tests {
                 sender: grace.into(),
             },
         ];
-        for action in opens {
+        for (action, in_frame) in opens
+            .iter()
+            .flat_map(|action| [(action.clone(), false), (action.clone(), true)])
+        {
             let directory = tempfile::tempdir().unwrap();
             let (mut app, _main, _beside) = two_panes(directory.path());
             let (first, second) = (app.accounts[0].id.clone(), app.accounts[1].id.clone());
@@ -19696,7 +19717,13 @@ mod tests {
             app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())].into();
             app.accounts[1].open_chat = Some(grace.into());
             app.beside_focus = true;
-            app.as_beside(|app| app.actions.push(action.clone()));
+            if in_frame {
+                app.draw_views(|app| {
+                    app.as_beside(|app| app.actions.push(action.clone()));
+                });
+            } else {
+                app.as_beside(|app| app.actions.push(action.clone()));
+            }
             app.apply_actions(&ctx);
 
             assert_eq!(

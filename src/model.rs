@@ -4294,6 +4294,14 @@ pub enum Action {
     CloseWindow,
     /// Shows another linked account in the window.
     SwitchAccount(AccountId),
+    /// Shows `account` in the window, then applies `page` there as that
+    /// account: a status or a community the pane beside opened, which only
+    /// the window's own pane draws. One action, so the switch and the page
+    /// it opens are applied together, by the window, whoever queued them.
+    OpenOwnPage {
+        account: AccountId,
+        page: Box<Action>,
+    },
     /// Shows another linked account in a pane beside the one on screen, so
     /// both can be read and written to without switching.
     OpenBeside(AccountId),
