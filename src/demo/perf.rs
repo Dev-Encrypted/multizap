@@ -1289,6 +1289,116 @@ fn perf_assistants_chat_choice() {
     println!("PERF-END assistants-chat-choice");
 }
 
+/// What live messages for chats nobody opened leave in memory, in several
+/// accounts (achado A-07): `MULTIZAP_BENCH_MESSAGES` messages spread over
+/// `MULTIZAP_BENCH_CHATS` chats in each of `MULTIZAP_BENCH_ACCOUNTS`
+/// accounts, each showing one chat of its own, delivered as the worker
+/// delivers them and applied by the frames. Prints the messages the
+/// conversations hold and the resident memory they took.
+#[test]
+#[ignore = "performance measurement, run by hand"]
+fn perf_live_messages_memory() {
+    let setting = |name: &str, default: usize| {
+        std::env::var(name)
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(default)
+    };
+    let accounts = setting("MULTIZAP_BENCH_ACCOUNTS", 5).max(1);
+    let chats = setting("MULTIZAP_BENCH_CHATS", 200).max(2);
+    let messages = setting("MULTIZAP_BENCH_MESSAGES", 100_000);
+    println!("PERF-BEGIN live-messages-memory");
+    let mut app = app();
+    let template = app.conversations[SAMPLES[0].id]
+        .messages
+        .iter()
+        .find(|m| matches!(m.content, Content::Text { .. }))
+        .cloned()
+        .expect("a text message");
+    let extra = tempfile::tempdir().unwrap();
+    let dirs = crate::paths::AppDirs::under(extra.path());
+    let mut senders = Vec::new();
+    {
+        let (backend, events) = crate::backend::Backend::detached();
+        app.accounts[0].backend = backend;
+        senders.push(events);
+    }
+    for n in 2..=accounts {
+        let (account, events) = crate::account::Account::detached(
+            &dirs,
+            crate::model::AccountId::parse(&n.to_string()).unwrap(),
+            crate::settings::AccountSettings::default(),
+        )
+        .unwrap();
+        app.accounts.push(account);
+        senders.push(events);
+    }
+    let chat_id = |n: usize| format!("4917{n:08}@s.whatsapp.net");
+    for account in &mut app.accounts {
+        account.link = crate::backend::LinkStatus::Connected;
+        account.open_chat = Some(chat_id(0));
+        account
+            .conversations
+            .entry(chat_id(0))
+            .or_default()
+            .requested = true;
+    }
+    let ctx = egui::Context::default();
+    app.background_frame(&ctx);
+    let held = |app: &App| -> (usize, usize) {
+        app.accounts
+            .iter()
+            .fold((0, 0), |(conversations, rows), account| {
+                (
+                    conversations + account.conversations.len(),
+                    rows + account
+                        .conversations
+                        .values()
+                        .map(|conversation| conversation.messages.len())
+                        .sum::<usize>(),
+                )
+            })
+    };
+    let rss_before = rss_kib();
+    let started = Instant::now();
+    let body: String = std::iter::repeat_n("lorem ipsum", 12)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let per_frame = 200;
+    let mut sent = 0;
+    while sent < messages {
+        for _ in 0..per_frame.min(messages - sent) {
+            let chat = chat_id(sent % chats);
+            for sender in &senders {
+                let mut row = template.clone();
+                row.id = format!("live-{sent}");
+                row.chat = chat.clone();
+                row.sender = chat.clone();
+                row.timestamp = 1_700_000_000 + sent as i64;
+                row.content = Content::text(format!("{body} {sent}"));
+                sender
+                    .send(crate::backend::Event::Messages {
+                        chat: chat.clone(),
+                        messages: vec![row],
+                        older: false,
+                        complete: false,
+                    })
+                    .unwrap();
+            }
+            sent += 1;
+        }
+        app.background_frame(&ctx);
+    }
+    let took = started.elapsed();
+    let (conversations, rows) = held(&app);
+    println!(
+        "MEM\tlive_messages\taccounts={accounts}\tchats_per_account={chats}\tmessages_per_account={messages}\tconversations={conversations}\trows_held={rows}\trss_growth_kib={}\tapply_ms={:.0}",
+        rss_kib().saturating_sub(rss_before),
+        ms(took)
+    );
+    println!("PERF-END live-messages-memory");
+}
+
 /// The chat list on a large account whose groups have no subject, so each
 /// row is titled by its members (achado M-23), and the Calls page listing
 /// the most calls the archive hands it (achado M-24): frames at rest and

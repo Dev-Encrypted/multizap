@@ -189,6 +189,15 @@ const VOICE_FETCH_HOLD: Duration = Duration::from_secs(10);
 /// How often remembered profile pictures are checked against the disk. The
 /// check runs here, not in the per-frame lookups, so repaints never wait on it.
 pub(crate) const PICTURE_CHECK: Duration = Duration::from_secs(5);
+/// How often each account's loaded conversations are looked over for ones
+/// to let go.
+const CONVERSATION_SWEEP: Duration = Duration::from_secs(30);
+/// How long a conversation no pane shows and nothing holds stays loaded. Its
+/// messages are in the archive, and opening the chat reads them again.
+const CONVERSATION_IDLE: Duration = Duration::from_secs(10 * 60);
+/// The most conversations an account keeps loaded besides those in use,
+/// however recently they were left: the ones left longest ago go first.
+const CONVERSATIONS_KEPT: usize = 16;
 
 /// Puts the chat at `index`, just filed, where sorting the whole list newest
 /// first would, moving only the rows between its old place and its new one.
@@ -261,6 +270,9 @@ pub struct Conversation {
     /// Only then is reaching its top their ask for older messages: the unread
     /// divider also leaves the view near the top of a short chat (#1375).
     pub(crate) reader_moved: bool,
+    /// The last sweep that found the conversation in use, or first saw it:
+    /// one left alone for [`CONVERSATION_IDLE`] is let go.
+    pub(crate) seen: Option<Instant>,
 }
 
 /// A keyboard scroll the message list eases through, one instant step per
@@ -391,6 +403,19 @@ impl Conversation {
 
     pub fn message(&self, id: &str) -> Option<&Message> {
         self.messages.iter().find(|message| message.id == id)
+    }
+
+    /// Whether letting the conversation go would lose something on its way:
+    /// a page of history asked for, or a download whose bubble shows it.
+    fn busy(&self) -> bool {
+        self.loading_older
+            || self.fetching_phone
+            || self.messages.iter().any(|message| {
+                message
+                    .content
+                    .media()
+                    .is_some_and(|media| media.state == MediaState::Downloading)
+            })
     }
 }
 
@@ -5018,21 +5043,39 @@ impl App {
                 {
                     self.backend.send(Command::LoadCallLog);
                 }
-                let conversation = self.conversations.entry(chat.clone()).or_default();
-                let was_empty = conversation.messages.is_empty();
                 let messages_empty = messages.is_empty();
-                if older && !messages.is_empty() {
-                    conversation.phone_delivered = true;
-                }
-                conversation.merge(messages, older);
-                if older {
-                    conversation.loading_older = false;
-                    conversation.complete = complete;
-                } else if was_empty {
-                    conversation.complete = complete;
-                }
-                // Request phone history when sync created a chat without messages.
-                let bare = !older && complete && conversation.messages.is_empty();
+                // A live message joins only a conversation the window has
+                // loaded: the chat list learns of the others through
+                // `ChatUpdated`, and opening one reads its messages from the
+                // archive. Every live message used to start or grow a
+                // conversation, for chats never opened and accounts off
+                // screen too, so memory grew for as long as the app ran. An
+                // older page answers what the window asked for, as before.
+                let loaded = if older {
+                    Some(self.conversations.entry(chat.clone()).or_default())
+                } else {
+                    self.conversations.get_mut(&chat)
+                };
+                let (was_empty, bare) = match loaded {
+                    Some(conversation) => {
+                        let was_empty = conversation.messages.is_empty();
+                        if older && !messages_empty {
+                            conversation.phone_delivered = true;
+                        }
+                        conversation.merge(messages, older);
+                        if older {
+                            conversation.loading_older = false;
+                            conversation.complete = complete;
+                        } else if was_empty {
+                            conversation.complete = complete;
+                        }
+                        // Request phone history when sync created a chat
+                        // without messages.
+                        let bare = !older && complete && conversation.messages.is_empty();
+                        (was_empty, bare)
+                    }
+                    None => (false, false),
+                };
                 // A message that arrives while the viewer is open joins its album.
                 if !older {
                     self.refresh_viewer_album(&chat);
@@ -5650,7 +5693,11 @@ impl App {
             }
             Event::SyncProgress(percent) => self.sync_percent = Some(percent),
             Event::OlderFetched { chat, more, silent } => {
-                let conversation = self.conversations.entry(chat).or_default();
+                // A conversation not loaded has nothing to page; opening it
+                // reads the archive afresh, background pages included.
+                let Some(conversation) = self.conversations.get_mut(&chat) else {
+                    return;
+                };
                 if silent {
                     // A background page is not an answer to a request the
                     // reader made: it must not clear the spinner of a
@@ -13024,6 +13071,7 @@ impl App {
         self.handle_events();
         self.poll_removals();
         self.forget_vanished_pictures(Instant::now());
+        self.forget_idle_conversations(Instant::now());
         for uri in std::mem::take(&mut self.stale_images) {
             crate::image_cache::forget(ctx, &uri);
         }
@@ -13123,6 +13171,111 @@ impl App {
                 .expect("the picture check ends");
             self.forget_pictures(&gone);
         }
+    }
+
+    /// Lets go of the loaded conversations no pane shows and nothing holds,
+    /// in every account, once they have been left for [`CONVERSATION_IDLE`]
+    /// or more than [`CONVERSATIONS_KEPT`] of them wait. Their messages stay
+    /// in the archive, which opening the chat reads again, as it reads a chat
+    /// never opened; until then the chat list follows it as it follows any.
+    fn forget_idle_conversations(&mut self, now: Instant) {
+        if now.duration_since(self.conversations_swept) < CONVERSATION_SWEEP {
+            return;
+        }
+        self.conversations_swept = now;
+        for index in 0..self.accounts.len() {
+            let held: HashSet<ChatId> = self
+                .held_conversations(index)
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            let account = &mut self.accounts[index];
+            let mut idle: Vec<(Instant, ChatId)> = Vec::new();
+            for (chat, conversation) in &mut account.conversations {
+                if held.contains(chat.as_str())
+                    || conversation.busy()
+                    || account.download_progress.contains_key(chat)
+                {
+                    conversation.seen = Some(now);
+                    continue;
+                }
+                idle.push((*conversation.seen.get_or_insert(now), chat.clone()));
+            }
+            idle.sort();
+            let over = idle.len().saturating_sub(CONVERSATIONS_KEPT);
+            for (left, (seen, chat)) in idle.into_iter().enumerate() {
+                if left < over || now.duration_since(seen) >= CONVERSATION_IDLE {
+                    account.conversations.remove(&chat);
+                }
+            }
+        }
+    }
+
+    /// The chats of account `index` whose loaded conversation something
+    /// reads: the chat its pane shows, what that pane keeps open on it (the
+    /// info panel, a selection, a dialog, the album the viewer browses), and
+    /// what the window plays, records or films for one of its chats.
+    fn held_conversations(&self, index: usize) -> HashSet<&str> {
+        let account = &self.accounts[index];
+        let mut held: HashSet<&str> = [
+            account.open_chat.as_deref(),
+            account.info.as_ref().map(|info| info.chat.as_str()),
+            account.selection.as_ref().map(|(chat, _)| chat.as_str()),
+            account.sweep.as_ref().map(|sweep| sweep.chat.as_str()),
+            account
+                .reply_when_loaded
+                .as_ref()
+                .map(|(chat, _)| chat.as_str()),
+            account
+                .receipts_watch
+                .as_ref()
+                .map(|(chat, _)| chat.as_str()),
+            account.picked_call.as_ref().map(|(chat, _)| chat.as_str()),
+            account.viewer_media_chat.as_deref(),
+            account
+                .unread_divider
+                .as_ref()
+                .map(|divider| divider.chat.as_str()),
+            account
+                .pending_follow
+                .as_ref()
+                .map(|follow| follow.chat.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let window = [
+            &self.video_chat,
+            &self.voice_chat,
+            &self.voice_clip_chat,
+            &self.recording_chat,
+            &self.camera_chat,
+        ];
+        held.extend(
+            window
+                .into_iter()
+                .flatten()
+                .filter(|(owner, _)| *owner == account.id)
+                .map(|(_, chat)| chat.as_str()),
+        );
+        held.extend(
+            [
+                self.video_wanted
+                    .as_ref()
+                    .map(|(owner, chat, _)| (owner, chat)),
+                self.voice_wanted
+                    .as_ref()
+                    .map(|(owner, chat, _, _)| (owner, chat)),
+                self.motion_playing
+                    .as_ref()
+                    .map(|(owner, chat, _)| (owner, chat)),
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|(owner, _)| **owner == account.id)
+            .map(|(_, chat)| chat.as_str()),
+        );
+        held
     }
 
     /// Answers the system's sleep and wake. Every account reconnects its link
@@ -16152,6 +16305,132 @@ mod tests {
             app.typing_in(chat).is_empty(),
             "the contact's message ended their typing state"
         );
+    }
+
+    /// A live message for a chat the window never loaded starts no
+    /// conversation: every message of every chat, in every account, used to
+    /// be kept for as long as the app ran (achado A-07). The chat loads its
+    /// messages from the archive when it opens, as any chat does.
+    #[test]
+    fn a_live_message_for_a_chat_not_loaded_is_left_to_the_archive() {
+        let mut app = app();
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let chat = "1@s.whatsapp.net";
+        let loaded = "2@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Ada".into()));
+        app.chats.push(Chat::new(loaded.into(), "Bob".into()));
+        app.conversations
+            .entry(loaded.into())
+            .or_default()
+            .requested = true;
+        for (to, id) in [(chat, "m1"), (loaded, "m2")] {
+            events
+                .send(Event::Messages {
+                    chat: to.into(),
+                    messages: vec![message(to, id, crate::util::now())],
+                    older: false,
+                    complete: false,
+                })
+                .unwrap();
+        }
+        app.handle_events();
+        assert!(
+            !app.conversations.contains_key(chat),
+            "a chat never opened keeps no messages in memory"
+        );
+        assert_eq!(
+            app.conversations[loaded].messages.len(),
+            1,
+            "a loaded conversation still takes the message"
+        );
+        while commands.try_recv().is_ok() {}
+        app.open_chat("1@s.whatsapp.net".into());
+        let asked = std::iter::from_fn(|| commands.try_recv().ok()).any(
+            |command| matches!(command, Command::LoadChat { chat: to, before: None } if to == chat),
+        );
+        assert!(
+            asked,
+            "opening the chat reads its messages from the archive"
+        );
+    }
+
+    /// Conversations nothing holds are let go once left alone long enough or
+    /// once more than `CONVERSATIONS_KEPT` wait, and opening one again reads
+    /// it afresh. The open chat, a page on its way and a download in flight
+    /// keep theirs.
+    #[test]
+    fn conversations_left_alone_are_let_go_and_the_ones_in_use_stay() {
+        let mut app = app();
+        let (backend, mut commands, _events) = Backend::recording_with_events();
+        app.backend = backend;
+        let open = "open@s.whatsapp.net";
+        let left = "left@s.whatsapp.net";
+        let paging = "paging@s.whatsapp.net";
+        let downloading = "downloading@s.whatsapp.net";
+        for chat in [open, left, paging, downloading] {
+            app.chats.push(Chat::new(chat.into(), chat.into()));
+            let conversation = app.conversations.entry(chat.into()).or_default();
+            conversation.requested = true;
+            conversation
+                .messages
+                .push(message(chat, "m1", crate::util::now()));
+        }
+        app.open_chat = Some(open.into());
+        app.conversations.get_mut(paging).unwrap().loading_older = true;
+        app.conversations.get_mut(downloading).unwrap().messages[0].content = Content::Image {
+            caption: None,
+            media: Media {
+                mime: "image/jpeg".into(),
+                size: 1,
+                width: None,
+                height: None,
+                album: None,
+                path: None,
+                state: MediaState::Downloading,
+            },
+            motion: None,
+        };
+        let start = app.conversations_swept;
+        // The first look only notes when each was seen.
+        app.forget_idle_conversations(start + CONVERSATION_SWEEP);
+        assert_eq!(app.conversations.len(), 4);
+        // Not yet looked over again: nothing changes.
+        app.forget_idle_conversations(start + CONVERSATION_SWEEP + CONVERSATION_IDLE / 2);
+        assert_eq!(app.conversations.len(), 4);
+        app.forget_idle_conversations(start + CONVERSATION_SWEEP * 2 + CONVERSATION_IDLE);
+        assert!(
+            !app.conversations.contains_key(left),
+            "a chat left alone goes"
+        );
+        for chat in [open, paging, downloading] {
+            assert!(app.conversations.contains_key(chat), "{chat} stays");
+        }
+        while commands.try_recv().is_ok() {}
+        app.open_chat(left.into());
+        let asked = std::iter::from_fn(|| commands.try_recv().ok()).any(
+            |command| matches!(command, Command::LoadChat { chat, before: None } if chat == left),
+        );
+        assert!(asked, "a chat let go loads again when it opens");
+
+        // Past the cap, the ones left longest ago go at the next look.
+        let mut app = super::tests::app();
+        let now = app.conversations_swept + CONVERSATION_SWEEP;
+        for n in 0..CONVERSATIONS_KEPT + 3 {
+            let conversation = app
+                .conversations
+                .entry(format!("{n:02}@s.whatsapp.net"))
+                .or_default();
+            conversation.seen = Some(now - Duration::from_secs(100 - n as u64));
+        }
+        app.forget_idle_conversations(now);
+        assert_eq!(app.conversations.len(), CONVERSATIONS_KEPT);
+        for n in 0..3 {
+            assert!(
+                !app.conversations
+                    .contains_key(&format!("{n:02}@s.whatsapp.net"))
+            );
+        }
     }
 
     /// In a group, one member's message ends only that member's typing.
