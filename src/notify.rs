@@ -122,6 +122,18 @@ type Throttle = Arc<Mutex<std::collections::HashMap<(String, String), Instant>>>
 type PendingByAccountChat =
     std::collections::HashMap<(String, String), Vec<(u64, tokio::sync::oneshot::Sender<Stop>)>>;
 
+/// A notification a unit test keeps on the desktop, as a shown one is kept.
+#[cfg(test)]
+pub(crate) struct Held(tokio::sync::oneshot::Receiver<Stop>);
+
+#[cfg(test)]
+impl Held {
+    /// Whether it was taken off the desktop.
+    pub(crate) fn closed(&mut self) -> bool {
+        matches!(self.0.try_recv(), Ok(Stop::Close))
+    }
+}
+
 /// How a notification stops waiting for a click.
 #[derive(Debug, PartialEq, Eq)]
 enum Stop {
@@ -304,6 +316,13 @@ impl Notifications {
                 throttle.remove(&key);
             }
         })
+    }
+
+    /// Puts a notification for `account`'s `chat` on the desktop, as
+    /// [`Self::show`] would, for a unit test to watch.
+    #[cfg(test)]
+    pub(crate) fn hold(&mut self, account: &crate::model::AccountId, chat: &str) -> Held {
+        Held(self.register(account, chat))
     }
 
     pub fn clear_account(&mut self, account: &crate::model::AccountId) {

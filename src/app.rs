@@ -2478,6 +2478,9 @@ impl App {
         // The backend ends its call on the way out; the surface goes with it.
         let removed = self.accounts[index].id.clone();
         self.forget_call_of(&removed);
+        // Its notifications go with it: a click on one would name an account
+        // that no longer exists.
+        self.notifications.clear_account(&removed);
         let dirs = self.accounts[index].dirs.clone();
         // The key outlives the archive only by mistake: forget it once the
         // archive is gone, never before.
@@ -18727,6 +18730,22 @@ mod tests {
         app.finish_removed(1);
         app.settle_capture();
         assert!(app.recording.is_none(), "its account is gone");
+    }
+
+    /// Removing an account takes its notifications off the desktop, and
+    /// leaves the other account's.
+    #[test]
+    fn removing_an_account_takes_back_its_notifications() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let first = app.accounts[0].id.clone();
+        let mut kept = app.notifications.hold(&first, "15550000001@s.whatsapp.net");
+        let mut taken = app
+            .notifications
+            .hold(&second_id(), "15550000003@s.whatsapp.net");
+        app.finish_removed(1);
+        assert!(taken.closed(), "the removed account's goes");
+        assert!(!kept.closed(), "the other's stays");
     }
 
     /// Closing the window to the tray ends a recording, as it ends the
