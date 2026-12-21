@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use crate::app::{
     AttachmentDraft, AttachmentId, ComposerMention, ComposerPreview, Conversation, InfoExpanded,
-    InfoFocus, JumpHighlight, PendingFollow, ReplacedText, Staged, Sweep, UnreadDivider,
+    InfoFocus, JumpHighlight, PendingFollow, RefusedSend, ReplacedText, Staged, Sweep,
+    UnreadDivider,
 };
 use crate::backend::{Backend, LinkStatus, Waker};
 use crate::image_preview::PreviewState;
@@ -315,6 +316,10 @@ pub struct Account {
     /// can be sent again from its chat or discarded. Their chats are this
     /// account's.
     pub(crate) unsent_voice: UnsentVoice,
+    /// Sends the worker refused that wait, in order, for their chat's
+    /// composer to be empty (`App::restore_refused`). Their chats are this
+    /// account's.
+    pub(crate) refused_sends: HashMap<ChatId, VecDeque<RefusedSend>>,
     /// How many times this account was unlinked in this run. Each unlink
     /// sends the worker `Command::Unlinked`, and every refusal hands back the
     /// count as of its command, so a send queued before an unlink restores
@@ -948,6 +953,7 @@ impl Account {
             mention_selected: 0,
             reply_to: None,
             unsent_voice: UnsentVoice::default(),
+            refused_sends: HashMap::new(),
             unlinks: 0,
             editing: None,
             composing: false,

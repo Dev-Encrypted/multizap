@@ -995,6 +995,40 @@ pub(crate) struct AttachmentDraft {
     quoting: Option<crate::model::ReplyTarget>,
 }
 
+/// A send the worker refused, kept whole until its chat's composer can take
+/// it back: the attachments, the text that went with them (their caption, or
+/// the message itself), the quote and the view-once choice. Merged into a
+/// composer already holding something, a caption would be lost or go out on
+/// other attachments, and attachments would go out under another caption.
+pub(crate) struct RefusedSend {
+    pending: Vec<Pending>,
+    text: String,
+    quoting: Option<crate::model::ReplyTarget>,
+    view_once: bool,
+}
+
+/// Whether refused attachments may join attachments already waiting in their
+/// chat: they carry no caption or quote of their own (or the quote already
+/// armed there), and neither side is view once. They are then the rest of a
+/// batch whose first attachment took its caption and quote, and joining
+/// keeps that caption on the attachment it came with.
+fn joins(
+    unit: &RefusedSend,
+    pending: &[Staged],
+    view_once: bool,
+    reply: &Option<crate::model::ReplyTarget>,
+) -> bool {
+    !unit.pending.is_empty()
+        && unit.text.trim().is_empty()
+        && unit
+            .quoting
+            .as_ref()
+            .is_none_or(|quote| reply.as_ref() == Some(quote))
+        && !unit.view_once
+        && !pending.is_empty()
+        && !view_once
+}
+
 /// Drops the text highlighted in the messages. Picking whole messages starts
 /// from nothing highlighted, so a leftover highlight on part of one cannot
 /// make Ctrl+C copy that part instead of the messages picked (#1462).
@@ -3321,6 +3355,7 @@ impl App {
         self.attachment_drafts.remove(id);
         self.assistant_drafts.remove(id);
         self.unsent_voice.remove(id);
+        self.refused_sends.remove(id);
         self.typing.remove(id);
         self.unread_kept.remove(id);
         if self.scroll_chat_into_view.as_deref() == Some(id) {
@@ -6410,6 +6445,7 @@ impl App {
                 self.attachment_drafts.clear();
                 self.assistant_drafts.clear();
                 self.unsent_voice.clear();
+                self.refused_sends.clear();
                 self.unlinks += 1;
                 self.backend.send(Command::Unlinked);
                 // And so did what it shared with AI assistants, and what
@@ -6644,10 +6680,12 @@ impl App {
             self.dialog = None;
         }
         self.clear_chat_notifications(id);
-        // Clearing a chat also removes its stored draft.
+        // Clearing a chat also removes its stored draft, and the sends
+        // refused there that wait to become one.
         self.drafts.remove(id);
         self.draft_mentions.remove(id);
         self.attachment_drafts.remove(id);
+        self.refused_sends.remove(id);
         // Text the composer still holds stays, and so does the mark on what
         // an assistant wrote there: without it, its link would be previewed
         // and a held Enter would send it before the person had looked. The
@@ -7113,9 +7151,81 @@ impl App {
         // The pane beside holds its composer while it has no room, too: what
         // comes back goes there, not to a draft the composer would overwrite.
         let open = self.composer_loaded() && self.open_chat.as_deref() == Some(chat.as_str());
+        // Text and attachments come back whole, with their own quote
+        // (`restore_refused`).
+        let unit = match unsent {
+            Unsent::Text(text) => Ok(RefusedSend {
+                pending: Vec::new(),
+                text,
+                quoting,
+                view_once: false,
+            }),
+            // The dialog takes the spot back while its chat is on screen and
+            // nothing has opened since. Otherwise the coordinates go to that
+            // chat's composer or draft as text, like a refused message, so a
+            // late refusal never replaces a newer dialog and is never lost.
+            Unsent::Location {
+                latitude,
+                longitude,
+            } if !(open && self.dialog.is_none()) => Ok(RefusedSend {
+                pending: Vec::new(),
+                text: crate::geo::Spot {
+                    latitude,
+                    longitude,
+                }
+                .text(),
+                quoting,
+                view_once: false,
+            }),
+            Unsent::Files {
+                paths,
+                documents,
+                view_once,
+                caption,
+            } => {
+                let pending = if documents {
+                    Pending::Document
+                } else {
+                    Pending::File
+                };
+                Ok(RefusedSend {
+                    pending: paths.into_iter().map(pending).collect(),
+                    text: caption.unwrap_or_default(),
+                    quoting,
+                    view_once,
+                })
+            }
+            Unsent::Image {
+                width,
+                height,
+                rgba,
+                view_once,
+                caption,
+            } => Ok(RefusedSend {
+                pending: vec![Pending::Picture {
+                    width: width as usize,
+                    height: height as usize,
+                    rgba: std::sync::Arc::new(rgba),
+                    texture: None,
+                }],
+                text: caption.unwrap_or_default(),
+                quoting,
+                view_once,
+            }),
+            unsent => Err((unsent, quoting)),
+        };
+        let (unsent, quoting) = match unit {
+            Ok(unit) => {
+                self.restore_refused(&chat, unit);
+                let message = self.refusal_text(reason);
+                self.toast_error(message.into_owned());
+                return;
+            }
+            Err(rest) => rest,
+        };
         // Re-arm the reply banner, unless the user has moved on to another
         // reply or an edit since.
-        if let Some(target) = quoting.clone() {
+        if let Some(target) = quoting {
             if open && self.reply_to.is_none() && self.editing.is_none() {
                 self.reply_to = Some(target);
                 self.focus_composer = true;
@@ -7130,26 +7240,16 @@ impl App {
             }
         }
         match unsent {
-            Unsent::Text(text) => self.restore_text(&chat, text),
-            // The dialog takes the spot back while its chat is on screen and
-            // nothing has opened since. Otherwise the coordinates go to that
-            // chat's composer or draft as text, like a refused message, so a
-            // late refusal never replaces a newer dialog and is never lost.
             Unsent::Location {
                 latitude,
                 longitude,
             } => {
-                let spot = crate::geo::Spot {
+                self.location_draft = crate::geo::Spot {
                     latitude,
                     longitude,
                 }
                 .text();
-                if open && self.dialog.is_none() {
-                    self.location_draft = spot;
-                    self.dialog = Some(Dialog::SendLocation(chat));
-                } else {
-                    self.restore_text(&chat, spot);
-                }
+                self.dialog = Some(Dialog::SendLocation(chat));
             }
             Unsent::Voice(samples) => {
                 // Kept behind any refused before it, in this chat or
@@ -7157,40 +7257,8 @@ impl App {
                 self.unsent_voice.push(chat, samples);
                 self.focus_composer = open;
             }
-            Unsent::Files {
-                paths,
-                documents,
-                view_once,
-                caption,
-            } => {
-                let pending = if documents {
-                    Pending::Document
-                } else {
-                    Pending::File
-                };
-                self.restore_attachments(&chat, paths.into_iter().map(pending), quoting, view_once);
-                self.restore_text(&chat, caption.unwrap_or_default());
-            }
-            Unsent::Image {
-                width,
-                height,
-                rgba,
-                view_once,
-                caption,
-            } => {
-                self.restore_attachments(
-                    &chat,
-                    [Pending::Picture {
-                        width: width as usize,
-                        height: height as usize,
-                        rgba: std::sync::Arc::new(rgba),
-                        texture: None,
-                    }],
-                    quoting,
-                    view_once,
-                );
-                self.restore_text(&chat, caption.unwrap_or_default());
-            }
+            // Taken back whole above.
+            Unsent::Text(_) | Unsent::Files { .. } | Unsent::Image { .. } => {}
             Unsent::Sticker | Unsent::Gif => {}
         }
         let message = self.refusal_text(reason);
@@ -7220,9 +7288,172 @@ impl App {
         }
     }
 
-    /// Returns refused attachments to the composer holding their chat (the
-    /// pane beside's too, while it has no room) or to their owning account's
-    /// chat draft.
+    /// Returns a refused send to its chat whole. The composer holding the
+    /// chat (the pane beside's too, while it has no room) takes it while it
+    /// holds nothing else; a chat not open takes it as its draft while it
+    /// has none. Attachments with no caption or quote of their own, the rest
+    /// of a batch whose first one carried them, join attachments already
+    /// waiting. Otherwise it waits, behind any refused before it, until that
+    /// composer is empty again (`restore_waiting_refusal`), so neither it nor
+    /// what was typed since is lost or merged into the other.
+    fn restore_refused(&mut self, chat: &str, unit: RefusedSend) {
+        let open = self.composer_loaded() && self.open_chat.as_deref() == Some(chat);
+        if unit.pending.is_empty() && unit.text.trim().is_empty() {
+            // Nothing but a quote (a sticker's or a GIF's): the reply banner
+            // comes back unless the person moved on to another reply or an
+            // edit, and a private quote waits in a closed chat's draft.
+            if let Some(target) = unit.quoting {
+                if open {
+                    if self.reply_to.is_none() && self.editing.is_none() {
+                        self.reply_to = Some(target);
+                        self.focus_composer = true;
+                    }
+                } else if target.chat.is_some() {
+                    self.attachment_drafts
+                        .entry(chat.to_owned())
+                        .or_default()
+                        .quoting
+                        .get_or_insert(target);
+                }
+            }
+            return;
+        }
+        if !self.refused_sends.contains_key(chat) {
+            if open {
+                if self.composer_takes(&unit) {
+                    self.refill_composer(chat, unit);
+                    return;
+                }
+                if self.editing.is_none()
+                    && joins(&unit, &self.pending, self.pending_view_once, &self.reply_to)
+                {
+                    for item in unit.pending {
+                        self.stage(item);
+                    }
+                    self.focus_composer = true;
+                    return;
+                }
+            } else if self
+                .drafts
+                .get(chat)
+                .is_none_or(|draft| draft.trim().is_empty())
+                && self
+                    .attachment_drafts
+                    .get(chat)
+                    .is_none_or(|draft| draft.pending.is_empty() && draft.quoting.is_none())
+            {
+                // Named here as well, so the draft carries an identity back
+                // with the attachment rather than handing out a new one later.
+                let staged: Vec<Staged> = unit
+                    .pending
+                    .into_iter()
+                    .map(|item| self.prepare_staged(item))
+                    .collect();
+                // A private reply's quote waits with the draft, as an
+                // attachment's does; a plain text's quote of its own chat does
+                // not, as when it was taken back before.
+                let quoting = unit
+                    .quoting
+                    .filter(|target| !staged.is_empty() || target.chat.is_some());
+                if !staged.is_empty() || quoting.is_some() {
+                    let draft = self.attachment_drafts.entry(chat.to_owned()).or_default();
+                    draft.view_once = unit.view_once && !staged.is_empty();
+                    draft.pending = staged;
+                    draft.quoting = quoting;
+                }
+                if !unit.text.trim().is_empty() {
+                    self.store_draft(chat, &unit.text);
+                    self.drafts.insert(chat.to_owned(), unit.text);
+                }
+                return;
+            } else if let Some(draft) = self.attachment_drafts.get(chat)
+                && joins(&unit, &draft.pending, draft.view_once, &draft.quoting)
+            {
+                let staged: Vec<Staged> = unit
+                    .pending
+                    .into_iter()
+                    .map(|item| self.prepare_staged(item))
+                    .collect();
+                if let Some(draft) = self.attachment_drafts.get_mut(chat) {
+                    draft.pending.extend(staged);
+                }
+                return;
+            }
+        }
+        self.refused_sends
+            .entry(chat.to_owned())
+            .or_default()
+            .push_back(unit);
+    }
+
+    /// Whether the open chat's composer can take a refused send back as it
+    /// was: no text, no attachments and no edit, and no reply but the one it
+    /// carries.
+    fn composer_takes(&self, unit: &RefusedSend) -> bool {
+        self.composer.trim().is_empty()
+            && self.pending.is_empty()
+            && self.editing.is_none()
+            && self
+                .reply_to
+                .as_ref()
+                .is_none_or(|reply| unit.quoting.as_ref() == Some(reply))
+    }
+
+    /// Puts a refused send back into the open chat's empty composer.
+    fn refill_composer(&mut self, chat: &str, unit: RefusedSend) {
+        if !unit.pending.is_empty() {
+            for item in unit.pending {
+                self.stage(item);
+            }
+            self.pending_view_once = unit.view_once;
+        }
+        if !unit.text.trim().is_empty() {
+            self.composer = unit.text;
+            self.composer_mentions.clear();
+            self.emoji_start = None;
+            self.mention_start = None;
+            self.store_draft(chat, &self.composer);
+        }
+        if unit.quoting.is_some() {
+            self.reply_to = unit.quoting;
+        }
+        self.focus_composer = true;
+    }
+
+    /// Gives the open chat's composer the oldest refused send waiting for
+    /// it, once the composer is empty again.
+    fn restore_waiting_refusal(&mut self, ctx: &egui::Context) {
+        let Some(chat) = self.open_chat.clone() else {
+            return;
+        };
+        if !self.composer_loaded() {
+            return;
+        }
+        let Some(waiting) = self.refused_sends.get(&chat) else {
+            return;
+        };
+        if !waiting
+            .front()
+            .is_some_and(|unit| self.composer_takes(unit))
+        {
+            return;
+        }
+        let Some(waiting) = self.refused_sends.get_mut(&chat) else {
+            return;
+        };
+        let unit = waiting.pop_front();
+        if waiting.is_empty() {
+            self.refused_sends.remove(&chat);
+        }
+        if let Some(unit) = unit {
+            self.refill_composer(&chat, unit);
+            ctx.request_repaint();
+        }
+    }
+
+    /// Returns attachments to the composer holding their chat (the pane
+    /// beside's too, while it has no room) or to their owning account's chat
+    /// draft.
     fn restore_attachments(
         &mut self,
         chat: &str,
@@ -7255,9 +7486,9 @@ impl App {
         }
     }
 
-    /// Returns refused text to its chat's composer (the pane beside's too,
-    /// while it has no room), or to its stored draft when another chat is
-    /// open. Text typed since the send is kept.
+    /// Returns text to its chat's composer (the pane beside's too, while it
+    /// has no room), or to its stored draft when another chat is open. Text
+    /// typed since is kept.
     fn restore_text(&mut self, chat: &str, text: String) {
         if text.trim().is_empty() {
             return;
@@ -8491,6 +8722,7 @@ impl App {
     /// What waits on the clock for one account's pane: the typing state it
     /// shows and sends, its list's search, and its pinned messages.
     fn tick_pane(&mut self, ctx: &egui::Context, now: Instant) {
+        self.restore_waiting_refusal(ctx);
         if self.composing
             && let Some(last) = self.last_keystroke
             && now.duration_since(last) > COMPOSING_TIMEOUT
@@ -9261,9 +9493,16 @@ impl App {
         {
             let chat = chat.to_owned();
             let target = target.clone();
+            if let Action::SendPending { caption, .. } = &action {
+                // The attachments never left the composer, nor did the quote:
+                // only the caption the view took comes back to them.
+                self.restore_text(&chat, caption.clone());
+                let message = self.refusal_text(Refusal::QuoteUnavailable);
+                self.toast_error(message.into_owned());
+                return;
+            }
             let unsent = match &action {
                 Action::SendText { text, .. } => Unsent::Text(text.clone()),
-                Action::SendPending { caption, .. } => Unsent::Text(caption.clone()),
                 // The dialog comes back with the spot, as for any refusal.
                 Action::SendLocation {
                     latitude,
@@ -18861,8 +19100,9 @@ mod tests {
     }
 
     /// The pane beside keeps its composer while it has no room: refused
-    /// files come back to it, and a chat archived on the phone closes with
-    /// what was typed and staged there kept as its drafts, not lost.
+    /// files wait for it rather than going to a draft it would overwrite,
+    /// and a chat archived on the phone closes with what was typed and
+    /// staged there kept as its drafts, not lost.
     #[test]
     fn the_pane_beside_without_room_keeps_its_composer_when_its_chat_closes() {
         let directory = tempfile::tempdir().unwrap();
@@ -18901,11 +19141,18 @@ mod tests {
             })
             .unwrap();
         app.handle_events();
+        app.as_account(&second_id(), |app| {
+            app.stage(Pending::File(PathBuf::from("notes.pdf")))
+        });
         assert_eq!(
-            app.accounts[1].pending.len(),
-            1,
-            "the file is back in the composer that holds its chat"
+            app.accounts[1]
+                .refused_sends
+                .get(grace)
+                .map(std::collections::VecDeque::len),
+            Some(1),
+            "the file waits for the composer that holds its chat"
         );
+        assert!(!app.accounts[1].attachment_drafts.contains_key(grace));
         chat.archived = true;
         events.send(Event::ChatUpdated(Box::new(chat))).unwrap();
         app.handle_events();
@@ -30419,34 +30666,30 @@ mod tests {
             }
             let (backend, mut commands) = Backend::recording();
             app.backend = backend;
-            // The view takes the caption before submitting SendPending.
+            // The photo waits rather than joining the documents: its caption
+            // would go out on them, and its view-once choice would hold them
+            // back or be lost.
+            assert_eq!(app.pending.len(), 2);
+            assert!(!app.pending_view_once);
+            assert!(app.composer.is_empty());
             let caption = std::mem::take(&mut app.composer);
             app.send_pending(app.account().id.clone(), chat.into(), caption, vec![]);
             assert!(
-                !std::iter::from_fn(|| commands.try_recv().ok()).any(|command| matches!(
+                std::iter::from_fn(|| commands.try_recv().ok()).any(|command| matches!(
                     command,
-                    Command::SendFiles { .. } | Command::SendImage { .. }
+                    Command::SendFiles {
+                        view_once: false,
+                        caption: None,
+                        ..
+                    }
                 ))
             );
-            assert_eq!(app.pending.len(), 3);
+            assert!(app.pending.is_empty());
+            // Then it comes back on its own, still view once, with its caption.
+            app.tick_pane(&egui::Context::default(), Instant::now());
+            assert_eq!(app.pending.len(), 1);
             assert!(app.pending_view_once);
             assert_eq!(app.composer, "Caption fixture");
-            assert!(!error_toasts(&app).is_empty());
-
-            // Removing only one extra does not silently clear the choice.
-            app.apply(Action::RemovePending(0), &egui::Context::default());
-            assert!(app.pending_view_once);
-            let caption = std::mem::take(&mut app.composer);
-            app.send_pending(app.account().id.clone(), chat.into(), caption, vec![]);
-            assert!(
-                !std::iter::from_fn(|| commands.try_recv().ok()).any(|command| matches!(
-                    command,
-                    Command::SendFiles { .. } | Command::SendImage { .. }
-                ))
-            );
-            assert_eq!(app.composer, "Caption fixture");
-            // Once only the original photo remains, it keeps the option.
-            app.apply(Action::RemovePending(0), &egui::Context::default());
             let caption = std::mem::take(&mut app.composer);
             app.send_pending(app.account().id.clone(), chat.into(), caption, vec![]);
             assert!(
@@ -30454,8 +30697,9 @@ mod tests {
                     command,
                     Command::SendFiles {
                         view_once: true,
+                        caption: Some(caption),
                         ..
-                    }
+                    } if caption == "Caption fixture"
                 ))
             );
         }
@@ -30986,6 +31230,119 @@ mod tests {
         assert!(app.unsent_voice.is_empty());
     }
 
+    /// Each refused send comes back whole. One that finds the composer
+    /// holding another waits rather than merging into it, so no caption is
+    /// lost or lands on other attachments, and comes back once the composer
+    /// is empty again, with its own caption, attachments and quote. A chat
+    /// not open whose draft holds text keeps that text, and the refused send
+    /// waits for its composer the same way.
+    #[test]
+    fn refused_sends_come_back_one_at_a_time_with_their_own_caption() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, _commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let chat = "fixture@s.whatsapp.net";
+        let other = "other@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.chats.push(Chat::new(other.into(), "Other".into()));
+        app.open_chat = Some(chat.into());
+        app.drafts.insert(other.into(), "Typed there".into());
+        let file = std::path::PathBuf::from("/fixture/a.pdf");
+        for event in [
+            refused(
+                chat,
+                Some("original"),
+                Unsent::Files {
+                    paths: vec![file.clone()],
+                    documents: false,
+                    view_once: false,
+                    caption: Some("Caption A".into()),
+                },
+                Refusal::Offline,
+            ),
+            refused(
+                chat,
+                None,
+                Unsent::Image {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![0; 4],
+                    view_once: true,
+                    caption: Some("Caption B".into()),
+                },
+                Refusal::Offline,
+            ),
+            refused(chat, None, Unsent::Text("Text C".into()), Refusal::Offline),
+            refused(
+                other,
+                None,
+                Unsent::Files {
+                    paths: vec![file.clone()],
+                    documents: true,
+                    view_once: false,
+                    caption: Some("Caption D".into()),
+                },
+                Refusal::Offline,
+            ),
+        ] {
+            events.send(event).unwrap();
+        }
+        app.handle_events();
+        app.tick_pane(&ctx, Instant::now());
+        assert_eq!(app.composer, "Caption A");
+        assert!(matches!(
+            app.pending.as_slice(),
+            [staged] if matches!(&staged.item, Pending::File(path) if *path == file)
+        ));
+        assert_eq!(app.reply_to.as_deref(), Some("original"));
+        assert!(!app.pending_view_once);
+        assert_eq!(
+            app.drafts.get(other).map(String::as_str),
+            Some("Typed there")
+        );
+        assert!(!app.attachment_drafts.contains_key(other));
+
+        // The first goes out again: the second takes the empty composer.
+        let sent = |app: &mut App| {
+            app.composer.clear();
+            app.pending.clear();
+            app.reply_to = None;
+            app.pending_view_once = false;
+            app.tick_pane(&ctx, Instant::now());
+        };
+        sent(&mut app);
+        assert_eq!(app.composer, "Caption B");
+        assert!(matches!(
+            app.pending.as_slice(),
+            [staged] if matches!(staged.item, Pending::Picture { width: 1, height: 1, .. })
+        ));
+        assert!(app.pending_view_once);
+        assert!(app.reply_to.is_none());
+        sent(&mut app);
+        assert_eq!(app.composer, "Text C");
+        assert!(app.pending.is_empty());
+        sent(&mut app);
+        assert!(app.composer.is_empty());
+        assert!(app.pending.is_empty());
+
+        // The other chat's waits for its composer, behind the text typed
+        // there.
+        app.open_chat = Some(other.into());
+        app.composer = app.drafts.remove(other).unwrap();
+        app.tick_pane(&ctx, Instant::now());
+        assert_eq!(app.composer, "Typed there");
+        assert!(app.pending.is_empty());
+        sent(&mut app);
+        assert_eq!(app.composer, "Caption D");
+        assert!(matches!(
+            app.pending.as_slice(),
+            [staged] if matches!(&staged.item, Pending::Document(path) if *path == file)
+        ));
+        assert!(app.refused_sends.is_empty());
+    }
+
     /// A refusal goes with its account's link and with its chat, whatever was
     /// refused: one from before an unlink, arriving after it, restores
     /// nothing into the next link, and one arriving after its chat was
@@ -31022,6 +31379,7 @@ mod tests {
             app.composer.is_empty()
                 && app.pending.is_empty()
                 && app.unsent_voice.is_empty()
+                && app.refused_sends.is_empty()
                 && !app.drafts.contains_key(chat)
                 && !app.attachment_drafts.contains_key(chat)
         };
@@ -31082,8 +31440,13 @@ mod tests {
         }
         app.handle_events();
         assert_eq!(app.composer, "Fixture text");
-        assert_eq!(app.pending.len(), 1);
         assert_eq!(app.unsent_voice.first(chat), Some(clip.as_slice()));
+        // The document waits for the composer with its own caption.
+        assert!(app.pending.is_empty());
+        app.composer.clear();
+        app.tick_pane(&egui::Context::default(), Instant::now());
+        assert_eq!(app.composer, "Fixture caption");
+        assert_eq!(app.pending.len(), 1);
     }
 
     #[test]
@@ -31161,12 +31524,20 @@ mod tests {
         assert!(std::iter::from_fn(|| commands.try_recv().ok()).any(|command| matches!(command,
             Command::SendText { chat, quoting: Some(quote), .. } if chat == sender && quote == target
         )));
+        // The refused reply waits behind the draft still in the composer,
+        // which must not take its quote, and comes back with it once the
+        // composer is empty.
         app.send_refused(
             sender.into(),
             Some(target.clone()),
             Unsent::Text("Private reply".into()),
             Refusal::QuoteUnavailable,
         );
+        assert_eq!(app.composer, "Private draft");
+        assert!(app.reply_to.is_none());
+        app.composer.clear();
+        app.tick_pane(&ctx, Instant::now());
+        assert_eq!(app.composer, "Private reply");
         assert_eq!(app.reply_to, Some(target.clone()));
         app.open_chat(group.into());
         app.send_refused(
@@ -31177,6 +31548,12 @@ mod tests {
         );
         assert!(app.reply_to.is_none());
         app.open_chat(sender.into());
+        assert_eq!(app.composer, "Private reply");
+        assert_eq!(app.reply_to, Some(target.clone()));
+        app.composer.clear();
+        app.reply_to = None;
+        app.tick_pane(&ctx, Instant::now());
+        assert_eq!(app.composer, "Returned private reply");
         assert_eq!(app.reply_to, Some(target));
     }
 
