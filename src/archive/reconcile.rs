@@ -45,7 +45,7 @@ impl Archive {
              WHERE excluded.pinned_at > message_pins.pinned_at",
             params![source, target],
         )?;
-        // The old chat's normal purge does not include message_pins.
+        // Moved: the old chat keeps none, whether or not it is purged.
         transaction.execute("DELETE FROM message_pins WHERE chat = ?1", [source])?;
         transaction.execute(
             "INSERT OR IGNORE INTO motion_clips (chat, parent, sender, raw)

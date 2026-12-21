@@ -2750,6 +2750,11 @@ impl Archive {
             let media =
                 self.cached_media("m.chat = ?1 AND m.timestamp <= ?2", params![chat, through])?;
             self.connection.execute(
+                "DELETE FROM message_pins WHERE chat = ?1 AND id IN
+                 (SELECT id FROM messages WHERE chat = ?1 AND timestamp <= ?2)",
+                params![chat, through],
+            )?;
+            self.connection.execute(
                 "DELETE FROM messages WHERE chat = ?1 AND timestamp <= ?2",
                 params![chat, through],
             )?;
@@ -2829,6 +2834,9 @@ impl Archive {
             "local_chat_labels",
             "drafts",
             "stars",
+            // A pin outlives no message: left behind, it would hold one of
+            // the chat's three places for good.
+            "message_pins",
         ] {
             self.connection.execute(
                 &format!("DELETE FROM {table} WHERE chat = ?1"),
@@ -3806,11 +3814,26 @@ impl Archive {
         Ok(())
     }
 
-    /// Clears all archived data during unlinking.
+    /// Clears all archived data during unlinking: every table the archive
+    /// has, read from the schema itself so a table added later cannot carry
+    /// one number's data over to the next, in one batch that leaves the
+    /// archive whole when any of it fails. (A virtual table's shadow tables
+    /// would be emptied behind its back; the archive has none.)
     pub fn clear(&self) -> Result<()> {
-        self.connection.execute_batch(
-            "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM status_views; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes; DELETE FROM mcp_access;",
-        )
+        let batch = Batch::begin(&self.connection)?;
+        let tables = batch
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            )?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>>>()?;
+        for table in tables {
+            batch.execute(
+                &format!("DELETE FROM \"{}\"", table.replace('"', "\"\"")),
+                [],
+            )?;
+        }
+        batch.commit()
     }
 }
 
@@ -7989,6 +8012,84 @@ pub(crate) mod tests {
         assert_eq!(sender, "15550000001@s.whatsapp.net");
     }
 
+    fn row_count(archive: &Archive, table: &str) -> i64 {
+        archive
+            .connection
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    }
+
+    fn tables(archive: &Archive) -> Vec<String> {
+        archive
+            .connection
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// Unlinking empties every table, the phone's stickers and the pins
+    /// included, and a table added later too: the next number linked starts
+    /// from nothing of the last one's.
+    #[test]
+    fn clearing_empties_every_table_the_archive_has() {
+        let archive = Archive::in_memory().unwrap();
+        let chat = "1@s.whatsapp.net";
+        archive.ensure_chat(chat, "Ada").unwrap();
+        archive
+            .insert_message(&message(chat, "m", 100, false), Some(b"raw"))
+            .unwrap();
+        archive.pin(chat, "m", 100, i64::MAX).unwrap();
+        archive
+            .upsert_phone_sticker("hash", b"sticker", 100, 1.0)
+            .unwrap();
+        archive
+            .connection
+            .execute_batch(
+                "CREATE TABLE added_later (value TEXT); INSERT INTO added_later VALUES ('x');",
+            )
+            .unwrap();
+        for table in ["messages", "message_pins", "stickers", "added_later"] {
+            assert_eq!(row_count(&archive, table), 1, "{table} has a row to clear");
+        }
+        archive.clear().unwrap();
+        for table in tables(&archive) {
+            assert_eq!(row_count(&archive, &table), 0, "{table} is empty");
+        }
+    }
+
+    /// A clear that fails partway leaves the archive as it was, rather than
+    /// half of one number's data for the next.
+    #[test]
+    fn a_failed_clear_changes_nothing() {
+        let archive = Archive::in_memory().unwrap();
+        let chat = "1@s.whatsapp.net";
+        archive.ensure_chat(chat, "Ada").unwrap();
+        archive
+            .insert_message(&message(chat, "m", 100, false), None)
+            .unwrap();
+        archive
+            .upsert_phone_sticker("hash", b"sticker", 100, 1.0)
+            .unwrap();
+        archive
+            .connection
+            .execute_batch(
+                "INSERT INTO polls (chat, id, creator, secret) VALUES ('1@s.whatsapp.net', 'm', 'x', X'00');
+                 CREATE TRIGGER refuse_delete BEFORE DELETE ON messages BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
+            )
+            .unwrap();
+        assert!(archive.clear().is_err());
+        for table in ["chats", "messages", "polls", "stickers"] {
+            assert_eq!(row_count(&archive, table), 1, "{table} kept its row");
+        }
+    }
+
     /// A repeated original, whichever path files it, does not undo a later
     /// edit or a revoke; and an edit does not bring a revoked message back.
     #[test]
@@ -8052,6 +8153,30 @@ pub(crate) mod tests {
             archive.message(chat, "edited").unwrap().unwrap().content,
             Content::text("newer snapshot")
         );
+    }
+
+    /// Clearing a chat, whole or up to a point, takes the pins of the
+    /// messages it removes with them: none is left holding one of the
+    /// chat's three places.
+    #[test]
+    fn clearing_a_chat_lets_go_of_its_pins() {
+        let archive = Archive::in_memory().unwrap();
+        let chat = "1@s.whatsapp.net";
+        archive.ensure_chat(chat, "Ada").unwrap();
+        for (id, at) in [("old", 100), ("new", 300)] {
+            archive
+                .insert_message(&message(chat, id, at, false), None)
+                .unwrap();
+            archive.pin(chat, id, at, i64::MAX).unwrap();
+        }
+        archive.remove_chat_through(chat, 200, false).unwrap();
+        assert_eq!(
+            archive.pinned_ids(chat, 400).unwrap(),
+            std::collections::HashSet::from(["new".to_owned()])
+        );
+        assert_eq!(row_count(&archive, "message_pins"), 1);
+        archive.remove_chat_through(chat, 300, false).unwrap();
+        assert_eq!(row_count(&archive, "message_pins"), 0);
     }
 }
 

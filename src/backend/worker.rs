@@ -5658,7 +5658,16 @@ impl Worker {
         self.sticker_arrivals = 0;
         self.stop_bot().await;
         if let Err(error) = self.archive.clear() {
+            // The batch rolled back: the previous number's messages are still
+            // on this computer, and the person who unlinked must know.
             log::warn!("could not clear the archive: {error}");
+            self.emit(Event::Error(
+                crate::i18n::gettext(
+                    self.locale,
+                    "The unlinked account's messages could not be erased from this computer. Remove this account to delete them",
+                )
+                .into_owned(),
+            ));
         }
         self.lid_to_pn.clear();
         self.contacts.clear();
@@ -14028,7 +14037,8 @@ impl Worker {
         let now = crate::util::now();
         if pinned && self.archive.pin_full(&chat, &id, now).unwrap_or(true) {
             self.emit(Event::Error(
-                "This chat already has three pinned messages".to_owned(),
+                crate::i18n::gettext(self.locale, "This chat already has three pinned messages")
+                    .into_owned(),
             ));
             return;
         }
@@ -21612,6 +21622,34 @@ mod tests {
     /// the logout cleared, even when they were queued behind the logout and
     /// the window has not heard of it yet. Under the link they name, both are
     /// filed.
+    /// An unlink whose archive could not be emptied says so: the last
+    /// number's messages are still on this computer.
+    #[tokio::test]
+    async fn an_unlink_that_cannot_erase_the_archive_says_so() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        worker
+            .archive
+            .insert_message(&receipt_tests::own_message("kept", 100), None)
+            .unwrap();
+        worker.archive.execute_for_tests(
+            "CREATE TRIGGER refuse_delete BEFORE DELETE ON messages
+             BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
+        );
+        worker.on_logged_out().await;
+        assert!(events.try_iter().any(|event| matches!(
+            event,
+            Event::Error(text) if text.starts_with("The unlinked account's messages")
+        )));
+        assert!(
+            worker
+                .archive
+                .message(receipt_tests::PEER, "kept")
+                .unwrap()
+                .is_some(),
+            "nothing was half erased"
+        );
+    }
+
     #[tokio::test]
     async fn what_was_stamped_before_a_logout_never_reaches_the_next_link() {
         let (mut worker, _events, _, _) = receipt_tests::worker();
