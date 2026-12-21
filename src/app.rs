@@ -2590,7 +2590,15 @@ impl App {
         self.accounts[index].backend.send(Command::RemoveAccount);
     }
 
-    fn finish_removed(&mut self, index: usize) {
+    /// Takes the account `id`, whose worker has unlinked it, off the list and
+    /// starts deleting its files. Found by its id, never by a position taken
+    /// earlier: the list may have moved since, and the folders and key chosen
+    /// here are deleted. An account no longer listed (its removal answered
+    /// twice) is left alone.
+    fn finish_removed(&mut self, id: &AccountId) {
+        let Some(index) = self.accounts.iter().position(|account| &account.id == id) else {
+            return;
+        };
         if self.accounts.len() <= 1 {
             // Another removal got there first. Keep this one listed and
             // linkable instead of leaving the window on a stopped backend.
@@ -2649,6 +2657,7 @@ impl App {
             dirs,
             key,
             self.files.clone(),
+            self.dirs.accounts_file(),
             self.waker.clone(),
         );
         self.report_presence();
@@ -4652,7 +4661,12 @@ impl App {
             self.active = index;
             for event in events {
                 if matches!(event, Event::AccountRemoved) {
-                    removed.push(index);
+                    // Named by its id, once: a removal confirmed twice is
+                    // answered twice, and by position the second answer would
+                    // take the account that moved into its place.
+                    if !removed.contains(&origin) {
+                        removed.push(origin.clone());
+                    }
                     continue;
                 }
                 self.events_hidden = !live;
@@ -4668,8 +4682,8 @@ impl App {
             self.active = real_active;
         }
         self.deferred_account_actions.extend(deferred);
-        for index in removed.into_iter().rev() {
-            self.finish_removed(index);
+        for id in removed {
+            self.finish_removed(&id);
         }
     }
 
@@ -19941,7 +19955,7 @@ mod tests {
         app.beside_shown = true;
         app.accounts[1].open_chat = Some(grace.into());
         app.as_beside(|app| app.record_here(Recorder::rehearsal()));
-        app.finish_removed(1);
+        app.finish_removed(&app.accounts[1].id.clone());
         app.settle_capture();
         assert!(app.recording.is_none(), "its account is gone");
     }
@@ -19957,7 +19971,7 @@ mod tests {
         let mut taken = app
             .notifications
             .hold(&second_id(), "15550000003@s.whatsapp.net");
-        app.finish_removed(1);
+        app.finish_removed(&app.accounts[1].id.clone());
         assert!(taken.closed(), "the removed account's goes");
         assert!(!kept.closed(), "the other's stays");
     }
@@ -20895,7 +20909,7 @@ mod tests {
 
         let directory = tempfile::tempdir().unwrap();
         let (mut app, _main, _beside) = prepare(directory.path());
-        app.finish_removed(0);
+        app.finish_removed(&app.accounts[0].id.clone());
         assert_eq!(app.account().id, second_id());
         assert_eq!(app.composer, "typed beside", "removing the first account");
 
@@ -21022,7 +21036,7 @@ mod tests {
             .into(),
         );
         app.handle_notification_opens();
-        app.finish_removed(1);
+        app.finish_removed(&app.accounts[1].id.clone());
         while second.try_recv().is_ok() {}
         app.apply_actions(&ctx);
         assert_eq!(app.account().id, AccountId::first());
@@ -21139,7 +21153,7 @@ mod tests {
         assert!(!app.show_all_unread);
 
         app.apply(Action::ShowAllUnread(true), &ctx);
-        app.finish_removed(1);
+        app.finish_removed(&app.accounts[1].id.clone());
         assert!(!app.show_all_unread, "one number left");
         assert!(!app.offers_all_unread());
     }
@@ -22044,7 +22058,7 @@ mod tests {
         app.active = 1;
         app.composer = "keep typing".into();
         let kept = app.account().id.clone();
-        app.finish_removed(0);
+        app.finish_removed(&app.accounts[0].id.clone());
         assert_eq!(app.account().id, kept);
         assert_eq!(app.accounts.len(), 2);
         assert_eq!(app.composer, "keep typing");

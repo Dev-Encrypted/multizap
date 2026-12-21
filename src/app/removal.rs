@@ -9,11 +9,13 @@
 //! cuts short, runs again at the next start instead of leaving the account's
 //! session, archive and key behind.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
 use crate::backend::{Backend, Waker};
 use crate::model::AccountId;
 use crate::paths::AccountDirs;
+use crate::settings::AccountRoster;
 
 use super::App;
 
@@ -36,14 +38,15 @@ impl Default for Removals {
 impl Removals {
     /// Stops `backend`, when the account still has one, and deletes the
     /// account's files and archive key, on a thread of its own. Nothing is
-    /// deleted before `files` has written what it holds, the roster naming
-    /// this removal among it.
+    /// deleted before `files` has written what it holds and the roster at
+    /// `roster` names this removal on the disk.
     pub(crate) fn start(
         &self,
         backend: Option<Backend>,
         dirs: AccountDirs,
         key: Option<String>,
         files: Arc<fastframe_file::Writer>,
+        roster: PathBuf,
         waker: Waker,
     ) {
         let done = self.done.clone();
@@ -54,12 +57,18 @@ impl Removals {
                 if let Some(mut backend) = backend {
                     backend.shutdown();
                 }
-                let result = if files.flush(fastframe_file::FLUSH_TIMEOUT) {
+                // The writer's flush says only that nothing waits any more,
+                // not that the write went through: one that failed leaves the
+                // older file. So the file itself is read back.
+                let result = if files.flush(fastframe_file::FLUSH_TIMEOUT)
+                    && written_down(&roster, &dirs.id)
+                {
                     crate::account::delete_files(&dirs, key.as_deref())
                         .map_err(|error| error.to_string())
                 } else {
                     // Deleting now could leave the account listed with its
-                    // files gone. The removal stays pending for next time.
+                    // files gone, or lose the record a deletion cut short
+                    // resumes from. The removal stays pending for next time.
                     Err("the list of accounts could not be saved".to_owned())
                 };
                 let _ = done.send((dirs.id, result));
@@ -70,6 +79,15 @@ impl Removals {
             let _ = self.done.send((id, Err(error.to_string())));
         }
     }
+}
+
+/// Whether the roster file at `path` takes `id` off the list of accounts and
+/// names its removal, so the account cannot come back listed with its files
+/// gone, and a deletion cut short is found again at the next start.
+fn written_down(path: &Path, id: &AccountId) -> bool {
+    AccountRoster::load(path).is_ok_and(|roster| {
+        !roster.order.contains(&id.0) && roster.removing.iter().any(|removal| removal.id == id.0)
+    })
 }
 
 impl App {
@@ -85,6 +103,7 @@ impl App {
                 self.dirs.account(&id),
                 removal.key,
                 self.files.clone(),
+                self.dirs.accounts_file(),
                 self.waker.clone(),
             );
         }
@@ -140,7 +159,7 @@ mod tests {
         std::fs::write(second.state.join("session.db"), b"session").unwrap();
         std::fs::write(second.cache.join("picture.jpg"), b"picture").unwrap();
 
-        app.finish_removed(1);
+        app.finish_removed(&app.accounts[1].id.clone());
         assert_eq!(app.accounts.len(), 1);
         let pending: Vec<&str> = app.roster.removing.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(
@@ -173,11 +192,12 @@ mod tests {
                 // Once the test lets go of the gate, writes pass freely.
                 let _ = gate.lock().unwrap().recv();
                 let _ = written.send((path.to_owned(), contents.to_vec()));
-                Ok(())
+                // On the disk, where the removal thread reads it back.
+                fastframe_file::write(path, contents)
             },
         ));
 
-        app.finish_removed(1);
+        app.finish_removed(&app.accounts[1].id.clone());
         std::thread::sleep(Duration::from_millis(200));
         assert!(
             second.state.exists() && second.cache.exists(),
@@ -218,6 +238,8 @@ mod tests {
             id: "9".into(),
             key: None,
         });
+        // As the roster a start reads it from.
+        app.save_roster();
         app.resume_removals();
         settle(&mut app);
         assert!(app.roster.removing.is_empty());
@@ -227,6 +249,88 @@ mod tests {
                 account.dirs.state.exists(),
                 "a listed account keeps its files"
             );
+        }
+    }
+
+    /// A writer whose flush finds nothing waiting has not necessarily
+    /// written: a roster write that failed leaves the file without the
+    /// removal, so nothing is deleted, the removal stays pending and the
+    /// person is told.
+    #[test]
+    fn nothing_is_deleted_when_the_roster_could_not_be_written() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = super::super::tests::two_accounts(directory.path());
+        let second = app.accounts[1].dirs.clone();
+        app.files = Arc::new(fastframe_file::Writer::with_write(|_, _, _| {
+            Err(std::io::Error::other("disk full"))
+        }));
+
+        app.finish_removed(&second.id);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while app.toasts.is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app.poll_removals();
+        }
+        assert!(
+            app.toasts
+                .iter()
+                .any(|toast| toast.kind == crate::model::ToastKind::Error),
+            "the person is told"
+        );
+        assert!(
+            second.state.exists() && second.cache.exists(),
+            "deleted while the roster on the disk still listed the account"
+        );
+        let pending: Vec<&str> = app.roster.removing.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(pending, [second.id.0.as_str()], "tried again next time");
+    }
+
+    /// A removal confirmed twice is answered twice, both in one poll: only
+    /// that account leaves, and the one that moves into its place keeps its
+    /// place and its files. With two accounts the second answer has nothing
+    /// left to take.
+    #[test]
+    fn a_removal_answered_twice_takes_only_its_own_account() {
+        for others in [0, 1] {
+            let directory = tempfile::tempdir().unwrap();
+            let (mut app, _) = super::super::tests::two_accounts(directory.path());
+            let mut kept = Vec::new();
+            for id in 0..others {
+                let (account, events) = crate::account::Account::detached(
+                    &app.dirs,
+                    AccountId::parse(&(3 + id).to_string()).unwrap(),
+                    crate::settings::AccountSettings::default(),
+                )
+                .unwrap();
+                kept.push(events);
+                app.accounts.push(account);
+            }
+            let (backend, events) = Backend::detached();
+            app.accounts[1].backend = backend;
+            let removed = app.accounts[1].dirs.clone();
+            let staying: Vec<AccountDirs> = app
+                .accounts
+                .iter()
+                .filter(|account| account.id != removed.id)
+                .map(|account| account.dirs.clone())
+                .collect();
+
+            events.send(crate::backend::Event::AccountRemoved).unwrap();
+            events.send(crate::backend::Event::AccountRemoved).unwrap();
+            app.handle_events();
+            let listed: Vec<&AccountId> = app.accounts.iter().map(|account| &account.id).collect();
+            let expected: Vec<&AccountId> = staying.iter().map(|dirs| &dirs.id).collect();
+            assert_eq!(listed, expected, "{others}: only the removed account left");
+            let pending: Vec<&str> = app.roster.removing.iter().map(|r| r.id.as_str()).collect();
+            assert_eq!(pending, [removed.id.0.as_str()], "{others}: one removal");
+            settle(&mut app);
+            assert!(!removed.state.exists() && !removed.cache.exists());
+            for dirs in &staying {
+                assert!(
+                    dirs.state.exists() && dirs.cache.exists(),
+                    "{others}: a listed account keeps its files"
+                );
+            }
         }
     }
 }
