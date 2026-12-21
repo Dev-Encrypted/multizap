@@ -7677,7 +7677,20 @@ impl Worker {
                 }
             };
             if let Some(through) = removal {
+                let covered: HashSet<String> = chat
+                    .messages
+                    .iter()
+                    .filter(|message| message.timestamp <= through)
+                    .map(|message| message.id.clone())
+                    .collect();
                 chat.messages.retain(|message| message.timestamp > through);
+                // A pin made before the clear went with it, and so did the
+                // pin of a message the clear covers, kept out just above.
+                // Filed now, either would hold one of the chat's three places
+                // with no message to show: `pinned_ids` cannot tell such a
+                // target from one that has not arrived yet.
+                chat.pins
+                    .retain(|pin| pin.at > through && !covered.contains(&pin.target));
                 // Nothing newer than the deletion: leave the chat deleted.
                 if existing.is_none() && chat.messages.is_empty() {
                     continue;
@@ -31332,6 +31345,41 @@ mod chat_removal_tests {
                     .any(|event| matches!(event, Event::ChatRemoved { chat } if chat == CHAT))
             );
         }
+    }
+
+    /// After a clear, history that brings back the messages it covered and
+    /// their pins files neither: the pin of a message the clear covers would
+    /// hold one of the chat's three places with nothing under the header to
+    /// show for it.
+    #[test]
+    fn history_does_not_bring_back_the_pins_a_clear_removed() {
+        let (mut worker, _events, _, _) = receipt_tests::worker();
+        worker.apply_history(history(CHAT, &[100, 200]), true);
+        worker
+            .archive
+            .remove_chat_through(CHAT, 150, false)
+            .unwrap();
+        let pin = |target: &str, at| HistoryPin {
+            target: target.into(),
+            pinned: true,
+            duration_secs: 0,
+            at,
+            pinner: crate::archive::Pinner::here(),
+        };
+        let now = crate::util::now();
+        let mut replay = history(CHAT, &[100, 200, 300]);
+        replay.chats[0].pins = vec![
+            // Pinned after the clear, but its message is one the clear covers.
+            pin("m100", now - 30),
+            pin("m200", now - 20),
+            pin("m300", now - 10),
+        ];
+        worker.apply_history(replay, true);
+        assert_eq!(
+            worker.archive.pinned_ids(CHAT, now).unwrap(),
+            HashSet::from(["m200".to_owned(), "m300".to_owned()])
+        );
+        assert!(!worker.archive.pin_full(CHAT, "m400", now).unwrap());
     }
 
     /// A history chunk holding one chat with a message at each timestamp.
