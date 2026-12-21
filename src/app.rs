@@ -15547,6 +15547,7 @@ impl App {
         self.settle_ai_key();
         self.save_state();
         self.flush_open_drafts();
+        self.store_waiting_refusals();
         self.recording = None;
         self.camera = None;
         // A background resume would die with the process.
@@ -15602,6 +15603,45 @@ impl App {
             && !self.assistant_text_untouched(chat)
         {
             self.store_draft(chat, &self.composer);
+        }
+    }
+
+    /// Keeps the text of the refused sends still waiting for their chat's
+    /// composer, as quitting forgets them: it follows what was typed there in
+    /// the stored draft. Their attachments go, as those of any draft do. A
+    /// draft an assistant wrote stays the assistant's, and one behind an edit
+    /// stays as it is stored.
+    fn store_waiting_refusals(&mut self) {
+        for index in 0..self.accounts.len() {
+            let in_pane = index == self.active || self.beside_index() == Some(index);
+            self.run_as(index, |app| {
+                for (chat, waiting) in std::mem::take(&mut app.refused_sends) {
+                    let open = in_pane && app.open_chat.as_deref() == Some(chat.as_str());
+                    if app.assistant_drafts.contains_key(&chat) || (open && app.editing.is_some()) {
+                        continue;
+                    }
+                    let refused: Vec<String> = waiting
+                        .into_iter()
+                        .map(|unit| unit.text)
+                        .filter(|text| !text.trim().is_empty())
+                        .collect();
+                    if refused.is_empty() {
+                        continue;
+                    }
+                    let typed = if !open {
+                        app.drafts.get(&chat).cloned().unwrap_or_default()
+                    } else if app.is_untouched_prefill(&chat, &app.composer) {
+                        String::new()
+                    } else {
+                        app.composer.clone()
+                    };
+                    let draft: Vec<String> = std::iter::once(typed)
+                        .filter(|text| !text.trim().is_empty())
+                        .chain(refused)
+                        .collect();
+                    app.store_draft(&chat, &draft.join("\n"));
+                }
+            });
         }
     }
 
@@ -31856,6 +31896,57 @@ mod tests {
             [staged] if matches!(&staged.item, Pending::Document(path) if *path == file)
         ));
         assert!(app.refused_sends.is_empty());
+    }
+
+    /// Quitting while a refused send still waits for its chat's composer keeps
+    /// its text in the stored draft, behind what was typed there since, for
+    /// the open chat and for one that is not.
+    #[test]
+    fn quitting_keeps_the_text_of_refused_sends_still_waiting() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let chat = "fixture@s.whatsapp.net";
+        let other = "other@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.chats.push(Chat::new(other.into(), "Other".into()));
+        app.open_chat = Some(chat.into());
+        app.composer = "Typed since".into();
+        app.drafts.insert(other.into(), "Typed there".into());
+        for (to, text) in [
+            (chat, "Refused A"),
+            (chat, "Refused B"),
+            (other, "Refused C"),
+        ] {
+            events
+                .send(refused(
+                    to,
+                    None,
+                    Unsent::Text(text.into()),
+                    Refusal::Offline,
+                ))
+                .unwrap();
+        }
+        app.handle_events();
+        assert_eq!(app.composer, "Typed since", "nothing merged while typing");
+        app.shutdown();
+        let mut stored = HashMap::new();
+        while let Ok(command) = commands.try_recv() {
+            if let Command::SaveDraft { chat, text, .. } = command {
+                stored.insert(chat, text);
+            }
+        }
+        assert_eq!(
+            stored,
+            HashMap::from([
+                (
+                    chat.to_owned(),
+                    "Typed since\nRefused A\nRefused B".to_owned()
+                ),
+                (other.to_owned(), "Typed there\nRefused C".to_owned()),
+            ])
+        );
     }
 
     /// A refusal goes with its account's link and with its chat, whatever was
