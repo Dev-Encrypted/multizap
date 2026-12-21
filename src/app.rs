@@ -6776,10 +6776,16 @@ impl App {
         // for still asks for its first page once opened (`ensure_loaded`).
         let (editing_gone, reply_gone, reaction_gone) = {
             let conversation = self.conversations.get_mut(id).map(|conversation| {
+                // Loaded back to what the clear took, or holding nothing, it
+                // has all that is left. One loaded only part of the way there
+                // still pages the archive for what lies between.
+                conversation.complete |= conversation
+                    .messages
+                    .first()
+                    .is_none_or(|oldest| oldest.timestamp <= through);
                 conversation
                     .messages
                     .retain(|message| message.timestamp > through);
-                conversation.complete = true;
                 conversation.phone_exhausted = true;
                 conversation.loading_older = false;
                 &*conversation
@@ -28756,6 +28762,45 @@ mod tests {
         assert_eq!(app.composer, "Other account draft");
         app.handle_chat_cleared("another@s.whatsapp.net", 100, true);
         assert_eq!(app.composer, "Other account draft");
+    }
+
+    /// A clear from the phone that reaches back only to before the oldest
+    /// message loaded here leaves the messages between the two in the
+    /// archive: scrolling up still asks for them. Loaded back past the
+    /// clear, the chat has nothing older to ask for.
+    #[test]
+    fn a_clear_older_than_the_loaded_page_leaves_the_rest_to_load() {
+        let chat = "1@s.whatsapp.net";
+        let ten = 1_700_000_000;
+        for (oldest, complete) in [(ten + 60, false), (ten, true)] {
+            let mut app = app();
+            let (backend, _commands, events) = Backend::recording_with_events();
+            app.backend = backend;
+            app.chats.push(Chat::new(chat.into(), "Ada".into()));
+            app.open_chat(chat.into());
+            events
+                .send(Event::Messages {
+                    chat: chat.into(),
+                    messages: vec![
+                        message(chat, "oldest", oldest),
+                        message(chat, "newest", ten + 120),
+                    ],
+                    older: false,
+                    complete: false,
+                })
+                .unwrap();
+            events
+                .send(Event::ChatCleared {
+                    chat: chat.into(),
+                    through: ten,
+                })
+                .unwrap();
+            app.handle_events();
+            let conversation = &app.conversations[chat];
+            assert_eq!(conversation.complete, complete);
+            assert!(conversation.message("newest").is_some());
+            assert_eq!(conversation.message("oldest").is_some(), !complete);
+        }
     }
 
     /// A chat never opened gets a live message at 10:05, then the phone's
