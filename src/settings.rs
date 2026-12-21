@@ -1285,7 +1285,7 @@ impl Default for Settings {
 /// 1. The wallpaper colours that were the defaults (Beige, and Black in dark
 ///    mode) become [`WallpaperColor::Theme`], the new default.
 /// 2. The platform's font, the former default, becomes Inter, the new one.
-pub const SETTINGS_VERSION: u32 = 2;
+pub const SETTINGS_VERSION: u32 = 3;
 
 /// Optional build-time GIPHY key from `MULTIZAP_GIPHY_KEY`. A build without
 /// the secret sets it empty, which [`Settings::effective_giphy_key`] reads
@@ -1471,7 +1471,6 @@ impl Settings {
             Ok(contents) => match serde_json::from_str::<Self>(&contents) {
                 Ok(mut settings) => {
                     settings.migrate();
-                    settings.ai.adopt_unbound_key();
                     settings.bound_sizes();
                     settings.fold_legacy_media_pause();
                     if let Some(code) = settings.chat_lock_code.take() {
@@ -1545,6 +1544,10 @@ impl Settings {
         if self.version < 2 && self.font == FontChoice::System {
             // As with the colours: the old default moves to the new one.
             self.font = FontChoice::Inter;
+        }
+        if self.version < 3 {
+            // Written before keys were bound to an address.
+            self.ai.adopt_unbound_key();
         }
         self.version = self.version.max(SETTINGS_VERSION);
     }
@@ -2891,6 +2894,29 @@ mod tests {
         let (settings, stored) = load_from(r#"{"version":2,"font":"system"}"#);
         assert_eq!(settings.font, FontChoice::System);
         assert_eq!(stored["font"], "system");
+    }
+
+    /// An OpenAI-compatible key marked with no address is bound to the
+    /// address set only in settings written before keys were bound to one,
+    /// once. In a file written since, it stays bound to none, and so is sent
+    /// nowhere, whatever address is set when the file is read.
+    #[test]
+    fn only_a_key_saved_before_addresses_is_bound_as_the_settings_are_read() {
+        let file = |version: u32| {
+            format!(
+                r#"{{"version":{version},"ai":{{"provider":"openai","keys":["openai"],
+                "openai_base_url":"https://api.example/v1","openai_key_origin":null}}}}"#
+            )
+        };
+        let (settings, stored) = load_from(&file(2));
+        assert_eq!(
+            settings.ai.openai_key_origin.as_deref(),
+            Some("https://api.example")
+        );
+        assert_eq!(stored["version"], SETTINGS_VERSION);
+        let (settings, _) = load_from(&file(3));
+        assert_eq!(settings.ai.openai_key_origin, None);
+        assert!(settings.ai.openai_key_elsewhere().is_some(), "sent nowhere");
     }
 
     #[test]

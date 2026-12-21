@@ -152,7 +152,9 @@ impl AiSettings {
 
     /// Binds an OpenAI-compatible key saved before keys were bound to an
     /// address to the address set now, the one it was most likely saved
-    /// for. Run once, as the settings are read.
+    /// for. Run once, as settings written before then are read
+    /// (`Settings::migrate`): a key saved since always has its address, and
+    /// one without must never be bound to whatever address is set later.
     pub fn adopt_unbound_key(&mut self) {
         if self.has_key(AiProvider::OpenAi) && self.openai_key_origin.is_none() {
             self.openai_key_origin = providers::origin(&self.openai_base_url);

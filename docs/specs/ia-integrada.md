@@ -32,8 +32,9 @@ quando ela envia.
    presa à origem (esquema, host e porta) do endereço com que foi guardada
    (`AiSettings::openai_key_origin`): com outro endereço o pedido sai sem
    ela, e uma recusa 401/403 diz que a chave guardada é de outro endereço.
-   Uma chave guardada antes disso fica presa ao endereço da configuração
-   ao carregar.
+   Sem endereço válido não há a que prendê-la, e "Guardar" espera que ele
+   seja corrigido. Uma chave guardada antes disso fica presa ao endereço da
+   configuração uma vez, ao carregar um arquivo de versão anterior à 3.
 3. **Modelo.** Campo de texto por provedor. Anthropic vem com
    `claude-opus-5-5`. Nos outros dois o campo começa vazio e a função fica
    indisponível até a pessoa escrever um modelo: um nome padrão inventado

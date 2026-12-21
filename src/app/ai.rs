@@ -264,6 +264,14 @@ impl App {
             }
             AiAction::UseReply => self.use_ai_reply(ctx),
             AiAction::SaveKey => {
+                // An OpenAI-compatible key is bound to the address it is saved
+                // for, and goes nowhere else: with no valid address there is
+                // none to bind it to. The field keeps it until there is.
+                if self.settings.ai.provider == AiProvider::OpenAi
+                    && crate::ai::providers::origin(&self.settings.ai.openai_base_url).is_none()
+                {
+                    return;
+                }
                 // Copied out, then wiped where it was typed: taking the
                 // string out of its `Zeroizing` would free its buffer
                 // unwiped.
@@ -1467,6 +1475,55 @@ mod tests {
         assert_eq!(
             app.settings.ai.target().unwrap().key,
             crate::ai::KeyUse::Send
+        );
+    }
+
+    /// With no valid address there is none to bind an OpenAI-compatible key
+    /// to: it is not saved, so none is marked without an address, and the
+    /// field keeps it until the address is put right. A key saved with no
+    /// address would otherwise be taken, at a later start, for one saved
+    /// before keys were bound, and bound to whatever address was set then.
+    #[test]
+    fn an_openai_compatible_key_waits_for_a_valid_address() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.settings.ai = crate::ai::AiSettings {
+            provider: AiProvider::OpenAi,
+            openai_model: "m".into(),
+            openai_base_url: "http://api.example/v1".into(),
+            ..crate::ai::AiSettings::default()
+        };
+        let saved = Arc::new(Mutex::new(Vec::new()));
+        let keyring = saved.clone();
+        app.ai.keys = Arc::new(move |provider, key| {
+            keyring
+                .lock()
+                .unwrap()
+                .push((provider, key.map(str::to_owned)));
+            Ok(())
+        });
+        *app.ai.key_draft = "sk-fixture".into();
+        let ctx = egui::Context::default();
+        app.apply(Action::Ai(AiAction::SaveKey), &ctx);
+        assert!(!app.ai.key_busy(), "saved with no address to bind it to");
+        assert_eq!(&*app.ai.key_draft, "sk-fixture", "the field keeps it");
+
+        app.settings.ai.openai_base_url = "https://api.example/v1".into();
+        app.apply(Action::Ai(AiAction::SaveKey), &ctx);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while app.ai.key_busy() {
+            app.poll_ai();
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            saved.lock().unwrap().len(),
+            1,
+            "saved once, with its address"
+        );
+        assert_eq!(
+            app.settings.ai.openai_key_origin.as_deref(),
+            Some("https://api.example")
         );
     }
 

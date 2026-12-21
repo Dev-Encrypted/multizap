@@ -361,7 +361,7 @@ fn provider_rows(ui: &mut egui::Ui, app: &mut App) {
         }
     });
     if chosen == AiProvider::OpenAi {
-        let valid = crate::ai::providers::openai_base(&app.settings.ai.openai_base_url).is_ok();
+        let valid = crate::ai::providers::origin(&app.settings.ai.openai_base_url).is_some();
         let help = if valid {
             gettext(
                 locale,
@@ -445,9 +445,17 @@ fn key_row(ui: &mut egui::Ui, app: &mut App, provider: AiProvider) {
             }
             return;
         }
+        // An OpenAI-compatible key is saved for an address, which must be a
+        // valid one first.
+        let addressed = provider != AiProvider::OpenAi
+            || crate::ai::providers::origin(&app.settings.ai.openai_base_url).is_some();
         // The row lays its control out from the right: Save, then the field.
-        let save =
-            theme::soft_button(ui, &palette, None, &gettext(locale, "Save"), false).clicked();
+        let save = ui
+            .add_enabled_ui(addressed, |ui| {
+                theme::soft_button(ui, &palette, None, &gettext(locale, "Save"), false)
+            })
+            .inner
+            .clicked();
         let response = ui.add(
             egui::TextEdit::singleline(&mut *app.ai.key_draft)
                 .id(key_field_id())
@@ -459,7 +467,7 @@ fn key_row(ui: &mut egui::Ui, app: &mut App, provider: AiProvider) {
         );
         let entered =
             response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-        if (save || entered) && !busy && !app.ai.key_draft.trim().is_empty() {
+        if (save || entered) && addressed && !busy && !app.ai.key_draft.trim().is_empty() {
             app.actions.push(Action::Ai(AiAction::SaveKey));
         }
     });
