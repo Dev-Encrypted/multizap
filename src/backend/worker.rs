@@ -11657,7 +11657,9 @@ impl Worker {
         let Some((id, job)) = self.next_writable_forward(id) else {
             return;
         };
-        let Some(client) = self.client.clone() else {
+        // A client whose socket dropped would fail each job in turn, each
+        // with its own error; the rest of the batch fails once, together.
+        let Some(client) = self.connected_client() else {
             // The link went away; the rest of the batch cannot be sent.
             let mut failed = vec![(job.0, id)];
             failed.extend(self.take_queued_forwards());
@@ -24124,6 +24126,88 @@ mod receipt_tests {
         // names: the queue it belonged to is gone.
         worker.advance_serial_forward("a");
         assert!(worker.forward_queue.is_none());
+    }
+
+    /// A forward batch whose link dropped mid-way fails its queued messages
+    /// together, with one word for the rest, rather than trying each on the
+    /// dead socket and reporting every one.
+    #[tokio::test]
+    async fn a_forward_batch_on_a_dropped_link_fails_the_rest_at_once() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        worker.privacy_ready = true;
+        let (_store, bot) = offline_bot().await;
+        worker.client = Some(bot.client());
+        let jid = Jid::pn(PEER);
+        let mut queue = ForwardQueue::new();
+        queue
+            .push(
+                ["a", "b", "c"]
+                    .map(|id| {
+                        (
+                            id.to_owned(),
+                            (PEER.to_owned(), jid.clone(), wa::Message::default(), None),
+                        )
+                    })
+                    .to_vec(),
+            )
+            .expect("the first job of the batch");
+        worker.forward_queue = Some(queue);
+        for id in ["a", "b", "c"] {
+            worker.store_message(
+                Message {
+                    status: Delivery::Pending,
+                    ..own_message(id, 1)
+                },
+                None,
+                None,
+            );
+        }
+        let _ = events.try_iter().count();
+        worker
+            .handle_command(Command::Sent {
+                chat: PEER.into(),
+                id: "a".into(),
+                error: Some("socket closed".into()),
+            })
+            .await;
+        for id in ["a", "b", "c"] {
+            assert_eq!(
+                worker.archive.message(PEER, id).unwrap().unwrap().status,
+                Delivery::Failed,
+                "{id}"
+            );
+        }
+        assert!(worker.forward_queue.is_none());
+        let errors: Vec<String> = events
+            .try_iter()
+            .filter_map(|event| match event {
+                Event::Error(error) => Some(error),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            errors,
+            [
+                "Not connected to WhatsApp: the rest of the forwarded messages were not sent"
+                    .to_owned(),
+                "Message not sent: socket closed".to_owned(),
+            ]
+        );
+    }
+
+
+    /// A WhatsApp client over a fixture store that never connects: sends
+    /// through it fail, and nothing leaves this computer.
+    pub(super) async fn offline_bot() -> (tempfile::TempDir, Bot) {
+        let directory = tempfile::tempdir().unwrap();
+        let store = whatsapp_rust::store::SqliteStore::open(
+            directory.path().join("session.db").to_str().unwrap(),
+        )
+        .await
+        .unwrap();
+        let bot = Bot::builder().with_backend(store).build().await.unwrap();
+        assert!(!bot.client().is_socket_connected());
+        (directory, bot)
     }
 
     pub(super) fn worker() -> (
