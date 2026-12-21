@@ -2015,7 +2015,8 @@ pub struct Call {
     rang: std::time::Instant,
     /// The roster of a group call; `None` for a one-to-one call.
     group: Option<GroupRoster>,
-    /// The task joining a call link, until it has joined: hanging up stops it.
+    /// The task joining a call link, starting a group call or answering an offer, until the
+    /// library answers: hanging up stops it. A 1:1 call being placed has none ([`Call::place`]).
     join_task: Option<tokio::task::AbortHandle>,
 }
 
@@ -2226,8 +2227,16 @@ impl Call {
     /// under when its button was pressed.
     ///
     /// `cancel` is read once more right before anything is sent: a call hung up while its devices
-    /// were still being checked fails with [`Cancelled`] and never rings the peer. Once the offer
-    /// is out the library owns it, so a later hang-up goes through [`Call::hangup`] instead.
+    /// were still being checked fails with [`Cancelled`] and never rings the peer.
+    ///
+    /// The devices open here; the offer itself goes out on a task of its own, since the library
+    /// looks up the peer's devices, prepares their keys and sends the offer before it hands the
+    /// call back, and the account's worker must not wait on the network meanwhile. That answer
+    /// arrives on `done`, and [`Call::placed`] applies it. Until then the call stays placing.
+    ///
+    /// The task is never aborted, unlike a call link's join: dropping the library's start while
+    /// the offer is being written leaves the peer ringing with nothing here to end it. A call hung
+    /// up meanwhile is ended once its answer arrives instead ([`end_late_call`]).
     #[allow(clippy::too_many_arguments)]
     pub async fn place(
         client: &Arc<Client>,
@@ -2238,6 +2247,7 @@ impl Call {
         speaker: Option<String>,
         camera: Option<String>,
         cancel: &AtomicBool,
+        done: async_channel::Sender<std::result::Result<CallHandle, String>>,
     ) -> Result<(Self, Option<async_channel::Receiver<VideoTick>>)> {
         let peer: Jid = chat
             .parse()
@@ -2265,29 +2275,19 @@ impl Call {
         let far_end = crate::call_audio::FarEnd::new();
         let (mic, mic_rx) = AudioInput::spawn(microphone.clone(), &far_end);
         let (output, output_tx) = AudioOutput::spawn(speaker.clone(), &far_end);
-
-        let voip = client.voip();
-        let builder = voip.call(&peer).audio(mic_rx, output_tx);
-        let placed = match &pipe {
-            Some((pipeline, _)) => {
-                builder
-                    .video(pipeline.source(), pipeline.sink())
-                    .start()
-                    .await
-            }
-            None => builder.start().await,
-        };
-        let handle = match placed {
-            Ok(handle) => Arc::new(handle),
-            Err(error) => return Err(anyhow!("WhatsApp refused the call: {error}")),
-        };
-        // The destination is deliberately not logged: a call's chat id is the peer's phone
-        // number, and this log ships.
-        log::info!(
-            "[CALL] outgoing created call_id={} video={}",
-            handle.call_id(),
-            pipe.is_some()
-        );
+        let endpoints = pipe
+            .as_ref()
+            .map(|(pipeline, _)| (pipeline.source(), pipeline.sink()));
+        let client = Arc::clone(client);
+        tokio::spawn(async move {
+            let voip = client.voip();
+            let builder = voip.call(&peer).audio(mic_rx, output_tx);
+            let placed = match endpoints {
+                Some((source, sink)) => builder.video(source, sink).start().await,
+                None => builder.start().await,
+            };
+            let _ = done.send(placed.map_err(|error| error.to_string())).await;
+        });
 
         let (video_pipe, frames) = match pipe {
             Some((pipeline, frames)) => (Some(pipeline), Some(frames)),
@@ -2296,16 +2296,16 @@ impl Call {
         Ok((
             Self {
                 generation,
-                call_id: handle.call_id().to_owned(),
+                call_id: String::new(),
                 chat,
                 direction: CallDirection::Outgoing,
                 video: video_pipe.is_some(),
-                phase: CallPhase::Dialing,
+                phase: CallPhase::Placing,
                 started: None,
                 outcome: None,
                 peer_audio: None,
                 incoming: None,
-                handle: Some(handle),
+                handle: None,
                 media_ready: false,
                 mic: Some(mic),
                 speaker: Some(output),
@@ -2593,6 +2593,70 @@ impl Call {
         ))
     }
 
+    /// Applies the library's answer to a 1:1 call we are placing: the offer is out, or why it is
+    /// not.
+    pub fn placed(
+        &mut self,
+        placed: std::result::Result<CallHandle, String>,
+    ) -> Option<CallUpdate> {
+        if !self.phase.is_live() {
+            // Hung up while the offer was on its way: the call it rang is ended with it.
+            if let Ok(handle) = placed {
+                tokio::spawn(end_late_call(handle));
+            }
+            return None;
+        }
+        match placed {
+            Ok(handle) => {
+                // The destination is deliberately not logged: a call's chat id is the peer's
+                // phone number, and this log ships.
+                log::info!(
+                    "[CALL] outgoing created call_id={} video={}",
+                    handle.call_id(),
+                    self.video
+                );
+                self.went_out(handle.call_id().to_owned());
+                self.handle = Some(Arc::new(handle));
+                Some(self.update())
+            }
+            Err(error) => self.fail(format!("WhatsApp refused the call: {error}")),
+        }
+    }
+
+    /// Our offer went out as the call `call_id`: from here its signaling is told apart by that id.
+    fn went_out(&mut self, call_id: String) {
+        self.call_id = call_id;
+        if self.phase == CallPhase::Placing {
+            self.phase = CallPhase::Dialing;
+        }
+    }
+
+    /// Our offer went out as `call_id`, for a test: a call placed with no library behind it.
+    #[cfg(test)]
+    pub(crate) fn test_went_out(&mut self, call_id: &str) {
+        self.went_out(call_id.to_owned());
+    }
+
+    /// Whether this is a 1:1 call of ours whose offer has not gone out yet: it has no call id, so
+    /// signaling cannot be matched to it until the library hands it back.
+    pub fn awaits_offer(&self) -> bool {
+        self.phase == CallPhase::Placing && self.call_id.is_empty() && self.group.is_none()
+    }
+
+    /// Lets go of a call the window gave up on while it was still being placed. Nothing was
+    /// offered that this side knows of, and an offer that does go out after all is ended when its
+    /// answer arrives ([`Call::placed`], [`end_late_call`]). `None` once the offer is out.
+    pub fn cancel_placing(&mut self) -> Option<CallUpdate> {
+        if self.phase != CallPhase::Placing {
+            return None;
+        }
+        log::info!("[CALL] the call was hung up while it was being placed");
+        self.cleanup();
+        self.phase = CallPhase::Failed;
+        self.outcome = Some(CallOutcome::Failed);
+        Some(self.update())
+    }
+
     /// Applies the call service's answer to a group call we started: the call is out, with the
     /// roster it rang, or it was refused.
     pub fn group_started(
@@ -2713,6 +2777,19 @@ impl Call {
             rang: std::time::Instant::now(),
             group: None,
             join_task: None,
+        }
+    }
+
+    /// A 1:1 call of ours being placed, for a test: its devices are open and its offer is still on
+    /// its way, as [`Call::place`] leaves it before the library answers.
+    #[cfg(test)]
+    pub(crate) fn test_placing(chat: &str, generation: u64) -> Self {
+        Self {
+            generation,
+            call_id: String::new(),
+            direction: CallDirection::Outgoing,
+            phase: CallPhase::Placing,
+            ..Self::test_snapshot(chat)
         }
     }
 
@@ -2958,14 +3035,21 @@ impl Call {
         )
     }
 
-    /// Answers a ringing call: sends the real `<accept>`, brings up media, and returns the frame
-    /// channel for the UI.
+    /// Answers a ringing call: opens the media here, hands the real `<accept>` to a task of its
+    /// own, and returns the frame channel for the UI.
+    ///
+    /// The library sends `<preaccept>` and `<accept>` and connects the relay before it hands the
+    /// call back, and the account's worker must not wait on the network meanwhile. That answer
+    /// arrives on `done`, and [`Call::answered`] applies it. Until then the call reads as
+    /// accepted, with no handle. Hanging up meanwhile aborts the task, and the library's own
+    /// guard then ends the call with the peer.
     pub async fn answer(
         &mut self,
         client: &Arc<Client>,
         microphone: Option<String>,
         speaker: Option<String>,
         camera: Option<String>,
+        done: async_channel::Sender<std::result::Result<CallHandle, String>>,
     ) -> Result<Option<async_channel::Receiver<VideoTick>>> {
         let Some(incoming) = self.incoming.clone() else {
             return Err(anyhow!("nothing is ringing"));
@@ -2992,27 +3076,24 @@ impl Call {
         let (mic, mic_rx) = AudioInput::spawn(microphone.clone(), &far_end);
         let (output, output_tx) = AudioOutput::spawn(speaker.clone(), &far_end);
 
-        let voip = client.voip();
         // From here the library owns the answer: if it fails, its own guard ends the call with the
-        // peer, so there is no offer left for [`Call::abandon`] to refuse.
+        // peer, so there is no offer left for [`Call::abandon`] to refuse. A second Accept finds
+        // nothing to answer.
         self.incoming = None;
-        let builder = voip.accept(&incoming).audio(mic_rx, output_tx);
-        let accepted = match &pipe {
-            Some((pipeline, _)) => {
-                builder
-                    .video(pipeline.source(), pipeline.sink())
-                    .start()
-                    .await
-            }
-            None => builder.start().await,
-        };
-        let handle = match accepted {
-            Ok(handle) => Arc::new(handle),
-            Err(error) => return Err(anyhow!("WhatsApp refused the answer: {error}")),
-        };
-        log::info!("[CALL] accepted call_id={}", handle.call_id());
-        self.call_id = handle.call_id().to_owned();
-        self.handle = Some(handle);
+        let endpoints = pipe
+            .as_ref()
+            .map(|(pipeline, _)| (pipeline.source(), pipeline.sink()));
+        let client = Arc::clone(client);
+        let task = tokio::spawn(async move {
+            let voip = client.voip();
+            let builder = voip.accept(&incoming).audio(mic_rx, output_tx);
+            let accepted = match endpoints {
+                Some((source, sink)) => builder.video(source, sink).start().await,
+                None => builder.start().await,
+            };
+            let _ = done.send(accepted.map_err(|error| error.to_string())).await;
+        });
+        self.join_task = Some(task.abort_handle());
         self.mic = Some(mic);
         self.speaker = Some(output);
         self.microphone = microphone;
@@ -3027,7 +3108,6 @@ impl Call {
         // call: neither phase claims the call is live yet.
         self.phase = CallPhase::Accepted;
         log::info!("[CALL] accepted locally call_id={}", self.call_id);
-        self.became_active();
         let frames = match pipe {
             Some((pipeline, frames)) => {
                 self.video_pipe = Some(pipeline);
@@ -3036,6 +3116,31 @@ impl Call {
             None => None,
         };
         Ok(frames)
+    }
+
+    /// Applies the library's answer to a call we are answering: the call is up and its media
+    /// coming, or why it could not be answered.
+    pub fn answered(
+        &mut self,
+        answered: std::result::Result<CallHandle, String>,
+    ) -> Option<CallUpdate> {
+        self.join_task = None;
+        if !self.phase.is_live() {
+            // Ended while the answer was on its way: the call it picked up is ended with it.
+            if let Ok(handle) = answered {
+                tokio::spawn(end_late_call(handle));
+            }
+            return None;
+        }
+        match answered {
+            Ok(handle) => {
+                log::info!("[CALL] accepted call_id={}", handle.call_id());
+                self.call_id = handle.call_id().to_owned();
+                self.handle = Some(Arc::new(handle));
+                self.became_active().or_else(|| Some(self.update()))
+            }
+            Err(error) => self.fail(format!("WhatsApp refused the answer: {error}")),
+        }
     }
 
     /// Ends a call this side could not answer: the offer is refused when it is still ours to
@@ -3120,8 +3225,8 @@ impl Call {
     /// Releases every local resource. Safe to call twice.
     pub fn cleanup(&mut self) {
         if let Some(task) = self.join_task.take() {
-            // A call link still being joined is let go: the library's own guard ends what it
-            // had begun with the call service.
+            // A call link still being joined, or a call still being answered, is let go: the
+            // library's own guard ends what it had begun with the call service or the peer.
             task.abort();
         }
         if let Some(mut pipe) = self.video_pipe.take() {
@@ -5592,6 +5697,48 @@ mod tests {
         assert!(call.link_joined(Err("again".to_owned())).is_none());
     }
 
+    /// A 1:1 call being placed has no call id until its offer is out: signaling waits for it, an
+    /// offer that cannot go out fails the call, and an answer after the call ended changes
+    /// nothing. Giving up while placing ends it; once the offer is out the call is the peer's
+    /// business, ended by a hang-up.
+    #[test]
+    fn a_call_being_placed_waits_for_its_offer() {
+        let mut call = Call::test_placing("15550001111@s.whatsapp.net", 7);
+        assert!(call.awaits_offer());
+        assert_eq!(call.update().phase, CallPhase::Placing);
+        call.test_went_out("OFFERED");
+        assert!(!call.awaits_offer());
+        assert_eq!(call.phase(), CallPhase::Dialing);
+        assert_eq!(call.call_id(), "OFFERED");
+        assert!(call.cancel_placing().is_none(), "the offer is out");
+
+        let mut refused = Call::test_placing("15550001111@s.whatsapp.net", 8);
+        let update = refused
+            .placed(Err("no devices".to_owned()))
+            .expect("the screen is told");
+        assert_eq!(update.phase, CallPhase::Failed);
+        assert_eq!(update.outcome, Some(CallOutcome::Failed));
+        assert!(refused.placed(Err("again".to_owned())).is_none());
+
+        let mut given_up = Call::test_placing("15550001111@s.whatsapp.net", 9);
+        let update = given_up.cancel_placing().expect("the screen is told");
+        assert_eq!(update.phase, CallPhase::Failed);
+        assert!(given_up.cancel_placing().is_none());
+    }
+
+    /// A call being answered that the library refuses fails as a call that never came up; an
+    /// answer arriving after the call ended changes nothing.
+    #[test]
+    fn a_call_being_answered_fails_on_a_refusal() {
+        let mut call = Call::test_answered("15550001111@s.whatsapp.net");
+        let update = call
+            .answered(Err("relay".to_owned()))
+            .expect("the screen is told");
+        assert_eq!(update.phase, CallPhase::Failed);
+        assert_eq!(update.outcome, Some(CallOutcome::Failed));
+        assert!(call.answered(Err("again".to_owned())).is_none());
+    }
+
     /// A group call we started rings its members until one of them joins: our own entry on the
     /// roster is not an answer, and the call is up only once someone else is on it and the media
     /// is too.
@@ -6272,5 +6419,42 @@ pub(crate) mod test_offers {
             })
             .group(Box::new(roster(1, participants)))
             .build()
+    }
+
+    /// The person a 1:1 call is with.
+    pub const PERSON: &str = "15550001111@s.whatsapp.net";
+
+    /// A stanza from [`PERSON`]'s phone carrying `action`.
+    pub fn from_person(action: CallAction) -> IncomingCall {
+        IncomingCall::builder()
+            .from("15550001111:2@s.whatsapp.net".parse().unwrap())
+            .stanza_id("STANZA".to_owned())
+            .offline(false)
+            .action(action)
+            .build()
+    }
+
+    /// [`PERSON`]'s offer of a voice call, under `call_id`.
+    pub fn person_offer(call_id: &str) -> IncomingCall {
+        from_person(CallAction::Offer {
+            call_id: call_id.to_owned(),
+            call_creator: "15550001111@s.whatsapp.net".parse().unwrap(),
+            caller_pn: None,
+            caller_country_code: None,
+            device_class: None,
+            joinable: false,
+            is_video: false,
+            audio: Vec::new(),
+            group_jid: None,
+        })
+    }
+
+    /// [`PERSON`]'s phone ringing for the call `call_id`.
+    pub fn preaccept(call_id: &str) -> IncomingCall {
+        from_person(CallAction::PreAccept {
+            call_id: call_id.to_owned(),
+            call_creator: CREATOR.parse::<Jid>().unwrap(),
+            audio: Vec::new(),
+        })
     }
 }

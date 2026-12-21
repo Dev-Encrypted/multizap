@@ -1643,7 +1643,7 @@ pub async fn run(
                     Some(events) => events.recv().await.ok(),
                     None => std::future::pending().await,
                 }
-            } => worker.call_runtime(event),
+            } => worker.call_runtime(event).await,
             Some(tick) = async {
                 match call_frames.as_mut() {
                     Some(frames) => frames.recv().await.ok(),

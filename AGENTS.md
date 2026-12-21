@@ -371,7 +371,15 @@ protocol. These notes are for coding agents and new contributors.
   call button is pressed, under a generation it takes from
   `calls::next_generation` and hands the worker in `Command::StartCall`, with
   a cancel flag that keeps a call hung up while placing from being offered;
-  every way placing stops short answers with that generation failed. Ringing
+  every way placing stops short answers with that generation failed. The
+  network waits of a 1:1 call run on tasks of their own, never on the
+  account's worker loop: the offer (`Call::place`, answered as
+  `CallRuntimeEvent::Placed`, the call staying `Placing` until then, its
+  signaling kept in `CallRuntime::early` while its call id is unknown) and
+  the answer (`Call::answer`, `CallRuntimeEvent::Answered`). An answer that
+  arrives for a call already let go is ended (`calls::end_late_call`), never
+  dropped; the offer's task is never aborted, since dropping the library's
+  start mid-write leaves the peer ringing. Ringing
   is the peer's `<preaccept>`. A call hung up or declined here leaves the
   screen at once, any other end after `CALL_FAREWELL` (1.5 s).
   `src/call_tones.rs` synthesises the ETSI ringback (while `Ringing`) and

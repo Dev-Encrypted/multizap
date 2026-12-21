@@ -31,7 +31,18 @@ pub(super) struct CallRuntime {
     last: CallUpdate,
     /// The newest picture of each video stream, waiting for the window.
     pictures: Pictures,
+    /// The window's word that it gave up on the call while it was being placed, read again when
+    /// the offer's answer arrives.
+    cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// Signaling that arrived while a 1:1 call of ours was being placed, before its call id was
+    /// known: the peer's `<preaccept>` or `<accept>` can beat the offer's answer to this loop,
+    /// and is applied once that answer names the call.
+    early: Vec<IncomingCall>,
 }
+
+/// How many stanzas with no known call are kept while a 1:1 call is being placed. The offer's
+/// answer follows its sending at once, so only what the peer sends in that moment needs keeping.
+const EARLY_SIGNALING: usize = 16;
 
 /// Where a call's pictures wait for the window: one slot per stream, so a window that falls
 /// behind is handed the newest picture of each, and never a backlog (see [`calls::FrameSlot`]).
@@ -53,6 +64,55 @@ pub(super) enum CallRuntimeEvent {
     LinkJoined(Result<whatsapp_rust::voip::CallHandle, String>),
     /// The call service answered a group call we started: it is out, or why it is not.
     GroupStarted(Result<whatsapp_rust::voip::CallHandle, calls::GroupRefusal>),
+    /// The library sent the offer of a 1:1 call we are placing, or says why it could not.
+    Placed(Result<whatsapp_rust::voip::CallHandle, String>),
+    /// The library answered a call we picked up, or says why it could not.
+    Answered(Result<whatsapp_rust::voip::CallHandle, String>),
+}
+
+impl CallRuntimeEvent {
+    /// The call an answer set up, which nobody holds if the answer is never applied.
+    fn into_late_call(self) -> Option<whatsapp_rust::voip::CallHandle> {
+        match self {
+            Self::LinkJoined(Ok(handle))
+            | Self::GroupStarted(Ok(handle))
+            | Self::Placed(Ok(handle))
+            | Self::Answered(Ok(handle)) => Some(handle),
+            _ => None,
+        }
+    }
+}
+
+/// Hands a call task's answer to the worker as the runtime's first event, on a channel of its
+/// own. A runtime let go before it is read closes that channel, and the call the answer set up
+/// comes back here, to be ended: dropping its `CallHandle` would leave it up with the peer or the
+/// call service.
+fn forward_answer<E: Send + 'static>(
+    answers: async_channel::Receiver<Result<whatsapp_rust::voip::CallHandle, E>>,
+    wrap: fn(Result<whatsapp_rust::voip::CallHandle, E>) -> CallRuntimeEvent,
+) -> async_channel::Receiver<CallRuntimeEvent> {
+    let (tx, events) = async_channel::bounded(1);
+    tokio::spawn(async move {
+        if let Ok(answer) = answers.recv().await
+            && let Err(unread) = tx.send(wrap(answer)).await
+            && let Some(handle) = unread.into_inner().into_late_call()
+        {
+            calls::end_late_call(handle).await;
+        }
+    });
+    events
+}
+
+/// Closes a runtime's events as it is let go, and ends any call an answer already waiting there
+/// set up. Closed first, so an answer still on its way is handed back to [`forward_answer`],
+/// which ends it the same way.
+fn let_answers_go(events: &async_channel::Receiver<CallRuntimeEvent>) {
+    events.close();
+    while let Ok(event) = events.try_recv() {
+        if let Some(handle) = event.into_late_call() {
+            tokio::spawn(calls::end_late_call(handle));
+        }
+    }
 }
 
 impl CallRuntime {
@@ -60,18 +120,10 @@ impl CallRuntime {
     /// to watch, and gets one the moment it is placed or answered.
     pub(super) fn new(call: Call, frames: Option<async_channel::Receiver<VideoTick>>) -> Self {
         let (_tx, events) = async_channel::bounded(64);
-        let last = call.update();
-        Self {
-            call,
-            events,
-            frames,
-            watching: false,
-            last,
-            pictures: Pictures::default(),
-        }
+        Self::joining(call, frames, events)
     }
 
-    /// A call link's runtime, whose events are its join's answer until it has a handle to watch.
+    /// A runtime whose events are a call task's answer until it has a handle to watch.
     fn joining(
         call: Call,
         frames: Option<async_channel::Receiver<VideoTick>>,
@@ -85,6 +137,8 @@ impl CallRuntime {
             watching: false,
             last,
             pictures: Pictures::default(),
+            cancel: None,
+            early: Vec::new(),
         }
     }
 
@@ -188,17 +242,10 @@ impl Worker {
                 .is_some_and(|runtime| runtime.call.generation() == update.generation)
             && let Some(runtime) = self.call.take()
         {
-            // The call service's answer may already wait in the runtime's queue: a group call it
-            // started, or a call link it let us into, after all. Closed first, so an answer still
-            // on its way is handed back to its sender, which ends it the same way.
-            runtime.events.close();
-            while let Ok(event) = runtime.events.try_recv() {
-                if let CallRuntimeEvent::GroupStarted(Ok(handle))
-                | CallRuntimeEvent::LinkJoined(Ok(handle)) = event
-                {
-                    tokio::spawn(calls::end_late_call(handle));
-                }
-            }
+            // A call task's answer may already wait in the runtime's queue: an offer that went
+            // out, an answer the library completed, a group call the service started or a call
+            // link it let us into, after all.
+            let_answers_go(&runtime.events);
             self.file_finished_call(&runtime.call, &update);
         }
     }
@@ -232,10 +279,31 @@ impl Worker {
         }
     }
 
+    /// Lets go of a 1:1 call the window gave up on while its offer was on its way (it stopped
+    /// waiting, or the call was hung up), so it no longer holds the call slot until the library
+    /// answers. An offer that went out after all is ended when its answer arrives.
+    fn let_cancelled_placing_go(&mut self) {
+        let update = self
+            .call
+            .as_mut()
+            .filter(|runtime| {
+                runtime
+                    .cancel
+                    .as_ref()
+                    .is_some_and(|cancel| cancel.load(std::sync::atomic::Ordering::Relaxed))
+            })
+            .and_then(|runtime| runtime.call.cancel_placing());
+        if let Some(update) = update {
+            self.emit_call(update);
+        }
+    }
+
     /// Whether a call is already up, which every entry point refuses to double. A ring that lapsed
-    /// is let go first: it is not a call, and it must not refuse every one that follows.
+    /// is let go first, and so is a call given up on while it was being placed: neither is a call,
+    /// and neither must refuse every one that follows.
     pub(super) fn call_busy(&mut self) -> bool {
         self.let_lapsed_ring_go();
+        self.let_cancelled_placing_go();
         if self.call.is_some() {
             log::warn!("[CALL] refusing a new call: one is already up");
             return true;
@@ -300,6 +368,7 @@ impl Worker {
         let devices = self.emit_call_devices().await;
         let resolved = self.preferred_call_devices(&devices, video);
         let lost = resolved.lost_devices;
+        let (done, answers) = async_channel::bounded(1);
         let placed = Call::place(
             &client,
             generation,
@@ -309,23 +378,21 @@ impl Worker {
             resolved.speaker,
             resolved.camera,
             &cancel,
+            done,
         )
         .await;
         match placed {
             Ok((mut call, frames)) => {
                 call.set_lost_devices(lost);
-                let mut runtime = CallRuntime::new(call, frames);
-                runtime.watch();
-                let update = runtime.call.update();
+                // The offer's answer arrives as [`CallRuntimeEvent::Placed`]. The window already
+                // draws the call as placing, and nothing is said until the offer is out.
+                let mut runtime = CallRuntime::joining(
+                    call,
+                    frames,
+                    forward_answer(answers, CallRuntimeEvent::Placed),
+                );
+                runtime.cancel = Some(cancel);
                 self.call = Some(runtime);
-                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                    // Hung up while the offer was on its way: it is ended with the peer at once,
-                    // and filed like any call nobody answered.
-                    log::info!("[CALL] the call was hung up while it was being placed");
-                    self.hangup_call(generation).await;
-                } else {
-                    self.emit_call(update);
-                }
             }
             Err(error) if error.is::<calls::Cancelled>() => {
                 log::info!("[CALL] {error}");
@@ -385,16 +452,8 @@ impl Worker {
         .await;
         match placed {
             Ok((call, frames)) => {
-                let (tx, events) = async_channel::bounded(1);
                 // The call service's answer, as the runtime's first event.
-                tokio::spawn(async move {
-                    if let Ok(answer) = answers.recv().await
-                        && let Err(unread) = tx.send(CallRuntimeEvent::GroupStarted(answer)).await
-                        && let CallRuntimeEvent::GroupStarted(Ok(handle)) = unread.into_inner()
-                    {
-                        calls::end_late_call(handle).await;
-                    }
-                });
+                let events = forward_answer(answers, CallRuntimeEvent::GroupStarted);
                 let runtime = CallRuntime::joining(call, frames, events);
                 let update = runtime.call.update();
                 self.call = Some(runtime);
@@ -463,16 +522,8 @@ impl Worker {
             Call::join_link(&client, generation, token, video, resolved, &cancel, done).await;
         match joined {
             Ok((call, frames)) => {
-                let (tx, events) = async_channel::bounded(1);
                 // The join's answer, as the runtime's first event.
-                tokio::spawn(async move {
-                    if let Ok(answer) = answers.recv().await
-                        && let Err(unread) = tx.send(CallRuntimeEvent::LinkJoined(answer)).await
-                        && let CallRuntimeEvent::LinkJoined(Ok(handle)) = unread.into_inner()
-                    {
-                        calls::end_late_call(handle).await;
-                    }
-                });
+                let events = forward_answer(answers, CallRuntimeEvent::LinkJoined);
                 let runtime = CallRuntime::joining(call, frames, events);
                 let update = runtime.call.update();
                 self.call = Some(runtime);
@@ -582,6 +633,7 @@ impl Worker {
             }
             return;
         };
+        let mut answering = false;
         let update = match self.call.as_mut() {
             Some(runtime) => {
                 // Whatever the user picked while the phone was ringing is what the media binds to,
@@ -594,6 +646,7 @@ impl Worker {
                     runtime.call.is_video(),
                 );
                 self.preferred_devices.name_lost(&mut resolved.lost_devices);
+                let (done, answers) = async_channel::bounded(1);
                 let answered = runtime
                     .call
                     .answer(
@@ -601,6 +654,7 @@ impl Worker {
                         resolved.microphone,
                         resolved.speaker,
                         resolved.camera,
+                        done,
                     )
                     .await;
                 match answered {
@@ -609,8 +663,12 @@ impl Worker {
                             runtime.frames = frames;
                         }
                         runtime.call.set_lost_devices(resolved.lost_devices);
-                        runtime.watch();
-                        Some(runtime.call.update())
+                        // The library's answer arrives as [`CallRuntimeEvent::Answered`]. The
+                        // window already draws the call as being picked up, so nothing is said
+                        // until the call is: its controls need the call's handle.
+                        runtime.events = forward_answer(answers, CallRuntimeEvent::Answered);
+                        answering = true;
+                        None
                     }
                     Err(error) => {
                         log::error!("[CALL] could not answer the call: {error}");
@@ -628,6 +686,18 @@ impl Worker {
             }
             None => None,
         };
+        if answering {
+            // Counted as published, so the heartbeat, which publishes only changes, does not hand
+            // the window the call as accepted before the library has answered: the window draws it
+            // as being picked up meanwhile.
+            let current = self
+                .call
+                .as_ref()
+                .map(|runtime| self.canonical_call(runtime.call.update()));
+            if let Some((runtime, current)) = self.call.as_mut().zip(current) {
+                runtime.last = current;
+            }
+        }
         if let Some(update) = update {
             self.emit_call(update);
         }
@@ -777,12 +847,45 @@ impl Worker {
     // Backend events
     // -----------------------------------------------------------------------
 
-    /// One event from the current call's media plane.
-    pub(super) fn call_runtime(&mut self, event: CallRuntimeEvent) {
+    /// One event from the current call's media plane, or a call task's answer.
+    pub(super) async fn call_runtime(&mut self, event: CallRuntimeEvent) {
         let mut refused = None;
         let mut group_refused = None;
+        let mut not_placed = None;
+        let mut not_answered = None;
+        let mut hang_up = None;
         let update = match self.call.as_mut() {
             Some(runtime) => match event {
+                CallRuntimeEvent::Placed(placed) => {
+                    // A call the window gave up on while its offer was on its way is ended with
+                    // the peer now that there is something to end, and says nothing more.
+                    let cancelled = runtime
+                        .cancel
+                        .as_ref()
+                        .is_some_and(|cancel| cancel.load(std::sync::atomic::Ordering::Relaxed));
+                    let live = runtime.call.phase().is_live();
+                    not_placed = placed
+                        .as_ref()
+                        .err()
+                        .filter(|_| live && !cancelled)
+                        .cloned();
+                    let update = runtime.call.placed(placed);
+                    runtime.watch();
+                    if cancelled && runtime.call.phase().is_live() {
+                        log::info!("[CALL] the call was hung up while it was being placed");
+                        hang_up = Some(runtime.call.generation());
+                        None
+                    } else {
+                        update
+                    }
+                }
+                CallRuntimeEvent::Answered(answered) => {
+                    let live = runtime.call.phase().is_live();
+                    not_answered = answered.as_ref().err().filter(|_| live).cloned();
+                    let update = runtime.call.answered(answered);
+                    runtime.watch();
+                    update
+                }
                 CallRuntimeEvent::LinkJoined(joined) => {
                     refused = joined.as_ref().err().cloned();
                     let update = runtime.call.link_joined(joined);
@@ -808,7 +911,13 @@ impl Worker {
                     runtime.call.media(&media)
                 }
             },
-            None => None,
+            None => {
+                // No call to apply it to: whatever the answer set up is ended, never dropped.
+                if let Some(handle) = event.into_late_call() {
+                    tokio::spawn(calls::end_late_call(handle));
+                }
+                None
+            }
         };
         if let Some(error) = refused {
             self.emit(Event::Error(
@@ -819,8 +928,49 @@ impl Worker {
         if let Some(refusal) = group_refused {
             self.emit(Event::Error(group_refusal_text(self.locale, &refusal)));
         }
+        if let Some(error) = not_placed {
+            log::error!("[CALL] could not start the call: {error}");
+            self.emit(Event::Error(
+                crate::i18n::gettext(self.locale, "The call could not be started: {error}")
+                    .replace("{error}", &format!("WhatsApp refused the call: {error}")),
+            ));
+        }
+        if let Some(error) = not_answered {
+            log::error!("[CALL] could not answer the call: {error}");
+            self.emit(Event::Error(
+                crate::i18n::gettext(self.locale, "The call could not be answered: {error}")
+                    .replace("{error}", &format!("WhatsApp refused the answer: {error}")),
+            ));
+        }
+        if let Some(generation) = hang_up {
+            self.hangup_call(generation).await;
+            return;
+        }
         if let Some(update) = update {
             self.emit_call(update);
+        }
+        self.apply_early_signaling();
+    }
+
+    /// Applies the signaling kept while a 1:1 call of ours was being placed, once its offer's
+    /// answer names the call; what belonged to no call of ours is dropped.
+    pub(super) fn apply_early_signaling(&mut self) {
+        let Some(runtime) = self.call.as_mut() else {
+            return;
+        };
+        if runtime.early.is_empty() || runtime.call.awaits_offer() {
+            return;
+        }
+        let early = std::mem::take(&mut runtime.early);
+        for incoming in early {
+            // A stanza for another call id is not this call's, and `signaling` leaves it.
+            let update = self
+                .call
+                .as_mut()
+                .and_then(|runtime| runtime.call.signaling(&incoming.action));
+            if let Some(update) = update {
+                self.emit_call(update);
+            }
         }
     }
 
@@ -980,6 +1130,14 @@ impl Worker {
             return;
         }
         if !calls::is_offer(action) {
+            // The peer may answer a 1:1 call of ours before the library has handed back the
+            // call's id: kept until it does ([`Worker::apply_early_signaling`]).
+            if let Some(runtime) = self.call.as_mut()
+                && runtime.call.awaits_offer()
+                && runtime.early.len() < EARLY_SIGNALING
+            {
+                runtime.early.push(incoming.clone());
+            }
             return;
         }
         // A group call this device cannot join yet rings on the phone alone. Nothing goes back to
@@ -1128,6 +1286,10 @@ impl Worker {
     /// Releases the call on the way out, so quitting leaves no child process or task behind.
     pub(super) async fn shutdown_call(&mut self) {
         if let Some(mut runtime) = self.call.take() {
+            // A call task still on its way (an offer, an answer, a group call, a call link) ends
+            // what it set up once it finishes, as does an answer already waiting here: a logout or
+            // a removal must not leave a call up with the peer or the call service.
+            let_answers_go(&runtime.events);
             let update = runtime.call.hangup(self.client.as_ref()).await;
             let update = self.canonical_call(update);
             // The window lets the call go as it lets any other finished one.
@@ -3030,5 +3192,269 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// A 1:1 call of ours whose offer is still with the library, as `start_call` leaves it: the
+    /// runtime's events are the offer's answer, which the test delivers itself through the
+    /// sender it gets back, and `cancel` is the window's flag.
+    fn placing(
+        worker: &mut Worker,
+        generation: u64,
+    ) -> (
+        async_channel::Sender<CallRuntimeEvent>,
+        Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        let (answers, events) = async_channel::bounded(1);
+        let call = Call::test_placing(crate::calls::test_offers::PERSON, generation);
+        let mut runtime = CallRuntime::joining(call, None, events);
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        runtime.cancel = Some(Arc::clone(&cancel));
+        worker.call = Some(runtime);
+        (answers, cancel)
+    }
+
+    /// A call we picked up whose answer is still with the library, as `answer_call` leaves it.
+    fn answering(worker: &mut Worker) -> (async_channel::Sender<CallRuntimeEvent>, u64) {
+        let (answers, events) = async_channel::bounded(1);
+        let call = Call::test_answered(crate::calls::test_offers::PERSON);
+        let generation = call.generation();
+        worker.call = Some(CallRuntime::joining(call, None, events));
+        (answers, generation)
+    }
+
+    /// The updates the window was handed for the call `generation`.
+    fn updates_for(events: &std::sync::mpsc::Receiver<Event>, generation: u64) -> Vec<CallUpdate> {
+        events
+            .try_iter()
+            .filter_map(|event| match event {
+                Event::Call(update) if update.generation == generation => Some(*update),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Placing a call waits on the network on a task of its own, so the account goes on meanwhile.
+    /// Hung up before the library answers, the call lets go of the slot at once, files nothing
+    /// (no offer of ours is known to have gone out), and its runtime's channel is closed, so the
+    /// answer, when it comes, goes back to the task that forwards it, which ends the call it set
+    /// up with the peer.
+    #[tokio::test]
+    async fn a_call_hung_up_while_its_offer_is_on_its_way_frees_the_slot_at_once() {
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let (answers, _cancel) = placing(&mut worker, 41);
+        assert!(worker.call_busy(), "a call being placed holds the slot");
+
+        worker.hangup_call(41).await;
+        assert!(worker.call.is_none(), "the slot is free at once");
+        assert!(!worker.call_busy());
+        assert!(
+            answers.is_closed(),
+            "the offer's answer can no longer reach a call, so it is ended where it lands"
+        );
+        assert!(
+            answers
+                .send(CallRuntimeEvent::Placed(Err("late".to_owned())))
+                .await
+                .is_err()
+        );
+        let ended = updates_for(&events, 41);
+        assert!(
+            ended.iter().all(|update| !update.phase.is_live()),
+            "{ended:?}"
+        );
+        assert!(
+            worker.archive.call_log(10).unwrap().is_empty(),
+            "nothing is filed"
+        );
+    }
+
+    /// The window gives up on a call that stays placing too long and only raises its flag. The
+    /// worker does not keep that call until the library answers: the next call or offer finds
+    /// the slot free.
+    #[tokio::test]
+    async fn a_call_the_window_gave_up_on_while_placing_does_not_hold_the_slot() {
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let (answers, cancel) = placing(&mut worker, 42);
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(!worker.call_busy(), "the slot is free");
+        assert!(worker.call.is_none());
+        assert!(answers.is_closed());
+        let ended = updates_for(&events, 42);
+        assert!(
+            matches!(ended.as_slice(), [update] if update.phase == calls::CallPhase::Failed),
+            "{ended:?}"
+        );
+    }
+
+    /// Another offer arriving while our call is being placed meets a busy account, as it did
+    /// when the worker waited for the offer, and the call being placed is left alone.
+    #[tokio::test]
+    async fn an_offer_while_a_call_is_being_placed_is_refused_and_leaves_it_placing() {
+        use crate::calls::test_offers::person_offer;
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let (_answers, _cancel) = placing(&mut worker, 43);
+        worker.call_signaling(&person_offer("OTHERCALL")).await;
+        let call = &worker.call.as_ref().expect("still placing").call;
+        assert_eq!(call.generation(), 43);
+        assert_eq!(call.phase(), calls::CallPhase::Placing);
+        assert!(
+            !events
+                .try_iter()
+                .any(|event| matches!(event, Event::Call(_))),
+            "the other offer does not ring"
+        );
+    }
+
+    /// The peer's phone can ring, and say so, before the offer's answer reaches this loop. What
+    /// it sends meanwhile is kept, and applied once the offer's answer names the call; a stanza
+    /// for some other call is dropped, and only so many are kept.
+    #[tokio::test]
+    async fn signaling_that_beats_the_offers_answer_is_applied_once_the_call_is_known() {
+        use crate::calls::test_offers::preaccept;
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let (_answers, _cancel) = placing(&mut worker, 44);
+        worker.call_signaling(&preaccept("OURCALL")).await;
+        worker.call_signaling(&preaccept("SOMEONEELSE")).await;
+        let runtime = worker.call.as_ref().expect("still placing");
+        assert_eq!(runtime.call.phase(), calls::CallPhase::Placing);
+        assert_eq!(runtime.early.len(), 2);
+        assert!(updates_for(&events, 44).is_empty(), "nothing is drawn yet");
+
+        // The offer went out as OURCALL: what the peer said about it is applied, in order.
+        worker.call.as_mut().unwrap().call.test_went_out("OURCALL");
+        worker.apply_early_signaling();
+        let runtime = worker.call.as_ref().expect("the call goes on");
+        assert_eq!(runtime.call.phase(), calls::CallPhase::Ringing);
+        assert!(runtime.early.is_empty());
+        assert!(
+            updates_for(&events, 44)
+                .iter()
+                .any(|update| update.phase == calls::CallPhase::Ringing)
+        );
+
+        // Kept only while the call's id is unknown, and never without bound.
+        let (_answers, _cancel) = placing(&mut worker, 45);
+        for _ in 0..EARLY_SIGNALING + 4 {
+            worker.call_signaling(&preaccept("OURCALL")).await;
+        }
+        assert_eq!(worker.call.as_ref().unwrap().early.len(), EARLY_SIGNALING);
+    }
+
+    /// An offer the library could not send ends the call and says why; one the window had
+    /// already given up on ends without a word.
+    #[tokio::test]
+    async fn an_offer_that_could_not_go_out_ends_the_call_and_says_why() {
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let (_answers, _cancel) = placing(&mut worker, 46);
+        worker
+            .call_runtime(CallRuntimeEvent::Placed(Err("no devices".to_owned())))
+            .await;
+        assert!(worker.call.is_none());
+        let said: Vec<Event> = events.try_iter().collect();
+        assert!(
+            said.iter()
+                .any(|event| matches!(event, Event::Error(text) if text.contains("no devices")))
+        );
+        assert!(said.iter().any(|event| matches!(
+            event,
+            Event::Call(update) if update.generation == 46 && update.phase == calls::CallPhase::Failed
+        )));
+
+        let (_answers, cancel) = placing(&mut worker, 47);
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        worker
+            .call_runtime(CallRuntimeEvent::Placed(Err("no devices".to_owned())))
+            .await;
+        assert!(worker.call.is_none());
+        assert!(
+            !events
+                .try_iter()
+                .any(|event| matches!(event, Event::Error(_))),
+            "a call nobody waits for says nothing"
+        );
+    }
+
+    /// A logout or a removal while a call task is on its way lets the call go, and closes its
+    /// runtime's channel, ending an answer already waiting there rather than dropping the call it
+    /// set up: nothing of it stays for the next account.
+    #[tokio::test]
+    async fn letting_the_call_go_ends_an_answer_still_on_its_way_or_waiting() {
+        let (mut worker, _events, _, _) = super::super::receipt_tests::worker();
+        let (answers, _cancel) = placing(&mut worker, 48);
+        answers
+            .send(CallRuntimeEvent::Placed(Err("waiting".to_owned())))
+            .await
+            .unwrap();
+        worker.shutdown_call().await;
+        assert!(worker.call.is_none());
+        assert!(answers.is_closed());
+        assert!(
+            answers.is_empty(),
+            "the waiting answer was taken, to be ended"
+        );
+
+        let (answers, _) = answering(&mut worker);
+        worker.shutdown_call().await;
+        assert!(worker.call.is_none());
+        assert!(answers.is_closed());
+    }
+
+    /// Each call's task answers on a channel of that call's own: the answer of a call hung up
+    /// cannot reach the call placed after it, and neither can a command naming the old one.
+    #[tokio::test]
+    async fn an_old_calls_answer_never_reaches_the_next_call() {
+        let (mut worker, _events, _, _) = super::super::receipt_tests::worker();
+        let (old, _cancel) = placing(&mut worker, 49);
+        worker.hangup_call(49).await;
+        let (_new, _cancel) = placing(&mut worker, 50);
+        assert!(
+            old.send(CallRuntimeEvent::Placed(Err("old".to_owned())))
+                .await
+                .is_err()
+        );
+        worker.hangup_call(49).await;
+        let call = &worker.call.as_ref().expect("the new call goes on").call;
+        assert_eq!(call.generation(), 50);
+        assert_eq!(call.phase(), calls::CallPhase::Placing);
+    }
+
+    /// Answering waits on the network on a task of its own too. Meanwhile a second offer meets a
+    /// busy account and the call is left alone; the library's refusal ends the call and says why;
+    /// a hang-up frees the slot at once and closes the answer's channel.
+    #[tokio::test]
+    async fn a_call_being_answered_is_busy_ends_on_a_refusal_and_hangs_up_at_once() {
+        use crate::calls::test_offers::person_offer;
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let (_answers, generation) = answering(&mut worker);
+        worker.call_signaling(&person_offer("OTHERCALL")).await;
+        assert_eq!(
+            worker
+                .call
+                .as_ref()
+                .map(|runtime| runtime.call.generation()),
+            Some(generation),
+            "the offer is refused as busy"
+        );
+        worker.answer_call(generation).await;
+        assert!(worker.call.is_some(), "a second Accept changes nothing");
+
+        worker
+            .call_runtime(CallRuntimeEvent::Answered(Err("relay".to_owned())))
+            .await;
+        assert!(worker.call.is_none());
+        let said: Vec<Event> = events.try_iter().collect();
+        assert!(
+            said.iter()
+                .any(|event| matches!(event, Event::Error(text) if text.contains("relay")))
+        );
+        assert!(said.iter().any(|event| matches!(
+            event,
+            Event::Call(update) if update.generation == generation && update.phase == calls::CallPhase::Failed
+        )));
+
+        let (answers, generation) = answering(&mut worker);
+        worker.hangup_call(generation).await;
+        assert!(worker.call.is_none());
+        assert!(answers.is_closed());
     }
 }
