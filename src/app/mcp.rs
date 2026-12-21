@@ -37,7 +37,7 @@ const ARCHIVE_WAIT: Duration = Duration::from_secs(25);
 /// How long quitting waits for the worker to say how storing a draft went:
 /// one it refused is taken back while the worker can still store what the
 /// chat held before.
-const QUIT_DRAFT_WAIT: Duration = Duration::from_secs(2);
+pub(super) const QUIT_DRAFT_WAIT: Duration = Duration::from_secs(2);
 
 /// The most calls a frame answers. The rest wait, in order, for the frames
 /// after, so a client asking a lot never holds up the window's drawing.

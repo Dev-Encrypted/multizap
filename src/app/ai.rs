@@ -13,7 +13,7 @@
 //! only a fresh gesture sends it. Nothing here reaches WhatsApp.
 
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zeroize::{Zeroize, Zeroizing};
 
@@ -671,6 +671,21 @@ impl App {
         }
     }
 
+    /// Quitting: waits up to `QUIT_DRAFT_WAIT` in all for the archive's word
+    /// on the suggested replies it is storing, as `settle_mcp_drafts` does
+    /// for an assistant's drafts, so one it refuses is still stored as the
+    /// person's own draft before the workers stop. Left untouched, its text
+    /// is the archive's to keep, so quitting stores it nowhere else.
+    pub(super) fn settle_ai_drafts(&mut self) {
+        let until = Instant::now() + super::mcp::QUIT_DRAFT_WAIT;
+        for wait in std::mem::take(&mut self.ai.drafts) {
+            let left = until.saturating_duration_since(Instant::now());
+            if let Ok(DraftStored::Failed) = wait.stored.recv_timeout(left) {
+                self.ai_draft_refused(wait);
+            }
+        }
+    }
+
     /// The archive did not store a suggested reply with its mark. Left so,
     /// quitting would lose it, as the composer's text untouched is the
     /// archive's to keep: it is stored as the person's own draft, which it
@@ -1212,6 +1227,30 @@ mod tests {
         app.poll_ai();
         assert!(app.toasts.is_empty());
         assert!(app.backend.take_demo_commands().is_empty());
+    }
+
+    /// Quitting before the window heard the archive refuse a suggested
+    /// reply still stores it as the person's draft, before the workers
+    /// stop: left untouched, it is stored nowhere else, so it would be lost.
+    #[test]
+    fn a_suggestion_refused_while_quitting_is_kept_as_a_draft() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ctx = egui::Context::default();
+        let (reply, _) = use_suggestion(&mut app, &ctx);
+        let suggestion = crate::demo::ai_answer(AiTask::SuggestReply);
+        reply.send(crate::backend::DraftStored::Failed).unwrap();
+        app.shutdown();
+        assert!(
+            app.backend
+                .take_demo_commands()
+                .iter()
+                .any(|command| matches!(
+                    command,
+                    Command::SaveDraft { chat, text } if chat == ANA && text == suggestion
+                )),
+            "stored as the person's draft"
+        );
     }
 
     /// The key typed is wiped in the very buffer it was typed in: taken out

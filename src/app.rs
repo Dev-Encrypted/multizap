@@ -14796,6 +14796,7 @@ impl App {
     pub fn shutdown(&mut self) {
         self.stop_mcp();
         self.settle_mcp_drafts();
+        self.settle_ai_drafts();
         self.call_tones.set(None);
         // The settings mark a key only once the keyring holds it.
         self.settle_ai_key();
