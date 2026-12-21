@@ -603,3 +603,43 @@ fn a_catch_up_leaves_the_window_as_filing_each_event_alone_did() {
         }
     }
 }
+
+/// What looking at remembered profile pictures' files costs the interface
+/// thread (achado M-27): `MULTIZAP_BENCH_PICTURES` pictures on disk, each
+/// remembered in both sizes, looked at once a check interval.
+#[test]
+#[ignore = "a benchmark: run alone with --ignored --nocapture"]
+fn picture_check_bench() {
+    let pictures = setting("MULTIZAP_BENCH_PICTURES", 5_000);
+    let directory = tempfile::tempdir().unwrap();
+    let (mut app, _events) = App::headless(AppDirs::under(directory.path()), Settings::default());
+    let folder = directory.path().join("pictures");
+    std::fs::create_dir_all(&folder).unwrap();
+    for n in 0..pictures {
+        let path = folder.join(format!("{n}.jpg"));
+        std::fs::write(&path, b"picture").unwrap();
+        app.avatars
+            .insert(format!("{n}@s.whatsapp.net"), Some(path.clone()));
+        app.avatars_full
+            .insert(format!("{n}@s.whatsapp.net"), Some(path));
+    }
+    let mut at = app.pictures_checked;
+    let mut times = Vec::new();
+    for _ in 0..21 {
+        at += PICTURE_CHECK;
+        let started = Instant::now();
+        app.forget_vanished_pictures(at);
+        times.push(started.elapsed());
+        // The next check comes a check interval later, in real time too.
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    times.remove(0);
+    times.sort();
+    println!(
+        "PICTURES\tpictures={pictures}\tinterface_median_us={:.0}\tinterface_p95_us={:.0}\tinterface_max_us={:.0}\tn={}",
+        times[times.len() / 2].as_secs_f64() * 1e6,
+        times[times.len() * 95 / 100].as_secs_f64() * 1e6,
+        times[times.len() - 1].as_secs_f64() * 1e6,
+        times.len()
+    );
+}

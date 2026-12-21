@@ -649,6 +649,10 @@ pub struct App {
     stale_images: Vec<String>,
     /// When remembered profile pictures were last checked against the disk.
     pictures_checked: Instant,
+    /// The files of that check found gone, once its thread is done.
+    pictures_checking: Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>,
+    /// When the accounts' loaded conversations were last looked over.
+    conversations_swept: Instant,
     /// Whether files are being dragged over the window.
     pub dropping: bool,
     /// Whether the files being dragged over the window are for the pane
@@ -1690,6 +1694,8 @@ impl App {
             scroll_chats_to_top: false,
             stale_images: Vec::new(),
             pictures_checked: Instant::now(),
+            pictures_checking: None,
+            conversations_swept: Instant::now(),
             dropping: false,
             drop_beside: false,
             paste_keys: PasteKeys::default(),
@@ -13043,15 +13049,79 @@ impl App {
     /// be emptied while the app runs (macOS purges it under disk pressure,
     /// and cleaners delete it), and a forgotten path would draw initials
     /// until a restart.
+    ///
+    /// The files are looked at on a thread of their own: a large account
+    /// remembers thousands of pictures, and asking the disk about each one
+    /// held the interface every few seconds. What it finds gone is forgotten
+    /// on a later frame, unless the file is back by then.
     fn forget_vanished_pictures(&mut self, now: Instant) {
+        if let Some(checking) = &self.pictures_checking {
+            match checking.try_recv() {
+                Ok(gone) => {
+                    self.pictures_checking = None;
+                    self.forget_pictures(&gone);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.pictures_checking = None;
+                }
+            }
+        }
         if now.duration_since(self.pictures_checked) < PICTURE_CHECK {
             return;
         }
         self.pictures_checked = now;
+        let paths: HashSet<PathBuf> = self
+            .accounts
+            .iter()
+            .flat_map(|account| {
+                account
+                    .avatars
+                    .values()
+                    .chain(account.avatars_full.values())
+            })
+            .flatten()
+            .cloned()
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        let (found, checking) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("picture-check".into())
+            .spawn(move || {
+                let gone = paths.into_iter().filter(|path| !path.is_file()).collect();
+                let _ = found.send(gone);
+            });
+        match spawned {
+            Ok(_) => self.pictures_checking = Some(checking),
+            Err(error) => log::warn!("could not check the profile pictures: {error}"),
+        }
+    }
+
+    /// Forgets the remembered pictures stored in `gone`, in every account,
+    /// so the next lookup fetches them again; a file written again since the
+    /// check stays.
+    fn forget_pictures(&mut self, gone: &[PathBuf]) {
+        if gone.is_empty() {
+            return;
+        }
+        let gone: HashSet<&PathBuf> = gone.iter().filter(|path| !path.is_file()).collect();
         for account in &mut self.accounts {
             for pictures in [&mut account.avatars, &mut account.avatars_full] {
-                pictures.retain(|_, path| path.as_ref().is_none_or(|path| path.is_file()));
+                pictures.retain(|_, path| path.as_ref().is_none_or(|path| !gone.contains(path)));
             }
+        }
+    }
+
+    /// Waits for the picture check under way and applies what it found.
+    #[cfg(test)]
+    fn finish_picture_check(&mut self) {
+        if let Some(checking) = self.pictures_checking.take() {
+            let gone = checking
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the picture check ends");
+            self.forget_pictures(&gone);
         }
     }
 
@@ -32434,6 +32504,11 @@ mod tests {
             "lookups never touch the disk; only the periodic check does"
         );
         app.forget_vanished_pictures(start + PICTURE_CHECK);
+        // The disk is asked on a thread of its own (achado M-27): until its
+        // answer is in, the frame goes on with what it remembers.
+        assert!(app.pictures_checking.is_some());
+        assert_eq!(app.avatars.get(group), Some(&Some(path.clone())));
+        app.finish_picture_check();
         assert_eq!(app.avatar(group), None);
         assert_eq!(app.avatar_full(group), None);
         for full in [false, true] {
