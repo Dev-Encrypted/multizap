@@ -1254,7 +1254,9 @@ drawn.
   it. Files you drop go to the pane they are dropped on.
 - The pane beside has no rail: a page's shortcut typed there, such as
   `Ctrl+,` or `Ctrl+Shift+2`, opens that page on the left, which then has the
-  keyboard.
+  keyboard. A status quoted in a chat beside, or a community opened from it,
+  belongs to that number, so the two numbers swap first and it opens on the
+  left as theirs.
 - The arrows on the strip swap the two numbers; the cross closes the pane. A
   number that is not linked cannot be opened beside, and MultiZap remembers the
   pane for the next run.

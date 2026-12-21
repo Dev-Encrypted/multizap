@@ -1271,6 +1271,22 @@ fn opens_window_page(action: &Action) -> bool {
         || matches!(action, Action::Open(page) if *page != Page::Chats)
 }
 
+/// Whether `action`, queued by the pane beside, opens a page with that
+/// account's own content: a status one of its chats quoted, on its Updates
+/// page, or one of its communities. The pane beside draws no page, and the
+/// window's pages show the account on screen, whose statuses and communities
+/// are not these. So the window first shows the account beside, swapping the
+/// panes as the pane's own button does, then opens the page there as that
+/// account. Applied as the account beside, it would change a page that pane
+/// never draws, close its open chat for nothing, and its chat would stop
+/// counting as seen.
+fn opens_own_page(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::OpenQuotedStatus { .. } | Action::OpenCommunity(_)
+    )
+}
+
 /// Whether `message` in `account`'s `chat` is an audio sticker with a sound.
 fn sticker_sound_in(account: &Account, chat: &str, message: &str) -> bool {
     account
@@ -2099,7 +2115,10 @@ impl App {
             // What concerns the panes themselves is the window's own to
             // apply: the account beside cannot swap with itself, and has no
             // pages but its chats.
-            if is_pane_action(&action) || (beside && opens_window_page(&action)) {
+            if beside && opens_own_page(&action) {
+                self.actions.push(Action::SwitchAccount(id.clone()));
+                self.actions.push(action);
+            } else if is_pane_action(&action) || (beside && opens_window_page(&action)) {
                 self.actions.push(action);
             } else {
                 self.deferred_account_actions.push((id.clone(), action));
@@ -9099,7 +9118,10 @@ impl App {
                 }
             }
             for action in self.actions.drain(queued..) {
-                if is_pane_action(&action) || (beside && opens_window_page(&action)) {
+                if beside && opens_own_page(&action) {
+                    window.push(Action::SwitchAccount(id.clone()));
+                    window.push(action);
+                } else if is_pane_action(&action) || (beside && opens_window_page(&action)) {
                     window.push(action);
                 } else {
                     pending.push(action);
@@ -18743,6 +18765,68 @@ mod tests {
             [grace.to_owned()],
             "the chat beside is on screen and read"
         );
+    }
+
+    /// A status or a community the pane beside opens is that account's own,
+    /// and the pane draws no page: the window shows that account, swapping
+    /// the panes, and opens the page there. Neither account's page changes
+    /// where it is not drawn, and the account that was on screen keeps its
+    /// chat open beside.
+    #[test]
+    fn a_status_or_community_opened_beside_opens_with_its_account_on_screen() {
+        let ctx = egui::Context::default();
+        let grace = "15550000003@s.whatsapp.net";
+        let ada = "15550000004@s.whatsapp.net";
+        let opens = [
+            Action::OpenCommunity("120363000000000077@g.us".into()),
+            Action::OpenQuotedStatus {
+                id: "status-1".into(),
+                sender: grace.into(),
+            },
+        ];
+        for action in opens {
+            let directory = tempfile::tempdir().unwrap();
+            let (mut app, _main, _beside) = two_panes(directory.path());
+            let (first, second) = (app.accounts[0].id.clone(), app.accounts[1].id.clone());
+            app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+            app.accounts[0].open_chat = Some(ada.into());
+            app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+            app.accounts[1].open_chat = Some(grace.into());
+            app.beside_focus = true;
+            app.as_beside(|app| app.actions.push(action.clone()));
+            app.apply_actions(&ctx);
+
+            assert_eq!(
+                app.account().id,
+                second,
+                "{action:?}: its account is on screen"
+            );
+            assert_eq!(
+                app.beside.as_ref(),
+                Some(&first),
+                "{action:?}: the panes swapped"
+            );
+            assert_eq!(
+                app.accounts[0].page,
+                Page::Chats,
+                "{action:?}: the account now beside stays on its chats"
+            );
+            assert_eq!(app.accounts[0].open_chat.as_deref(), Some(ada));
+            assert!(
+                !app.beside_focus,
+                "{action:?}: the keyboard follows the page"
+            );
+            match action {
+                Action::OpenCommunity(id) => {
+                    assert_eq!(app.accounts[1].page, Page::Communities);
+                    assert_eq!(app.accounts[1].selected_community, Some(id));
+                }
+                _ => {
+                    assert_eq!(app.accounts[1].page, Page::Updates);
+                    assert_eq!(app.accounts[1].status_viewer.as_deref(), Some(grace));
+                }
+            }
+        }
     }
 
     /// The start page opens in the window's own pane; the account beside
