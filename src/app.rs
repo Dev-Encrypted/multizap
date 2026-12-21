@@ -6711,25 +6711,30 @@ impl App {
         let editing = self.editing.clone();
         let reply = self.reply_to.clone();
         let reaction = self.reaction_target.clone();
+        // A conversation the window never loaded stays unloaded: live
+        // messages are left to the archive, which keeps those newer than
+        // `through`, and a conversation made here, empty and marked loaded
+        // and complete, would never read them, hiding a message the archive
+        // kept while opening the chat marks it read. One already here keeps
+        // what is newer, with nothing older left to ask for; one never asked
+        // for still asks for its first page once opened (`ensure_loaded`).
         let (editing_gone, reply_gone, reaction_gone) = {
-            let conversation = self.conversations.entry(id.to_owned()).or_default();
-            conversation
-                .messages
-                .retain(|message| message.timestamp > through);
-            conversation.requested = true;
-            conversation.complete = true;
-            conversation.phone_exhausted = true;
-            conversation.loading_older = false;
+            let conversation = self.conversations.get_mut(id).map(|conversation| {
+                conversation
+                    .messages
+                    .retain(|message| message.timestamp > through);
+                conversation.complete = true;
+                conversation.phone_exhausted = true;
+                conversation.loading_older = false;
+                &*conversation
+            });
+            let gone = |message: &str| conversation.is_none_or(|c| c.message(message).is_none());
             (
-                editing
+                editing.as_ref().is_some_and(|edit| gone(edit)),
+                reply
                     .as_ref()
-                    .is_some_and(|edit| conversation.message(edit).is_none()),
-                reply.as_ref().is_some_and(|reply| {
-                    reply.source_chat(id) == id && conversation.message(&reply.id).is_none()
-                }),
-                reaction
-                    .as_ref()
-                    .is_some_and(|(_, target)| conversation.message(target).is_none()),
+                    .is_some_and(|reply| reply.source_chat(id) == id && gone(&reply.id)),
+                reaction.as_ref().is_some_and(|(_, target)| gone(target)),
             )
         };
         if open && live {
@@ -28294,6 +28299,52 @@ mod tests {
         assert_eq!(app.composer, "Other account draft");
         app.handle_chat_cleared("another@s.whatsapp.net", 100, true);
         assert_eq!(app.composer, "Other account draft");
+    }
+
+    /// A chat never opened gets a live message at 10:05, then the phone's
+    /// late clear through 10:00. The archive keeps the message; opening the
+    /// chat must read it, not find an empty conversation the clear marked
+    /// loaded and complete, which hid the message while opening the chat
+    /// marked it read (achado 1 da revisão dos commits de desempenho).
+    #[test]
+    fn a_clear_leaves_a_chat_never_opened_to_load_what_the_archive_kept() {
+        let mut app = app();
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let chat = "1@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Ada".into()));
+        let ten = 1_700_000_000;
+        events
+            .send(Event::Messages {
+                chat: chat.into(),
+                messages: vec![message(chat, "kept", ten + 5 * 60)],
+                older: false,
+                complete: false,
+            })
+            .unwrap();
+        events
+            .send(Event::ChatCleared {
+                chat: chat.into(),
+                through: ten,
+            })
+            .unwrap();
+        app.handle_events();
+        while commands.try_recv().is_ok() {}
+        app.open_chat(chat.into());
+        let asked = std::iter::from_fn(|| commands.try_recv().ok()).any(
+            |command| matches!(command, Command::LoadChat { chat: to, before: None } if to == chat),
+        );
+        assert!(asked, "opening reads what the archive kept after the clear");
+        events
+            .send(Event::Messages {
+                chat: chat.into(),
+                messages: vec![message(chat, "kept", ten + 5 * 60)],
+                older: false,
+                complete: true,
+            })
+            .unwrap();
+        app.handle_events();
+        assert!(app.conversations[chat].message("kept").is_some());
     }
 
     #[test]
