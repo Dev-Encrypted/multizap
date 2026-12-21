@@ -282,6 +282,12 @@ struct Opening {
     /// output failed is (#507).
     retry: bool,
     ready: Receiver<Option<(crate::audio::Output, AacTrack)>>,
+    /// Where a seek or a change of speed asked for meanwhile wants the sound
+    /// to start instead. The thread reading the track cannot be stopped, so
+    /// its answer is let go and the sound opened again from here, one
+    /// opening at a time: a slider dragged across the video started a thread
+    /// per step, each holding the file and the output for seconds.
+    again: Option<Duration>,
 }
 
 impl Opening {
@@ -320,7 +326,12 @@ impl Opening {
         {
             log::warn!("video plays without sound: {error}");
         }
-        Self { from, retry, ready }
+        Self {
+            from,
+            retry,
+            ready,
+            again: None,
+        }
     }
 }
 
@@ -638,6 +649,10 @@ struct Session {
     /// The sound on its way, once a start, a seek or a change of speed asked
     /// for it.
     opening: Option<Opening>,
+    /// Whether the video's sound opened once: a seek whose sound then fails
+    /// to open (a packet that does not read) leaves no sound to reopen, and
+    /// the next seek tries again rather than leaving the rest silent.
+    had_sound: bool,
     /// When to open the sound again after its output failed (#507), and how
     /// long the wait after the next failure will be.
     sound_retry: Option<(Instant, Duration)>,
@@ -713,27 +728,32 @@ impl Session {
     }
 
     /// Opens the sound again from `from`, as a seek or a change of speed
-    /// needs, keeping the output it had. A video with no sound opening or
-    /// playing stays silent.
+    /// needs, keeping the output it had. While a sound is on its way, the
+    /// new start waits for it ([`Opening::again`]). A video whose sound never
+    /// opened stays silent.
     fn reopen_sound(&mut self, from: Duration, waker: &Waker) {
+        if let Some(opening) = &mut self.opening {
+            opening.again = Some(from);
+            return;
+        }
         let device = match self.sound.take() {
             Some(sound) => Some(sound.device),
-            None if self.opening.is_some() => None,
+            None if self.had_sound => None,
             None => return,
         };
-        let retry = self.opening.as_ref().is_some_and(|opening| opening.retry);
         self.opening = Some(Opening::spawn(
             &self.path,
             from,
             device,
-            retry,
+            false,
             waker.clone(),
         ));
     }
 
     /// Takes the sound that finished opening and starts it where the clock
-    /// stands, playing if the video plays.
-    fn take_opened(&mut self, now: Instant, muted: bool, speed: f32) {
+    /// stands, playing if the video plays. One asked for again meanwhile
+    /// opens once more from the newest start, on the same output.
+    fn take_opened(&mut self, now: Instant, muted: bool, speed: f32, waker: &Waker) {
         let Some(opening) = &self.opening else {
             return;
         };
@@ -742,14 +762,33 @@ impl Session {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => None,
         };
-        let (from, retry) = (opening.from, opening.retry);
+        let (from, retry, again) = (opening.from, opening.retry, opening.again);
         self.opening = None;
+        if let Some(again) = again {
+            let device = opened.map(|(device, _)| device);
+            self.opening = Some(Opening::spawn(
+                &self.path,
+                again,
+                device,
+                retry,
+                waker.clone(),
+            ));
+            return;
+        }
         match opened {
             Some((device, track)) => {
                 let sound = Sound::new(device, track, from, self.clock.position(now), muted, speed);
                 if self.state == State::Playing {
                     sound.sink.play();
                 }
+                // The output pauses itself once it has had nothing to play
+                // for a moment, and only a request on its own thread wakes it.
+                // The sound took a while to open (the first frame of a far
+                // seek, a long track to read), with nothing connected
+                // meanwhile: a player joining a paused output would play
+                // nothing, and the clock, following it, would stand still.
+                sound.device.resume();
+                self.had_sound = true;
                 self.sound = Some(sound);
             }
             None if retry => self.retry_sound(now),
@@ -1061,6 +1100,7 @@ impl Player {
             opening: self
                 .audible
                 .then(|| Opening::spawn(path, from, None, false, self.waker.clone())),
+            had_sound: false,
             sound_retry: None,
             total: Duration::ZERO,
             side: self.side,
@@ -1133,7 +1173,7 @@ impl Player {
                 return None;
             }
         }
-        session.take_opened(now, self.muted, self.speed);
+        session.take_opened(now, self.muted, self.speed, &self.waker);
         session.recover_sound(now, &self.waker);
         if session.state != State::Playing {
             return None;
@@ -2362,7 +2402,7 @@ mod tests {
         let started = Instant::now();
         while session.opening.is_some() && started.elapsed() < Duration::from_secs(10) {
             std::thread::sleep(Duration::from_millis(5));
-            session.take_opened(Instant::now(), false, 1.0);
+            session.take_opened(Instant::now(), false, 1.0, &Waker::default());
         }
         assert!(session.opening.is_none(), "the opening answers");
         assert!(
@@ -2370,5 +2410,109 @@ mod tests {
             "a file without a sound track has none"
         );
         assert!(session.sound_retry.is_none(), "nothing to try again");
+    }
+
+    /// A sound on its way from `from`, whose thread answers through the
+    /// returned sender, as `Opening::spawn`'s would.
+    fn opening_from(
+        from: Duration,
+    ) -> (
+        Opening,
+        std::sync::mpsc::SyncSender<Option<(crate::audio::Output, AacTrack)>>,
+    ) {
+        let (done, ready) = std::sync::mpsc::sync_channel(1);
+        let opening = Opening {
+            from,
+            retry: false,
+            ready,
+            again: None,
+        };
+        (opening, done)
+    }
+
+    /// Takes the sound on its way once its thread answers, as the frames do.
+    fn wait_for_sound(session: &mut Session) {
+        let started = Instant::now();
+        while session.opening.is_some() && started.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+            session.take_opened(Instant::now(), false, 1.0, &Waker::default());
+        }
+        assert!(session.opening.is_none(), "the opening answers");
+    }
+
+    /// A video whose sound played, sought to where its sound fails to open
+    /// (a packet that does not read), and sought again, tries the sound again
+    /// rather than leaving the rest of the video silent; and a sound joining
+    /// the output it was opened on asks that output to play again, since the
+    /// output pauses itself while nothing is connected and the sound may take
+    /// seconds to open (achados 4 e 8 da revisão dos commits de desempenho).
+    /// No device is opened: the outputs are detached, and the opening that
+    /// would take a new one reads a file that is not there.
+    #[test]
+    fn a_seek_after_a_sound_that_failed_to_open_tries_again() {
+        let mut player = Player::new(Waker::default());
+        let folder = tempfile::tempdir().unwrap();
+        let gone = folder.path().join("gone.mp4");
+        player.start("clip", &gone, Duration::ZERO);
+        let session = player.session.as_mut().unwrap();
+        let (opening, done) = opening_from(Duration::ZERO);
+        session.opening = Some(opening);
+        let track = sound_decoder(Path::new(SAMPLE), Duration::ZERO).unwrap();
+        done.send(Some((crate::audio::Output::detached(), track)))
+            .unwrap();
+        session.take_opened(Instant::now(), false, 1.0, &Waker::default());
+        let sound = session.sound.as_ref().expect("the sound plays");
+        assert_eq!(sound.device.resumes(), 1, "joining asks the output to play");
+
+        // Sought to where the sound does not open: the video goes on silent.
+        session.reopen_sound(Duration::from_secs(1), &Waker::default());
+        assert!(session.sound.is_none());
+        wait_for_sound(session);
+        assert!(session.sound.is_none(), "the sound did not open there");
+
+        // Sought again: the sound is tried again.
+        session.reopen_sound(Duration::from_secs(2), &Waker::default());
+        assert!(
+            session.opening.is_some(),
+            "a video that had sound opens it again"
+        );
+        wait_for_sound(session);
+    }
+
+    /// Seeks and changes of speed made while the sound is on its way wait for
+    /// it, one opening at a time, and the sound then opens from the newest
+    /// start on the same output, instead of a thread per step each reading
+    /// the file and holding the output (achado baixo da revisão dos commits
+    /// de desempenho).
+    #[test]
+    fn seeks_while_the_sound_opens_open_it_once_more_from_the_last() {
+        let mut player = Player::new(Waker::default());
+        let folder = tempfile::tempdir().unwrap();
+        player.start("clip", &folder.path().join("gone.mp4"), Duration::ZERO);
+        let session = player.session.as_mut().unwrap();
+        session.path = Path::new(SAMPLE).to_path_buf();
+        let (opening, done) = opening_from(Duration::ZERO);
+        session.opening = Some(opening);
+        for second in 1..=3 {
+            session.reopen_sound(Duration::from_secs(second), &Waker::default());
+        }
+        let waiting = session.opening.as_ref().expect("one opening");
+        assert_eq!(
+            waiting.from,
+            Duration::ZERO,
+            "the first is still on its way"
+        );
+        assert_eq!(waiting.again, Some(Duration::from_secs(3)));
+        let track = sound_decoder(Path::new(SAMPLE), Duration::ZERO).unwrap();
+        done.send(Some((crate::audio::Output::detached(), track)))
+            .unwrap();
+        session.take_opened(Instant::now(), false, 1.0, &Waker::default());
+        assert!(session.sound.is_none(), "the first answer is let go");
+        let again = session.opening.as_ref().expect("opened once more");
+        assert_eq!(again.from, Duration::from_secs(3));
+        assert_eq!(again.again, None);
+        wait_for_sound(session);
+        let sound = session.sound.as_ref().expect("the sound plays");
+        assert_eq!(sound.base, Duration::from_secs(3), "from the last seek");
     }
 }

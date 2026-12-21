@@ -235,11 +235,49 @@ pub struct Output {
     generation: u64,
     current: Arc<AtomicU64>,
     _wake: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// How many times [`Self::resume`] was asked, for tests.
+    #[cfg(test)]
+    resumed: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Output {
     pub fn mixer(&self) -> &rodio::mixer::Mixer {
         &self.mixer
+    }
+
+    /// Has the shared output play again, without waiting for it. It pauses
+    /// itself once nothing has played for [`IDLE_PAUSE`], and a player
+    /// connected after that, to a place taken earlier, plays nothing until
+    /// the output's thread resumes it, as it does for each place it hands
+    /// out: connect, then call this.
+    pub fn resume(&self) {
+        #[cfg(test)]
+        self.resumed.fetch_add(1, Ordering::Relaxed);
+        if let Some(Ok(shared)) = SHARED.get() {
+            let _ = shared.requests.send(Message::Resume);
+        }
+    }
+
+    /// A place on no device, whose mixer nothing plays, for tests.
+    #[cfg(test)]
+    pub(crate) fn detached() -> Self {
+        let (mixer, _source) = rodio::mixer::mixer(
+            NonZero::new(2).expect("two"),
+            NonZero::new(48_000).expect("48 kHz"),
+        );
+        Self {
+            mixer,
+            generation: 0,
+            current: Arc::new(AtomicU64::new(0)),
+            _wake: None,
+            resumed: Arc::default(),
+        }
+    }
+
+    /// How many times [`Self::resume`] was asked.
+    #[cfg(test)]
+    pub(crate) fn resumes(&self) -> usize {
+        self.resumed.load(Ordering::Relaxed)
     }
 
     /// Whether what this place plays has stopped playing: the device failed, or was reopened in
@@ -258,6 +296,8 @@ struct Request {
 enum Message {
     /// A place on the output.
     Open(Request),
+    /// A player joined a place taken earlier: play again if paused.
+    Resume,
     /// Settings picked another speaker: the output moves to it once nothing plays.
     Retarget,
 }
@@ -310,6 +350,8 @@ pub fn open_output(wake: Option<Arc<dyn Fn() + Send + Sync>>) -> Result<Output, 
         generation,
         current: Arc::clone(&shared.generation),
         _wake: wake,
+        #[cfg(test)]
+        resumed: Arc::default(),
     })
 }
 
@@ -367,6 +409,14 @@ fn run_shared(requests: &mpsc::Receiver<Message>, generation: &AtomicU64) {
             Some(Message::Retarget) => {
                 retarget = true;
                 continue;
+            }
+            Some(Message::Resume) => {
+                // Kept below, as after a place is handed out.
+                if let Some(opened) = output.as_mut() {
+                    opened.resume();
+                    released = false;
+                }
+                None
             }
             Some(Message::Open(request)) => Some(request),
             None => None,
@@ -507,6 +557,7 @@ mod tests {
                 generation: 0,
                 current: Arc::new(AtomicU64::new(0)),
                 _wake: None,
+                resumed: Arc::default(),
             },
             sink,
         ));
