@@ -39,6 +39,18 @@ pub(super) const SILENCE_LIMIT: Duration = Duration::from_secs(120);
 /// Check the link every five seconds, without another delay after socket loss.
 pub(super) const CHECK_INTERVAL: Duration = Duration::from_secs(5);
 
+/// The worker's tick, every `period`. Ticks it missed, while the machine
+/// slept (Windows' monotonic clock keeps counting through a suspend) or while
+/// the worker was busy with a long command, are not made up in a burst: the
+/// next one comes a whole `period` after the late one. A burst would run
+/// every pump and retry back to back, dozens of times, the moment the worker
+/// is free, and this watch's own reasoning assumes ticks `period` apart.
+pub(super) fn ticks(period: Duration) -> tokio::time::Interval {
+    let mut ticks = tokio::time::interval(period);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    ticks
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Verdict {
     Healthy,
@@ -128,6 +140,32 @@ mod tests {
     use super::*;
 
     const TICK: Duration = CHECK_INTERVAL;
+
+    /// After the worker could not tick for many periods, the late tick is
+    /// followed by the next only a period later, not a burst making up the
+    /// rest.
+    #[test]
+    fn missed_ticks_are_not_made_up_in_a_burst() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let period = Duration::from_millis(100);
+            let mut ticks = ticks(period);
+            ticks.tick().await;
+            // The worker held up (or the machine asleep) for ten periods.
+            std::thread::sleep(period * 10);
+            ticks.tick().await;
+            let next = Instant::now();
+            ticks.tick().await;
+            // Load can only make this longer; a burst would make it nothing.
+            assert!(
+                next.elapsed() >= period / 2,
+                "the missed ticks were made up in a burst"
+            );
+        });
+    }
 
     /// A watch that checks the clock, as on macOS.
     fn watch() -> LinkWatch {
