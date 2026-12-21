@@ -158,6 +158,10 @@ CREATE TABLE IF NOT EXISTS messages (
     PRIMARY KEY (chat, id)
 );
 CREATE INDEX IF NOT EXISTS messages_by_time ON messages (chat, timestamp);
+-- Our sends still going out (status 1, pending), which `fail_unfinished_sends`
+-- reads at every start without scanning the whole history.
+CREATE INDEX IF NOT EXISTS messages_unfinished ON messages (chat)
+    WHERE from_me = 1 AND status = 1;
 CREATE TABLE IF NOT EXISTS motion_clips (
     chat TEXT NOT NULL,
     parent TEXT NOT NULL,
@@ -3262,7 +3266,10 @@ impl Archive {
     }
 
     /// Advances delivery state, except that `Failed` may replace it. Stores the
-    /// first timestamp for each delivery stage.
+    /// first timestamp for each delivery stage. A receipt (delivered, read,
+    /// played) also replaces `Failed`: whoever sends it got the message, so a
+    /// send that failed here, or that a run quit before WhatsApp answered,
+    /// reached WhatsApp after all.
     pub fn set_status(&self, chat: &str, id: &str, status: Delivery, at: i64) -> Result<bool> {
         let rank = status_rank(status);
         let changed = if status == Delivery::Failed {
@@ -3274,9 +3281,9 @@ impl Archive {
             self.connection.execute(
                 &format!(
                     "UPDATE messages SET status = ?3, {column} = COALESCE({column}, ?4)
-                     WHERE chat = ?1 AND id = ?2 AND status < ?3"
+                     WHERE chat = ?1 AND id = ?2 AND (status < ?3 OR status = ?5)"
                 ),
-                params![chat, id, rank, at],
+                params![chat, id, rank, at, status_rank(Delivery::Failed)],
             )?
         } else {
             self.connection.execute(
@@ -3285,6 +3292,26 @@ impl Archive {
             )?
         };
         Ok(changed > 0)
+    }
+
+    /// Fails our messages still pending, returning how many there were. Run
+    /// as the archive opens, before this run sends anything, a pending row is
+    /// a send an earlier run left unfinished (it quit, or stopped, before
+    /// WhatsApp answered), which nothing resends: without this it would show
+    /// as going out forever. If WhatsApp did get it, its receipts still move
+    /// it on (`set_status`).
+    pub fn fail_unfinished_sends(&self) -> Result<usize> {
+        self.connection.execute(&Self::fail_unfinished_sql(), [])
+    }
+
+    /// The ranks are written into the statement: a partial index is used only
+    /// when its condition can be read from the statement itself.
+    fn fail_unfinished_sql() -> String {
+        format!(
+            "UPDATE messages SET status = {} WHERE from_me = 1 AND status = {}",
+            status_rank(Delivery::Failed),
+            status_rank(Delivery::Pending),
+        )
     }
 
     /// Replaces the local clock's stamp on a message we sent with the time
@@ -6755,6 +6782,91 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(messages[0].read_at, Some(400));
+    }
+
+    /// A send an earlier run left pending is failed when the archive opens
+    /// again, through the small index of unfinished sends; nothing else is.
+    #[test]
+    fn unfinished_sends_fail_and_nothing_else_does() {
+        let archive = Archive::in_memory().unwrap();
+        let chat = "1@s.whatsapp.net";
+        archive.ensure_chat(chat, "Fixture").unwrap();
+        for (id, from_me, status) in [
+            ("pending", true, Delivery::Pending),
+            ("sent", true, Delivery::Sent),
+            ("read", true, Delivery::Read),
+            ("failed", true, Delivery::Failed),
+            ("incoming", false, Delivery::None),
+        ] {
+            let mut row = message(chat, id, 100, from_me);
+            row.status = status;
+            archive.insert_message(&row, None).unwrap();
+        }
+        assert_eq!(archive.fail_unfinished_sends().unwrap(), 1);
+        for (id, expected) in [
+            ("pending", Delivery::Failed),
+            ("sent", Delivery::Sent),
+            ("read", Delivery::Read),
+            ("failed", Delivery::Failed),
+            ("incoming", Delivery::None),
+        ] {
+            assert_eq!(
+                archive.message(chat, id).unwrap().unwrap().status,
+                expected,
+                "{id}"
+            );
+        }
+        assert_eq!(archive.fail_unfinished_sends().unwrap(), 0);
+        let plan: Vec<String> = archive
+            .connection
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN {}",
+                Archive::fail_unfinished_sql()
+            ))
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert!(
+            plan.iter().any(|step| step.contains("messages_unfinished")),
+            "{plan:?}"
+        );
+    }
+
+    /// A failed send whose recipient's receipt arrives did reach WhatsApp:
+    /// the receipt moves it on and keeps its time. Our own word that it was
+    /// sent does not, nor does a replay.
+    #[test]
+    fn a_receipt_moves_a_failed_send_on() {
+        let archive = Archive::in_memory().unwrap();
+        let chat = "1@s.whatsapp.net";
+        archive.ensure_chat(chat, "Fixture").unwrap();
+        let mut row = message(chat, "m", 100, true);
+        row.status = Delivery::Failed;
+        archive.insert_message(&row, None).unwrap();
+        assert!(!archive.set_status(chat, "m", Delivery::Sent, 150).unwrap());
+        assert_eq!(
+            archive.message(chat, "m").unwrap().unwrap().status,
+            Delivery::Failed
+        );
+        assert!(
+            archive
+                .set_status(chat, "m", Delivery::Delivered, 200)
+                .unwrap()
+        );
+        let moved = archive.message(chat, "m").unwrap().unwrap();
+        assert_eq!(moved.status, Delivery::Delivered);
+        assert_eq!(moved.delivered_at, Some(200));
+        assert!(archive.set_status(chat, "m", Delivery::Read, 300).unwrap());
+        assert!(
+            !archive
+                .set_status(chat, "m", Delivery::Delivered, 400)
+                .unwrap()
+        );
+        let read = archive.message(chat, "m").unwrap().unwrap();
+        assert_eq!(read.status, Delivery::Read);
+        assert_eq!((read.delivered_at, read.read_at), (Some(200), Some(300)));
     }
 
     /// A receipt for a later send is no proof that a still-pending send went out.

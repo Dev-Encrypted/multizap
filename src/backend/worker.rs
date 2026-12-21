@@ -1550,6 +1550,12 @@ pub async fn run(
         link_watch: Default::default(),
         forward_queue: None,
     };
+    // Before the window hears of any chat, so it never shows them pending.
+    match worker.archive.fail_unfinished_sends() {
+        Ok(0) => {}
+        Ok(count) => log::info!("{count} sends left unfinished by an earlier run marked failed"),
+        Err(error) => log::warn!("could not mark unfinished sends failed: {error}"),
+    }
     worker.load_state();
     worker.backfill();
     worker.backfill_wrapped_stickers();
