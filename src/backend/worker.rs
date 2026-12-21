@@ -7169,7 +7169,7 @@ impl Worker {
             Ok(existing) => existing,
             Err(error) => {
                 log::warn!("could not read a message before storing it: {error}");
-                return;
+                return false;
             }
         };
         let is_new = existing.is_none();

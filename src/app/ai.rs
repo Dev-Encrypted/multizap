@@ -1257,7 +1257,7 @@ mod tests {
                 .iter()
                 .any(|command| matches!(
                     command,
-                    Command::SaveDraft { chat, text } if chat == ANA && text == "Mine"
+                    Command::SaveDraft { chat, text, .. } if chat == ANA && text == "Mine"
                 )),
             "the chat's draft goes back to the archive"
         );
@@ -1366,7 +1366,7 @@ mod tests {
                 .iter()
                 .any(|command| matches!(
                     command,
-                    Command::SaveDraft { chat, text } if chat == ANA && text == suggestion
+                    Command::SaveDraft { chat, text, .. } if chat == ANA && text == suggestion
                 )),
             "stored as the person's draft"
         );
