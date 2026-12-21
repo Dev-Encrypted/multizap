@@ -408,13 +408,22 @@ impl Conversation {
     /// Whether letting the conversation go would lose something on its way:
     /// a page of history asked for, or a download whose bubble shows it.
     fn busy(&self) -> bool {
+        let downloading = |media: &Media| media.state == MediaState::Downloading;
         self.loading_older
             || self.fetching_phone
-            || self.messages.iter().any(|message| {
-                message
-                    .content
-                    .media()
-                    .is_some_and(|media| media.state == MediaState::Downloading)
+            || self.messages.iter().any(|message| match &message.content {
+                // A carousel's cards download their pictures one by one,
+                // with no ring that `download_progress` would show.
+                Content::Interactive {
+                    card: Some(card), ..
+                } => {
+                    card.image.as_ref().is_some_and(downloading)
+                        || card
+                            .carousel
+                            .iter()
+                            .any(|entry| entry.image.as_ref().is_some_and(downloading))
+                }
+                content => content.media().is_some_and(downloading),
             })
     }
 }
@@ -13429,6 +13438,12 @@ impl App {
         }
         self.conversations_swept = now;
         for index in 0..self.accounts.len() {
+            // With no worker behind it (the offline demo's sample account),
+            // nothing would read a conversation again: its messages live only
+            // here.
+            if self.accounts[index].backend.is_offline() {
+                continue;
+            }
             let held: HashSet<ChatId> = self
                 .held_conversations(index)
                 .into_iter()
@@ -13489,6 +13504,21 @@ impl App {
         .into_iter()
         .flatten()
         .collect();
+        // A draft with files that quotes a message waits for its chat to open
+        // again, and the composer drops a quote whose message it cannot find
+        // there: let go, the conversation would come back as a first page
+        // that may not reach it, and the files would go unquoted.
+        held.extend(
+            account
+                .attachment_drafts
+                .iter()
+                .filter_map(|(chat, draft)| {
+                    draft
+                        .quoting
+                        .as_ref()
+                        .map(|quoting| quoting.source_chat(chat))
+                }),
+        );
         let window = [
             &self.video_chat,
             &self.voice_chat,
@@ -16658,8 +16688,11 @@ mod tests {
         );
         assert!(asked, "a chat let go loads again when it opens");
 
-        // Past the cap, the ones left longest ago go at the next look.
+        // Past the cap, the ones left longest ago go at the next look. The
+        // account needs a worker that can read them again: one with none
+        // keeps them all (see the test below).
         let mut app = super::tests::app();
+        app.backend.set_offline(false);
         let now = app.conversations_swept + CONVERSATION_SWEEP;
         for n in 0..CONVERSATIONS_KEPT + 3 {
             let conversation = app
@@ -16676,6 +16709,88 @@ mod tests {
                     .contains_key(&format!("{n:02}@s.whatsapp.net"))
             );
         }
+    }
+
+    /// What the sweep missed (achados 5 e baixos da revisão dos commits de
+    /// desempenho): a draft with files that quotes a message keeps the
+    /// quoted chat, since reopened from a first page the composer could not
+    /// find the quote and dropped it, sending the files unquoted; a carousel
+    /// card's picture on its way keeps its chat, though it has no ring of its
+    /// own; and an account with no worker, as the offline demo's, keeps every
+    /// conversation, since nothing would read one again.
+    #[test]
+    fn a_quote_a_card_picture_or_no_worker_keeps_a_conversation() {
+        let mut app = app();
+        app.backend.set_offline(false);
+        let quoted = "quoted@s.whatsapp.net";
+        let carousel = "carousel@s.whatsapp.net";
+        let left = "left@s.whatsapp.net";
+        let elsewhere = "elsewhere@s.whatsapp.net";
+        for chat in [quoted, carousel, left, elsewhere] {
+            app.chats.push(Chat::new(chat.into(), chat.into()));
+            let conversation = app.conversations.entry(chat.into()).or_default();
+            conversation.requested = true;
+            conversation
+                .messages
+                .push(message(chat, "m1", crate::util::now()));
+        }
+        // A reply with a file, parked by moving to another chat.
+        app.open_chat(quoted.into());
+        app.reply_to = Some("m1".into());
+        app.stage_files(vec!["Report.pdf".into()]);
+        app.open_chat(elsewhere.into());
+        let card = |state| crate::model::InteractiveCard {
+            image: Some(Media {
+                mime: "image/jpeg".into(),
+                size: 1,
+                width: None,
+                height: None,
+                album: None,
+                path: None,
+                state,
+            }),
+            ..crate::model::InteractiveCard::default()
+        };
+        app.conversations.get_mut(carousel).unwrap().messages[0].content = Content::Interactive {
+            text: "Cards".into(),
+            card: Some(Box::new(crate::model::InteractiveCard {
+                carousel: vec![card(MediaState::Idle), card(MediaState::Downloading)],
+                ..crate::model::InteractiveCard::default()
+            })),
+        };
+        let start = app.conversations_swept;
+        app.forget_idle_conversations(start + CONVERSATION_SWEEP);
+        app.forget_idle_conversations(start + CONVERSATION_SWEEP * 2 + CONVERSATION_IDLE);
+        assert!(
+            !app.conversations.contains_key(left),
+            "a chat left alone goes"
+        );
+        assert!(
+            app.conversations.contains_key(quoted),
+            "the quoted chat stays"
+        );
+        assert!(
+            app.conversations.contains_key(carousel),
+            "the card's chat stays"
+        );
+        app.open_chat(quoted.into());
+        assert_eq!(app.reply_to.as_deref(), Some("m1"));
+        assert!(
+            app.reply_preview(app.reply_to.as_ref().unwrap(), quoted)
+                .is_some()
+        );
+
+        // With no worker behind the account, nothing goes.
+        let mut app = super::tests::app();
+        assert!(app.backend.is_offline());
+        app.conversations.entry(left.into()).or_default().requested = true;
+        let start = app.conversations_swept;
+        app.forget_idle_conversations(start + CONVERSATION_SWEEP);
+        app.forget_idle_conversations(start + CONVERSATION_SWEEP * 2 + CONVERSATION_IDLE);
+        assert!(
+            app.conversations.contains_key(left),
+            "the demo keeps its chats"
+        );
     }
 
     /// In a group, one member's message ends only that member's typing.
