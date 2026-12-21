@@ -59,7 +59,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // The pane beside takes its room first: everything to its left lays out in
     // what is left of the window.
     clear_layout_width(ctx);
-    let beside = beside::width(app, ctx);
+    let (beside, _) = pane_layout(app, ctx);
     app.beside_shown = beside.is_some();
     match beside {
         Some(width) => set_layout_width(ctx, ctx.content_rect().width() - width),
@@ -496,6 +496,15 @@ fn slide_shield(ctx: &egui::Context, narrow: bool, sliding: bool) {
 /// Below this window width the chat list and the open chat take turns at the
 /// whole window: the narrowest list beside a readable conversation.
 pub(crate) const NARROW_WIDTH: f32 = 620.0;
+
+/// The pane beside's width while the window has room for it, and whether
+/// the window's own pane is then narrow: the layout `show` draws, which
+/// `App::note_layout` works out before the frame's events are applied.
+pub(crate) fn pane_layout(app: &App, ctx: &egui::Context) -> (Option<f32>, bool) {
+    let beside = beside::width(app, ctx);
+    let narrow = ctx.content_rect().width() - beside.unwrap_or(0.0) < NARROW_WIDTH;
+    (beside, narrow)
+}
 
 /// Whether the window is too narrow to show the chat list beside a chat.
 pub(crate) fn narrow(ctx: &egui::Context) -> bool {

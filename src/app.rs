@@ -617,11 +617,14 @@ pub struct App {
     /// composer and dialogs; the account in `active` owns the rail, the list
     /// and the keyboard, unless the pointer last pressed in this pane.
     pub beside: Option<AccountId>,
-    /// Whether the window had room for that pane in the last frame. While it
-    /// did not, its account is as hidden as any other.
+    /// Whether the window has room for that pane: as the last frame was
+    /// drawn, and from the start of the next at that frame's size
+    /// ([`App::note_layout`]). While it has not, its account is as hidden as
+    /// any other.
     pub(crate) beside_shown: bool,
-    /// Whether the window's own pane was laid out narrow in the last frame,
-    /// the chat list and the open chat taking turns at it
+    /// Whether the window's own pane is laid out narrow, as the last frame
+    /// was drawn and from the start of the next at that frame's size, the
+    /// chat list and the open chat taking turns at it
     /// ([`crate::ui::narrow`]). With [`crate::ui::list_pane_only`] it says
     /// whether that pane draws its open chat ([`App::shows_open_chat`]),
     /// between frames too. The pane beside is always laid out narrow.
@@ -630,6 +633,9 @@ pub struct App {
     /// drawn ([`App::window_covered`]), so the frame that uncovers the chats
     /// reads them as coming back to the window does.
     window_was_covered: bool,
+    /// [`App::narrow_window`] and [`App::beside_shown`] as the last frame was
+    /// drawn, so the frame whose new size shows a chat again reads it.
+    drawn_layout: (bool, bool),
     /// Whether keys, paste and shortcuts act on the pane beside: the one the
     /// pointer last pressed in, or whose field has the keyboard.
     pub(crate) beside_focus: bool,
@@ -1740,6 +1746,7 @@ impl App {
             beside_shown: beside_on_start,
             narrow_window: false,
             window_was_covered: false,
+            drawn_layout: (false, false),
             beside_focus: false,
             beside_rect: None,
             adding_account: false,
@@ -2667,6 +2674,22 @@ impl App {
             self.waker.clone(),
         );
         self.report_presence();
+    }
+
+    /// Lays out, as `ui::show` will, whether the pane beside fits and whether
+    /// the window's own pane is narrow at this frame's size, for what is
+    /// decided before it is drawn: a chat is read as a message arrives only
+    /// where this frame shows it. With no window there is no size to go by,
+    /// and nobody reading.
+    fn note_layout(&mut self, ctx: &egui::Context) {
+        if self.window_hidden {
+            return;
+        }
+        let (beside, narrow) = crate::ui::pane_layout(self, ctx);
+        self.beside_shown = beside.is_some();
+        if self.is_linked() {
+            self.narrow_window = narrow;
+        }
     }
 
     /// Updates the linked app while no window exists.
@@ -13337,6 +13360,9 @@ impl App {
             self.window_focused = false;
         }
         self.tick_app_lock(ctx);
+        // Before the events: whether a chat is read as it arrives is decided
+        // by what this frame shows, not by the last frame's size.
+        self.note_layout(ctx);
         self.settle_capture();
         self.tick_login_item();
         // Nobody reads behind the lock screen: messages stay unread, the
@@ -14916,8 +14942,13 @@ impl App {
         // that covered it, are read once the chats show again: decided after
         // drawing, so the pane beside counts only if this frame had room for
         // it, at this frame's width.
+        // A size that brings a chat into view (the pane beside fitting again,
+        // a narrow window's list giving way to its chat) reads it too.
         let covered = self.window_covered();
-        if self.window_focused && !covered && (regained_focus || self.window_was_covered) {
+        let layout = (self.narrow_window, self.beside_shown);
+        let resized = std::mem::replace(&mut self.drawn_layout, layout) != layout;
+        if self.window_focused && !covered && (regained_focus || self.window_was_covered || resized)
+        {
             self.read_open_chats();
         }
         self.window_was_covered = covered;
@@ -19077,6 +19108,8 @@ mod tests {
     fn each_frame_tells_the_workers_which_accounts_are_on_screen() {
         let directory = tempfile::tempdir().unwrap();
         let (mut app, _commands) = two_accounts(directory.path());
+        // The pane beside is drawn only beside a linked account.
+        app.accounts[0].link = LinkStatus::Connected;
         let ctx = egui::Context::default();
         app.background_frame(&ctx);
         assert!(app.accounts[0].backend.on_screen());
@@ -20027,6 +20060,69 @@ mod tests {
         app.background_frame(&ctx);
         assert!(app.recording.is_none());
         assert!(app.recording_chat.is_none());
+    }
+
+    /// The frame being drawn decides what is read, not the last one's size.
+    /// A message for the chat beside that arrives as the window narrows past
+    /// room for that pane is not read, since that frame no longer shows the
+    /// pane; widening again reads it, with no focus change or uncovering to
+    /// prompt it.
+    #[test]
+    fn a_resize_decides_whether_the_chat_beside_is_read() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _) = two_panes(directory.path());
+        let (backend, mut beside, events) = Backend::recording_with_events();
+        app.accounts[1].backend = backend;
+        let grace = "15550000003@s.whatsapp.net";
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())].into();
+        app.accounts[1].open_chat = Some(grace.into());
+        let ctx = egui::Context::default();
+        // A pass of the window as eframe runs it: its logic, then its view.
+        let frame = |app: &mut App, width: f32| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 780.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    app.background_frame(ui.ctx());
+                    app.frame_ui(ui);
+                },
+            );
+            output.textures_delta.clear();
+        };
+        frame(&mut app, 1400.0);
+        assert!(app.beside_shown && app.window_focused);
+        sent(&mut beside);
+
+        let mut update = Chat::new(grace.into(), "Grace".into());
+        update.unread = 1;
+        events.send(Event::ChatUpdated(Box::new(update))).unwrap();
+        frame(&mut app, 900.0);
+        assert!(!app.beside_shown, "no room for the pane beside");
+        assert!(
+            marked_read(&mut beside).is_empty(),
+            "read as it arrived, in a frame that no longer shows it"
+        );
+        assert_eq!(
+            app.accounts[1]
+                .chats
+                .iter()
+                .find(|chat| chat.id == grace)
+                .map(|chat| chat.unread),
+            Some(1)
+        );
+
+        frame(&mut app, 1400.0);
+        assert!(app.beside_shown);
+        assert_eq!(
+            marked_read(&mut beside),
+            [grace.to_owned()],
+            "shown again, and read"
+        );
     }
 
     /// One frame of the window, `width` points wide, with it in front.
