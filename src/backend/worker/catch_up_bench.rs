@@ -312,3 +312,52 @@ fn catch_up_bench() {
         slowest.0.as_secs_f64() * 1000.0,
     );
 }
+
+/// What sending the chat list costs the worker (achado M-26): `emit_chats`,
+/// which every history chunk ends with, on an encrypted archive of
+/// `MULTIZAP_BENCH_CHATS` chats, a third of them labelled.
+#[test]
+#[ignore = "a benchmark: run alone with --ignored --nocapture"]
+fn emit_chats_bench() {
+    let chats = setting("MULTIZAP_BENCH_CHATS", 5_000);
+    let directory = tempfile::tempdir().unwrap();
+    let (mut worker, events, _commands, _wa) = super::receipt_tests::worker();
+    worker.archive =
+        Archive::open_encrypted_for_test(&directory.path().join("archive.db"), &[7; 32]).unwrap();
+    let label = worker
+        .archive
+        .create_label("Work", "#00a884", 1)
+        .unwrap()
+        .expect("a label");
+    worker.archive.begin_batch().unwrap();
+    for n in 0..chats {
+        let mut chat = crate::model::Chat::new(
+            format!("4915{n:08}@s.whatsapp.net"),
+            format!("Synthetic contact {n}"),
+        );
+        chat.last_activity = 1_760_000_000 - n as i64;
+        worker.archive.upsert_chat(&chat).unwrap();
+        if n % 3 == 0 {
+            worker
+                .archive
+                .set_chat_labels(&chat.id, std::slice::from_ref(&label.id))
+                .unwrap();
+        }
+    }
+    worker.archive.end_batch().unwrap();
+    let mut times = Vec::new();
+    for _ in 0..12 {
+        let started = Instant::now();
+        worker.emit_chats();
+        times.push(started.elapsed());
+        while events.try_recv().is_ok() {}
+    }
+    times.remove(0);
+    times.sort();
+    println!(
+        "EMIT-CHATS\tchats={chats}\tmedian_ms={:.1}\tp95_ms={:.1}\tn={}",
+        times[times.len() / 2].as_secs_f64() * 1000.0,
+        times[times.len() * 95 / 100].as_secs_f64() * 1000.0,
+        times.len()
+    );
+}

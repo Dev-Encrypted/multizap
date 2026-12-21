@@ -5,6 +5,8 @@
 //! the protocol. The tables say `local_` so that a synced kind can live beside
 //! them one day without a clash.
 
+use std::collections::HashMap;
+
 use rusqlite::params;
 
 use super::{Archive, Result};
@@ -150,6 +152,26 @@ impl Archive {
         rows.collect()
     }
 
+    /// The label ids of every labelled chat, each list in creation order, in
+    /// one read: the chat list is sent whole after each history chunk, and a
+    /// read per chat made that thousands of statements.
+    pub fn every_chat_labels(&self) -> Result<HashMap<String, Vec<String>>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT local_chat_labels.chat, local_chat_labels.label FROM local_chat_labels
+             JOIN local_labels ON local_labels.id = local_chat_labels.label
+             ORDER BY local_labels.created_at ASC, local_labels.rowid ASC",
+        )?;
+        let mut labels: HashMap<String, Vec<String>> = HashMap::new();
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (chat, label) = row?;
+            labels.entry(chat).or_default().push(label);
+        }
+        Ok(labels)
+    }
+
     /// An id that is free, derived from the creation time.
     fn label_id(&self, created_at: i64) -> Result<String> {
         for suffix in 0..1000 {
@@ -233,6 +255,56 @@ mod tests {
             archive.labels().expect("labels").len(),
             2,
             "only the two good ones are stored"
+        );
+    }
+
+    /// The one read for the whole list gives every chat what the read per
+    /// chat gives it, in the same order (achado M-26).
+    #[test]
+    fn every_chats_labels_match_each_chats_own() {
+        let archive = archive();
+        let ids: Vec<String> = (0..4).map(|n| format!("{n}@s.whatsapp.net")).collect();
+        for id in &ids {
+            archive.ensure_chat(id, "Chat").expect("chat");
+        }
+        let later = archive
+            .create_label("Later", "#111111", 20)
+            .expect("create")
+            .expect("created");
+        let sooner = archive
+            .create_label("Sooner", "#222222", 10)
+            .expect("create")
+            .expect("created");
+        archive
+            .set_chat_labels(&ids[0], &[later.id.clone(), sooner.id.clone()])
+            .expect("assign");
+        archive
+            .set_chat_labels(&ids[1], std::slice::from_ref(&later.id))
+            .expect("assign");
+        archive
+            .set_chat_labels(&ids[2], std::slice::from_ref(&sooner.id))
+            .expect("assign");
+        archive.delete_label(&sooner.id).expect("delete");
+        let every = archive.every_chat_labels().expect("labels");
+        for id in &ids {
+            let own = archive.chat_labels(id).expect("labels");
+            assert_eq!(every.get(id).cloned().unwrap_or_default(), own, "{id}");
+        }
+        assert!(
+            !every.contains_key(&ids[2]),
+            "a deleted label is worn by nobody"
+        );
+        let back = archive
+            .create_label("Back", "#333333", 5)
+            .expect("create")
+            .expect("created");
+        archive
+            .set_chat_labels(&ids[3], &[later.id.clone(), back.id.clone()])
+            .expect("assign");
+        assert_eq!(
+            archive.every_chat_labels().expect("labels")[&ids[3]],
+            archive.chat_labels(&ids[3]).expect("labels"),
+            "in creation order"
         );
     }
 

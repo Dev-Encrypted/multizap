@@ -3043,8 +3043,13 @@ impl Worker {
                 // Early preference sync can create an empty privacy-id row.
                 // Once mapped, its preferences live on the canonical chat.
                 chats.retain(|chat| chat.last.is_some() || self.canonical_str(&chat.id) == chat.id);
+                // Every chat's labels in one read: a read per chat was a
+                // statement for each of thousands of chats after every
+                // history chunk.
+                let mut labels = self.archive.every_chat_labels().unwrap_or_default();
                 for chat in &mut chats {
-                    self.polish_chat(chat);
+                    let worn = labels.remove(&chat.id).unwrap_or_default();
+                    self.polish_chat_with(chat, worn);
                 }
                 self.prefetch.set_chats(&chats);
                 self.emit(match mapping {
@@ -3317,11 +3322,17 @@ impl Worker {
 
     /// Resolves phone numbers in chat-row previews.
     fn polish_chat(&self, chat: &mut Chat) {
+        let labels = self.archive.chat_labels(&chat.id).unwrap_or_default();
+        self.polish_chat_with(chat, labels);
+    }
+
+    /// [`Self::polish_chat`] with the chat's labels already read.
+    fn polish_chat_with(&self, chat: &mut Chat, labels: Vec<String>) {
         if let Some(last) = chat.last.as_mut() {
             last.summary = self.pn_tokens(&last.summary);
             last.full = self.pn_tokens(&last.full);
         }
-        chat.labels = self.archive.chat_labels(&chat.id).unwrap_or_default();
+        chat.labels = labels;
         if chat.is_group() && chat.unread > 0 {
             let ours: Vec<&str> = [self.me_pn.as_deref(), self.me_lid.as_deref()]
                 .into_iter()
