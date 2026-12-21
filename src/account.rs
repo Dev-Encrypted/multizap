@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::app::{
     AttachmentDraft, AttachmentId, ComposerMention, ComposerPreview, Conversation, InfoExpanded,
-    InfoFocus, JumpHighlight, PendingFollow, ReplacedMentions, Staged, Sweep, UnreadDivider,
+    InfoFocus, JumpHighlight, PendingFollow, ReplacedText, Staged, Sweep, UnreadDivider,
 };
 use crate::backend::{Backend, LinkStatus, Waker};
 use crate::image_preview::PreviewState;
@@ -227,9 +227,10 @@ pub struct Account {
     // so each keeps its own.
     pub(crate) composer: String,
     pub(crate) composer_mentions: Vec<ComposerMention>,
-    /// What an assistant's text took from `composer_mentions`, until undoing
-    /// brings their text back (`App::restore_replaced_mentions`).
-    pub(crate) replaced_mentions: Option<ReplacedMentions>,
+    /// What assistants' texts took from the composer (the mentions picked
+    /// in it, a link's text), newest last, for undoing to bring back with
+    /// their text (`App::restore_replaced`).
+    pub(crate) replaced: Vec<ReplacedText>,
     /// The link preview above the composer.
     pub(crate) composer_preview: Option<ComposerPreview>,
     /// egui time of the last composer change, while its pause runs.
@@ -732,7 +733,7 @@ impl Account {
             community_unconfirmed: false,
             composer: String::new(),
             composer_mentions: Vec::new(),
-            replaced_mentions: None,
+            replaced: Vec::new(),
             composer_preview: None,
             preview_typed_at: None,
             preview_seen: None,

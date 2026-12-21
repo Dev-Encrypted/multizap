@@ -1102,50 +1102,153 @@ mod tests {
         );
     }
 
+    /// Takes one step back (Ctrl+Z) or forth (Ctrl+Y, `redo`) in the
+    /// composer's own undo history, as its text field does, and reports the
+    /// change as the field would.
+    fn step(app: &mut App, ctx: &egui::Context, redo: bool) {
+        let id = crate::ui::pane_id("composer-text");
+        let mut state = egui::TextEdit::load_state(ctx, id).expect("the composer has a history");
+        let mut undoer = state.undoer();
+        let current = (state.cursor.char_range().unwrap(), app.composer.clone());
+        let (cursor, text) = if redo {
+            undoer.redo(&current)
+        } else {
+            undoer.undo(&current)
+        }
+        .cloned()
+        .expect("a step to take");
+        state.set_undoer(undoer);
+        state.cursor.set_char_range(Some(cursor));
+        egui::TextEdit::store_state(ctx, id, state);
+        app.composer = text;
+        app.apply(
+            Action::Composing {
+                chat: ANA.into(),
+                composing: true,
+            },
+            ctx,
+        );
+    }
+
+    fn mention(id: &str, name: &str) -> crate::app::ComposerMention {
+        crate::app::ComposerMention {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+
     /// Ctrl+Z after a suggested reply gives back the mentions picked in the
     /// text it replaced, once that text is back in the same composer: the
-    /// undo history keeps text and cursor only.
+    /// undo history keeps text and cursor only. Ctrl+Y takes them away with
+    /// that text again, even when the suggestion names the same person, so
+    /// a send of the suggestion never mentions anyone the person did not
+    /// pick in it.
     #[test]
     fn undoing_a_suggested_reply_brings_back_its_mentions() {
         let root = tempfile::tempdir().unwrap();
         let mut app = app(root.path());
         let ctx = egui::Context::default();
-        let mira = crate::app::ComposerMention {
-            id: "15550000009@s.whatsapp.net".into(),
-            name: "Mira Example".into(),
-        };
+        let mira = mention("15550000009@s.whatsapp.net", "Mira Example");
         let picked = "Hi @Mira Example ";
+        let suggested = "Ask @Mira Example about Friday";
         let replace = |app: &mut App| {
             app.composer = picked.into();
             app.composer_mentions = vec![mira.clone()];
-            app.put_in_composer(&ctx, "Suggested".into(), true);
-        };
-        let typed = |app: &mut App, text: &str| {
-            app.composer = text.into();
-            app.apply(
-                Action::Composing {
-                    chat: ANA.into(),
-                    composing: true,
-                },
-                &ctx,
-            );
+            app.put_in_composer(&ctx, suggested.into(), true);
         };
         replace(&mut app);
         assert!(app.composer_mentions.is_empty(), "the suggestion has none");
-        typed(&mut app, "Hi @Mira");
+        step(&mut app, &ctx, false);
+        assert_eq!(app.composer, picked);
+        assert_eq!(app.composer_mentions, std::slice::from_ref(&mira));
+        step(&mut app, &ctx, true);
+        assert_eq!(app.composer, suggested);
         assert!(
             app.composer_mentions.is_empty(),
-            "not the text they were in"
+            "the suggestion's own @Mira Example is only text"
         );
-        typed(&mut app, picked);
+        // Back and forth, as often as the history goes.
+        step(&mut app, &ctx, false);
         assert_eq!(app.composer_mentions, std::slice::from_ref(&mira));
-        assert!(app.replaced_mentions.is_none(), "given back once");
+        // Typed on from the text given back, they are the person's.
+        app.composer = format!("{picked}see you");
+        app.apply(
+            Action::Composing {
+                chat: ANA.into(),
+                composing: true,
+            },
+            &ctx,
+        );
+        assert_eq!(app.composer_mentions, std::slice::from_ref(&mira));
         // Another composer's history cannot bring that text back.
         replace(&mut app);
         app.invalidate_composer_undo();
-        typed(&mut app, picked);
+        step(&mut app, &ctx, false);
+        assert_eq!(app.composer, picked);
         assert!(app.composer_mentions.is_empty());
-        assert!(app.replaced_mentions.is_none());
+        assert!(app.replaced.is_empty());
+    }
+
+    /// Two suggestions in a row each keep what they took: undoing both
+    /// brings each text back with its own mentions, not only the last's.
+    #[test]
+    fn undoing_two_suggestions_brings_back_each_one_s_mentions() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ctx = egui::Context::default();
+        let mira = mention("15550000009@s.whatsapp.net", "Mira Example");
+        let bo = mention("15550000008@s.whatsapp.net", "Bo Example");
+        app.composer = "Hi @Mira Example ".into();
+        app.composer_mentions = vec![mira.clone()];
+        app.put_in_composer(&ctx, "First".into(), true);
+        app.composer = "First, @Bo Example ".into();
+        app.composer_mentions = vec![bo.clone()];
+        app.put_in_composer(&ctx, "Second".into(), true);
+        step(&mut app, &ctx, false);
+        assert_eq!(app.composer, "First, @Bo Example ");
+        assert_eq!(app.composer_mentions, std::slice::from_ref(&bo));
+        step(&mut app, &ctx, false);
+        assert_eq!(app.composer, "Hi @Mira Example ");
+        assert_eq!(
+            app.composer_mentions,
+            std::slice::from_ref(&mira),
+            "Bo's name is not in this text"
+        );
+    }
+
+    /// A suggestion over a link's text, undone, leaves a link's text again,
+    /// not a draft, and the archive gets back the chat's draft that the
+    /// suggestion took the place of.
+    #[test]
+    fn undoing_a_suggestion_over_a_link_s_text_brings_back_the_chat_s_draft() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ctx = egui::Context::default();
+        let link = "Hello from the link";
+        app.drafts.insert(ANA.into(), "Mine".into());
+        app.composer = link.into();
+        app.prefilled = Some((ANA.into(), link.into()));
+        let (_reply, _) = use_suggestion(&mut app, &ctx);
+        let suggestion = crate::demo::ai_answer(AiTask::SuggestReply);
+        assert_eq!(app.composer, suggestion);
+        assert!(!app.is_untouched_prefill(ANA, &app.composer));
+        step(&mut app, &ctx, false);
+        assert_eq!(app.composer, link);
+        assert!(app.is_untouched_prefill(ANA, link), "a link's text again");
+        assert!(
+            app.backend
+                .take_demo_commands()
+                .iter()
+                .any(|command| matches!(
+                    command,
+                    Command::SaveDraft { chat, text } if chat == ANA && text == "Mine"
+                )),
+            "the chat's draft goes back to the archive"
+        );
+        assert_eq!(app.drafts.get(ANA).map(String::as_str), Some("Mine"));
+        step(&mut app, &ctx, true);
+        assert_eq!(app.composer, suggestion);
+        assert!(!app.is_untouched_prefill(ANA, &app.composer));
     }
 
     /// Takes the suggested reply into the composer and hands back how the

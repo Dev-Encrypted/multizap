@@ -1113,15 +1113,30 @@ pub struct ComposerMention {
     name: String,
 }
 
-/// The mentions an undoable replacement of the composer's text took away
-/// (`put_in_composer`), with the text they were picked in and the composer
-/// that held it: Ctrl+Z brings that text back, and they come back with it.
+/// What an undoable replacement of the composer's text by an assistant's
+/// (`put_in_composer`) took away: the mentions picked in the text, and
+/// whether it was a link's text, with the text, the text that replaced it
+/// and the composer that held it. Ctrl+Z restores text and cursor only:
+/// what it took comes back once its text does (`App::restore_replaced`),
+/// and goes again when Ctrl+Y brings the assistant's text back.
 #[derive(Clone, Debug)]
-pub struct ReplacedMentions {
+pub struct ReplacedText {
     owner: ComposerOwner,
     text: String,
+    /// The assistant's text, which carries no mentions of its own.
+    replacement: String,
     mentions: Vec<ComposerMention>,
+    /// The link's text the composer held untouched (`prefilled`): not a
+    /// draft, with the chat's stored draft behind it, which the assistant's
+    /// text took the place of in the archive.
+    prefilled: Option<(ChatId, String)>,
+    /// Whether the composer holds `text` with what it took given back.
+    restored: bool,
 }
+
+/// The most replacements remembered for one composer: each needs an Undo
+/// to reach, and the undo history keeps few more.
+const REPLACED_MAX: usize = 8;
 
 /// Which composer holds the text: the open chat, the message being edited and
 /// the undo epoch, as `App::prepare_composer_undo` tells them apart.
@@ -9607,7 +9622,7 @@ impl App {
                     // A keystroke in what an assistant wrote is the person
                     // looking at it: typed back to what it was, it is theirs
                     // all the same.
-                    self.restore_replaced_mentions(&chat);
+                    self.restore_replaced(&chat);
                     self.review_assistant_draft(chat);
                     self.note_keystroke();
                 } else {
@@ -14465,29 +14480,80 @@ impl App {
         )
     }
 
-    /// Gives back the mentions an assistant's text took away once the
-    /// composer holds again, in the same composer, the text they were picked
-    /// in: Ctrl+Z restores text and cursor only. Another composer's history
-    /// cannot bring that text back, so its mentions are let go.
-    fn restore_replaced_mentions(&mut self, chat: &str) {
-        let Some(replaced) = &self.replaced_mentions else {
-            return;
-        };
-        if replaced.owner != self.composer_owner() {
-            self.replaced_mentions = None;
+    /// Remembers what `replacement`, an assistant's text about to replace
+    /// the composer's with an undo step, takes away: the mentions picked in
+    /// the text, and a link's text the composer held untouched. Each
+    /// replacement keeps its own, so undoing several brings each back.
+    pub(crate) fn remember_replaced(&mut self, replacement: &str) {
+        let owner = self.composer_owner();
+        self.replaced.retain(|replaced| replaced.owner == owner);
+        let prefilled = self
+            .open_chat
+            .as_deref()
+            .filter(|chat| self.is_untouched_prefill(chat, &self.composer))
+            .and(self.prefilled.clone());
+        if self.composer_mentions.is_empty() && prefilled.is_none() {
             return;
         }
-        if self.open_chat.as_deref() != Some(chat) || replaced.text != self.composer {
+        let entry = ReplacedText {
+            owner,
+            text: self.composer.clone(),
+            replacement: replacement.to_owned(),
+            mentions: std::mem::take(&mut self.composer_mentions),
+            prefilled,
+            restored: false,
+        };
+        self.replaced.push(entry);
+        if self.replaced.len() > REPLACED_MAX {
+            self.replaced.remove(0);
+        }
+    }
+
+    /// Gives back what an assistant's text took away once the composer holds
+    /// again, in the same composer, the text it replaced: Ctrl+Z restores
+    /// text and cursor only. Its mentions come back, and a link's text is a
+    /// link's text again, with the chat's stored draft back in the archive
+    /// in place of the assistant's text. Once the composer moves off that
+    /// text, the mentions given back go where their name went too, and all
+    /// of them where Ctrl+Y brought the assistant's text back, which has
+    /// none. Another composer's history cannot bring that text back, so
+    /// what it took is let go.
+    fn restore_replaced(&mut self, chat: &str) {
+        let owner = self.composer_owner();
+        self.replaced.retain(|replaced| replaced.owner == owner);
+        if self.open_chat.as_deref() != Some(chat) {
             return;
         }
-        let Some(replaced) = self.replaced_mentions.take() else {
-            return;
-        };
-        for mention in replaced.mentions {
-            if !self.composer_mentions.contains(&mention) {
-                self.composer_mentions.push(mention);
+        let mut replaced = std::mem::take(&mut self.replaced);
+        for entry in &mut replaced {
+            if entry.text == self.composer {
+                if entry.restored {
+                    continue;
+                }
+                entry.restored = true;
+                for mention in &entry.mentions {
+                    if !self.composer_mentions.contains(mention) {
+                        self.composer_mentions.push(mention.clone());
+                    }
+                }
+                if let Some(prefilled) = &entry.prefilled {
+                    self.prefilled = Some(prefilled.clone());
+                    let stored = self.drafts.get(chat).map_or("", String::as_str);
+                    self.store_draft(chat, stored);
+                }
+            } else if entry.restored {
+                entry.restored = false;
+                let composer = self.composer.clone();
+                let redone = composer == entry.replacement;
+                self.composer_mentions.retain(|mention| {
+                    !entry.mentions.contains(mention)
+                        || (!redone
+                            && find_named_mention(&composer, &format!("@{}", mention.name))
+                                .is_some())
+                });
             }
         }
+        self.replaced = replaced;
     }
 
     /// Keep the fixed editor id for focus/cursor handling, but discard undo
