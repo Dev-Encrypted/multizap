@@ -558,6 +558,84 @@ pub enum VideoTick {
     },
 }
 
+/// The newest picture of one of a call's video streams, waiting for the window to take it.
+///
+/// Pictures are left here rather than queued for the window: the window takes whatever is newest
+/// when it reads the stream's [`FrameNotice`], so a window that falls behind (hidden, or busy for a
+/// while) holds at most one picture per stream instead of seconds of video, and never shows the old
+/// ones. A stream has one notice out at a time.
+#[derive(Default)]
+pub struct FrameSlot(Arc<std::sync::Mutex<Slot>>);
+
+#[derive(Default)]
+struct Slot {
+    image: Option<Arc<ColorImage>>,
+    /// The notice the window has yet to read; 0 while none is out.
+    out: u64,
+    /// The last notice handed out.
+    last: u64,
+}
+
+impl Slot {
+    /// The window read notice `id`, or let it go: the next picture sends a notice of its own.
+    fn release(&mut self, id: u64) {
+        if self.out == id {
+            self.out = 0;
+        }
+    }
+}
+
+fn slot(slot: &std::sync::Mutex<Slot>) -> std::sync::MutexGuard<'_, Slot> {
+    slot.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl FrameSlot {
+    /// Leaves `image` as the stream's newest picture, in place of one the window has not taken
+    /// yet. Returns the notice to send the window, unless one is already on its way.
+    pub fn put(&self, image: Arc<ColorImage>) -> Option<FrameNotice> {
+        let mut held = slot(&self.0);
+        held.image = Some(image);
+        if held.out != 0 {
+            return None;
+        }
+        held.last += 1;
+        held.out = held.last;
+        Some(FrameNotice {
+            slot: Arc::clone(&self.0),
+            id: held.last,
+        })
+    }
+}
+
+/// Tells the window that a stream of the call has a new picture. Reading it takes the newest one;
+/// once it is read, or dropped unread, the stream's next picture sends a notice of its own.
+pub struct FrameNotice {
+    slot: Arc<std::sync::Mutex<Slot>>,
+    id: u64,
+}
+
+impl FrameNotice {
+    /// The stream's newest picture, if the window has not taken it already.
+    pub fn take(&self) -> Option<Arc<ColorImage>> {
+        let mut held = slot(&self.slot);
+        held.release(self.id);
+        held.image.take()
+    }
+}
+
+impl Drop for FrameNotice {
+    fn drop(&mut self) {
+        slot(&self.slot).release(self.id);
+    }
+}
+
+impl std::fmt::Debug for FrameNotice {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("FrameNotice")
+    }
+}
+
 /// The most group members whose pictures are decoded at once. Each has a decoder of its own; a new
 /// sender past the cap takes the place of the one that began first.
 const MAX_REMOTE_STREAMS: usize = 16;
@@ -4519,6 +4597,42 @@ mod tests {
             "{word:?}"
         );
         assert!(!pipe.camera_running(), "the camera reads as off");
+    }
+
+    fn picture(shade: u8) -> Arc<ColorImage> {
+        Arc::new(ColorImage::new(
+            [2, 2],
+            vec![egui::Color32::from_gray(shade); 4],
+        ))
+    }
+
+    /// Pictures that arrive faster than the window reads them never queue up: one notice is out
+    /// per stream, and reading it hands over the newest picture only.
+    #[test]
+    fn a_window_that_falls_behind_is_handed_only_the_newest_picture() {
+        let slot = FrameSlot::default();
+        let pictures: Vec<_> = (0..5).map(|shade| picture(shade * 10)).collect();
+        let notice = slot
+            .put(Arc::clone(&pictures[0]))
+            .expect("the first picture is announced");
+        for later in &pictures[1..] {
+            assert!(
+                slot.put(Arc::clone(later)).is_none(),
+                "one notice is enough"
+            );
+        }
+        let taken = notice.take().expect("a picture waits");
+        assert!(Arc::ptr_eq(&taken, &pictures[4]), "the newest one");
+        assert!(notice.take().is_none(), "and only once");
+
+        // Read, the stream announces its next picture again.
+        drop(notice);
+        let next = slot
+            .put(picture(99))
+            .expect("the next picture is announced");
+        // A notice lost unread does not silence the stream either.
+        drop(next);
+        assert!(slot.put(picture(100)).is_some());
     }
 
     /// The next word of the camera on a pipeline's channel, skipping pictures.

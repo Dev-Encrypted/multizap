@@ -4540,7 +4540,11 @@ impl App {
                 local,
                 remote,
                 from,
-            } => self.handle_call_video(local, remote, from),
+            } => self.handle_call_video(
+                local.and_then(|notice| notice.take()),
+                remote.and_then(|notice| notice.take()),
+                from,
+            ),
             Event::CallLog(entries) => {
                 self.call_log = entries;
                 self.call_log_loaded = true;

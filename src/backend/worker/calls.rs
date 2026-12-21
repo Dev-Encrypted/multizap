@@ -29,6 +29,18 @@ pub(super) struct CallRuntime {
     watching: bool,
     /// The snapshot the UI was last handed, so the periodic check publishes only real changes.
     last: CallUpdate,
+    /// The newest picture of each video stream, waiting for the window.
+    pictures: Pictures,
+}
+
+/// Where a call's pictures wait for the window: one slot per stream, so a window that falls
+/// behind is handed the newest picture of each, and never a backlog (see [`calls::FrameSlot`]).
+#[derive(Default)]
+struct Pictures {
+    local: calls::FrameSlot,
+    remote: calls::FrameSlot,
+    /// A group call's members, by the chat id their tiles have.
+    members: std::collections::HashMap<String, calls::FrameSlot>,
 }
 
 /// What a call's background tasks report back to the worker loop.
@@ -55,6 +67,7 @@ impl CallRuntime {
             frames,
             watching: false,
             last,
+            pictures: Pictures::default(),
         }
     }
 
@@ -71,6 +84,7 @@ impl CallRuntime {
             frames,
             watching: false,
             last,
+            pictures: Pictures::default(),
         }
     }
 
@@ -831,11 +845,17 @@ impl Worker {
                 }
             }
             VideoTick::Local(image) => {
-                self.emit(Event::CallVideo {
-                    local: Some(image),
-                    remote: None,
-                    from: None,
-                });
+                let notice = self
+                    .call
+                    .as_ref()
+                    .and_then(|runtime| runtime.pictures.local.put(image));
+                if let Some(notice) = notice {
+                    self.emit(Event::CallVideo {
+                        local: Some(notice),
+                        remote: None,
+                        from: None,
+                    });
+                }
             }
             VideoTick::RemoteFrom { sender, image } => {
                 // A group member's picture, for their own tile, under the id their tile has.
@@ -846,11 +866,22 @@ impl Worker {
                 else {
                     return;
                 };
-                self.emit(Event::CallVideo {
-                    local: None,
-                    remote: Some(image),
-                    from: Some(self.canonical_str(&id)),
+                let from = self.canonical_str(&id);
+                let notice = self.call.as_mut().and_then(|runtime| {
+                    runtime
+                        .pictures
+                        .members
+                        .entry(from.clone())
+                        .or_default()
+                        .put(image)
                 });
+                if let Some(notice) = notice {
+                    self.emit(Event::CallVideo {
+                        local: None,
+                        remote: Some(notice),
+                        from: Some(from),
+                    });
+                }
                 // Their tile turns from their photo to their picture.
                 if first && let Some(runtime) = self.call.as_ref() {
                     let update = self.canonical_call(runtime.call.update());
@@ -869,10 +900,15 @@ impl Worker {
                     .call
                     .as_ref()
                     .is_none_or(|runtime| runtime.call.peer_video_visible());
-                if still_sending {
+                let notice = self
+                    .call
+                    .as_ref()
+                    .filter(|_| still_sending)
+                    .and_then(|runtime| runtime.pictures.remote.put(image));
+                if let Some(notice) = notice {
                     self.emit(Event::CallVideo {
                         local: None,
-                        remote: Some(image),
+                        remote: Some(notice),
                         from: None,
                     });
                 }
@@ -2047,6 +2083,49 @@ mod tests {
             event,
             Event::Call(update) if update.phase == calls::CallPhase::Failed
         )));
+    }
+
+    /// Pictures the window has not read yet are not queued for it: the events channel carries one
+    /// notice per stream, and it hands over the newest picture.
+    #[tokio::test]
+    async fn call_pictures_do_not_pile_up_behind_a_slow_window() {
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let call = Call::test_answered(crate::calls::test_offers::GROUP);
+        worker.call = Some(CallRuntime::new(call, None));
+        let pictures: Vec<_> = (0..4u8)
+            .map(|shade| {
+                Arc::new(egui::ColorImage::new(
+                    [2, 2],
+                    vec![egui::Color32::from_gray(shade); 4],
+                ))
+            })
+            .collect();
+        for picture in &pictures {
+            worker
+                .call_frame(VideoTick::Local(Arc::clone(picture)))
+                .await;
+        }
+        let notices: Vec<_> = events
+            .try_iter()
+            .filter_map(|event| match event {
+                Event::CallVideo { local, .. } => Some(local.expect("our own preview")),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(notices.len(), 1, "one notice for four pictures");
+        let shown = notices[0].take().expect("a picture waits");
+        assert!(Arc::ptr_eq(&shown, &pictures[3]), "the newest one");
+        drop(notices);
+
+        worker
+            .call_frame(VideoTick::Local(Arc::clone(&pictures[0])))
+            .await;
+        assert!(
+            events
+                .try_iter()
+                .any(|event| matches!(event, Event::CallVideo { local: Some(_), .. })),
+            "once read, the next picture is announced"
+        );
     }
 
     /// A camera the call went on without waiting for, and that then failed, is shown off at once;

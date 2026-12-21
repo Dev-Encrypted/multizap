@@ -2012,10 +2012,12 @@ pub enum Event {
         token: u64,
         path: Option<PathBuf>,
     },
-    /// One video frame for the call screen: our own preview, the peer's picture, or both.
+    /// A new picture for the call screen: our own preview, or the peer's. Each notice hands over
+    /// the newest picture of its stream when read, never a queue of them (see
+    /// [`crate::calls::FrameSlot`]).
     CallVideo {
-        local: Option<Arc<egui::ColorImage>>,
-        remote: Option<Arc<egui::ColorImage>>,
+        local: Option<crate::calls::FrameNotice>,
+        remote: Option<crate::calls::FrameNotice>,
         /// Whose picture `remote` is on a group call, by chat id; `None` for the peer of a
         /// one-to-one call.
         from: Option<String>,
