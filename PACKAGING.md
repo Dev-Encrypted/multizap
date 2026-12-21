@@ -262,6 +262,32 @@ A signature doesn't silence SmartScreen at once: reputation builds as people
 download releases signed by the same publisher, so keep signing every release
 with one identity.
 
+## Third-party notices
+
+`THIRD-PARTY-NOTICES.md` carries the license texts the fonts, icons, sounds
+and emoji keywords inside MultiZap ask to travel with it, and an inventory of
+every Rust crate that can end up in the executable (name, version, declared
+license and source). Every package ships the file: the portable archives, the
+MSI and the installer, the DEB and RPM (`native-packages.yaml`), the Flatpak
+manifests, the Arch recipes, and inside `MultiZap.app` as well as beside it in
+the disk image (`packaging/macos/bundle.sh`).
+
+The crate table is generated, between the `crates:begin` and `crates:end`
+markers. Regenerate it whenever `Cargo.lock` changes, and before a release:
+
+```sh
+python3 scripts/third-party-crates.py           # rewrites the table
+python3 scripts/third-party-crates.py --check   # fails if it is out of date
+```
+
+The script runs `cargo metadata --locked --format-version 1` (or reads a saved
+copy of its output with `--metadata FILE`) and lists the crates reachable
+through normal dependencies, for every target platform; build-only and
+dev-only crates are left out. It needs only Python 3 and Cargo. The table
+names each crate's license but does not copy its text: those are in each
+crate's published source. A new font, icon set or sound goes into the
+hand-written sections above the table with its license text.
+
 ## Flatpak
 
 `packaging/flatpak/io.github.dev_encrypted.MultiZap.yml` builds from source, with offline Cargo

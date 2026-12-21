@@ -29,6 +29,7 @@ modules:
       - install -Dm644 packaging/icons/multizap.svg /app/share/icons/hicolor/scalable/apps/io.github.dev_encrypted.MultiZap.svg
       - install -Dm644 packaging/flatpak/io.github.dev_encrypted.MultiZap.metainfo.xml /app/share/metainfo/io.github.dev_encrypted.MultiZap.metainfo.xml
       - install -Dm644 LICENSE /app/share/licenses/multizap/LICENSE
+      - install -Dm644 THIRD-PARTY-NOTICES.md /app/share/licenses/multizap/THIRD-PARTY-NOTICES.md
     sources:
       - type: dir
         path: built

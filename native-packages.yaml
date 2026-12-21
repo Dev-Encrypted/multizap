@@ -38,6 +38,10 @@ nfpm:
     dst: "/usr/share/licenses/multizap/LICENSE"
     file_info:
       mode: 420
+  - src: "@PAYLOAD@/multizap-v@VERSION@-@TARGET@/THIRD-PARTY-NOTICES.md"
+    dst: "/usr/share/licenses/multizap/THIRD-PARTY-NOTICES.md"
+    file_info:
+      mode: 420
   - src: "@PAYLOAD@/multizap-v@VERSION@-@TARGET@/README.md"
     dst: "/usr/share/doc/multizap/README.md"
     file_info:

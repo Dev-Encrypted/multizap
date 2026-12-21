@@ -45,6 +45,10 @@ sounds="$here/../../assets/sounds"
 cp "$sounds/receive.wav" "$app/Contents/Resources/multizap-receive.wav"
 cp "$sounds/alert.wav" "$app/Contents/Resources/multizap-alert.wav"
 
+# The fonts, icons, sounds and crates inside the binary ask for their notices
+# to travel with it, and the app may be copied out of the disk image alone.
+cp "$here/../../THIRD-PARTY-NOTICES.md" "$app/Contents/Resources/THIRD-PARTY-NOTICES.md"
+
 # Attach the microphone entitlement before native-packages preserves it when
 # replacing the ad-hoc signature with a hardened Developer ID signature.
 if [ -n "${CODESIGN_IDENTITY:-}" ]; then
