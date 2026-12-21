@@ -98,7 +98,11 @@ summary at the top of that list to react with the same emoji (yours is
 ringed, and clicking it takes your reaction back), or click **You** in the
 list to remove your reaction.
 Editing uses the composer. Press Escape to cancel. If WhatsApp refuses an
-edit, the message keeps its earlier text.
+edit, the message keeps its earlier text. A message of yours that is still
+going out, or reads **Not sent**, cannot be edited or deleted for everyone,
+since WhatsApp may not have it. A reaction WhatsApp refuses is taken back.
+A message still going out when MultiZap quit reads **Not sent** when it starts
+again, and moves on to delivered or read if a receipt shows it did arrive.
 
 **Development builds** also show when your message was delivered and read when
 you click its time or ticks, as on WhatsApp.
@@ -342,7 +346,9 @@ AAC, AMR, and OGG go as audio messages, other formats as documents.
 Staged attachments stay with their chat, along with their caption and reply,
 when you switch chats or accounts, and come back when you return. Unlike text
 drafts, they are kept only while MultiZap runs. A refused attachment send goes
-back to the chat it was meant for.
+back to the chat it was meant for. Files you choose in the file picker go to
+the chat it was opened from, even if you moved to another chat or account
+before choosing them.
 
 Pinned chats stay first. Other chats with unsent text or attachments appear
 below the pins once you leave their conversation. Opening a draft, typing,
@@ -353,7 +359,11 @@ the phone's favorites order below pins.
 While a file or pasted picture goes out, a strip above the composer names it
 and shows how much has been sent and, after the first second, about how long
 the rest takes; it leaves when the file has gone, or if the send fails. Its
-close button cancels the send, and nothing reaches the chat.
+close button cancels the send, and nothing reaches the chat. If the upload
+fails, or the chat stops taking messages while it runs (you block the contact,
+for instance), nothing is sent: a file or picture goes back to its chat with
+its caption and reply, and a voice message waits in its chat to be sent again
+or discarded, each chat keeping its own.
 
 Select a picture in the review area and click **Edit picture** to crop it
 before sending. The picture opens over the window with the region to keep marked, and you can drag that
