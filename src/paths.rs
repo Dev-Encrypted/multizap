@@ -18,6 +18,23 @@ pub struct AppDirs {
     pub runtime: PathBuf,
 }
 
+/// The databases a single-account layout moves into `accounts/1/`, in the
+/// order they move. Side files go before their database, so a database is
+/// only moved after its log. The archive goes before the session: once
+/// `accounts/1/session.db` exists, files left at the root are taken for an
+/// older build's and left alone (#620), so a move stopped halfway must never
+/// leave the archive, the only copy of the history, behind it.
+const ADOPTED_DATABASES: [&str; 8] = [
+    "archive.db-wal",
+    "archive.db-shm",
+    "archive.db-journal",
+    "archive.db",
+    "session.db-wal",
+    "session.db-shm",
+    "session.db-journal",
+    "session.db",
+];
+
 impl AppDirs {
     pub fn discover() -> Self {
         match Self::of("multizap") {
@@ -97,9 +114,10 @@ impl AppDirs {
     /// all of it can: a file already waiting at the destination stops the
     /// move before anything changes, and an encrypted archive moves only once
     /// its keyring key has been copied to the new folder's identity and read
-    /// back. SQLite's side files move before their database, so an
-    /// interrupted move is finished by the next start rather than leaving a
-    /// write-ahead log behind.
+    /// back. SQLite's side files move before their database, and the archive
+    /// before the session (`ADOPTED_DATABASES`), so an interrupted move is
+    /// finished by the next start rather than leaving a write-ahead log or
+    /// the archive behind.
     ///
     /// When the account folder already holds a linked session, the files at
     /// the root are not a setup waiting to move: nothing here writes there,
@@ -116,18 +134,7 @@ impl AppDirs {
         &self,
         copy_key: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
     ) -> std::io::Result<()> {
-        // Side files first: a database is only moved after its log.
-        const DATABASES: [&str; 8] = [
-            "session.db-wal",
-            "session.db-shm",
-            "session.db-journal",
-            "session.db",
-            "archive.db-wal",
-            "archive.db-shm",
-            "archive.db-journal",
-            "archive.db",
-        ];
-        let pending: Vec<&str> = DATABASES
+        let pending: Vec<&str> = ADOPTED_DATABASES
             .into_iter()
             .filter(|name| self.state.join(name).exists())
             .collect();
@@ -604,6 +611,45 @@ mod tests {
             std::fs::read(account.state.join("archive.db-wal")).unwrap(),
             b"committed"
         );
+        assert!(!dirs.archive_db().exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The archive moves before the session: a move stopped between the two
+    /// leaves the session at the root, which the next start moves too, and
+    /// never a linked account folder beside an archive it would leave alone.
+    #[test]
+    fn the_session_moves_only_after_the_archive() {
+        let position = |name: &str| {
+            ADOPTED_DATABASES
+                .iter()
+                .position(|candidate| *candidate == name)
+                .unwrap()
+        };
+        for database in ["archive.db", "session.db"] {
+            for side in ["-wal", "-shm", "-journal"] {
+                assert!(position(&format!("{database}{side}")) < position(database));
+            }
+        }
+        for side in ["", "-wal", "-shm", "-journal"] {
+            assert!(position("archive.db") < position(&format!("session.db{side}")));
+        }
+
+        let (root, dirs) = legacy("archive-moved");
+        let account = dirs.account(&AccountId::first());
+        account.ensure().unwrap();
+        // The archive and its log went, then the process stopped.
+        for name in ["archive.db-wal", "archive.db"] {
+            std::fs::rename(dirs.state.join(name), account.state.join(name)).unwrap();
+        }
+        dirs.adopt_single_account_with(|_, _| panic!("the archive already moved"))
+            .unwrap();
+        assert_eq!(std::fs::read(account.session_db()).unwrap(), b"session");
+        assert_eq!(
+            std::fs::read(account.archive_db()).unwrap(),
+            b"encrypted pages"
+        );
+        assert!(!dirs.session_db().exists());
         assert!(!dirs.archive_db().exists());
         std::fs::remove_dir_all(root).unwrap();
     }

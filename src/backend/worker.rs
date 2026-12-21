@@ -1730,22 +1730,13 @@ enum RuntimeEvent {
 /// archive. Nothing is deleted from the archive: restoring the original
 /// keyring and renaming the file back recovers it.
 fn set_aside_unreadable_archive(dirs: &AccountDirs) -> std::io::Result<PathBuf> {
-    let archive = dirs.archive_db();
     let stamp = jiff::ZonedDateTime::now()
         .strftime("%Y%m%d-%H%M%S")
         .to_string();
-    let kept = archive.with_file_name(format!("archive-unreadable-{stamp}.db"));
-    std::fs::rename(&archive, &kept)?;
-    for suffix in ["-wal", "-shm", "-journal"] {
-        let mut from = archive.clone().into_os_string();
-        from.push(suffix);
-        let mut to = kept.clone().into_os_string();
-        to.push(suffix);
-        match std::fs::rename(&from, &to) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
-    }
+    let kept = dirs
+        .archive_db()
+        .with_file_name(format!("archive-unreadable-{stamp}.db"));
+    set_aside_archive_as(dirs, &kept)?;
     let session = dirs.session_db();
     for suffix in ["", "-wal", "-shm", "-journal"] {
         let mut path = session.clone().into_os_string();
@@ -1756,6 +1747,43 @@ fn set_aside_unreadable_archive(dirs: &AccountDirs) -> std::io::Result<PathBuf> 
         }
     }
     Ok(kept)
+}
+
+/// Renames the archive to `kept` with its SQLite side files, the side files
+/// first. A database moved without its log would leave the log behind for
+/// the next archive made under the old name to replay as its own; so should
+/// the database itself not move, the side files already moved go back.
+fn set_aside_archive_as(dirs: &AccountDirs, kept: &Path) -> std::io::Result<()> {
+    let archive = dirs.archive_db();
+    let side = |path: &Path, suffix: &str| {
+        let mut path = path.to_path_buf().into_os_string();
+        path.push(suffix);
+        PathBuf::from(path)
+    };
+    let mut moved = Vec::new();
+    let mut result = Ok(());
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let (from, to) = (side(&archive, suffix), side(kept, suffix));
+        match std::fs::rename(&from, &to) {
+            Ok(()) => moved.push((from, to)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                result = Err(error);
+                break;
+            }
+        }
+    }
+    if result.is_ok() {
+        result = std::fs::rename(&archive, kept);
+    }
+    if result.is_err() {
+        for (from, to) in moved.iter().rev() {
+            if let Err(error) = std::fs::rename(to, from) {
+                log::warn!("could not put an unreadable archive's side file back: {error}");
+            }
+        }
+    }
+    result
 }
 
 /// A short explanation for a failed invite lookup or join, said in the
@@ -21256,6 +21284,50 @@ mod tests {
         assert!(!dirs.archive_db().exists());
         assert!(!dirs.session_db().exists());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// The log moves before its database, and comes back when the database
+    /// cannot move: a log left behind under the archive's name would be
+    /// replayed into the next archive made there.
+    #[test]
+    fn an_archive_that_cannot_be_set_aside_keeps_its_log() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = crate::paths::AppDirs::under(root.path());
+        dirs.ensure().unwrap();
+        let account = dirs.as_account();
+        std::fs::write(account.archive_db(), b"encrypted").unwrap();
+        let mut wal = account.archive_db().into_os_string();
+        wal.push("-wal");
+        std::fs::write(&wal, b"log").unwrap();
+        let wal_of = |path: &Path| {
+            let mut path = path.to_path_buf().into_os_string();
+            path.push("-wal");
+            PathBuf::from(path)
+        };
+        // A folder in the way refuses a rename: first the log's, which
+        // must leave the database where it is, then the database's, after
+        // the log has moved, which must bring the log back.
+        for (n, blocked_log) in [true, false].into_iter().enumerate() {
+            let kept = account
+                .archive_db()
+                .with_file_name(format!("archive-unreadable-fixture-{n}.db"));
+            let blocked = if blocked_log {
+                wal_of(&kept)
+            } else {
+                kept.clone()
+            };
+            std::fs::create_dir(&blocked).unwrap();
+            assert!(set_aside_archive_as(&account, &kept).is_err());
+            assert_eq!(std::fs::read(account.archive_db()).unwrap(), b"encrypted");
+            assert_eq!(
+                std::fs::read(&wal).unwrap(),
+                b"log",
+                "the log stays beside it"
+            );
+            if !blocked_log {
+                assert!(!wal_of(&kept).exists());
+            }
+        }
     }
 
     /// A locked worker keeps the newest download folder and Keep chats archived, so Start over
