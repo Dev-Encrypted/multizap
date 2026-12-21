@@ -12126,12 +12126,13 @@ pub(crate) fn video_controls(
     } else {
         crate::i18n::gettext(controls.locale, "Play")
     };
-    if ui
+    let toggle_response = ui
         .interact(toggle, id.with("toggle"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(tooltip.as_ref())
-        .clicked()
-    {
+        .on_hover_text(tooltip.as_ref());
+    toggle_response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.as_ref()));
+    if toggle_response.clicked() {
         actions.push(Action::PlayVideo {
             message: message.to_owned(),
             path: path.to_owned(),
@@ -12158,12 +12159,13 @@ pub(crate) fn video_controls(
         } else {
             crate::i18n::gettext(controls.locale, "Fill the window")
         };
-        if ui
+        let window_response = ui
             .interact(window, id.with("window"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(tooltip.as_ref())
-            .clicked()
-        {
+            .on_hover_text(tooltip.as_ref());
+        window_response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.as_ref()));
+        if window_response.clicked() {
             actions.push(if controls.expanded {
                 Action::CloseImagePreview
             } else {
@@ -12191,16 +12193,19 @@ pub(crate) fn video_controls(
     } else {
         crate::i18n::gettext(controls.locale, "Mute")
     };
-    if ui
+    let sound_response = ui
         .interact(sound, id.with("sound"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(tooltip.as_ref())
-        .clicked()
-    {
+        .on_hover_text(tooltip.as_ref());
+    sound_response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.as_ref()));
+    if sound_response.clicked() {
         actions.push(Action::ToggleVideoSound);
     }
     // The playback speed, cycled by a click as the voice message chip is.
     let speed_label = crate::audio::speed_label(controls.player.speed());
+    let speed_name = crate::i18n::gettext(controls.locale, "Playback speed {label}")
+        .replace("{label}", &speed_label);
     let speed_galley = ui.painter().layout_no_wrap(
         speed_label,
         theme::tabular(fastframe_fonts::Weight::Medium, 11.5),
@@ -12220,11 +12225,11 @@ pub(crate) fn video_controls(
         speed_galley,
         Color32::WHITE,
     );
-    if ui
+    let speed_response = ui
         .interact(speed, id.with("speed"), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
-    {
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    speed_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &speed_name));
+    if speed_response.clicked() {
         actions.push(Action::CycleVideoSpeed);
     }
     let time = format!(
@@ -12257,6 +12262,10 @@ pub(crate) fn video_controls(
         Some(fraction) if response.dragged() => fraction,
         _ => status.fraction(),
     };
+    let seek_name = crate::i18n::gettext(controls.locale, "Video position");
+    response.widget_info(|| {
+        egui::WidgetInfo::slider(true, f64::from(fraction) * 100.0, seek_name.as_ref())
+    });
     let line = Rect::from_center_size(track.center(), vec2(track.width(), 3.0));
     ui.painter()
         .rect_filled(line, 1.5, Color32::from_white_alpha(90));

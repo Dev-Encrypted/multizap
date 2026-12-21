@@ -12,7 +12,7 @@ use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Vec
 
 use crate::app::App;
 use crate::backend::LinkStatus;
-use crate::i18n::{Locale, gettext};
+use crate::i18n::{Locale, gettext, ngettext};
 use crate::model::{AccountId, Action, Dialog};
 use crate::settings::AccountColumn;
 use crate::theme::{self, Icon, Palette};
@@ -140,6 +140,18 @@ pub(crate) enum Tone {
     Waiting,
     /// Cut off, unlinked by the phone, or failed: red.
     Trouble,
+}
+
+/// The mark the compact column adds to a connection that is not up, so its
+/// state does not rest on colour alone: a clock while it is on its way or
+/// waiting for the phone, a warning while it is cut off or failed. A
+/// connected account has none.
+fn tone_icon(tone: Tone) -> Option<Icon> {
+    match tone {
+        Tone::Connected => None,
+        Tone::Waiting => Some(Icon::Clock),
+        Tone::Trouble => Some(Icon::CircleAlert),
+    }
 }
 
 /// What an account's row says of its connection, and in which tone.
@@ -552,6 +564,14 @@ fn row(app: &mut App, ui: &mut egui::Ui, index: usize, entry: &Entry) {
             } else {
                 gettext(app.locale, "Open side by side")
             };
+            toggle.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::Button,
+                    ui.is_enabled(),
+                    entry.beside,
+                    format!("{label}, {}", entry.name),
+                )
+            });
             let lit = toggle.hovered() || toggle.has_focus();
             if lit || entry.beside {
                 widgets::highlight_card(
@@ -663,6 +683,14 @@ fn compact_row(app: &mut App, ui: &mut egui::Ui, index: usize, entry: &Entry) {
                 entry.unread,
                 entry.muted,
             );
+        }
+        if let Some(icon) = tone_icon(entry.tone) {
+            // The ring's colour again as a shape, at the corner the bell and
+            // the count leave free, on a disc of the row's colour.
+            let at = pos2(avatar.left() + 2.0, avatar.bottom() - 4.0);
+            ui.painter().circle_filled(at, 8.0, fill);
+            icon.image(tone_color(entry.tone, &palette), 11.0)
+                .paint_at(ui, Rect::from_center_size(at, Vec2::splat(11.0)));
         }
         if entry.muted {
             // On a disc of the row's own colour, so it reads over the picture.
@@ -807,7 +835,13 @@ fn row_label(locale: Locale, entry: &Entry) -> String {
     if entry.unread > 0 {
         label.push_str(", ");
         label.push_str(
-            &gettext(locale, "{count} unread chats").replace("{count}", &entry.unread.to_string()),
+            &ngettext(
+                locale,
+                "{count} unread chat",
+                "{count} unread chats",
+                entry.unread,
+            )
+            .replace("{count}", &entry.unread.to_string()),
         );
     }
     if entry.muted {
@@ -873,6 +907,43 @@ mod tests {
                 "{link:?}"
             );
         }
+    }
+
+    /// The compact column's ring says the connection by colour, so every
+    /// state that is not up also has a mark of its own shape.
+    #[test]
+    fn a_connection_that_is_not_up_has_a_mark_besides_its_colour() {
+        assert!(tone_icon(Tone::Connected).is_none());
+        let waiting = tone_icon(Tone::Waiting).expect("waiting is marked");
+        let trouble = tone_icon(Tone::Trouble).expect("trouble is marked");
+        assert!(waiting != trouble);
+    }
+
+    /// One unread chat reads in the singular, as every other count does.
+    #[test]
+    fn the_row_names_its_unread_chats_in_the_right_number() {
+        let entry = |unread| Entry {
+            id: AccountId("1".to_owned()),
+            name: "Work".to_owned(),
+            status: Cow::Borrowed("Connected"),
+            tone: Tone::Connected,
+            me: String::new(),
+            picture: None,
+            unread,
+            current: false,
+            muted: false,
+            beside: false,
+            can_beside: false,
+        };
+        let locale = Locale::default();
+        assert_eq!(
+            row_label(locale, &entry(1)),
+            "Work, Connected, 1 unread chat"
+        );
+        assert_eq!(
+            row_label(locale, &entry(3)),
+            "Work, Connected, 3 unread chats"
+        );
     }
 
     /// The dots take the theme's own warning and danger colours; the green

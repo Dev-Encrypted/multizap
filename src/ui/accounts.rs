@@ -6,7 +6,7 @@
 use egui::{Align2, CornerRadius, Rect, Sense, Vec2, pos2, vec2};
 
 use crate::app::App;
-use crate::i18n::gettext;
+use crate::i18n::{gettext, ngettext};
 use crate::model::{AccountId, Action};
 use crate::theme::{self, Icon};
 
@@ -355,8 +355,13 @@ fn row_label(app: &App, entry: &Entry) -> String {
     if entry.unread > 0 {
         label.push_str(", ");
         label.push_str(
-            &gettext(app.locale, "{count} unread chats")
-                .replace("{count}", &entry.unread.to_string()),
+            &ngettext(
+                app.locale,
+                "{count} unread chat",
+                "{count} unread chats",
+                entry.unread,
+            )
+            .replace("{count}", &entry.unread.to_string()),
         );
     }
     if entry.muted {
@@ -443,4 +448,30 @@ pub fn corner(app: &mut App, ctx: &egui::Context) {
         .show(ctx, |ui| {
             avatar_button(app, ui, 34.0);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paths::AppDirs;
+    use crate::settings::Settings;
+
+    /// One unread chat reads in the singular, as every other count does.
+    #[test]
+    fn the_row_names_its_unread_chats_in_the_right_number() {
+        let directory = tempfile::tempdir().unwrap();
+        let (app, _events) = App::headless(AppDirs::under(directory.path()), Settings::default());
+        let entry = |unread| Entry {
+            id: AccountId("1".to_owned()),
+            name: "Work".to_owned(),
+            detail: String::new(),
+            me: String::new(),
+            picture: None,
+            unread,
+            current: false,
+            muted: false,
+        };
+        assert_eq!(row_label(&app, &entry(1)), "Work, 1 unread chat");
+        assert_eq!(row_label(&app, &entry(2)), "Work, 2 unread chats");
+    }
 }

@@ -676,9 +676,19 @@ fn category_tabs(
                         );
                     }
                 }
+                // The glyph alone names nothing to a screen reader.
+                let name = section_name(app.locale, label);
+                response.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::Button,
+                        ui.is_enabled(),
+                        selected,
+                        name.as_ref(),
+                    )
+                });
                 if response
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(section_name(app.locale, label))
+                    .on_hover_text(name.as_ref())
                     .clicked()
                 {
                     app.picker_search.clear();
