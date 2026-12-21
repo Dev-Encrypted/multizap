@@ -1020,8 +1020,9 @@ fn capture(
         Ok(encoder) => encoder,
         Err(error) => {
             log::error!("[CALL] camera encoder could not start: {error}");
+            // `ticks` stays open: it is the call's one channel to the window, the peer's picture
+            // included, and closing it would take that with our camera.
             source.stop();
-            ticks.close();
             let _ = ready.send(Err(format!("the camera encoder could not start: {error}")));
             return;
         }
