@@ -887,7 +887,7 @@ pub enum NotificationSound {
     Custom(std::path::PathBuf),
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// [`SETTINGS_VERSION`] when written; missing, and so 0, in older files.
@@ -1291,6 +1291,38 @@ pub const SETTINGS_VERSION: u32 = 2;
 /// the secret sets it empty, which [`Settings::effective_giphy_key`] reads
 /// as no key.
 pub const BUILT_IN_GIPHY_KEY: Option<&str> = option_env!("MULTIZAP_GIPHY_KEY");
+
+/// The settings' fields that hold a secret, or a proxy's address, which may
+/// carry its password: [`Settings`]' `Debug` never shows them.
+const SECRET_FIELDS: &[&str] = &[
+    "giphy_key",
+    "proxy",
+    "chat_lock_code",
+    "chat_lock_code_hash",
+    "app_lock_hash",
+    "mcp_token_hash",
+    "mcp_ref_key",
+];
+
+impl std::fmt::Debug for Settings {
+    /// The settings as their file holds them, with what [`SECRET_FIELDS`]
+    /// names left out, so that no `{:?}`, in a log or a failed assertion,
+    /// ever shows a key, a verifier or a proxy's password.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut value = serde_json::to_value(self).map_err(|_| std::fmt::Error)?;
+        if let Some(fields) = value.as_object_mut() {
+            for name in SECRET_FIELDS {
+                if let Some(field) = fields.get_mut(*name)
+                    && !field.is_null()
+                    && field.as_str() != Some("")
+                {
+                    *field = "<redacted>".into();
+                }
+            }
+        }
+        write!(f, "Settings {value:#}")
+    }
+}
 
 impl Settings {
     pub fn wallpaper_color_for(&self, dark: bool) -> WallpaperColor {
@@ -1767,6 +1799,33 @@ impl AccountRoster {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `{:?}` shows the settings without their secrets.
+    #[test]
+    fn debug_leaves_out_keys_verifiers_and_the_proxy() {
+        let mut settings = Settings {
+            giphy_key: "giphy-test-key".into(),
+            proxy: "socks5://user:test-password@127.0.0.1:1080".into(),
+            app_lock_hash: Some("lock-test-verifier".into()),
+            mcp_token_hash: Some("token-test-verifier".into()),
+            mcp_ref_key: Some("ref-test-key".into()),
+            ..Settings::default()
+        };
+        settings.set_chat_lock_code(Some("1234"));
+        let shown = format!("{settings:?}");
+        for secret in [
+            "giphy-test-key",
+            "test-password",
+            "lock-test-verifier",
+            "token-test-verifier",
+            "ref-test-key",
+            settings.chat_lock_code_hash.as_deref().unwrap(),
+        ] {
+            assert!(!shown.contains(secret), "{secret} in {shown}");
+        }
+        assert!(shown.contains("<redacted>"));
+        assert!(shown.contains("\"zoom\""), "the rest is shown");
+    }
 
     #[test]
     fn the_built_in_ai_starts_off_and_keeps_no_key_in_the_file() {
