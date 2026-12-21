@@ -8562,6 +8562,7 @@ impl App {
             .map(|index| self.on_screen(index))
             .collect();
         for (account, shown) in self.accounts.iter_mut().zip(shown) {
+            account.backend.set_on_screen(shown);
             let wanted = (
                 account.settings.history_prefetch,
                 shown.then(|| account.open_chat.clone()).flatten(),
@@ -18163,6 +18164,24 @@ mod tests {
 
     fn second_id() -> AccountId {
         AccountId::parse("2").unwrap()
+    }
+
+    /// Each frame tells every account's worker whether a pane shows it, which
+    /// decides whether its list updates wake the window at once (achado
+    /// M-21): the account in no pane is off screen, and shown beside it is on.
+    #[test]
+    fn each_frame_tells_the_workers_which_accounts_are_on_screen() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        let ctx = egui::Context::default();
+        app.background_frame(&ctx);
+        assert!(app.accounts[0].backend.on_screen());
+        assert!(!app.accounts[1].backend.on_screen());
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        app.beside_shown = true;
+        app.background_frame(&ctx);
+        assert!(app.accounts[0].backend.on_screen());
+        assert!(app.accounts[1].backend.on_screen());
     }
 
     /// Closing the window, or locking the app, ends the locked-chats folder of

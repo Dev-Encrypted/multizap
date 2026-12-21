@@ -1271,6 +1271,30 @@ async fn next_command(
     }
 }
 
+/// How long an event of an account off screen that only refreshes its lists
+/// may wait for the window to draw it, together with the others that arrive
+/// meanwhile.
+const OFF_SCREEN_WAKE: Duration = Duration::from_millis(500);
+
+/// Whether `event`, from an account off screen, may wait [`OFF_SCREEN_WAKE`]
+/// for the window: the stream of messages, chat rows, typing and contacts a
+/// busy account sends, which off screen changes only counts and lists.
+fn waits_off_screen(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Messages { .. }
+            | Event::MessageUpdated(_)
+            | Event::ChatUpdated(_)
+            | Event::Chats(_)
+            | Event::Typing { .. }
+            | Event::Presence { .. }
+            | Event::Contacts(_)
+            | Event::Avatar { .. }
+            | Event::SyncProgress(_)
+            | Event::ChatSharedChanged(_)
+    )
+}
+
 /// Runs the protocol worker, receiving commands and waking the interface for emitted events.
 pub async fn run(
     dirs: AccountDirs,
@@ -1279,6 +1303,7 @@ pub async fn run(
     commands: mpsc::UnboundedSender<Command>,
     mut inbox: mpsc::UnboundedReceiver<Command>,
     waker: Waker,
+    shown: Arc<std::sync::atomic::AtomicBool>,
 ) {
     // The interface's language, from before there is a worker to keep it: an
     // archive that will not open is reported in it too.
@@ -1448,6 +1473,7 @@ pub async fn run(
         events,
         commands,
         waker,
+        shown,
         archive,
         client: None,
         handle: None,
@@ -2105,6 +2131,11 @@ struct Worker {
     events: std::sync::mpsc::Sender<Event>,
     commands: mpsc::UnboundedSender<Command>,
     waker: Waker,
+    /// Whether the window shows this account in one of its panes
+    /// ([`crate::backend::Backend::set_on_screen`]). Off screen, what only
+    /// refreshes its lists wakes the window after [`OFF_SCREEN_WAKE`]
+    /// rather than at once.
+    shown: Arc<std::sync::atomic::AtomicBool>,
     archive: Archive,
     client: Option<Arc<Client>>,
     handle: Option<BotHandle>,
@@ -2642,8 +2673,20 @@ impl Worker {
         {
             return;
         }
+        // An account no pane shows draws nothing that changes with each
+        // message: only its unread counts and its list, which can wait for a
+        // frame that gathers them. Waking the window for every event of every
+        // account off screen redrew it in full each time. What the person
+        // expects at once (a notification, a call, the link, an answer to
+        // what they did) wakes it now, and with it all queued before.
+        let wake_now =
+            self.shown.load(std::sync::atomic::Ordering::Relaxed) || !waits_off_screen(&event);
         let _ = self.events.send(event);
-        self.waker.wake();
+        if wake_now {
+            self.waker.wake();
+        } else {
+            self.waker.wake_after(OFF_SCREEN_WAKE);
+        }
     }
 
     /// Syncs a chat setting to the phone without blocking the worker.
@@ -24616,6 +24659,35 @@ mod receipt_tests {
         (directory, bot)
     }
 
+    /// An account no pane shows wakes the window half a second after what
+    /// only refreshes its lists, gathered with what follows; what the person
+    /// expects at once still wakes it at once, and so does every event while
+    /// the account is on screen (achado M-21).
+    #[test]
+    fn an_account_off_screen_wakes_the_window_late_for_its_lists_only() {
+        let (worker, _events, _inbox, _wa) = worker();
+        let ctx = egui::Context::default();
+        let delays = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&delays);
+        ctx.set_repaint_observer(move |info| seen.lock().unwrap().push(info.delay));
+        worker.waker.attach(&ctx);
+        let take = || std::mem::take(&mut *delays.lock().unwrap());
+        let row =
+            || Event::ChatUpdated(Box::new(Chat::new("1@s.whatsapp.net".into(), "Ada".into())));
+        worker
+            .shown
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        worker.emit(row());
+        assert_eq!(take(), [OFF_SCREEN_WAKE]);
+        worker.emit(Event::Link(LinkStatus::Connected));
+        assert_eq!(take(), [Duration::ZERO]);
+        worker
+            .shown
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        worker.emit(row());
+        assert_eq!(take(), [Duration::ZERO]);
+    }
+
     pub(super) fn worker() -> (
         Worker,
         std::sync::mpsc::Receiver<Event>,
@@ -24665,6 +24737,7 @@ mod receipt_tests {
             events,
             commands,
             waker: Waker::default(),
+            shown: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             archive: Archive::in_memory().expect("archive"),
             client: None,
             handle: None,

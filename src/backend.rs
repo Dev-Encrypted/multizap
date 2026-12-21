@@ -2348,6 +2348,9 @@ pub struct Backend {
     stopping: bool,
     /// Whether [`Event::Stopped`] was handed to the window.
     gone: bool,
+    /// Whether the window shows this account, which the worker reads to
+    /// tell what must wake the window at once.
+    shown: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(any(test, feature = "demo"))]
     demo_commands: Option<std::sync::Mutex<Vec<Command>>>,
     #[cfg(any(test, feature = "demo"))]
@@ -2370,6 +2373,8 @@ impl Backend {
             .build()
             .expect("unable to start the async runtime");
         let worker_commands = command_tx.clone();
+        let shown = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let worker_shown = Arc::clone(&shown);
         let (startup, started) = tokio::sync::oneshot::channel();
         // Whatever ends the worker, the window looks once more: one that
         // ended unasked says so (`Backend::poll`).
@@ -2379,8 +2384,16 @@ impl Backend {
             .spawn(move || {
                 runtime.block_on(async move {
                     if started.await.is_ok() {
-                        worker::run(dirs, locale, event_tx, worker_commands, command_rx, waker)
-                            .await;
+                        worker::run(
+                            dirs,
+                            locale,
+                            event_tx,
+                            worker_commands,
+                            command_rx,
+                            waker,
+                            worker_shown,
+                        )
+                        .await;
                     }
                 });
                 runtime.shutdown_timeout(Duration::from_secs(3));
@@ -2396,6 +2409,7 @@ impl Backend {
             offline: false,
             stopping: false,
             gone: false,
+            shown,
             #[cfg(any(test, feature = "demo"))]
             demo_commands: None,
             #[cfg(any(test, feature = "demo"))]
@@ -2418,6 +2432,7 @@ impl Backend {
                 offline: true,
                 stopping: false,
                 gone: false,
+                shown: Arc::new(std::sync::atomic::AtomicBool::new(true)),
                 #[cfg(any(test, feature = "demo"))]
                 demo_commands: None,
                 #[cfg(any(test, feature = "demo"))]
@@ -2466,6 +2481,20 @@ impl Backend {
 
     pub fn is_offline(&self) -> bool {
         self.offline
+    }
+
+    /// Tells the worker whether one of the window's panes shows this
+    /// account. Off screen, what only refreshes its lists wakes the window
+    /// half a second later, gathered with what follows, instead of at once.
+    pub fn set_on_screen(&self, shown: bool) {
+        self.shown
+            .store(shown, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// What [`Self::set_on_screen`] last said.
+    #[cfg(test)]
+    pub(crate) fn on_screen(&self) -> bool {
+        self.shown.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Queues `command` as [`Backend::send`] does, saying whether the
