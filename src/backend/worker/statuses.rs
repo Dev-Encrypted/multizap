@@ -108,6 +108,14 @@ fn status_audience(
 }
 
 impl Worker {
+    /// Whether `stored` is the post of `sender` (ours with `from_me`).
+    fn posted_by(&self, stored: &StatusUpdate, sender: &str, from_me: bool) -> bool {
+        if stored.from_me || from_me {
+            return stored.from_me && from_me;
+        }
+        self.same_person(&stored.sender, sender)
+    }
+
     /// Reads the live statuses from the archive and hands them to the
     /// Updates page. Statuses older than their 24 hours are forgotten first.
     pub(super) fn emit_statuses(&mut self) {
@@ -133,8 +141,20 @@ impl Worker {
             if protocol.r#type == Some(wa::message::protocol_message::Type::REVOKE)
                 && let Some(target) = protocol.key.as_option().and_then(|key| key.id.clone())
             {
-                let _ = self.archive.remove_status(&target);
-                self.emit_statuses();
+                // Only the poster takes a post back: the id alone names it.
+                match self.archive.status(&target) {
+                    Ok(Some(stored)) if self.posted_by(&stored, &sender, from_me) => {
+                        let _ = self.archive.remove_status(&target);
+                        self.emit_statuses();
+                    }
+                    Ok(Some(_)) => {
+                        log::warn!(
+                            "a status revoke from someone other than its poster was ignored"
+                        );
+                    }
+                    Ok(None) => {}
+                    Err(error) => log::warn!("could not read a status to revoke: {error}"),
+                }
             }
             return;
         }
@@ -158,13 +178,21 @@ impl Worker {
             other => other,
         };
         // The picture already in the archive stays, however this copy came.
-        let already_downloaded = self
-            .archive
-            .status(&info.id)
-            .ok()
-            .flatten()
-            .and_then(|stored| stored.content.media().and_then(|media| media.path.clone()))
-            .is_some();
+        // A post filed under this id by someone else is theirs, and keeps
+        // what they posted.
+        let already_downloaded = match self.archive.status(&info.id) {
+            Ok(Some(stored)) if !self.posted_by(&stored, &sender, from_me) => {
+                log::warn!("a status reusing another poster's id was ignored");
+                return;
+            }
+            Ok(stored) => stored
+                .and_then(|stored| stored.content.media().and_then(|media| media.path.clone()))
+                .is_some(),
+            Err(error) => {
+                log::warn!("could not read a status update: {error}");
+                return;
+            }
+        };
         let sender_name = (!info.push_name.is_empty())
             .then(|| info.push_name.to_string())
             .or_else(|| self.name_for(&sender));

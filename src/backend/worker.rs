@@ -2429,6 +2429,9 @@ struct ParsedMessage {
     /// The id the latest edit went out under, when the history entry's own
     /// key names it rather than the message. Receipts may name only it.
     edit_id: Option<String>,
+    /// When a MESSAGE_EDIT snapshot's edit was made (Unix milliseconds), if
+    /// the phone said.
+    edited_at: Option<i64>,
 }
 
 /// An encrypted MESSAGE_EDIT from history, still to be opened. Its message
@@ -2664,6 +2667,54 @@ impl Worker {
             }
             Ok(false) => {}
             Err(error) => log::warn!("could not store a star from the phone: {error}"),
+        }
+    }
+
+    /// Whether an edit (or, with `revoke`, a deletion for everyone) that
+    /// `sender` sent may change the archived `stored`. Our other devices are
+    /// ours: they edit what we sent and revoke what WhatsApp let them, as a
+    /// group's admin may. Anyone else edits and revokes only what they sent
+    /// themselves, and revokes another member's message, or ours, only as an
+    /// admin the group's metadata names. A privacy id and the phone number
+    /// it maps to count as the same person, as reactions count them.
+    fn may_change(
+        &self,
+        chat: &str,
+        stored: &Message,
+        sender: &str,
+        from_me: bool,
+        revoke: bool,
+    ) -> bool {
+        if from_me {
+            return stored.from_me || revoke;
+        }
+        if !stored.from_me && self.same_person(&stored.sender, sender) {
+            return true;
+        }
+        revoke && self.is_known_admin(chat, sender)
+    }
+
+    /// Whether two archive ids name one person, resolving privacy ids whose
+    /// phone number is known.
+    fn same_person(&self, left: &str, right: &str) -> bool {
+        self.canonical_str(left) == self.canonical_str(right)
+    }
+
+    /// Whether the group's last metadata lists `member` as an admin. A group
+    /// whose admins were never read has none here.
+    fn is_known_admin(&self, chat: &str, member: &str) -> bool {
+        match self.archive.chat(chat) {
+            Ok(Some(row)) => row.group_settings.as_ref().is_some_and(|settings| {
+                settings
+                    .admins
+                    .iter()
+                    .any(|admin| self.same_person(admin, member))
+            }),
+            Ok(None) => false,
+            Err(error) => {
+                log::warn!("could not read a group's admins: {error}");
+                false
+            }
         }
     }
 
@@ -6191,48 +6242,62 @@ impl Worker {
             let Some(target) = protocol.key.as_option().and_then(|key| key.id.clone()) else {
                 return;
             };
-            match protocol.r#type {
-                Some(Type::REVOKE) => {
-                    let old = self.archive.message(&chat, &target).ok().flatten();
-                    // A late answer to an edit sent from here must not
-                    // replace what the phone did since.
-                    self.edits.remove(&(chat.clone(), target.clone()));
-                    if self.revoke_here(&chat, &target) {
-                        self.emit_message(&chat, &target);
-                        self.emit_chat(&chat);
-                        self.media_changed(&chat, old.as_ref().map(|old| &old.content), None);
-                    }
+            let revoke = protocol.r#type == Some(Type::REVOKE);
+            if !revoke && protocol.r#type != Some(Type::MESSAGE_EDIT) {
+                return;
+            }
+            if from_me && !revoke {
+                self.record_edit_id(&chat, &info.id, &target);
+            }
+            // The protocol names its target by id alone, and the server
+            // relays an edit or a revoke from anyone in the chat, so the
+            // archived row decides who may change it. A target not archived
+            // (yet) is left alone: there is no author to check it against,
+            // and the original, should it arrive later, is filed as sent.
+            let existing = match self.archive.message(&chat, &target) {
+                Ok(Some(existing)) => existing,
+                Ok(None) => return,
+                Err(error) => {
+                    log::warn!("could not read the target of an edit or a revoke: {error}");
+                    return;
                 }
-                Some(Type::MESSAGE_EDIT) => {
-                    if from_me {
-                        self.record_edit_id(&chat, &info.id, &target);
-                    }
-                    self.edits.remove(&(chat.clone(), target.clone()));
-                    if let Some(edited) = protocol.edited_message.as_option()
-                        && let Some(mut content) = classify(edited)
-                    {
-                        let mentions =
-                            self.mentions_of(&recorded_mention_ids(edited.base_message()));
-                        // Preserve downloaded media when updating a caption.
-                        let existing = self.archive.message(&chat, &target).ok().flatten();
-                        if let Some(existing) = &existing {
-                            content.keep_local_paths(&existing.content);
-                        }
-                        if let Ok(true) = self
-                            .archive
-                            .set_edited_content(&chat, &target, &content, &mentions)
-                        {
-                            self.emit_message(&chat, &target);
-                            self.emit_chat(&chat);
-                            self.media_changed(
-                                &chat,
-                                existing.as_ref().map(|existing| &existing.content),
-                                Some(&content),
-                            );
-                        }
-                    }
+            };
+            if !self.may_change(&chat, &existing, &sender, from_me, revoke) {
+                log::warn!("an edit or a revoke from someone other than the author was ignored");
+                return;
+            }
+            // A late answer to an edit sent from here must not replace what
+            // the phone did since.
+            self.edits.remove(&(chat.clone(), target.clone()));
+            if revoke {
+                if self.revoke_here(&chat, &target) {
+                    self.emit_message(&chat, &target);
+                    self.emit_chat(&chat);
+                    self.media_changed(&chat, Some(&existing.content), None);
                 }
-                _ => {}
+            } else if let Some(edited) = protocol.edited_message.as_option()
+                && let Some(mut content) = classify(edited)
+            {
+                let mentions = self.mentions_of(&recorded_mention_ids(edited.base_message()));
+                // Preserve downloaded media when updating a caption.
+                content.keep_local_paths(&existing.content);
+                // The editor's own time for it, which a history snapshot of
+                // the same message carries too; the server's when it is not
+                // given.
+                let edited_at = protocol
+                    .timestamp_ms
+                    .unwrap_or_else(|| info.timestamp.as_millis());
+                if let Ok(true) = self.archive.set_edited_content(
+                    &chat,
+                    &target,
+                    &content,
+                    &mentions,
+                    Some(edited_at),
+                ) {
+                    self.emit_message(&chat, &target);
+                    self.emit_chat(&chat);
+                    self.media_changed(&chat, Some(&existing.content), Some(&content));
+                }
             }
             return;
         }
@@ -6936,7 +7001,7 @@ impl Worker {
     fn archive_message(
         &mut self,
         message: Message,
-        raw: Option<Vec<u8>>,
+        mut raw: Option<Vec<u8>>,
         push_name: Option<&str>,
         poll_baseline: bool,
     ) {
@@ -6963,6 +7028,11 @@ impl Worker {
         if let Some(existing) = &existing {
             message.content.keep_local_paths(&existing.content);
             keep_live_location_notice(&mut message.content, existing);
+            // A repeated original keeps a later edit or revoke, and the raw
+            // protobuf that goes with it.
+            if crate::archive::keep_later_change(&mut message, existing, false) {
+                raw = None;
+            }
         }
         if let Err(error) = self.archive.insert_message(&message, raw.as_deref()) {
             log::warn!("could not store a message: {error}");
@@ -7621,17 +7691,15 @@ impl Worker {
                     existed = true;
                     row.content.keep_local_paths(&existing.content);
                     keep_live_location_notice(&mut row.content, &existing);
-                    // A repeated original must not undo a later edit or revoke.
-                    if (existing.edited && !row.edited)
-                        || matches!(existing.content, Content::Revoked)
-                    {
-                        row.content = existing.content.clone();
-                        row.edited = existing.edited;
-                        row.quoted = existing.quoted;
-                        row.mentions = existing.mentions;
-                        row.thumbnail = existing.thumbnail.clone();
-                        keep_raw = true;
-                    }
+                    // An edit snapshot older than the edit shown, which a
+                    // live edit may have brought since, keeps that one.
+                    let older_edit = row.edited
+                        && existing.edited
+                        && matches!(
+                            (message.edited_at, self.archive.edited_at(&id, &row.id)),
+                            (Some(at), Ok(Some(shown))) if at < shown
+                        );
+                    keep_raw = crate::archive::keep_later_change(&mut row, &existing, older_edit);
                     live_location_changed = matches!(
                         (&existing.content, &row.content),
                         (Content::LiveLocation { .. }, Content::LiveLocation { .. })
@@ -7644,6 +7712,13 @@ impl Worker {
                     failed += 1;
                     log::warn!("could not store a history message: {error}");
                 } else {
+                    if row.edited
+                        && !keep_raw
+                        && let Err(error) =
+                            self.archive.set_edited_at(&id, &row.id, message.edited_at)
+                    {
+                        log::warn!("could not store when a history edit was made: {error}");
+                    }
                     if live_location_changed || status_advanced {
                         self.emit_message(&id, &row.id);
                     }
@@ -12920,10 +12995,15 @@ impl Worker {
             (Ok((content, mentions)), Some(edits)) if generation > edits.applied => {
                 edits.applied = generation;
                 let old = self.archive.message(&chat, &id).ok().flatten();
-                if let Ok(true) = self
-                    .archive
-                    .set_edited_content(&chat, &id, &content, &mentions)
-                {
+                // Made here, now: this computer's clock is the editor's.
+                let edited_at = whatsapp_rust::wacore::time::now_utc().as_millis();
+                if let Ok(true) = self.archive.set_edited_content(
+                    &chat,
+                    &id,
+                    &content,
+                    &mentions,
+                    Some(edited_at),
+                ) {
                     self.emit_message(&chat, &id);
                     self.emit_chat(&chat);
                     self.media_changed(&chat, old.as_ref().map(|old| &old.content), Some(&content));
@@ -16552,6 +16632,7 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
                     receipts: Vec::new(),
                     sealed_edit: None,
                     edit_id: None,
+                    edited_at: None,
                 });
                 continue;
             }
@@ -16611,6 +16692,10 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
             (target.to_owned(), edited)
         });
         let edited = snapshot.is_some() || original.edited_message.is_set();
+        // When the snapshot's edit was made, as a live edit records it.
+        let edited_at = snapshot
+            .and(base.protocol_message.as_option())
+            .and_then(|protocol| protocol.timestamp_ms);
         diagnostics.edit_snapshots += usize::from(snapshot.is_some());
         // An edit WhatsApp encrypted with the original's secret: the worker
         // opens it, and it is filed under the original's id like the plain
@@ -16866,6 +16951,7 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
             },
             sealed_edit: sealed,
             edit_id: (from_me && id_changed).then_some(envelope_id),
+            edited_at,
         });
     }
     let last_activity = conversation
@@ -21702,7 +21788,10 @@ mod tests {
             .set_group_info(&chat, None, std::slice::from_ref(&member), false)
             .unwrap();
         for previously_mentioned in [false, true] {
-            let mut original = receipt_tests::own_message("edit-target", 1);
+            // A message of its own each time: the original filed again under
+            // the first one's id would not undo the edit it already took.
+            let mut original =
+                receipt_tests::own_message(&format!("edit-target-{previously_mentioned}"), 1);
             original.chat = chat.clone();
             // The visible word alone must not suppress a newly added mention.
             original.content = Content::text("Original @all");
@@ -24998,6 +25087,7 @@ mod receipt_tests {
                 "edited-text",
                 &Content::text("Corrected @12025550123"),
                 &current_mentions,
+                None,
             )
             .unwrap();
         let path = std::path::Path::new("/synthetic/edited-image.jpg");
@@ -25018,7 +25108,13 @@ mod receipt_tests {
         }
         worker
             .archive
-            .set_edited_content(group, "edited-image", &edited_image, &current_mentions)
+            .set_edited_content(
+                group,
+                "edited-image",
+                &edited_image,
+                &current_mentions,
+                None,
+            )
             .unwrap();
         worker.archive.set_meta("derived", "3").unwrap();
 
@@ -28936,6 +29032,318 @@ mod receipt_tests {
         assert!(broadcast_chats(&worker).is_empty());
     }
 
+    const AUTHOR_GROUP: &str = "120363025246125999@g.us";
+    const AUTHOR: &str = "4917600000001@s.whatsapp.net";
+    const AUTHOR_LID: &str = "167650256810001@lid";
+    const OTHER: &str = "4917600000002@s.whatsapp.net";
+
+    fn group_message_info(id: &str, sender: &str, from_me: bool, at: i64) -> MessageInfo {
+        MessageInfo {
+            id: id.into(),
+            source: MessageSource {
+                chat: AUTHOR_GROUP.parse().unwrap(),
+                sender: sender.parse().unwrap(),
+                is_group: true,
+                is_from_me: from_me,
+                ..Default::default()
+            },
+            timestamp: whatsapp_rust::wacore::time::from_secs(at).unwrap(),
+            ..Default::default()
+        }
+    }
+
+    fn change(kind: wa::message::protocol_message::Type, target: &str) -> wa::Message {
+        let mut proto = wa::Message::default();
+        proto.protocol_message = MessageField::some({
+            let mut proto = wa::message::ProtocolMessage::default();
+            proto.r#type = Some(kind);
+            proto.key = MessageField::some({
+                let mut proto = wa::MessageKey::default();
+                proto.id = Some(target.into());
+                proto
+            });
+            if kind == wa::message::protocol_message::Type::MESSAGE_EDIT {
+                proto.edited_message = MessageField::some(wa::Message::text("Forged fixture"));
+            }
+            proto
+        });
+        proto
+    }
+
+    /// Files the author's message and ours in the group.
+    fn authored_rows() -> Worker {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        worker.ingest(
+            &Arc::new(wa::Message::text("Theirs fixture")),
+            &group_message_info("theirs", AUTHOR, false, 100),
+        );
+        worker.ingest(
+            &Arc::new(wa::Message::text("Ours fixture")),
+            &group_message_info("ours", ME, true, 101),
+        );
+        worker
+    }
+
+    fn body(worker: &Worker, id: &str) -> (Content, bool) {
+        let row = worker.archive.message(AUTHOR_GROUP, id).unwrap().unwrap();
+        (row.content, row.edited)
+    }
+
+    /// The protocol names an edit's or a revoke's target by id alone: one
+    /// from someone else changes nothing, neither another member's message
+    /// nor ours.
+    #[test]
+    fn edits_and_revokes_from_someone_else_change_nothing() {
+        use wa::message::protocol_message::Type;
+        let mut worker = authored_rows();
+        for (n, kind) in [Type::MESSAGE_EDIT, Type::REVOKE].into_iter().enumerate() {
+            for target in ["theirs", "ours"] {
+                worker.ingest(
+                    &Arc::new(change(kind, target)),
+                    &group_message_info(&format!("forged-{n}-{target}"), OTHER, false, 110),
+                );
+            }
+        }
+        assert_eq!(
+            body(&worker, "theirs"),
+            (Content::text("Theirs fixture"), false)
+        );
+        assert_eq!(
+            body(&worker, "ours"),
+            (Content::text("Ours fixture"), false)
+        );
+    }
+
+    /// The author edits and revokes their own message, under their privacy
+    /// id or their number alike; our other devices edit and revoke ours.
+    #[test]
+    fn the_author_and_our_devices_still_edit_and_revoke() {
+        use wa::message::protocol_message::Type;
+        let mut worker = authored_rows();
+        // The author's message arrived under a privacy id nobody knew yet.
+        worker.ingest(
+            &Arc::new(wa::Message::text("Hidden fixture")),
+            &group_message_info("hidden", AUTHOR_LID, false, 102),
+        );
+        worker.learn_pair(&AUTHOR_LID.parse().unwrap(), &AUTHOR.parse().unwrap());
+        for (target, sender, from_me) in [
+            ("theirs", AUTHOR, false),
+            ("hidden", AUTHOR, false),
+            ("ours", ME, true),
+        ] {
+            worker.ingest(
+                &Arc::new(change(Type::MESSAGE_EDIT, target)),
+                &group_message_info(&format!("edit-{target}"), sender, from_me, 110),
+            );
+            assert_eq!(
+                body(&worker, target),
+                (Content::text("Forged fixture"), true)
+            );
+            worker.ingest(
+                &Arc::new(change(Type::REVOKE, target)),
+                &group_message_info(&format!("revoke-{target}"), sender, from_me, 120),
+            );
+            assert_eq!(body(&worker, target).0, Content::Revoked, "{target}");
+        }
+    }
+
+    /// A known admin deletes any member's message for everyone, but edits
+    /// none; our phone, as an admin, deletes another member's message too.
+    #[test]
+    fn a_known_admin_revokes_but_does_not_edit() {
+        use wa::message::protocol_message::Type;
+        let mut worker = authored_rows();
+        worker
+            .archive
+            .set_group_settings(
+                AUTHOR_GROUP,
+                &crate::model::GroupSettings {
+                    admins: vec![OTHER.into()],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        worker.ingest(
+            &Arc::new(change(Type::MESSAGE_EDIT, "theirs")),
+            &group_message_info("admin-edit", OTHER, false, 110),
+        );
+        assert_eq!(
+            body(&worker, "theirs"),
+            (Content::text("Theirs fixture"), false)
+        );
+        worker.ingest(
+            &Arc::new(change(Type::MESSAGE_EDIT, "theirs")),
+            &group_message_info("our-edit", ME, true, 111),
+        );
+        assert_eq!(
+            body(&worker, "theirs"),
+            (Content::text("Theirs fixture"), false),
+            "our devices edit only what we sent"
+        );
+        worker.ingest(
+            &Arc::new(change(Type::REVOKE, "ours")),
+            &group_message_info("admin-revoke", OTHER, false, 120),
+        );
+        assert_eq!(body(&worker, "ours").0, Content::Revoked);
+        worker.ingest(
+            &Arc::new(change(Type::REVOKE, "theirs")),
+            &group_message_info("our-revoke", ME, true, 121),
+        );
+        assert_eq!(body(&worker, "theirs").0, Content::Revoked);
+    }
+
+    /// A duplicate delivery of the original, live, does not undo the edit or
+    /// the revoke that came after it.
+    #[test]
+    fn a_redelivered_original_keeps_a_later_edit_or_revoke() {
+        use wa::message::protocol_message::Type;
+        let mut worker = authored_rows();
+        worker.ingest(
+            &Arc::new(change(Type::MESSAGE_EDIT, "theirs")),
+            &group_message_info("edit", AUTHOR, false, 110),
+        );
+        worker.ingest(
+            &Arc::new(wa::Message::text("Theirs fixture")),
+            &group_message_info("theirs", AUTHOR, false, 100),
+        );
+        assert_eq!(
+            body(&worker, "theirs"),
+            (Content::text("Forged fixture"), true)
+        );
+        worker.ingest(
+            &Arc::new(change(Type::REVOKE, "ours")),
+            &group_message_info("revoke", ME, true, 120),
+        );
+        worker.ingest(
+            &Arc::new(wa::Message::text("Ours fixture")),
+            &group_message_info("ours", ME, true, 101),
+        );
+        assert_eq!(body(&worker, "ours").0, Content::Revoked);
+        // Nor does an edit that arrives after the revoke.
+        worker.ingest(
+            &Arc::new(change(Type::MESSAGE_EDIT, "ours")),
+            &group_message_info("late-edit", ME, true, 130),
+        );
+        assert_eq!(body(&worker, "ours").0, Content::Revoked);
+    }
+
+    /// An edit snapshot from history made before the live edit already
+    /// shown does not bring the older text back; a newer one still lands.
+    #[test]
+    fn an_older_history_edit_does_not_replace_a_newer_live_one() {
+        use wa::message::protocol_message::Type;
+        let (mut worker, _events, _inbox, _wa) = worker();
+        let direct = |id: &str, at: i64| MessageInfo {
+            id: id.into(),
+            source: MessageSource {
+                chat: PEER.parse().unwrap(),
+                sender: PEER.parse().unwrap(),
+                ..Default::default()
+            },
+            timestamp: whatsapp_rust::wacore::time::from_secs(at).unwrap(),
+            ..Default::default()
+        };
+        let edit = |text: &str, at_ms: i64| {
+            let mut proto = wa::Message::default();
+            proto.protocol_message = MessageField::some({
+                let mut proto = wa::message::ProtocolMessage::default();
+                proto.r#type = Some(Type::MESSAGE_EDIT);
+                proto.key = MessageField::some({
+                    let mut proto = wa::MessageKey::default();
+                    proto.id = Some("edited".into());
+                    proto.remote_jid = Some(PEER.into());
+                    proto.from_me = Some(false);
+                    proto
+                });
+                proto.edited_message = MessageField::some(wa::Message::text(text));
+                proto.timestamp_ms = Some(at_ms);
+                proto
+            });
+            proto
+        };
+        worker.ingest(
+            &Arc::new(wa::Message::text("Original fixture")),
+            &direct("edited", 100),
+        );
+        worker.ingest(
+            &Arc::new(edit("Newer fixture", 200_000)),
+            &direct("live-edit", 200),
+        );
+        let snapshot = |text: &str, at_ms: i64| {
+            history_entry(
+                PEER,
+                "edited",
+                false,
+                None,
+                edit(text, at_ms),
+                Vec::new(),
+                None,
+            )
+        };
+        file_history_entries(&mut worker, vec![snapshot("Older fixture", 150_000)]);
+        let row = worker.archive.message(PEER, "edited").unwrap().unwrap();
+        assert_eq!(
+            (row.content, row.edited),
+            (Content::text("Newer fixture"), true)
+        );
+        file_history_entries(&mut worker, vec![snapshot("Newest fixture", 250_000)]);
+        let row = worker.archive.message(PEER, "edited").unwrap().unwrap();
+        assert_eq!(row.content, Content::text("Newest fixture"));
+        // Nor does a live edit that arrives late, after a newer one.
+        worker.ingest(
+            &Arc::new(edit("Late fixture", 220_000)),
+            &direct("late-edit", 260),
+        );
+        assert_eq!(
+            worker
+                .archive
+                .message(PEER, "edited")
+                .unwrap()
+                .unwrap()
+                .content,
+            Content::text("Newest fixture")
+        );
+    }
+
+    /// Only the poster takes a status back, and a post reusing its id does
+    /// not replace it.
+    #[test]
+    fn only_the_poster_revokes_or_replaces_a_status() {
+        use wa::message::protocol_message::Type;
+        let (mut worker, _events, _inbox, _wa) = worker();
+        let now = crate::util::now();
+        let status = |id: &str, sender: &str| MessageInfo {
+            id: id.into(),
+            source: MessageSource {
+                chat: "status@broadcast".parse().unwrap(),
+                sender: sender.parse().unwrap(),
+                ..Default::default()
+            },
+            timestamp: whatsapp_rust::wacore::time::from_secs(now).unwrap(),
+            ..Default::default()
+        };
+        worker.ingest(
+            &Arc::new(wa::Message::text("Posted fixture")),
+            &status("post", AUTHOR),
+        );
+        worker.ingest(
+            &Arc::new(change(Type::REVOKE, "post")),
+            &status("forged", OTHER),
+        );
+        worker.ingest(
+            &Arc::new(wa::Message::text("Replaced fixture")),
+            &status("post", OTHER),
+        );
+        let kept = worker.archive.status("post").unwrap().expect("kept");
+        assert_eq!(kept.sender, AUTHOR);
+        assert_eq!(kept.content, Content::text("Posted fixture"));
+        worker.ingest(
+            &Arc::new(change(Type::REVOKE, "post")),
+            &status("revoke", AUTHOR),
+        );
+        assert!(worker.archive.status("post").unwrap().is_none());
+    }
+
     #[test]
     fn an_unreadable_broadcast_list_message_waits_in_the_senders_chat() {
         let (mut worker, _events, _inbox, _wa) = worker();
@@ -30015,6 +30423,7 @@ mod chat_removal_tests {
                         receipts: Vec::new(),
                         sealed_edit: None,
                         edit_id: None,
+                        edited_at: None,
                     })
                     .collect(),
                 revoked: Vec::new(),
@@ -30638,8 +31047,12 @@ mod chat_removal_tests {
 mod missing_attachment_tests {
     use super::*;
 
+    /// An edited picture of ours at `path`, under an id of its own per file:
+    /// filing one again under a revoked row's id would leave that row
+    /// revoked.
     fn stored(worker: &Worker, path: &Path) -> Message {
-        let mut row = receipt_tests::own_message("file", 100);
+        let id = path.file_name().unwrap().to_string_lossy().into_owned();
+        let mut row = receipt_tests::own_message(&id, 100);
         row.edited = true;
         let mut attachment = media(None, None, None, None);
         attachment.path = Some(path.to_owned());

@@ -372,6 +372,10 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
     ("statuses", "download_failed", "INTEGER NOT NULL DEFAULT 0"),
     // The broadcast list a received message came through, for its receipts.
     ("messages", "broadcast_list", "TEXT"),
+    // When the shown edit was made (Unix milliseconds, the editor's
+    // ProtocolMessage time); NULL when unknown. An older edit, live or from
+    // history, does not replace a newer one.
+    ("messages", "edited_at", "INTEGER"),
     // WhatsApp Community hierarchy metadata on group chats.
     ("chats", "parent_group_jid", "TEXT"),
     ("chats", "is_parent_group", "INTEGER NOT NULL DEFAULT 0"),
@@ -2091,39 +2095,48 @@ impl Archive {
     /// Upserts a message, preserves the furthest delivery state, and updates
     /// chat activity. `raw` contains attachment metadata.
     ///
-    /// Both preservation rules run inside the UPSERT: the stored delivery state
-    /// only moves forward, and a history row that arrives without reactions
-    /// keeps the reactions already stored. Inserting a message is therefore one
+    /// The preservation rules run inside the UPSERT: the stored delivery state
+    /// only moves forward, a history row that arrives without reactions keeps
+    /// the reactions already stored, and a repeated original (a duplicate
+    /// delivery or a history replay) does not undo a later edit or a revoke,
+    /// whichever path filed it ([`keep_later_change`] is the same rule for a
+    /// caller that reports the row). Inserting a message is therefore one
     /// write instead of a read followed by a write.
     pub fn insert_message(&self, message: &Message, raw: Option<&[u8]>) -> Result<()> {
         if self.message_removed(&message.chat, &message.id)? {
             return Ok(());
         }
-        self.connection.execute(
-            "INSERT INTO messages (chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order)
+        // The stored row keeps its body, and what came with it, when it was
+        // revoked, or edited while this copy is the unedited original.
+        self.connection
+            .prepare_cached(
+                "INSERT INTO messages (chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?19)
              ON CONFLICT(chat, id) DO UPDATE SET
                 history_order = COALESCE(excluded.history_order, messages.history_order),
                 sender_name = COALESCE(excluded.sender_name, sender_name),
-                content = excluded.content,
+                content = CASE WHEN ((messages.edited AND NOT excluded.edited) OR (json_valid(messages.content) AND json_extract(messages.content, '$.kind') = 'revoked')) THEN messages.content ELSE excluded.content END,
                 status = CASE
                     WHEN messages.status > excluded.status AND excluded.status <> ?18
                     THEN messages.status
                     ELSE excluded.status
                 END,
-                quoted = COALESCE(excluded.quoted, quoted),
+                quoted = CASE WHEN ((messages.edited AND NOT excluded.edited) OR (json_valid(messages.content) AND json_extract(messages.content, '$.kind') = 'revoked')) THEN messages.quoted
+                    ELSE COALESCE(excluded.quoted, quoted) END,
                 reactions = CASE
                     WHEN excluded.reactions = '[]' THEN messages.reactions
                     ELSE excluded.reactions
                 END,
-                edited = excluded.edited,
-                raw = COALESCE(excluded.raw, raw),
-                thumbnail = COALESCE(excluded.thumbnail, thumbnail),
-                mentions = excluded.mentions,
+                edited = CASE WHEN ((messages.edited AND NOT excluded.edited) OR (json_valid(messages.content) AND json_extract(messages.content, '$.kind') = 'revoked')) THEN messages.edited ELSE excluded.edited END,
+                raw = CASE WHEN ((messages.edited AND NOT excluded.edited) OR (json_valid(messages.content) AND json_extract(messages.content, '$.kind') = 'revoked')) THEN messages.raw ELSE COALESCE(excluded.raw, raw) END,
+                thumbnail = CASE WHEN ((messages.edited AND NOT excluded.edited) OR (json_valid(messages.content) AND json_extract(messages.content, '$.kind') = 'revoked')) THEN messages.thumbnail
+                    ELSE COALESCE(excluded.thumbnail, thumbnail) END,
+                mentions = CASE WHEN ((messages.edited AND NOT excluded.edited) OR (json_valid(messages.content) AND json_extract(messages.content, '$.kind') = 'revoked')) THEN messages.mentions ELSE excluded.mentions END,
                 forwarded = excluded.forwarded,
                 delivered_at = COALESCE(delivered_at, excluded.delivered_at),
                 read_at = COALESCE(read_at, excluded.read_at)",
-            params![
+            )?
+            .execute(params![
                 message.chat,
                 message.id,
                 message.sender,
@@ -3406,24 +3419,57 @@ impl Archive {
         Ok(changed > 0)
     }
 
-    /// Replaces an edited body and its mention metadata in one write.
+    /// Replaces an edited body and its mention metadata in one write. A
+    /// message deleted for everyone stays deleted: an edit that arrives after
+    /// its revoke, or an answer to one sent from here, changes nothing. Nor
+    /// does an edit made before the one shown, when both times are known
+    /// (`edited_at`, Unix milliseconds).
     pub fn set_edited_content(
         &self,
         chat: &str,
         id: &str,
         content: &Content,
         mentions: &[crate::model::MentionRef],
+        edited_at: Option<i64>,
     ) -> Result<bool> {
         let changed = self.connection.execute(
-            "UPDATE messages SET content = ?3, mentions = ?4, edited = 1 WHERE chat = ?1 AND id = ?2",
+            "UPDATE messages SET content = ?3, mentions = ?4, edited = 1,
+                edited_at = COALESCE(?5, edited_at)
+             WHERE chat = ?1 AND id = ?2
+             AND NOT (json_valid(content) AND json_extract(content, '$.kind') = 'revoked')
+             AND (?5 IS NULL OR edited_at IS NULL OR edited_at <= ?5)",
             params![
                 chat,
                 id,
                 serde_json::to_string(content).unwrap_or_default(),
                 serde_json::to_string(mentions).unwrap_or_default(),
+                edited_at,
             ],
         )?;
         Ok(changed > 0)
+    }
+
+    /// When the edit a message shows was made (Unix milliseconds), if known.
+    pub fn edited_at(&self, chat: &str, id: &str) -> Result<Option<i64>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT edited_at FROM messages WHERE chat = ?1 AND id = ?2",
+                params![chat, id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    /// Records when the edit a message now shows was made, NULL for unknown:
+    /// a history snapshot that replaced the body brings its own time.
+    pub fn set_edited_at(&self, chat: &str, id: &str, edited_at: Option<i64>) -> Result<()> {
+        self.connection.execute(
+            "UPDATE messages SET edited_at = ?3 WHERE chat = ?1 AND id = ?2",
+            params![chat, id, edited_at],
+        )?;
+        Ok(())
     }
 
     /// Upserts a reaction, or removes it when the emoji is empty.
@@ -3766,6 +3812,28 @@ impl Archive {
             "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM status_views; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes; DELETE FROM mcp_access;",
         )
     }
+}
+
+/// A repeated original (a duplicate delivery or a history replay) must not
+/// undo a later edit or a revoke: `row` takes the archived body, and what came
+/// with it, when `existing` was revoked, or edited while `row` is the unedited
+/// original, or with `older_edit` an edit made before the one `existing`
+/// shows. Returns whether it did, so the caller keeps the stored raw protobuf
+/// too. [`Archive::insert_message`] applies the first two rules itself; the
+/// times of edits are the caller's to compare.
+pub fn keep_later_change(row: &mut Message, existing: &Message, older_edit: bool) -> bool {
+    if !older_edit
+        && !(existing.edited && !row.edited)
+        && !matches!(existing.content, Content::Revoked)
+    {
+        return false;
+    }
+    row.content = existing.content.clone();
+    row.edited = existing.edited;
+    row.quoted = existing.quoted.clone();
+    row.mentions = existing.mentions.clone();
+    row.thumbnail = existing.thumbnail.clone();
+    true
 }
 
 /// A stored saved name, unless it is only a phone number: history once filed
@@ -7919,6 +7987,71 @@ pub(crate) mod tests {
         archive.put_lid("42", "15550000001").expect("mapped");
         let sender = archive.statuses().expect("read")[0].sender.clone();
         assert_eq!(sender, "15550000001@s.whatsapp.net");
+    }
+
+    /// A repeated original, whichever path files it, does not undo a later
+    /// edit or a revoke; and an edit does not bring a revoked message back.
+    #[test]
+    fn a_repeated_original_keeps_a_later_edit_or_revoke() {
+        let archive = Archive::in_memory().unwrap();
+        let chat = "1@s.whatsapp.net";
+        archive.ensure_chat(chat, "Ada").unwrap();
+        let original = message(chat, "edited", 100, false);
+        archive
+            .insert_message(&original, Some(b"original"))
+            .unwrap();
+        let edited = Content::text("edited body");
+        assert!(
+            archive
+                .set_edited_content(chat, "edited", &edited, &[], None)
+                .unwrap()
+        );
+        archive
+            .insert_message(&original, Some(b"replayed"))
+            .unwrap();
+        let row = archive.message(chat, "edited").unwrap().unwrap();
+        assert_eq!((row.content, row.edited), (edited, true));
+        assert_eq!(
+            archive.raw(chat, "edited").unwrap().as_deref(),
+            Some(&b"original"[..])
+        );
+
+        let original = message(chat, "revoked", 100, false);
+        archive
+            .insert_message(&original, Some(b"original"))
+            .unwrap();
+        archive
+            .set_content(chat, "revoked", &Content::Revoked, false)
+            .unwrap();
+        archive
+            .insert_message(&original, Some(b"replayed"))
+            .unwrap();
+        let row = archive.message(chat, "revoked").unwrap().unwrap();
+        assert_eq!(row.content, Content::Revoked);
+        assert_eq!(
+            archive.raw(chat, "revoked").unwrap(),
+            None,
+            "the keys stay gone"
+        );
+        assert!(
+            !archive
+                .set_edited_content(chat, "revoked", &Content::text("late edit"), &[], None)
+                .unwrap()
+        );
+        assert_eq!(
+            archive.message(chat, "revoked").unwrap().unwrap().content,
+            Content::Revoked
+        );
+
+        // A newer edit snapshot still replaces an older one.
+        let mut snapshot = message(chat, "edited", 100, false);
+        snapshot.content = Content::text("newer snapshot");
+        snapshot.edited = true;
+        archive.insert_message(&snapshot, None).unwrap();
+        assert_eq!(
+            archive.message(chat, "edited").unwrap().unwrap().content,
+            Content::text("newer snapshot")
+        );
     }
 }
 
