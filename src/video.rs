@@ -269,43 +269,83 @@ fn queue_sound(sink: &rodio::Player, track: AacTrack, speed: f32) {
     }
 }
 
-impl Sound {
-    /// Opens the file's sound, paused at `from`. A video without a sound
-    /// track, or a computer without an output device, plays silently.
-    fn open(path: &Path, from: Duration, muted: bool, speed: f32) -> Option<Self> {
-        let decoder = sound_decoder(path, from)?;
-        let device = match crate::audio::open_output(None) {
-            Ok(device) => device,
-            Err(error) => {
-                log::warn!("video plays without sound: {error}");
-                return None;
-            }
+/// The sound of a video being opened on a thread of its own. The shared
+/// output may take seconds to answer (`audio::open_output` waits up to five),
+/// and the sound track is read from the file; on the interface thread both
+/// held the window still when a video started, was sought or changed speed.
+/// The video plays on its own clock meanwhile, and the sound joins it where
+/// the clock stands once it is ready.
+struct Opening {
+    /// Video time the decoder starts from.
+    from: Duration,
+    /// Whether a sound that does not open is tried again later, as one whose
+    /// output failed is (#507).
+    retry: bool,
+    ready: Receiver<Option<(crate::audio::Output, AacTrack)>>,
+}
+
+impl Opening {
+    /// Opens `path`'s sound from `from` on `device`, or on the shared output
+    /// when there is none. A video without a sound track, or a computer
+    /// without an output device, plays silently.
+    fn spawn(
+        path: &Path,
+        from: Duration,
+        device: Option<crate::audio::Output>,
+        retry: bool,
+        waker: Waker,
+    ) -> Self {
+        let (done, ready) = std::sync::mpsc::sync_channel(1);
+        let path = path.to_owned();
+        let opened = move || {
+            let opened = sound_decoder(&path, from).and_then(|decoder| {
+                let device = match device {
+                    Some(device) => device,
+                    None => match crate::audio::open_output(None) {
+                        Ok(device) => device,
+                        Err(error) => {
+                            log::warn!("video plays without sound: {error}");
+                            return None;
+                        }
+                    },
+                };
+                Some((device, decoder))
+            });
+            let _ = done.send(opened);
+            waker.wake();
         };
+        if let Err(error) = std::thread::Builder::new()
+            .name("video-sound".into())
+            .spawn(opened)
+        {
+            log::warn!("video plays without sound: {error}");
+        }
+        Self { from, retry, ready }
+    }
+}
+
+impl Sound {
+    /// Plays `track`, opened at `from`, paused at `at`: what the clock moved
+    /// past while it opened is dropped, so the sound starts with the picture.
+    fn new(
+        device: crate::audio::Output,
+        mut track: AacTrack,
+        from: Duration,
+        at: Duration,
+        muted: bool,
+        speed: f32,
+    ) -> Self {
+        track.skip_ahead(at.saturating_sub(from));
         let sink = rodio::Player::connect_new(device.mixer());
         sink.pause();
         sink.set_volume(if muted { 0.0 } else { 1.0 });
-        queue_sound(&sink, decoder, speed);
-        Some(Self {
+        queue_sound(&sink, track, speed);
+        Self {
             device,
             sink,
-            base: from,
+            base: at.max(from),
             factor: speed.max(1.0),
-        })
-    }
-
-    /// Queues the sound again from `from` at `speed`, paused. A fresh player
-    /// keeps the seek off the audio thread, which `Player::try_seek` would
-    /// wait for.
-    fn restart(&mut self, path: &Path, from: Duration, muted: bool, speed: f32) {
-        let sink = rodio::Player::connect_new(self.device.mixer());
-        sink.pause();
-        sink.set_volume(if muted { 0.0 } else { 1.0 });
-        if let Some(decoder) = sound_decoder(path, from) {
-            queue_sound(&sink, decoder, speed);
         }
-        self.sink = sink;
-        self.base = from;
-        self.factor = speed.max(1.0);
     }
 
     /// Position of the sound in the video, while there is sound left.
@@ -321,8 +361,8 @@ fn sound_position(base: Duration, played: Duration, factor: f32) -> Duration {
 }
 
 fn sound_decoder(path: &Path, from: Duration) -> Option<AacTrack> {
-    // On the interface thread: a malformed file someone sent plays silently
-    // rather than ending the process.
+    // A malformed file someone sent plays silently rather than ending the
+    // process.
     crate::contain::contained(|| {
         // A video without a sound track stays quiet without a word. A sound
         // track that does not open, such as HE-AAC, is worth naming when a
@@ -442,6 +482,15 @@ impl AacTrack {
         let channels = sound.channels.get();
         sound.skip = early_frames as usize * usize::from(channels);
         Ok(sound)
+    }
+
+    /// Drops the next `by` of sound, which the audio thread decodes past as
+    /// it plays.
+    fn skip_ahead(&mut self, by: Duration) {
+        let frames = (by.as_secs_f64() * f64::from(self.rate.get())) as usize;
+        self.skip = self
+            .skip
+            .saturating_add(frames.saturating_mul(usize::from(self.channels.get())));
     }
 
     /// Decodes the next packet into `pending`, skipping packets that do not
@@ -586,6 +635,9 @@ struct Session {
     last_frame: Option<Arc<ColorImage>>,
     clock: Clock,
     sound: Option<Sound>,
+    /// The sound on its way, once a start, a seek or a change of speed asked
+    /// for it.
+    opening: Option<Opening>,
     /// When to open the sound again after its output failed (#507), and how
     /// long the wait after the next failure will be.
     sound_retry: Option<(Instant, Duration)>,
@@ -636,7 +688,7 @@ impl Session {
     /// Drops a sound whose output keeps failing (#507), and opens it again at
     /// the clock's position after a wait that doubles with each failure, so
     /// the video plays on silently in between.
-    fn recover_sound(&mut self, now: Instant, muted: bool, speed: f32) {
+    fn recover_sound(&mut self, now: Instant, waker: &Waker) {
         if self
             .sound
             .as_ref()
@@ -648,14 +700,60 @@ impl Session {
         let Some((at, _)) = self.sound_retry else {
             return;
         };
-        if self.sound.is_some() || now < at {
+        if self.sound.is_some() || self.opening.is_some() || now < at {
             return;
         }
-        self.sound = Sound::open(&self.path, self.clock.position(now), muted, speed);
-        match &self.sound {
-            Some(sound) if self.state == State::Playing => sound.sink.play(),
-            Some(_) => {}
-            None => self.retry_sound(now),
+        self.opening = Some(Opening::spawn(
+            &self.path,
+            self.clock.position(now),
+            None,
+            true,
+            waker.clone(),
+        ));
+    }
+
+    /// Opens the sound again from `from`, as a seek or a change of speed
+    /// needs, keeping the output it had. A video with no sound opening or
+    /// playing stays silent.
+    fn reopen_sound(&mut self, from: Duration, waker: &Waker) {
+        let device = match self.sound.take() {
+            Some(sound) => Some(sound.device),
+            None if self.opening.is_some() => None,
+            None => return,
+        };
+        let retry = self.opening.as_ref().is_some_and(|opening| opening.retry);
+        self.opening = Some(Opening::spawn(
+            &self.path,
+            from,
+            device,
+            retry,
+            waker.clone(),
+        ));
+    }
+
+    /// Takes the sound that finished opening and starts it where the clock
+    /// stands, playing if the video plays.
+    fn take_opened(&mut self, now: Instant, muted: bool, speed: f32) {
+        let Some(opening) = &self.opening else {
+            return;
+        };
+        let opened = match opening.ready.try_recv() {
+            Ok(opened) => opened,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => None,
+        };
+        let (from, retry) = (opening.from, opening.retry);
+        self.opening = None;
+        match opened {
+            Some((device, track)) => {
+                let sound = Sound::new(device, track, from, self.clock.position(now), muted, speed);
+                if self.state == State::Playing {
+                    sound.sink.play();
+                }
+                self.sound = Some(sound);
+            }
+            None if retry => self.retry_sound(now),
+            None => {}
         }
     }
 
@@ -737,19 +835,13 @@ impl Player {
             return;
         }
         self.speed = speed;
-        let muted = self.muted;
         let Some(session) = self.session.as_mut() else {
             return;
         };
         let now = Instant::now();
         session.clock.set_speed(speed, now);
         let position = session.clock.position(now);
-        if let Some(sound) = &mut session.sound {
-            sound.restart(&session.path, position, muted, speed);
-            if session.state == State::Playing {
-                sound.sink.play();
-            }
-        }
+        session.reopen_sound(position, &self.waker);
     }
 
     /// Plays videos without opening the sound device.
@@ -795,7 +887,7 @@ impl Player {
 
     /// Decodes again from `to`, keeping the video playing or paused.
     fn restart(&mut self, to: Duration) {
-        let (muted, side) = (self.muted, self.side);
+        let side = self.side;
         let Some(session) = self.session.as_mut() else {
             return;
         };
@@ -813,10 +905,7 @@ impl Player {
         session.side = side;
         session.resize = None;
         session.frames = spawn_decoder(&session.path, to, side, self.waker.clone());
-        let speed = self.speed;
-        if let Some(sound) = &mut session.sound {
-            sound.restart(&session.path, to, muted, speed);
-        }
+        session.reopen_sound(to, &self.waker);
     }
 
     /// Decodes larger frames while the video covers the window, and the
@@ -968,10 +1057,10 @@ impl Player {
             texture: None,
             last_frame: None,
             clock,
-            sound: self
+            sound: None,
+            opening: self
                 .audible
-                .then(|| Sound::open(path, from, self.muted, self.speed))
-                .flatten(),
+                .then(|| Opening::spawn(path, from, None, false, self.waker.clone())),
             sound_retry: None,
             total: Duration::ZERO,
             side: self.side,
@@ -1044,7 +1133,8 @@ impl Player {
                 return None;
             }
         }
-        session.recover_sound(now, self.muted, self.speed);
+        session.take_opened(now, self.muted, self.speed);
+        session.recover_sound(now, &self.waker);
         if session.state != State::Playing {
             return None;
         }
@@ -2235,5 +2325,50 @@ mod tests {
             (missing - 1.0).abs() < 0.05,
             "a second in left {missing} s less"
         );
+    }
+
+    /// The sound joins a video already playing where its clock stands: what
+    /// the clock moved past while the sound opened is dropped, so a decoder
+    /// opened at the start and moved a second on plays what one opened a
+    /// second in plays (part of achado A-06).
+    #[test]
+    fn a_sound_that_opened_late_starts_where_the_clock_stands() {
+        let mut late = sound_decoder(Path::new(SAMPLE), Duration::ZERO).unwrap();
+        let channels = usize::from(rodio::Source::channels(&late).get());
+        let rate = f64::from(rodio::Source::sample_rate(&late).get());
+        late.skip_ahead(Duration::from_secs(1));
+        let late = late.count() / channels;
+        let rest = sound_decoder(Path::new(SAMPLE), Duration::from_secs(1))
+            .unwrap()
+            .count()
+            / channels;
+        let apart = (late as f64 - rest as f64).abs() / rate;
+        assert!(apart < 0.05, "{apart} s apart");
+    }
+
+    /// Starting a video leaves its sound to a thread of its own: the output
+    /// may take seconds to answer, which the window used to wait for (part
+    /// of achado A-06). A file with no sound track ends that silently and is
+    /// not tried again.
+    #[test]
+    fn a_video_starts_without_waiting_for_its_sound() {
+        let mut player = Player::new(Waker::default());
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("no-sound.mp4");
+        player.start("clip", &path, Duration::ZERO);
+        let session = player.session.as_mut().unwrap();
+        assert!(session.sound.is_none());
+        assert!(session.opening.is_some(), "the sound is on its way");
+        let started = Instant::now();
+        while session.opening.is_some() && started.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+            session.take_opened(Instant::now(), false, 1.0);
+        }
+        assert!(session.opening.is_none(), "the opening answers");
+        assert!(
+            session.sound.is_none(),
+            "a file without a sound track has none"
+        );
+        assert!(session.sound_retry.is_none(), "nothing to try again");
     }
 }
