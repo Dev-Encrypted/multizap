@@ -4693,7 +4693,7 @@ impl App {
                     .filter(|open| self.communities.iter().any(|c| c.id == *open))
                     .map(str::to_owned)
                 {
-                    self.close_parent_chat(&open, live);
+                    self.close_parent_chat(&open);
                 }
             }
             // Only a list read from WhatsApp says whether an unanswered
@@ -4869,7 +4869,7 @@ impl App {
                         .chat(&open)
                         .is_some_and(|chat| self.is_community_parent(chat))
                     {
-                        self.close_parent_chat(&open, live);
+                        self.close_parent_chat(&open);
                     } else {
                         // Show archived messages immediately, including offline.
                         self.ensure_loaded(&open);
@@ -6313,7 +6313,7 @@ impl App {
             self.hide_locked_chat(&chat.id);
         }
         if remembered && self.is_community_parent(&chat) {
-            self.close_parent_chat(&chat.id, live);
+            self.close_parent_chat(&chat.id);
         } else if (is_open || (!live && remembered))
             && chat.archived
             && self.chat(&chat.id).is_none_or(|known| !known.archived)
@@ -6321,8 +6321,10 @@ impl App {
             // Leaving with "and archive" archives the chat once the phone agreed,
             // so this is where the open conversation closes, not before. Only a
             // chat that just became archived: a message arriving in one that was
-            // already archived does not close it.
-            if live {
+            // already archived does not close it. The pane beside holds its
+            // composer even while it has no room: closing keeps what was typed
+            // there as the chat's draft, where clearing the chat would lose it.
+            if self.composer_loaded() {
                 self.actions.push(Action::CloseChat);
             } else {
                 self.open_chat = None;
@@ -6690,12 +6692,14 @@ impl App {
 
     /// Closes a community parent container if it is currently open or
     /// remembered as the active chat, without disturbing unrelated chats or a
-    /// background account's window-owned composer state.
-    fn close_parent_chat(&mut self, id: &str, live: bool) {
+    /// background account's window-owned composer state. The pane beside
+    /// holds its composer even while it has no room, and what was typed
+    /// there becomes the chat's draft.
+    fn close_parent_chat(&mut self, id: &str) {
         if self.open_chat.as_deref() != Some(id) {
             return;
         }
-        if live {
+        if self.composer_loaded() {
             self.close_open_chat();
         } else {
             self.open_chat = None;
@@ -6909,7 +6913,9 @@ impl App {
         if self.chat(&chat).is_none() {
             return;
         }
-        let open = !self.events_hidden && self.open_chat.as_deref() == Some(chat.as_str());
+        // The pane beside holds its composer while it has no room, too: what
+        // comes back goes there, not to a draft the composer would overwrite.
+        let open = self.composer_loaded() && self.open_chat.as_deref() == Some(chat.as_str());
         // Re-arm the reply banner, unless the user has moved on to another
         // reply or an edit since.
         if let Some(target) = quoting.clone() {
@@ -7013,7 +7019,9 @@ impl App {
         }
     }
 
-    /// Returns refused attachments to the live composer or their owning account's chat draft.
+    /// Returns refused attachments to the composer holding their chat (the
+    /// pane beside's too, while it has no room) or to their owning account's
+    /// chat draft.
     fn restore_attachments(
         &mut self,
         chat: &str,
@@ -7021,7 +7029,7 @@ impl App {
         quoting: Option<crate::model::ReplyTarget>,
         view_once: bool,
     ) {
-        if !self.events_hidden && self.open_chat.as_deref() == Some(chat) {
+        if self.composer_loaded() && self.open_chat.as_deref() == Some(chat) {
             let preserve_view_once = self.pending_view_once || view_once;
             for item in pending {
                 self.stage(item);
@@ -7046,13 +7054,14 @@ impl App {
         }
     }
 
-    /// Returns refused text to its chat's composer, or to its stored draft
-    /// when another chat is open. Text typed since the send is kept.
+    /// Returns refused text to its chat's composer (the pane beside's too,
+    /// while it has no room), or to its stored draft when another chat is
+    /// open. Text typed since the send is kept.
     fn restore_text(&mut self, chat: &str, text: String) {
         if text.trim().is_empty() {
             return;
         }
-        if !self.events_hidden && self.open_chat.as_deref() == Some(chat) {
+        if self.composer_loaded() && self.open_chat.as_deref() == Some(chat) {
             if self.composer.trim().is_empty() && self.editing.is_none() {
                 self.composer = text;
                 self.composer_mentions.clear();
@@ -18222,6 +18231,74 @@ mod tests {
             Some("for Grace"),
             "it waits as the locked chat's draft"
         );
+    }
+
+    /// The pane beside keeps its composer while it has no room: refused
+    /// files come back to it, and a chat archived on the phone closes with
+    /// what was typed and staged there kept as its drafts, not lost.
+    #[test]
+    fn the_pane_beside_without_room_keeps_its_composer_when_its_chat_closes() {
+        let directory = tempfile::tempdir().unwrap();
+        let dirs = AppDirs::under(directory.path());
+        let mut app = App::headless(dirs.clone(), Settings::default()).0;
+        let (second, events) = Account::detached(
+            &dirs,
+            second_id(),
+            crate::settings::AccountSettings::default(),
+        )
+        .unwrap();
+        app.accounts.push(second);
+        app.accounts[1].link = LinkStatus::Connected;
+        app.accounts[0].link = LinkStatus::Connected;
+        app.active = 0;
+        let ctx = egui::Context::default();
+        app.apply(Action::OpenBeside(second_id()), &ctx);
+        app.beside_shown = false;
+        let grace = "15550000003@s.whatsapp.net";
+        let mut chat = Chat::new(grace.into(), "Grace".into());
+        app.accounts[1].chats = vec![chat.clone()];
+        app.accounts[1].open_chat = Some(grace.into());
+        app.accounts[1].composer = "for Grace".into();
+        events
+            .send(Event::SendRefused {
+                chat: grace.into(),
+                quoting: None,
+                unsent: Unsent::Files {
+                    paths: vec![PathBuf::from("report.pdf")],
+                    documents: true,
+                    view_once: false,
+                    caption: None,
+                },
+                reason: Refusal::Offline,
+                unlinks: 0,
+            })
+            .unwrap();
+        app.handle_events();
+        assert_eq!(
+            app.accounts[1].pending.len(),
+            1,
+            "the file is back in the composer that holds its chat"
+        );
+        chat.archived = true;
+        events.send(Event::ChatUpdated(Box::new(chat))).unwrap();
+        app.handle_events();
+        app.apply_actions(&ctx);
+        let beside = &app.accounts[1];
+        assert!(beside.open_chat.is_none(), "the archived chat closed");
+        assert_eq!(
+            beside.drafts.get(grace).map(String::as_str),
+            Some("for Grace"),
+            "what was typed waits as its draft"
+        );
+        assert_eq!(
+            beside
+                .attachment_drafts
+                .get(grace)
+                .map(|draft| draft.pending.len()),
+            Some(1),
+            "and so does the file"
+        );
+        assert!(app.composer.is_empty(), "the first pane is its own");
     }
 
     /// A viewer left open over a locked chat draws nothing while the locked
@@ -34038,7 +34115,10 @@ mod tests {
         background_parent.is_parent_group = true;
         app.open_chat = Some(background_parent.id.clone());
         app.composer = "active account text".into();
+        // As `handle_events` applies an account that is not on screen.
+        app.events_hidden = true;
         app.handle_chat_updated(background_parent, false);
+        app.events_hidden = false;
         assert_eq!(app.open_chat, None);
         assert_eq!(app.composer, "active account text");
     }
