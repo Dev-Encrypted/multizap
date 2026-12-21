@@ -25,8 +25,12 @@ const VSYNC: f64 = 1.0 / 60.0;
 /// The longest wait the idle simulation lets one frame ask for.
 const CAP: f64 = 30.0;
 
+/// The calling thread's CPU time (user and kernel), from the platform's own
+/// per-thread clock: `clock_gettime` on Linux and macOS, `GetThreadTimes` on
+/// Windows. Frames are timed with it, so a pause for the wall clock never
+/// counts.
 pub(super) fn thread_cpu() -> Duration {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let mut ts = libc::timespec {
             tv_sec: 0,
@@ -36,23 +40,100 @@ pub(super) fn thread_cpu() -> Duration {
         unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
         Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
+        // A FILETIME counts 100 ns steps in two halves.
+        let ticks =
+            |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+        let (mut created, mut exited, mut kernel, mut user) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
+        // SAFETY: GetThreadTimes writes four FILETIMEs we own, for the
+        // calling thread's pseudo handle.
+        let read = unsafe {
+            GetThreadTimes(
+                GetCurrentThread(),
+                &mut created,
+                &mut exited,
+                &mut kernel,
+                &mut user,
+            )
+        };
+        if read == 0 {
+            return Duration::ZERO;
+        }
+        Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         Duration::ZERO
     }
 }
 
-/// The process's resident memory, in KiB (Linux only).
+/// The process's resident memory, in KiB: `/proc` on Linux, the task's
+/// basic info on macOS, the working set on Windows. Zero where none is read.
 pub(super) fn rss_kib() -> u64 {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|status| {
-            status
-                .lines()
-                .find_map(|line| line.strip_prefix("VmRSS:"))
-                .and_then(|rest| rest.trim().trim_end_matches("kB").trim().parse().ok())
-        })
-        .unwrap_or(0)
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|status| {
+                status
+                    .lines()
+                    .find_map(|line| line.strip_prefix("VmRSS:"))
+                    .and_then(|rest| rest.trim().trim_end_matches("kB").trim().parse().ok())
+            })
+            .unwrap_or(0)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: task_info fills the mach_task_basic_info we own, whose size
+        // in 32-bit words is the count it is given.
+        unsafe {
+            let mut info: libc::mach_task_basic_info = std::mem::zeroed();
+            let mut count = libc::MACH_TASK_BASIC_INFO_COUNT;
+            let status = libc::task_info(
+                libc::mach_task_self(),
+                libc::MACH_TASK_BASIC_INFO as libc::task_flavor_t,
+                (&raw mut info).cast(),
+                &mut count,
+            );
+            if status == 0 {
+                info.resident_size / 1024
+            } else {
+                0
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::ProcessStatus::{
+            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        // SAFETY: K32GetProcessMemoryInfo fills the counters we own, whose
+        // size it is told, for the current process's pseudo handle.
+        unsafe {
+            let mut counters = PROCESS_MEMORY_COUNTERS {
+                cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+                ..Default::default()
+            };
+            if K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) == 0 {
+                0
+            } else {
+                (counters.WorkingSetSize / 1024) as u64
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        0
+    }
 }
 
 /// glibc's heap: bytes in use, and bytes held from the system but free
@@ -1206,4 +1287,31 @@ fn perf_assistants_chat_choice() {
         );
     }
     println!("PERF-END assistants-chat-choice");
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+
+    /// The measurements the ignored benchmarks print must read something on
+    /// every platform, or their CPU and memory columns are silently zero.
+    #[test]
+    fn the_thread_clock_and_the_resident_size_read_on_this_platform() {
+        let before = thread_cpu();
+        let mut sum = 0_u64;
+        // Work until the clock moves (it steps every 15 ms on Windows), for
+        // at most a few seconds of wall time: on a loaded machine the thread
+        // may get little of it.
+        let started = Instant::now();
+        while thread_cpu() == before && started.elapsed() < Duration::from_secs(5) {
+            for _ in 0..100_000 {
+                sum = std::hint::black_box(sum.wrapping_add(1));
+            }
+        }
+        assert!(
+            thread_cpu() > before,
+            "the thread's CPU clock does not move"
+        );
+        assert!(rss_kib() > 0, "no resident size was read");
+    }
 }
