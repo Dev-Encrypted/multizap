@@ -765,7 +765,16 @@ impl App {
             // nothing to decline or end.
             Action::DeclineCall => {
                 if let Some(generation) = self.call.as_ref().map(|call| call.generation) {
-                    self.send_call_command(Command::DeclineCall { generation });
+                    // Accept was clicked, and the call still rings on screen until it is up. Its
+                    // offer is spent, so there is nothing left to decline: the worker would leave
+                    // the call being picked up alone, and it would come up with no screen to end
+                    // it. The red button ends that same call instead.
+                    let command = if self.call_being_answered() {
+                        Command::HangupCall { generation }
+                    } else {
+                        Command::DeclineCall { generation }
+                    };
+                    self.send_call_command(command);
                 }
                 self.dismiss_call();
             }
@@ -1425,6 +1434,67 @@ mod tests {
         assert!(!app.call_being_answered());
         app.apply(Action::AnswerCall, &ctx);
         assert_eq!(answers(sent(&mut commands)), 1);
+    }
+
+    /// While Accept is being answered the call still rings on screen, with its red button on the
+    /// screen and in the strip. Pressed then, it ends the call being picked up under the same
+    /// generation: a decline finds the offer spent and leaves the call alone, which would then
+    /// come up with no screen to end it. The worker's word of that call is not drawn again.
+    #[test]
+    fn declining_a_call_being_answered_hangs_it_up() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        let calls = |commands: Vec<Command>| -> Vec<Command> {
+            commands
+                .into_iter()
+                .filter(|command| {
+                    matches!(
+                        command,
+                        Command::AnswerCall { .. }
+                            | Command::DeclineCall { .. }
+                            | Command::HangupCall { .. }
+                    )
+                })
+                .collect()
+        };
+        app.handle_call_update(update(3, CallPhase::Incoming));
+        app.apply(Action::AnswerCall, &ctx);
+        app.apply(Action::DeclineCall, &ctx);
+        assert!(matches!(
+            calls(sent(&mut commands)).as_slice(),
+            [
+                Command::AnswerCall { generation: 3 },
+                Command::HangupCall { generation: 3 }
+            ]
+        ));
+        assert!(app.call.is_none(), "it leaves the screen at the press");
+        app.handle_call_update(update(3, CallPhase::Active));
+        assert!(app.call.is_none(), "and is not drawn coming up");
+
+        // Put aside, answered from the strip and put aside again, the strip's Decline does the
+        // same: both push the same action.
+        app.handle_call_update(update(4, CallPhase::Incoming));
+        app.apply(Action::LeaveCallSurface, &ctx);
+        app.apply(Action::AnswerCall, &ctx);
+        app.apply(Action::LeaveCallSurface, &ctx);
+        assert!(app.call_surface_hidden && app.call_being_answered());
+        app.apply(Action::DeclineCall, &ctx);
+        assert!(matches!(
+            calls(sent(&mut commands)).as_slice(),
+            [
+                Command::AnswerCall { generation: 4 },
+                Command::HangupCall { generation: 4 }
+            ]
+        ));
+
+        // A call nobody picked up is still declined.
+        app.handle_call_update(update(5, CallPhase::Incoming));
+        app.apply(Action::DeclineCall, &ctx);
+        assert!(matches!(
+            calls(sent(&mut commands)).as_slice(),
+            [Command::DeclineCall { generation: 5 }]
+        ));
     }
 
     /// Every answer, decline and hang-up names the call on screen, so the worker never applies it
