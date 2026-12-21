@@ -7593,6 +7593,16 @@ impl App {
             // A run of voice messages belongs to the chat it started in.
             self.voice_chat = None;
             self.voice_wanted = None;
+            // So does a video still downloading to play: landing later, it
+            // would start in the chat open then. Only this account's, as the
+            // other pane's chat stays where it is.
+            if self
+                .video_wanted
+                .as_ref()
+                .is_some_and(|(account, _, _)| *account == self.account().id)
+            {
+                self.video_wanted = None;
+            }
             // So does a replied message still loading.
             self.pending_follow = None;
             // A page request belongs to the chat it was pressed in.
@@ -19270,6 +19280,52 @@ mod tests {
                 .iter()
                 .any(|command| matches!(command, Command::Download { .. })),
             "nothing is fetched for a pane no one sees"
+        );
+    }
+
+    /// A video waiting for its download belongs to the chat it was asked
+    /// for in: once another chat opens, its download landing starts nothing.
+    #[test]
+    fn a_video_waiting_for_its_download_stays_with_its_chat() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let ada = "15550000001@s.whatsapp.net";
+        let grace = "15550000003@s.whatsapp.net";
+        let mut clip = message(ada, "clip", 1);
+        clip.content = Content::Video {
+            caption: None,
+            media: Media {
+                mime: "video/mp4".into(),
+                size: 1,
+                width: None,
+                height: None,
+                album: None,
+                path: None,
+                state: MediaState::Downloading,
+            },
+            seconds: Some(3),
+            gif: false,
+            note: false,
+        };
+        app.chats = vec![
+            Chat::new(ada.into(), "Ada".into()),
+            Chat::new(grace.into(), "Grace".into()),
+        ];
+        app.conversations
+            .entry(ada.into())
+            .or_default()
+            .merge(vec![clip], false);
+        app.open_chat(ada.into());
+        app.apply(Action::PlayVideoWhenDownloaded("clip".into()), &ctx);
+        assert!(app.video_wanted.is_some());
+        app.open_chat(grace.into());
+        assert!(app.video_wanted.is_none(), "it stayed with Ada's chat");
+        app.handle_media(ada, "clip", None, Ok(PathBuf::from("clip.mp4")));
+        assert!(
+            !app.actions
+                .iter()
+                .any(|action| matches!(action, Action::PlayVideo { .. })),
+            "nothing starts in Grace's chat"
         );
     }
 
