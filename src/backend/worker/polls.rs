@@ -34,39 +34,48 @@ impl Worker {
             // Scan every row with a raw protobuf, not just unsupported ones:
             // the general derived-content backfill may already have turned an
             // older V5/V6 poll into a poll without saving its definition.
-            for (chat, id, raw) in self.archive.rows_with_raw()? {
-                let Ok(message) = wa::Message::decode_from_slice(&raw) else {
-                    continue;
-                };
-                let base = message.base_message();
-                if definition(base).is_none() {
-                    continue;
+            // A page at a time, as the general backfill reads them.
+            let mut pages = crate::archive::RawRows::default();
+            loop {
+                let rows = pages.next_page(&self.archive)?;
+                if rows.is_empty() {
+                    break;
                 }
-                let Some(old) = self.archive.message(&chat, &id)? else {
-                    continue;
-                };
-                if old.edited {
-                    continue;
-                }
-                let mut reclassified = old;
-                let was_unsupported = matches!(reclassified.content, Content::Unsupported { .. });
-                if was_unsupported {
-                    let Some(content @ Content::Poll { .. }) = classify(base) else {
+                for (chat, id, raw) in rows {
+                    let Ok(message) = wa::Message::decode_from_slice(&raw) else {
                         continue;
                     };
-                    reclassified.content = content.clone();
-                    self.archive.set_derived(
-                        &chat,
-                        &id,
-                        &content,
-                        &self.mentions_of(&recorded_mention_ids(base)),
-                        thumbnail_of(base).as_deref(),
-                        forwarded_of(base),
-                    )?;
-                    updated += 1;
+                    let base = message.base_message();
+                    if definition(base).is_none() {
+                        continue;
+                    }
+                    let Some(old) = self.archive.message(&chat, &id)? else {
+                        continue;
+                    };
+                    if old.edited {
+                        continue;
+                    }
+                    let mut reclassified = old;
+                    let was_unsupported =
+                        matches!(reclassified.content, Content::Unsupported { .. });
+                    if was_unsupported {
+                        let Some(content @ Content::Poll { .. }) = classify(base) else {
+                            continue;
+                        };
+                        reclassified.content = content.clone();
+                        self.archive.set_derived(
+                            &chat,
+                            &id,
+                            &content,
+                            &self.mentions_of(&recorded_mention_ids(base)),
+                            thumbnail_of(base).as_deref(),
+                            forwarded_of(base),
+                        )?;
+                        updated += 1;
+                    }
+                    let creator = reclassified.sender.clone();
+                    self.remember_poll(&reclassified, &message, &creator, None);
                 }
-                let creator = reclassified.sender.clone();
-                self.remember_poll(&reclassified, &message, &creator, None);
             }
             self.archive.set_meta(KEY, "1")?;
             Ok(updated)

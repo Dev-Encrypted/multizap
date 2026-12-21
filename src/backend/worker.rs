@@ -3609,50 +3609,56 @@ impl Worker {
         if self.archive.meta("derived").ok().flatten().as_deref() == Some(VERSION) {
             return;
         }
-        let rows = match self.archive.rows_with_raw() {
-            Ok(rows) => rows,
-            Err(error) => {
-                log::warn!("could not read the archive for re-deriving: {error}");
-                return;
-            }
-        };
         let started = Instant::now();
         let mut updated = 0;
-        for (chat, id, raw) in rows {
-            let Ok(message) = wa::Message::decode_from_slice(&raw) else {
-                continue;
+        // A page at a time: read at once, every raw protobuf the archive
+        // holds would sit in memory together.
+        let mut pages = crate::archive::RawRows::default();
+        loop {
+            let rows = match pages.next_page(&self.archive) {
+                Ok(rows) if rows.is_empty() => break,
+                Ok(rows) => rows,
+                Err(error) => {
+                    log::warn!("could not read the archive for re-deriving: {error}");
+                    return;
+                }
             };
-            let base = message.base_message();
-            let Some(mut content) = classify(&message) else {
-                continue;
-            };
-            let Ok(Some(existing)) = self.archive.message(&chat, &id) else {
-                continue;
-            };
-            if matches!(existing.content, Content::Revoked) {
-                continue;
-            }
-            // Live edits do not replace the original raw protobuf. Its body and
-            // mention context are stale, regardless of the content kind.
-            if existing.edited {
-                continue;
-            }
-            content.keep_local_paths(&existing.content);
-            let mentions = self.mentions_of(&recorded_mention_ids(base));
-            let thumbnail = thumbnail_of(base);
-            if self
-                .archive
-                .set_derived(
-                    &chat,
-                    &id,
-                    &content,
-                    &mentions,
-                    thumbnail.as_deref(),
-                    forwarded_of(base),
-                )
-                .is_ok()
-            {
-                updated += 1;
+            for (chat, id, raw) in rows {
+                let Ok(message) = wa::Message::decode_from_slice(&raw) else {
+                    continue;
+                };
+                let base = message.base_message();
+                let Some(mut content) = classify(&message) else {
+                    continue;
+                };
+                let Ok(Some(existing)) = self.archive.message(&chat, &id) else {
+                    continue;
+                };
+                if matches!(existing.content, Content::Revoked) {
+                    continue;
+                }
+                // Live edits do not replace the original raw protobuf. Its body and
+                // mention context are stale, regardless of the content kind.
+                if existing.edited {
+                    continue;
+                }
+                content.keep_local_paths(&existing.content);
+                let mentions = self.mentions_of(&recorded_mention_ids(base));
+                let thumbnail = thumbnail_of(base);
+                if self
+                    .archive
+                    .set_derived(
+                        &chat,
+                        &id,
+                        &content,
+                        &mentions,
+                        thumbnail.as_deref(),
+                        forwarded_of(base),
+                    )
+                    .is_ok()
+                {
+                    updated += 1;
+                }
             }
         }
         let _ = self.archive.set_meta("derived", VERSION);
@@ -3769,56 +3775,62 @@ impl Worker {
         if self.archive.meta(KEY).ok().flatten().as_deref() == Some("1") {
             return;
         }
-        let rows = match self.archive.rows_with_raw() {
-            Ok(rows) => rows,
-            Err(error) => {
-                log::warn!("could not read archived media albums: {error}");
-                return;
-            }
-        };
         let mut updated = 0;
         let mut failed = false;
-        for (chat, id, raw) in rows {
-            let Ok(message) = wa::Message::decode_from_slice(&raw) else {
-                continue;
-            };
-            let album = album_media(message.base_message(), media(None, None, None, None)).album;
-            let Some(album) = album else { continue };
-            let existing = match self.archive.message(&chat, &id) {
-                Ok(Some(existing)) => existing,
-                Ok(None) => continue,
-                Err(_) => {
-                    failed = true;
-                    continue;
+        // A page at a time, as `backfill` reads them.
+        let mut pages = crate::archive::RawRows::default();
+        loop {
+            let rows = match pages.next_page(&self.archive) {
+                Ok(rows) if rows.is_empty() => break,
+                Ok(rows) => rows,
+                Err(error) => {
+                    log::warn!("could not read archived media albums: {error}");
+                    return;
                 }
             };
-            let mut content = existing.content;
-            let media = match &mut content {
-                Content::Image { media, .. }
-                | Content::Video {
-                    media, note: false, ..
-                } => media,
-                _ => continue,
-            };
-            if media.album.as_deref() == Some(&album) {
-                continue;
-            }
-            media.album = Some(album);
-            if self
-                .archive
-                .set_derived(
-                    &chat,
-                    &id,
-                    &content,
-                    &existing.mentions,
-                    existing.thumbnail.as_deref(),
-                    existing.forwarded,
-                )
-                .is_ok()
-            {
-                updated += 1;
-            } else {
-                failed = true;
+            for (chat, id, raw) in rows {
+                let Ok(message) = wa::Message::decode_from_slice(&raw) else {
+                    continue;
+                };
+                let album =
+                    album_media(message.base_message(), media(None, None, None, None)).album;
+                let Some(album) = album else { continue };
+                let existing = match self.archive.message(&chat, &id) {
+                    Ok(Some(existing)) => existing,
+                    Ok(None) => continue,
+                    Err(_) => {
+                        failed = true;
+                        continue;
+                    }
+                };
+                let mut content = existing.content;
+                let media = match &mut content {
+                    Content::Image { media, .. }
+                    | Content::Video {
+                        media, note: false, ..
+                    } => media,
+                    _ => continue,
+                };
+                if media.album.as_deref() == Some(&album) {
+                    continue;
+                }
+                media.album = Some(album);
+                if self
+                    .archive
+                    .set_derived(
+                        &chat,
+                        &id,
+                        &content,
+                        &existing.mentions,
+                        existing.thumbnail.as_deref(),
+                        existing.forwarded,
+                    )
+                    .is_ok()
+                {
+                    updated += 1;
+                } else {
+                    failed = true;
+                }
             }
         }
         if !failed {

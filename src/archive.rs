@@ -733,7 +733,14 @@ impl Archive {
     }
 
     fn prepare(connection: Connection) -> Result<Self> {
-        connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
+        // SQLite checkpoints the log on its own every thousand pages, but
+        // never shrinks the file: a first sync's batch would leave a log the
+        // size of the history behind for good. Past a checkpoint the log is
+        // cut back to this limit.
+        connection.execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
+             PRAGMA journal_size_limit = 33554432;",
+        )?;
         register_search_key(&connection)?;
         mcp_access::register_read_text(&connection)?;
         connection.execute_batch(SCHEMA)?;
@@ -2519,15 +2526,6 @@ impl Archive {
         Ok(())
     }
 
-    /// Returns raw messages for re-deriving fields in newer versions.
-    pub fn rows_with_raw(&self) -> Result<Vec<(String, String, Vec<u8>)>> {
-        let mut statement = self
-            .connection
-            .prepare("SELECT chat, id, raw FROM messages WHERE raw IS NOT NULL")?;
-        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
-        rows.collect()
-    }
-
     /// Video messages with their raw protobuf.
     pub fn videos_with_raw(&self) -> Result<Vec<(String, String, Vec<u8>)>> {
         let mut statement = self.connection.prepare(
@@ -2699,14 +2697,15 @@ impl Archive {
 
     /// Whether an account deletion prevents this message from being imported again.
     pub fn message_removed(&self, chat: &str, id: &str) -> Result<bool> {
-        self.connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM message_removals WHERE chat = ?1 AND id = ?2
+        // Asked for every message filed: the statement is kept prepared.
+        self.connection
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM message_removals WHERE chat = ?1 AND id = ?2
                 AND account = COALESCE((SELECT value FROM meta WHERE key = 'me_pn'), ''))
                 OR EXISTS(SELECT 1 FROM pending_message_removals WHERE chat = ?1 AND id = ?2 AND confirmed = 1
                     AND account = (SELECT value FROM meta WHERE key = 'me_pn'))",
-            params![chat, id],
-            |row| row.get(0),
-        )
+            )?
+            .query_row(params![chat, id], |row| row.get(0))
     }
 
     /// Deletion barriers to reconcile when a privacy id gains its canonical chat.
@@ -2721,11 +2720,8 @@ impl Archive {
     /// Removes a chat with everything stored for it.
     pub fn removal_point(&self, chat: &str) -> Result<Option<i64>> {
         self.connection
-            .query_row(
-                "SELECT through FROM chat_removals WHERE chat = ?1",
-                params![chat],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT through FROM chat_removals WHERE chat = ?1")?
+            .query_row(params![chat], |row| row.get(0))
             .optional()
     }
 
@@ -3198,7 +3194,9 @@ impl Archive {
     }
 
     pub fn message(&self, chat: &str, id: &str) -> Result<Option<Message>> {
-        let mut statement = self.connection.prepare(
+        // Read several times for every message filed or changed: the
+        // statement is kept prepared.
+        let mut statement = self.connection.prepare_cached(
             "SELECT sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, thumbnail, mentions, forwarded, delivered_at, read_at, history_order
              FROM messages WHERE chat = ?1 AND id = ?2",
         )?;
@@ -3834,6 +3832,40 @@ impl Archive {
             )?;
         }
         batch.commit()
+    }
+}
+
+/// Every message with a raw protobuf, for re-deriving fields in newer
+/// versions, read a page at a time in storage order: a backfill holds one
+/// page rather than the whole archive. Rows it rewrites meanwhile keep their
+/// place, since an update does not move a row.
+#[derive(Default)]
+pub struct RawRows {
+    after: i64,
+}
+
+impl RawRows {
+    const PAGE: i64 = 256;
+
+    /// The next page of `(chat, id, raw)`; empty once every row was read.
+    pub fn next_page(&mut self, archive: &Archive) -> Result<Vec<(String, String, Vec<u8>)>> {
+        let rows = archive
+            .connection
+            .prepare_cached(
+                "SELECT rowid, chat, id, raw FROM messages
+                 WHERE raw IS NOT NULL AND rowid > ?1 ORDER BY rowid LIMIT ?2",
+            )?
+            .query_map(params![self.after, Self::PAGE], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?
+            .collect::<Result<Vec<(i64, String, String, Vec<u8>)>>>()?;
+        if let Some((last, ..)) = rows.last() {
+            self.after = *last;
+        }
+        Ok(rows
+            .into_iter()
+            .map(|(_, chat, id, raw)| (chat, id, raw))
+            .collect())
     }
 }
 
@@ -8153,6 +8185,63 @@ pub(crate) mod tests {
             archive.message(chat, "edited").unwrap().unwrap().content,
             Content::text("newer snapshot")
         );
+    }
+
+    /// SQLCipher overwrites what the archive deletes (it turns
+    /// `secure_delete` on with the key), so a deleted message leaves no copy
+    /// in a freed page; and the log is cut back after a checkpoint.
+    #[test]
+    fn the_encrypted_archive_overwrites_deletions_and_bounds_its_log() {
+        let directory = tempfile::tempdir().unwrap();
+        let archive =
+            Archive::open_encrypted_for_test(&directory.path().join("archive.db"), &[7; 32])
+                .unwrap();
+        let pragma = |name: &str| -> i64 {
+            archive
+                .connection
+                .query_row(&format!("PRAGMA {name}"), [], |row| row.get(0))
+                .unwrap()
+        };
+        assert_eq!(pragma("secure_delete"), 1);
+        assert_eq!(pragma("journal_size_limit"), 33_554_432);
+    }
+
+    /// The backfills' reader returns every raw message once, across pages,
+    /// even while it rewrites the rows it read.
+    #[test]
+    fn raw_rows_come_a_page_at_a_time_and_each_once() {
+        let archive = Archive::in_memory().unwrap();
+        let chat = "1@s.whatsapp.net";
+        archive.ensure_chat(chat, "Ada").unwrap();
+        let total = RawRows::PAGE as usize * 2 + 7;
+        for n in 0..total {
+            archive
+                .insert_message(
+                    &message(chat, &n.to_string(), n as i64, false),
+                    Some(b"raw"),
+                )
+                .unwrap();
+        }
+        archive
+            .insert_message(&message(chat, "no-raw", 1, false), None)
+            .unwrap();
+        let mut pages = RawRows::default();
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            let page = pages.next_page(&archive).unwrap();
+            if page.is_empty() {
+                break;
+            }
+            assert!(page.len() <= RawRows::PAGE as usize);
+            for (_, id, raw) in page {
+                assert_eq!(raw, b"raw");
+                archive
+                    .set_content(chat, &id, &Content::text("rewritten"), false)
+                    .unwrap();
+                assert!(seen.insert(id), "each row once");
+            }
+        }
+        assert_eq!(seen.len(), total);
     }
 
     /// Clearing a chat, whole or up to a point, takes the pins of the
