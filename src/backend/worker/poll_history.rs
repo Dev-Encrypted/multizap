@@ -7,6 +7,14 @@ use std::{
 };
 
 type Key = (ChatId, String);
+
+/// Failed attempts after which a poll is no longer asked for on a timer:
+/// 30 seconds doubling to 15 minutes, about an hour of asking in all. A
+/// phone that has nothing for it (a repeated question with no usable vote
+/// snapshot never completes) would otherwise be asked every 15 minutes for
+/// as long as MultiZap runs, holding a place in the queue. The window asks
+/// again on each reconnect, which still gets one attempt.
+const MAX_FAILURES: u32 = 8;
 #[derive(Default)]
 pub(super) struct Requests {
     queue: VecDeque<(Key, Instant)>,
@@ -85,6 +93,9 @@ impl Requests {
         let (key, _) = self.active.take()?;
         let failures = self.tried.entry(key.clone()).or_default();
         *failures = failures.saturating_add(1);
+        if *failures >= MAX_FAILURES {
+            return Some(key);
+        }
         let delay = (30 * (1_u64 << (*failures - 1).min(5))).min(900);
         self.queue
             .push_back((key.clone(), now + Duration::from_secs(delay)));
@@ -110,6 +121,32 @@ impl Requests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A poll the phone never answers stops being asked for on a timer once
+    /// its attempts are spent, freeing its place; asked for again (the
+    /// window does on a reconnect), it gets one more attempt.
+    #[test]
+    fn poll_history_gives_up_after_its_attempts_until_asked_again() {
+        let mut requests = Requests::default();
+        let key = ("chat".to_owned(), "one".to_owned());
+        let mut now = Instant::now();
+        requests.request("chat", "one", now);
+        for _ in 0..MAX_FAILURES {
+            assert_eq!(requests.next(now), Some(key.clone()));
+            now += Duration::from_secs(30);
+            assert_eq!(requests.expire(now), Some(key.clone()));
+            now += Duration::from_secs(900);
+        }
+        assert_eq!(requests.state("chat", "one"), (false, true, false));
+        assert!(requests.next(now + Duration::from_secs(86_400)).is_none());
+        requests.request("chat", "one", now);
+        assert_eq!(requests.next(now), Some(key.clone()));
+        assert_eq!(
+            requests.expire(now + Duration::from_secs(30)),
+            Some(key.clone())
+        );
+        assert!(requests.next(now + Duration::from_secs(86_400)).is_none());
+    }
     #[test]
     fn poll_history_retries_automatically_without_spinning_or_parallel_requests() {
         let mut requests = Requests::default();
