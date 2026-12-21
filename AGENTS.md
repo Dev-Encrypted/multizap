@@ -678,6 +678,15 @@ protocol. These notes are for coding agents and new contributors.
   thread and are dropped when unseen. A paused animation decodes only its
   first frame, the poster, and the rest once it plays: full decodes of a
   picker's paused stickers overran the frame budget and evicted each other.
+- Media someone sent must never end the process. Release builds unwind, and
+  `contain::abort_on_uncontained_panics` (installed twice in `main`, before
+  and after logging) aborts on every panic outside `contain::contained`,
+  as `panic = "abort"` did; code that parses received media runs inside
+  such a region (the animation and video decode threads, `poster`,
+  `sound_decoder`, `AacTrack::refill`). MP4s open only through
+  `mp4_file::open` and `mp4_file::track`, which refuse sample tables `mp4`
+  would panic or allocate gigabytes on: an allocation failure aborts
+  whatever the panic setting, so a region alone is not enough.
 - `src/video.rs` plays other videos inside their message, one at a time,
   with the same `mp4` and `openh264` pieces: a thread decodes from the
   keyframe before the start (openh264 must not flush after each packet or

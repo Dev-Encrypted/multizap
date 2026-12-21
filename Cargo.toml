@@ -399,7 +399,10 @@ demo = []
 lto = "thin"
 codegen-units = 1
 strip = true
-panic = "abort"
+# Release builds unwind so a panic reading a media file someone sent stays
+# inside src/contain.rs's regions; every other panic still aborts, through
+# the hook `contain::abort_on_uncontained_panics` installs.
+panic = "unwind"
 
 # Full debuginfo tripled link time and test-build time; CARGO_PROFILE_DEV_DEBUG=true restores it.
 [profile.dev]

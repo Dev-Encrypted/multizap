@@ -24,6 +24,7 @@ pub mod calls;
 pub mod camera;
 #[cfg(target_os = "linux")]
 pub mod clipboard;
+pub mod contain;
 #[cfg(any(test, feature = "demo"))]
 pub mod demo;
 pub mod diagnostics;
@@ -44,6 +45,7 @@ pub mod media_pause;
 pub mod mentions;
 pub mod model;
 pub mod motion;
+pub mod mp4_file;
 pub mod nav;
 pub mod new_community;
 pub mod new_group;

@@ -321,17 +321,22 @@ fn sound_position(base: Duration, played: Duration, factor: f32) -> Duration {
 }
 
 fn sound_decoder(path: &Path, from: Duration) -> Option<AacTrack> {
-    // A video without a sound track stays quiet without a word. A sound
-    // track that does not open, such as HE-AAC, is worth naming when a
-    // video plays silently.
-    let codec = sound_codec(path)?;
-    match AacTrack::open(path, from) {
-        Ok(track) => Some(track),
-        Err(error) => {
-            log::debug!("video plays without sound: its {codec} track did not open: {error}");
-            None
+    // On the interface thread: a malformed file someone sent plays silently
+    // rather than ending the process.
+    crate::contain::contained(|| {
+        // A video without a sound track stays quiet without a word. A sound
+        // track that does not open, such as HE-AAC, is worth naming when a
+        // video plays silently.
+        let codec = sound_codec(path)?;
+        match AacTrack::open(path, from) {
+            Ok(track) => Some(track),
+            Err(error) => {
+                log::debug!("video plays without sound: its {codec} track did not open: {error}");
+                None
+            }
         }
-    }
+    })
+    .unwrap_or(None)
 }
 
 /// The MP4's AAC sound track, read with `mp4` and decoded with symphonia's
@@ -362,13 +367,8 @@ impl AacTrack {
 
         let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
         let size = file.metadata().map_err(|error| error.to_string())?.len();
-        let mp4 = mp4::Mp4Reader::read_header(std::io::BufReader::new(file), size)
-            .map_err(|error| error.to_string())?;
-        let track = mp4
-            .tracks()
-            .values()
-            .find(|track| track.track_type().ok() == Some(mp4::TrackType::Audio))
-            .ok_or("no sound track")?;
+        let mp4 = crate::mp4_file::open(std::io::BufReader::new(file), size)?;
+        let track = crate::mp4_file::track(&mp4, mp4::TrackType::Audio)?;
         if track.media_type().ok() != Some(mp4::MediaType::AAC) {
             return Err("not AAC".to_owned());
         }
@@ -445,8 +445,25 @@ impl AacTrack {
     }
 
     /// Decodes the next packet into `pending`, skipping packets that do not
-    /// decode. False once the track is over.
+    /// decode. False once the track is over, or once reading it panicked.
     fn refill(&mut self) -> bool {
+        match crate::contain::contained(|| self.read_packet()) {
+            Ok(more) => more,
+            Err(_) => {
+                // The reader and decoder may be half way through a change:
+                // end the track for good, so rodio's queue, which asks a
+                // finished source again, never reaches them.
+                self.next = self.count.saturating_add(1);
+                self.pending.clear();
+                self.at = 0;
+                self.skip = 0;
+                false
+            }
+        }
+    }
+
+    /// [`Self::refill`], outside its panic region.
+    fn read_packet(&mut self) -> bool {
         use symphonia::core::codecs::Decoder;
 
         while self.next <= self.count {
@@ -540,7 +557,7 @@ impl rodio::Source for AacTrack {
 fn sound_codec(path: &Path) -> Option<String> {
     let file = std::fs::File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
-    let mp4 = mp4::Mp4Reader::read_header(std::io::BufReader::new(file), size).ok()?;
+    let mp4 = crate::mp4_file::open(std::io::BufReader::new(file), size).ok()?;
     let track = mp4
         .tracks()
         .values()
@@ -1079,10 +1096,8 @@ fn spawn_decoder(path: &Path, from: Duration, side: u32, waker: Waker) -> Receiv
         .name("video-decode".into())
         .spawn(move || {
             // A decoder panic reports the video as unsupported.
-            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                decode(&path, from, side, &sender, &waker)
-            }))
-            .unwrap_or_else(|_| Err("the decoder stopped".to_owned()));
+            let outcome = crate::contain::contained(|| decode(&path, from, side, &sender, &waker))
+                .unwrap_or_else(|_| Err("the decoder stopped".to_owned()));
             let last = match outcome {
                 Ok(()) => Delivery::End,
                 Err(reason) => Delivery::Unsupported(reason),
@@ -1152,7 +1167,8 @@ struct Timeline {
 impl Timeline {
     fn of(track: &mp4::Mp4Track) -> Self {
         let stbl = &track.trak.mdia.minf.stbl;
-        let limit = track.sample_count() as usize;
+        // `mp4_file::track` has already held the count to `MAX_SAMPLES`.
+        let limit = u64::from(track.sample_count()).min(crate::mp4_file::MAX_SAMPLES) as usize;
         let mut starts = Vec::with_capacity(limit);
         let mut time = 0u64;
         'entries: for entry in &stbl.stts.entries {
@@ -1256,14 +1272,9 @@ fn decode(
 ) -> Result<(), String> {
     let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let size = file.metadata().map_err(|error| error.to_string())?.len();
-    let mut mp4 = mp4::Mp4Reader::read_header(std::io::BufReader::new(file), size)
-        .map_err(|error| format!("not a readable MP4: {error}"))?;
+    let mut mp4 = crate::mp4_file::open(std::io::BufReader::new(file), size)?;
     let (track_id, count, timeline, sps, pps, turns) = {
-        let track = mp4
-            .tracks()
-            .values()
-            .find(|track| track.track_type().ok() == Some(mp4::TrackType::Video))
-            .ok_or("no video track")?;
+        let track = crate::mp4_file::track(&mp4, mp4::TrackType::Video)?;
         if track.media_type().ok() != Some(mp4::MediaType::H264) {
             return Err("not H.264".to_owned());
         }
@@ -1545,6 +1556,35 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A video whose sample tables `mp4` would panic or over-allocate on is
+    /// unsupported, refused before any sample is read.
+    #[test]
+    fn a_malformed_video_is_unsupported_before_a_sample_is_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let forged = [
+            crate::mp4_file::tests::untimed(),
+            crate::mp4_file::tests::patched(
+                crate::mp4_file::tests::one_frame(),
+                b"stsz",
+                4,
+                u32::MAX,
+            ),
+        ];
+        for (index, bytes) in forged.iter().enumerate() {
+            let path = folder.path().join(format!("forged-{index}.mp4"));
+            std::fs::write(&path, bytes).unwrap();
+            let deliveries = collect(&path, Duration::ZERO);
+            assert!(
+                matches!(deliveries.as_slice(), [Delivery::Unsupported(_)]),
+                "forged video {index}"
+            );
+            // These files have no sound track, so this only shows that
+            // looking for one on the interface thread neither panics nor
+            // finds one.
+            assert!(sound_decoder(&path, Duration::ZERO).is_none());
+        }
     }
 
     #[test]

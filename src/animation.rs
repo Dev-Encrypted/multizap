@@ -402,10 +402,9 @@ fn start_decode(ctx: &egui::Context, inbox: &Inbox, path: &Path, all: bool) -> S
         .name("animation-decode".into())
         .spawn(move || {
             let _slot = slot;
-            // Convert decoder panics to failed results.
-            let decoded =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode(&file, limit)))
-                    .unwrap_or(None);
+            // A decoder panic, on a malformed file someone sent, counts as
+            // a file that does not decode.
+            let decoded = crate::contain::contained(|| decode(&file, limit)).unwrap_or(None);
             inbox
                 .0
                 .lock()
@@ -616,12 +615,9 @@ fn decode_mp4_from<R: std::io::Read + std::io::Seek>(
     size: u64,
     limit: usize,
 ) -> Option<Decoded> {
-    let mut mp4 = mp4::Mp4Reader::read_header(reader, size).ok()?;
+    let mut mp4 = crate::mp4_file::open(reader, size).ok()?;
     let (track_id, timescale, shift, end, sps, pps, count) = {
-        let track = mp4
-            .tracks()
-            .values()
-            .find(|track| track.track_type().ok() == Some(mp4::TrackType::Video))?;
+        let track = crate::mp4_file::track(&mp4, mp4::TrackType::Video).ok()?;
         (
             track.track_id(),
             u64::from(track.timescale().max(1)),
@@ -691,14 +687,23 @@ fn decode_mp4_from<R: std::io::Read + std::io::Seek>(
     };
     let mut frames = Vec::with_capacity(images.len());
     for (index, image) in images.into_iter().enumerate() {
+        // A stream may give more pictures than samples were fed; those keep
+        // the delay before them.
+        let Some(&time) = times.get(index) else {
+            let last = frames
+                .last()
+                .map_or(Duration::from_millis(20), |(_, delay)| *delay);
+            frames.push((image, last));
+            continue;
+        };
         let delay = if let Some(next) = times.get(index + 1) {
-            delay(next - times[index])
+            delay(next - time)
         } else if truncated {
             frames
                 .last()
                 .map_or(Duration::from_millis(20), |(_, delay)| *delay)
         } else {
-            delay(end - (times[index] - shift))
+            delay(end - (time - shift))
         };
         frames.push((image, delay));
     }
@@ -716,14 +721,17 @@ pub(crate) struct Poster {
     pub seconds: u32,
 }
 
-/// Reads the size, length, and a poster frame of the MP4 in `bytes`.
+/// Reads the size, length, and a poster frame of the MP4 in `bytes`. A file
+/// the reader panics on has none.
 pub(crate) fn poster(bytes: &[u8]) -> Option<Poster> {
+    crate::contain::contained(|| read_poster(bytes)).unwrap_or(None)
+}
+
+/// [`poster`], outside its panic region.
+fn read_poster(bytes: &[u8]) -> Option<Poster> {
     let size = bytes.len() as u64;
-    let mp4 = mp4::Mp4Reader::read_header(std::io::Cursor::new(bytes), size).ok()?;
-    let track = mp4
-        .tracks()
-        .values()
-        .find(|track| track.track_type().ok() == Some(mp4::TrackType::Video))?;
+    let mp4 = crate::mp4_file::open(std::io::Cursor::new(bytes), size).ok()?;
+    let track = crate::mp4_file::track(&mp4, mp4::TrackType::Video).ok()?;
     let (width, height) = (u32::from(track.width()), u32::from(track.height()));
     let seconds = mp4.duration().as_secs_f64().round() as u32;
     // A second in, within what a sixty-frame clip costs to decode.
@@ -943,6 +951,26 @@ fn decode_with_ffmpeg(path: &Path, limit: usize) -> Option<Decoded> {
 
 #[cfg(test)]
 mod tests {
+    /// The file that once ended a release build: `mp4` panics reading its
+    /// one sample, which has no time. It is refused before that read, with
+    /// no panic region around it here.
+    #[test]
+    fn an_mp4_whose_sample_has_no_time_decodes_to_nothing_without_panicking() {
+        let bytes = crate::mp4_file::tests::untimed();
+        let size = bytes.len() as u64;
+        assert!(super::decode_mp4_from(std::io::Cursor::new(&bytes), size, 1).is_none());
+        assert!(super::read_poster(&bytes).is_none());
+    }
+
+    #[test]
+    fn a_malformed_mp4_has_no_poster() {
+        assert!(super::poster(&crate::mp4_file::tests::untimed()).is_none());
+        assert!(
+            super::poster(&crate::mp4_file::tests::one_frame()).is_some(),
+            "the whole file still has its size and length"
+        );
+    }
+
     #[test]
     fn clipped_animation_does_not_decode_or_schedule_frames() {
         let ctx = egui::Context::default();

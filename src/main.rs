@@ -214,6 +214,10 @@ impl Drop for RemoveOnDrop {
 }
 
 fn main() -> eframe::Result<()> {
+    // Release builds unwind; until logging installs its hook (and this is
+    // installed again over it), a panic anywhere ends the process too, the
+    // MCP relay's and the update helper's included.
+    multizap::contain::abort_on_uncontained_panics();
     let result = run();
     // A Windows release has no console, so an error that ends the start
     // would otherwise leave the reader nothing to see (#349). `run` has
@@ -359,6 +363,10 @@ fn run() -> eframe::Result<()> {
     logging
         .init()
         .map_err(|error| eframe::Error::AppCreation(error.into()))?;
+    // Again over the panic log's hook, which replaced the one `main`
+    // installed: a panic outside a media decoder is logged, then ends the
+    // process, as `panic = "abort"` did.
+    multizap::contain::abort_on_uncontained_panics();
     // Moving a single-account setup into its account folder needs the
     // keyring; when it cannot finish, the log says why.
     if !demo && let Err(error) = dirs.adopt_single_account() {
