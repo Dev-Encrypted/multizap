@@ -13389,11 +13389,19 @@ impl App {
             return;
         }
         let (found, checking) = std::sync::mpsc::channel();
+        let waker = self.waker.clone();
         let spawned = std::thread::Builder::new()
             .name("picture-check".into())
             .spawn(move || {
-                let gone = paths.into_iter().filter(|path| !path.is_file()).collect();
+                let gone: Vec<PathBuf> = paths.into_iter().filter(|path| !path.is_file()).collect();
+                // A picture gone is fetched again once a frame forgets it:
+                // at rest nothing else may draw one before the next check.
+                // Nothing gone changes nothing, and wakes nothing.
+                let wake = !gone.is_empty();
                 let _ = found.send(gone);
+                if wake {
+                    waker.wake();
+                }
             });
         match spawned {
             Ok(_) => self.pictures_checking = Some(checking),
@@ -33531,6 +33539,47 @@ mod tests {
             commands.try_recv().is_err(),
             "a picture already asked for is not asked for again"
         );
+    }
+
+    /// The picture check's thread wakes the window when it found a picture
+    /// gone, so a window at rest forgets it and fetches it again then, not a
+    /// check later; finding nothing gone wakes nothing (achado baixo da
+    /// revisão dos commits de desempenho).
+    #[test]
+    fn a_picture_check_that_finds_one_gone_wakes_the_window() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let delays = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = std::sync::Arc::clone(&delays);
+        ctx.set_repaint_observer(move |info| seen.lock().unwrap().push(info.delay));
+        app.waker.attach(&ctx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fixture.jpg");
+        std::fs::write(&path, b"picture").unwrap();
+        app.avatars
+            .insert("fixture@g.us".into(), Some(path.clone()));
+        let check = |app: &mut App| {
+            delays.lock().unwrap().clear();
+            let at = app.pictures_checked + PICTURE_CHECK;
+            app.forget_vanished_pictures(at);
+            let checking = app.pictures_checking.take().expect("a check runs");
+            let gone = checking
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the check ends");
+            // The wake follows the answer on the same thread.
+            let started = Instant::now();
+            while delays.lock().unwrap().is_empty() && started.elapsed() < Duration::from_secs(1) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            (gone, std::mem::take(&mut *delays.lock().unwrap()))
+        };
+        let (gone, woken) = check(&mut app);
+        assert!(gone.is_empty());
+        assert!(woken.is_empty(), "nothing gone wakes nothing: {woken:?}");
+        std::fs::remove_file(&path).unwrap();
+        let (gone, woken) = check(&mut app);
+        assert_eq!(gone, [path]);
+        assert_eq!(woken, [Duration::ZERO]);
     }
 
     /// Opening a chat asks WhatsApp for a picture whose cached copy is old,
