@@ -2857,13 +2857,18 @@ impl Worker {
         }
     }
 
-    /// Whether a message predates the deletion or clear of its chat.
+    /// Whether a message predates the deletion or clear of its chat, failing
+    /// closed, as [`Self::message_was_removed`] does, if the barrier cannot be
+    /// read: a message filed past a barrier it could not see would bring back
+    /// what the person deleted.
     fn predates_removal(&self, chat: &str, timestamp: i64) -> bool {
-        self.archive
-            .removal_point(chat)
-            .ok()
-            .flatten()
-            .is_some_and(|through| timestamp <= through)
+        match self.archive.removal_point(chat) {
+            Ok(through) => through.is_some_and(|through| timestamp <= through),
+            Err(_) => {
+                log::warn!("could not check a chat's deletion point");
+                true
+            }
+        }
     }
 
     /// Blocks a deleted message's replay, failing closed if the barrier cannot be read.
@@ -7018,7 +7023,15 @@ impl Worker {
             let sender = message.sender.clone();
             self.remember_push_name(&sender, push_name);
         }
-        let existing = self.archive.message(&chat, &message.id).ok().flatten();
+        // An unreadable row could hold an edit, a revoke or a downloaded
+        // file that a blind write would undo: nothing is written.
+        let existing = match self.archive.message(&chat, &message.id) {
+            Ok(existing) => existing,
+            Err(error) => {
+                log::warn!("could not read a message before storing it: {error}");
+                return;
+            }
+        };
         let is_new = existing.is_none();
         let mut message = message;
         // A duplicate delivery or a history replay reclassifies the same
@@ -7435,7 +7448,18 @@ impl Worker {
                 continue;
             }
             let existing = self.archive.chat(&id).ok().flatten();
-            if let Some(through) = self.archive.removal_point(&id).ok().flatten() {
+            // A barrier that cannot be read keeps the whole chunk out: filed
+            // past it, the chat's history would bring back what was deleted.
+            let removal = match self.archive.removal_point(&id) {
+                Ok(removal) => removal,
+                Err(error) => {
+                    log::warn!(
+                        "history for a chat was not filed: its deletion point is unreadable: {error}"
+                    );
+                    continue;
+                }
+            };
+            if let Some(through) = removal {
                 chat.messages.retain(|message| message.timestamp > through);
                 // Nothing newer than the deletion: leave the chat deleted.
                 if existing.is_none() && chat.messages.is_empty() {
@@ -7677,7 +7701,16 @@ impl Worker {
                 let mut keep_raw = false;
                 let mut existed = false;
                 let mut live_location_changed = false;
-                let existing = self.archive.message(&id, &row.id).ok().flatten();
+                // An unreadable row could hold an edit, a revoke or a
+                // downloaded file that a blind write would undo.
+                let existing = match self.archive.message(&id, &row.id) {
+                    Ok(existing) => existing,
+                    Err(error) => {
+                        failed += 1;
+                        log::warn!("could not read a history message before storing it: {error}");
+                        continue;
+                    }
+                };
                 // A transcript already on screen is not paged again, so a
                 // status history moves forward, such as a voice message the
                 // phone played, is sent to it.
@@ -10048,8 +10081,22 @@ impl Worker {
                     ));
                     return;
                 };
-                let through = clear_boundary(self.archive.messages(&chat, None, 1))
-                    .unwrap_or_else(crate::util::now);
+                let Some(through) = clear_boundary(self.archive.messages(&chat, None, 1), || {
+                    self.archive.chat(&chat)
+                }) else {
+                    // As for clearing: a guessed boundary would delete the
+                    // phone's copy through a time this archive never agreed
+                    // to, and become a barrier here. Nothing is deleted.
+                    log::warn!("could not read the boundary of a chat to delete");
+                    self.emit(Event::Error(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Could not read this chat's messages. Try again",
+                        )
+                        .into_owned(),
+                    ));
+                    return;
+                };
                 let commands = self.commands.clone();
                 tokio::spawn(async move {
                     let deleted = client
@@ -10098,7 +10145,9 @@ impl Worker {
                     ));
                     return;
                 };
-                let Some(through) = clear_boundary(self.archive.messages(&chat, None, 1)) else {
+                let Some(through) = clear_boundary(self.archive.messages(&chat, None, 1), || {
+                    self.archive.chat(&chat)
+                }) else {
                     // Without the boundary this archive would be cleared through
                     // a time it never agreed to, and the two sides would drift
                     // while the dialog said they matched. Nothing is cleared
@@ -17164,11 +17213,19 @@ fn ensure_message_secret(raw: Vec<u8>, secret: Option<&[u8]>) -> Vec<u8> {
 /// nothing MultiZap filed for itself behind. An archive that cannot be read
 /// yields no boundary at all, because a guessed one would clear the phone past
 /// messages this device never saw, and the dialog would say both sides matched.
-fn clear_boundary(read: crate::archive::Result<Vec<Message>>) -> Option<i64> {
-    read.ok().map(|page| {
-        page.last()
-            .map_or_else(crate::util::now, |message| message.timestamp)
-    })
+///
+/// A chat with no rows runs to its last activity, a server time (0 for a chat
+/// nothing ever happened in), never to this computer's clock: the boundary
+/// also becomes the archive's barrier, and a clock running ahead would drop
+/// every message the server stamps before it catches up.
+fn clear_boundary(
+    newest: crate::archive::Result<Vec<Message>>,
+    chat: impl FnOnce() -> crate::archive::Result<Option<Chat>>,
+) -> Option<i64> {
+    match newest.ok()?.last() {
+        Some(message) => Some(message.timestamp),
+        None => Some(chat().ok()?.map_or(0, |chat| chat.last_activity)),
+    }
 }
 
 #[cfg(test)]
@@ -30938,19 +30995,59 @@ mod chat_removal_tests {
 
     /// A boundary that cannot be read is not `now`: clearing the phone through
     /// a guessed time would leave the two sides apart while the dialog said
-    /// they matched. An archive with no messages still has one.
+    /// they matched. An archive with no messages still has one: the chat's
+    /// last activity, a server time, and never this computer's clock.
     #[test]
     fn a_boundary_that_cannot_be_read_is_not_guessed() {
         assert_eq!(
-            clear_boundary(Err(rusqlite::Error::QueryReturnedNoRows)),
+            clear_boundary(Err(rusqlite::Error::QueryReturnedNoRows), || Ok(None)),
             None,
             "no boundary means nothing is cleared anywhere"
         );
-        let empty: Vec<Message> = Vec::new();
-        assert!(
-            clear_boundary(Ok(empty)).is_some(),
-            "an empty archive clears through now"
+        assert_eq!(
+            clear_boundary(Ok(Vec::new()), || Err(rusqlite::Error::QueryReturnedNoRows)),
+            None,
+            "nor does a chat whose activity cannot be read"
         );
+        let mut chat = Chat::new(CHAT.into(), "Somebody".into());
+        chat.last_activity = 500;
+        assert_eq!(
+            clear_boundary(Ok(Vec::new()), || Ok(Some(chat))),
+            Some(500),
+            "an empty chat clears through its last activity"
+        );
+        assert_eq!(
+            clear_boundary(Ok(Vec::new()), || Ok(None)),
+            Some(0),
+            "a chat nothing happened in clears through the start"
+        );
+    }
+
+    /// Deleting a chat whose boundary cannot be read deletes nothing,
+    /// anywhere, as clearing one does: the clock is not a fallback.
+    #[tokio::test]
+    async fn a_chat_whose_boundary_cannot_be_read_is_not_deleted() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        worker.apply_history(history(CHAT, &[100]), true);
+        let directory = tempfile::tempdir().unwrap();
+        let store = whatsapp_rust::store::SqliteStore::open(
+            directory.path().join("session.db").to_str().unwrap(),
+        )
+        .await
+        .unwrap();
+        let bot = Bot::builder().with_backend(store).build().await.unwrap();
+        worker.client = Some(bot.client());
+        worker
+            .archive
+            .execute_for_tests("ALTER TABLE messages RENAME TO messages_away");
+        worker
+            .handle_command(Command::DeleteChat(CHAT.into()))
+            .await;
+        // Before, the clock stood in and the phone was asked to delete.
+        assert!(events.try_iter().any(|event| matches!(
+            event,
+            Event::Error(text) if text == "Could not read this chat's messages. Try again"
+        )));
     }
 
     #[tokio::test]
