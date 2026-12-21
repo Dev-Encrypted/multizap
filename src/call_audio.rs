@@ -654,7 +654,18 @@ async fn mic_pump(
 ) {
     let mut target = initial;
     loop {
-        let reader = match MicReader::start(target.as_deref(), &far_end) {
+        // Opening waits for the device's thread to say whether its stream opened, and closing
+        // joins that thread: both run off the runtime's few threads, which the account's whole
+        // worker shares, so a slow device never holds up its chats, its signaling or this call's
+        // own engine.
+        let opened = {
+            let target = target.clone();
+            let far_end = far_end.clone();
+            tokio::task::spawn_blocking(move || MicReader::start(target.as_deref(), &far_end))
+                .await
+                .unwrap_or_else(|error| Err(format!("the microphone thread failed: {error}")))
+        };
+        let reader = match opened {
             Ok(reader) => {
                 opens.fetch_add(1, Ordering::Relaxed);
                 reader
@@ -680,6 +691,7 @@ async fn mic_pump(
             }
         };
         let mut swapped = false;
+        let mut finished = false;
         loop {
             tokio::select! {
                 frame = reader.frames.recv() => {
@@ -687,7 +699,8 @@ async fn mic_pump(
                         Ok(frame) => {
                             if out.send(frame).await.is_err() {
                                 // The engine dropped its port: the call is over.
-                                return;
+                                finished = true;
+                                break;
                             }
                         }
                         Err(_) => break,
@@ -699,7 +712,10 @@ async fn mic_pump(
                             log::info!("[CALL] microphone device changed to {next:?}");
                             target = next;
                         }
-                        Err(_) => return,
+                        Err(_) => {
+                            finished = true;
+                            break;
+                        }
                     }
                     swapped = true;
                     break;
@@ -707,7 +723,10 @@ async fn mic_pump(
             }
         }
         let delivered = reader.delivered.load(Ordering::Relaxed);
-        drop(reader);
+        let _ = tokio::task::spawn_blocking(move || drop(reader)).await;
+        if finished {
+            return;
+        }
         // A headset switched off leaves its stream delivering nothing: reopen on the system default
         // so the peer hears the call rather than silence, and let the call say what moved.
         if !delivered && !swapped && target.is_some() {
@@ -1057,12 +1076,19 @@ async fn play_pump(
     // counts a device that is not there rather than a busy one.
     let mut unplayed = 0_usize;
     loop {
-        let writer = match SpkWriter::start(
-            target.as_deref(),
-            Arc::clone(&relink),
-            Arc::clone(&muted),
-            &far_end,
-        ) {
+        // Off the runtime's threads, as the microphone's are (see `mic_pump`).
+        let opened = {
+            let target = target.clone();
+            let relink = Arc::clone(&relink);
+            let muted = Arc::clone(&muted);
+            let far_end = far_end.clone();
+            tokio::task::spawn_blocking(move || {
+                SpkWriter::start(target.as_deref(), relink, muted, &far_end)
+            })
+            .await
+            .unwrap_or_else(|error| Err(format!("the speaker thread failed: {error}")))
+        };
+        let writer = match opened {
             Ok(writer) => {
                 opens.fetch_add(1, Ordering::Relaxed);
                 writer
@@ -1121,7 +1147,7 @@ async fn play_pump(
         let accepted = writer.accepted.load(Ordering::Relaxed);
         let stalled = writer.stalled.load(Ordering::Relaxed);
         let played = writer.played.load(Ordering::Relaxed);
-        drop(writer);
+        let _ = tokio::task::spawn_blocking(move || drop(writer)).await;
         if finished {
             return;
         }
@@ -2016,6 +2042,31 @@ mod tests {
             Some("Second"),
             "the last device the user picked is the one in use: {opened:?}"
         );
+    }
+
+    /// A device that takes its time to open never holds a thread of the runtime the account's
+    /// worker runs on, so everything else there keeps going meanwhile, even with one thread.
+    ///
+    /// The pump used to wait for the device's thread right on the runtime, and the account's two
+    /// runtime threads were all its chats, its signaling and the call's own engine had.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_slow_device_does_not_hold_up_the_runtime() {
+        let (_devices, speaker) = fake::install(vec![0.0; 8], 1, RATE, (RATE, 1));
+        speaker.open_pause.store(800, Ordering::Relaxed);
+        let (output, _tx) = AudioOutput::spawn(None, &FarEnd::new());
+        let started = Instant::now();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let waited = started.elapsed();
+        assert!(
+            waited < Duration::from_millis(400),
+            "a 20 ms sleep took {waited:?} behind the speaker's open"
+        );
+        // The open finishes before the fixture goes, so no later test meets this one's pause.
+        while speaker.opened_count() < 1 && started.elapsed() < Duration::from_secs(5) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(speaker.opened_count(), 1, "the speaker did open");
+        drop(output);
     }
 
     /// A sink that has not played yet is given the start-up window rather than the stall window.
