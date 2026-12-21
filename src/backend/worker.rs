@@ -76,6 +76,7 @@ mod star_recovery;
 mod statuses;
 mod sticker_pace;
 mod stickers;
+mod turns;
 #[cfg(test)]
 mod write_batching;
 
@@ -1462,6 +1463,7 @@ pub async fn run(
         channel_role_turns: Arc::new(tokio::sync::Semaphore::new(
             channel_publishing::CHANNEL_ROLE_TURNS,
         )),
+        turns: Default::default(),
         pending_older: HashMap::new(),
         older_warned: HashSet::new(),
         pending_avatars: HashMap::new(),
@@ -2168,6 +2170,8 @@ struct Worker {
     channel_roles_asked: HashSet<ChatId>,
     /// Turns for those reads, `CHANNEL_ROLE_TURNS` at a time per account.
     channel_role_turns: Arc<tokio::sync::Semaphore>,
+    /// How many downloads and profile-picture lookups run at once.
+    turns: turns::Turns,
     /// Pending phone-history requests by chat.
     pending_older: HashMap<ChatId, OlderRequest>,
     /// Chats already told that the phone did not answer; cleared when the
@@ -5802,6 +5806,7 @@ impl Worker {
         self.early.clear();
         // Downloads still running belong to the account that went away.
         self.status_downloads.clear();
+        self.turns.forget_waiting();
         self.privacy_reveal_at = None;
         self.privacy_attempts = 0;
         self.privacy_warned = false;
@@ -12011,6 +12016,12 @@ impl Worker {
     /// no size limit; every download's deadline grows with its size.
     fn download_media(&mut self, chat: ChatId, id: String, card: Option<usize>, manual: bool) {
         if !self.downloads.insert((chat.clone(), id.clone(), card)) {
+            // A click while the download waits for an automatic turn: it
+            // takes the next clicked one instead.
+            if manual {
+                self.turns
+                    .hurry(&turns::Wanted::Message(chat.clone(), id.clone(), card));
+            }
             // A click while only the picker is fetching it: the picker's
             // download skips the re-upload, so remember to ask if it fails.
             let key = (chat, id);
@@ -12226,7 +12237,13 @@ impl Worker {
                 },
             )
         });
+        let turn = self.turns.download(
+            turns::Wanted::Message(chat.clone(), id.clone(), card),
+            manual,
+        );
         tokio::spawn(async move {
+            // Its own deadline starts once it has a turn.
+            let _turn = turn.await;
             let cache_id = card.map_or_else(|| id.clone(), |index| format!("{id}-card-{index}"));
             let cache_path = media_path(&cache, &chat, &cache_id, &mime, file_name.as_deref());
             let named = file_name
@@ -12414,6 +12431,8 @@ impl Worker {
         result: Result<PathBuf, String>,
     ) {
         self.downloads.remove(&(chat.clone(), id.clone(), card));
+        self.turns
+            .settled(&turns::Wanted::Message(chat.clone(), id.clone(), card));
         let key = (chat.clone(), id.clone());
         let for_picker = self.sticker_downloads.remove(&key);
         let clicked = self.sticker_clicked.remove(&key);
@@ -12704,7 +12723,9 @@ impl Worker {
         };
         let commands = self.commands.clone();
         let community = self.archive.is_community(&id);
+        let turn = self.turns.avatar();
         tokio::spawn(async move {
+            let _turn = turn.await;
             let fetched = async {
                 let mut picture = None;
                 let mut failed = false;
@@ -24070,6 +24091,7 @@ mod receipt_tests {
             channel_role_turns: Arc::new(tokio::sync::Semaphore::new(
                 channel_publishing::CHANNEL_ROLE_TURNS,
             )),
+            turns: Default::default(),
             pending_older: HashMap::new(),
             older_warned: HashSet::new(),
             pending_avatars: HashMap::new(),

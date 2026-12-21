@@ -222,15 +222,24 @@ impl Worker {
         // video waits until the viewer reaches it: clips are larger, and most
         // are never opened.
         if !already_downloaded && let Some(image) = base.image_message.as_option() {
-            self.download_status_media(&status.id, &sender, StatusMedia::Image(image.clone()));
+            self.download_status_media(
+                &status.id,
+                &sender,
+                StatusMedia::Image(image.clone()),
+                false,
+            );
         }
         self.emit_statuses();
     }
 
     /// Downloads a status picture or video into the media cache, once at a
-    /// time per status.
-    fn download_status_media(&mut self, id: &str, sender: &str, media: StatusMedia) {
+    /// time per status. `clicked` when the viewer asked for it (a video it
+    /// reached, Try again), which goes ahead of pictures fetched on arrival.
+    fn download_status_media(&mut self, id: &str, sender: &str, media: StatusMedia, clicked: bool) {
         if !self.status_downloads.insert(id.to_owned()) {
+            if clicked {
+                self.turns.hurry(&turns::Wanted::Status(id.to_owned()));
+            }
             return;
         }
         let Some(client) = self.client.clone() else {
@@ -245,7 +254,12 @@ impl Worker {
         let id = id.to_owned();
         let sender = sender.to_owned();
         let session = self.account_session;
+        let turn = self
+            .turns
+            .download(turns::Wanted::Status(id.clone()), clicked);
         tokio::spawn(async move {
+            // Its own deadline starts once it has a turn.
+            let _turn = turn.await;
             let path = media_path(&dir, &sender, &id, &media.mime(), None);
             let result = with_attachment_deadline(
                 attachment_deadline(media.downloadable().file_length()),
@@ -282,12 +296,13 @@ impl Worker {
             return;
         };
         let sender = status.sender.clone();
-        self.download_status_media(&id, &sender, media);
+        self.download_status_media(&id, &sender, media, true);
     }
 
     /// Files a downloaded status picture or video, or records that it failed.
     pub(super) fn status_downloaded(&mut self, id: String, result: Result<PathBuf, String>) {
         self.status_downloads.remove(&id);
+        self.turns.settled(&turns::Wanted::Status(id.clone()));
         match result {
             Ok(path) => {
                 // A file the archive does not name is not downloaded: the viewer
