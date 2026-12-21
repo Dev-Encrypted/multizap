@@ -1233,6 +1233,7 @@ fn is_pane_action(action: &Action) -> bool {
         Action::SwitchAccount(_)
             | Action::OpenBeside(_)
             | Action::CloseBeside
+            | Action::SwitchPaneFocus
             | Action::CycleAccount(_)
             | Action::AddAccount
             | Action::CancelAddAccount
@@ -2135,6 +2136,35 @@ impl App {
             self.save_roster();
             self.report_presence();
         }
+    }
+
+    /// Moves the keyboard to the other pane, as a press in it would: its
+    /// composer takes the focus when it has a chat open, and the field the
+    /// keyboard was in lets it go. A screen reader hears whose pane it is.
+    /// Nothing while only one pane is drawn, or while one account has an
+    /// overlay open over the window, which keeps the keyboard.
+    fn switch_pane_focus(&mut self, ctx: &egui::Context) {
+        let Some(beside) = self.beside_index().filter(|_| self.beside_shown) else {
+            return;
+        };
+        if crate::ui::overlay_owner(self).is_some() {
+            return;
+        }
+        self.beside_focus = !self.beside_focus;
+        ctx.memory_mut(|memory| {
+            if let Some(focused) = memory.focused() {
+                memory.surrender_focus(focused);
+            }
+        });
+        let target = if self.beside_focus {
+            self.as_beside(|app| app.refocus_composer(ctx));
+            beside
+        } else {
+            self.refocus_composer(ctx);
+            self.active
+        };
+        let name = self.accounts[target].display_label(self.locale);
+        self.announcer.say(crate::announcer::Category::Status, name);
     }
 
     /// Drops the pane beside when its account is gone or is now the one on
@@ -12255,6 +12285,7 @@ impl App {
             Action::SwitchAccount(id) => self.switch_account(&id),
             Action::OpenBeside(id) => self.open_beside(&id),
             Action::CloseBeside => self.close_beside(),
+            Action::SwitchPaneFocus => self.switch_pane_focus(ctx),
             Action::CycleAccount(step) => self.cycle_account(step, Instant::now()),
             Action::AddAccount => self.add_account(),
             Action::CancelAddAccount => {
@@ -18518,6 +18549,69 @@ mod tests {
         app.apply_actions(&ctx);
         assert_eq!(app.accounts[0].page, Page::Calls);
         assert_eq!(app.accounts[1].page, Page::Chats);
+    }
+
+    /// One frame of the window, 1400 points wide and in front, with `key`
+    /// pressed in it.
+    fn frame_with_key(app: &mut App, ctx: &egui::Context, key: egui::Key) {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1400.0, 780.0),
+                )),
+                events: vec![egui::Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ui| app.frame_ui(ui),
+        );
+        output.textures_delta.clear();
+    }
+
+    /// Side by side, F6 takes the keyboard to the other pane and back, with
+    /// that pane's composer focused; with one pane it does nothing.
+    #[test]
+    fn f6_moves_the_keyboard_between_the_panes() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let ada = "15550000001@s.whatsapp.net";
+        let grace = "15550000003@s.whatsapp.net";
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.accounts[0].open_chat = Some(ada.into());
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        app.accounts[1].open_chat = Some(grace.into());
+        focused_frame(&mut app, &ctx, 1400.0);
+        assert!(app.beside_shown);
+        assert!(!app.beside_focus);
+        app.accounts[1].focus_composer = false;
+
+        frame_with_key(&mut app, &ctx, egui::Key::F6);
+        assert!(app.beside_focus, "the pane beside has the keyboard");
+        assert!(
+            app.accounts[1].focus_composer
+                || ctx.memory(|memory| {
+                    memory.focused()
+                        == Some(crate::ui::in_pane(crate::ui::BESIDE, || {
+                            crate::ui::pane_id("composer-text")
+                        }))
+                }),
+            "its composer takes the focus"
+        );
+
+        frame_with_key(&mut app, &ctx, egui::Key::F6);
+        assert!(!app.beside_focus, "and back to the window's own");
+
+        app.apply(Action::CloseBeside, &ctx);
+        frame_with_key(&mut app, &ctx, egui::Key::F6);
+        assert!(!app.beside_focus, "one pane keeps the keyboard");
     }
 
     /// A voice message recorded in the pane beside is that account's: only

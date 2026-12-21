@@ -1239,8 +1239,9 @@ drawn.
 - Drag the pane's left edge to resize it. It needs a window at least 980
   points wide; in a narrower one it is hidden and only the number on screen is
   read, and it comes back when the window is wide again.
-- The keyboard belongs to the pane you last clicked in. Files you drop go to the
-  pane they are dropped on.
+- The keyboard belongs to the pane you last clicked in, and `F6` moves it to
+  the other one; a thin line in the accent colour outlines the pane that has
+  it. Files you drop go to the pane they are dropped on.
 - The pane beside has no rail: a page's shortcut typed there, such as
   `Ctrl+,` or `Ctrl+Shift+2`, opens that page on the left, which then has the
   keyboard.

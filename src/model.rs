@@ -4267,6 +4267,9 @@ pub enum Action {
     OpenBeside(AccountId),
     /// Closes the pane beside the account on screen.
     CloseBeside,
+    /// Moves the keyboard to the other pane while two accounts stand side by
+    /// side, as a press in it would (F6).
+    SwitchPaneFocus,
     /// Moves to the next (`1`) or previous (`-1`) account, wrapping round.
     CycleAccount(i8),
     /// Starts linking another number beside the ones already here.

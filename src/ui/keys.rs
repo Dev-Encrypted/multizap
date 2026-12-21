@@ -156,6 +156,11 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             key(Modifiers::COMMAND, Key::E, archive);
         }
         key(Modifiers::COMMAND, Key::B, Action::ToggleSidebar);
+        // Side by side, F6 takes the keyboard to the other pane, as in other
+        // apps with panes; a press there does the same.
+        if app.beside_shown {
+            key(Modifiers::NONE, Key::F6, Action::SwitchPaneFocus);
+        }
         key(Modifiers::COMMAND, Key::Comma, Action::ToggleSettings);
         key(Modifiers::COMMAND, Key::W, Action::CloseWindow);
         key(
@@ -1232,6 +1237,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+N", "New chat or message yourself"),
     ("Ctrl+E", "Archive or unarchive the open chat"),
     ("Ctrl+Shift+A", "Switch to the next linked number"),
+    ("F6", "Move the keyboard to the other side, side by side"),
     (
         "Ctrl+V",
         "Paste text, or stage a picture from the clipboard",
@@ -1319,6 +1325,9 @@ pub fn does(locale: crate::i18n::Locale, what: &'static str) -> std::borrow::Cow
             gettext(locale, "Archive or unarchive the open chat")
         }
         "Switch to the next linked number" => gettext(locale, "Switch to the next linked number"),
+        "Move the keyboard to the other side, side by side" => {
+            gettext(locale, "Move the keyboard to the other side, side by side")
+        }
         "Paste text, or stage a picture from the clipboard" => {
             gettext(locale, "Paste text, or stage a picture from the clipboard")
         }

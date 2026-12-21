@@ -115,7 +115,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             && (app.contact_edit.is_some()
                 || app.group_name_edit.is_some()
                 || app.group_description_edit.is_some()))
-        && !egui::Popup::is_any_open(ctx);
+        && !egui::Popup::is_any_open(ctx)
+        // Tab in the pane beside stays out of the window's own order.
+        && !app.beside_focus;
     focus::begin(ctx, main_navigation);
     // The open chat's composer records its rect again below, if there is one.
     ctx.data_mut(|data| data.remove::<egui::Rect>(composer_rect_id()));
@@ -150,6 +152,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         None => main_view(app, ui, list_only),
     }
     slide_shield(ctx, narrow, slide.is_some());
+    mark_keyboard_pane(app, ctx);
     focus::finish(ctx, main_navigation);
     update::show(app, ctx);
     picker::show(app, ctx);
@@ -223,6 +226,31 @@ pub(crate) fn follow_pointer_between_panes(app: &mut App, ctx: &egui::Context) {
             app.beside_focus = focus;
         }
     }
+}
+
+/// Outlines the pane the keyboard acts on while two accounts stand side by
+/// side, so the person sees where a shortcut or what they type goes. A thin
+/// line in the accent colour, painted over the panes but under anything
+/// drawn above them; nothing with one pane.
+fn mark_keyboard_pane(app: &App, ctx: &egui::Context) {
+    let Some(beside) = app.beside_rect.filter(|_| app.beside_shown) else {
+        return;
+    };
+    let window = ctx.content_rect();
+    let pane = if app.beside_focus {
+        beside
+    } else {
+        egui::Rect::from_min_max(
+            egui::pos2(window.left(), beside.top()),
+            egui::pos2(beside.left(), window.bottom()),
+        )
+    };
+    ctx.layer_painter(egui::LayerId::background()).rect_stroke(
+        pane,
+        0.0,
+        egui::Stroke::new(1.5, app.palette.accent),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// Where a press moves the keyboard: to the pane beside when it lands in its
