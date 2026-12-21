@@ -518,13 +518,26 @@ fn badge_label(count: u32) -> String {
     }
 }
 
-/// Chat-row unread badge.
+/// Height of [`badge`], and its width around one digit.
+const BADGE_SIZE: f32 = 20.0;
+
+/// The round of a badge `width` wide, `at` being the centre of a one-digit
+/// one: a longer count grows to the left, so counts line up at the right.
+fn badge_rect(at: egui::Pos2, width: f32) -> Rect {
+    let right = at.x + BADGE_SIZE / 2.0;
+    Rect::from_min_size(
+        pos2(right - width, at.y - BADGE_SIZE / 2.0),
+        vec2(width, BADGE_SIZE),
+    )
+}
+
+/// Chat-row unread badge, placed as [`badge_rect`] says.
 pub fn badge(ui: &Ui, palette: &Palette, at: egui::Pos2, count: u32, muted: bool) -> f32 {
     let galley =
         ui.painter()
             .layout_no_wrap(badge_label(count), theme::semibold(11.0), palette.on_accent);
-    let width = (galley.size().x + 12.0).max(20.0);
-    let rect = Rect::from_center_size(at, vec2(width, 20.0));
+    let width = (galley.size().x + 12.0).max(BADGE_SIZE);
+    let rect = badge_rect(at, width);
     let fill = if muted { palette.dim } else { palette.accent };
     ui.painter().rect_filled(rect, 10.0, fill);
     ui.painter().galley(
@@ -2550,10 +2563,23 @@ mod tests {
         }
     }
 
-    /// MultiZap's rounded bubbles are drawn exactly as when the Indigo
-    /// identity replaced WhatsApp's tailed ones: every shape, point and
+    /// A count of two digits or more ends where one digit does, at the row's
+    /// margin under the time, instead of running past it.
+    #[test]
+    fn a_wide_badge_grows_to_the_left() {
+        let at = pos2(300.0, 40.0);
+        let one = badge_rect(at, BADGE_SIZE);
+        assert_eq!(one.center(), at);
+        let wide = badge_rect(at, 34.0);
+        assert_eq!(wide.right(), one.right());
+        assert_eq!(wide.width(), 34.0);
+        assert_eq!(wide.center().y, at.y);
+    }
+
+    /// MultiZap's rounded bubbles keep their drawing: every shape, point and
     /// colour, asked with and without a tail, in both palettes, hashes to the
-    /// value recorded then.
+    /// value recorded when the green palettes replaced the indigo ones, which
+    /// changed their colours alone.
     #[test]
     fn rounded_bubbles_are_unchanged() {
         let rect = Rect::from_min_size(pos2(100.5, 50.25), vec2(213.75, 41.5));

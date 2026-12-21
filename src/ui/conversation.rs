@@ -12476,6 +12476,11 @@ fn fit_within(size: Vec2, rect: Rect) -> Rect {
 /// Lines an attachment's name may take before it is cut.
 const ATTACHMENT_NAME_ROWS: usize = 2;
 
+/// Height of a file card's row while its name takes one line.
+const ATTACHMENT_ROW: f32 = 40.0;
+/// Height of the line under a file's name, pages and size.
+const ATTACHMENT_DETAIL_HEIGHT: f32 = 15.0;
+
 /// The width of an attachment card's name in a card `card` points wide: what
 /// the icon, the action and the gaps between them leave.
 fn attachment_name_width(card: f32) -> f32 {
@@ -12542,6 +12547,9 @@ fn attachment(
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     ui.set_width(attachment_name_width(card));
+                    // Centred beside the disc: the name and one line under it.
+                    let text = name.size().y + 1.0 + ATTACHMENT_DETAIL_HEIGHT;
+                    ui.add_space(((ATTACHMENT_ROW + taller - text) / 2.0).max(0.0));
                     let (_, rect) = ui.allocate_space(name.size());
                     name.paint(ui, rect.min, palette.text);
                     let detail = match &media.state {
@@ -12556,7 +12564,7 @@ fn attachment(
             };
             // Fix the row left-to-right at the card width in own bubbles.
             ui.allocate_ui_with_layout(
-                vec2(card, 52.0 + taller),
+                vec2(card, ATTACHMENT_ROW + taller),
                 Layout::left_to_right(egui::Align::Center),
                 |ui| {
                     disc(ui);
