@@ -19168,7 +19168,7 @@ mod tests {
         frame_sized(&mut app, &ctx, 780.0, vec![primary(retry, false)]);
         assert_eq!(app.gif_results.len(), 6);
         assert!(app.backend.take_demo_commands().iter().any(|command| matches!(command,
-            crate::backend::Command::SearchGifs { offset: 24, key, .. } if key == "corrected-offline-demo")));
+            crate::backend::Command::SearchGifs { offset: 24, key: crate::model::Secret(key), .. } if key == "corrected-offline-demo")));
     }
 
     #[test]

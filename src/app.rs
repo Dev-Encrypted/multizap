@@ -12237,7 +12237,7 @@ impl App {
                     account.backend.send(Command::SetKeepChatsArchived(keep));
                 }
             }
-            Action::SetProxy(value) => {
+            Action::SetProxy(crate::model::Secret(value)) => {
                 let value = value.trim().to_owned();
                 if value == self.settings.proxy {
                     return;
@@ -12252,7 +12252,9 @@ impl App {
                 self.mark_settings_dirty();
                 crate::proxy::configure(&value);
                 for account in &self.accounts {
-                    account.backend.send(Command::SetProxy(value.clone()));
+                    account
+                        .backend
+                        .send(Command::SetProxy(crate::model::Secret(value.clone())));
                 }
             }
             Action::SetPreferredDevice(kind, device) => {
@@ -14357,7 +14359,7 @@ impl App {
         self.gif_error = None;
         self.backend.send(Command::SearchGifs {
             query: self.gif_query.clone(),
-            key: self.settings.effective_giphy_key().unwrap_or_default(),
+            key: crate::model::Secret(self.settings.effective_giphy_key().unwrap_or_default()),
             offset,
             request: self.gif_request,
         });

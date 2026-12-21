@@ -3386,6 +3386,23 @@ pub fn forward_limit(frequently_forwarded: bool) -> usize {
     }
 }
 
+/// A text an action or a command carries that no `{:?}`, in a log or a
+/// failed assertion, may show: the GIF service's key, or the proxy setting,
+/// which can hold a user name and password. Its `Debug` says only whether
+/// there is one, as [`crate::settings::Settings`]'s does for the same values.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0.is_empty() {
+            f.write_str("\"\"")
+        } else {
+            f.write_str("<redacted>")
+        }
+    }
+}
+
 /// Actions queued by views and applied after drawing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -4236,7 +4253,7 @@ pub enum Action {
     /// Keeps archived chats archived when a new message comes, or not.
     SetKeepChatsArchived(bool),
     /// Saves the proxy setting and reconnects. Empty follows the environment.
-    SetProxy(String),
+    SetProxy(Secret),
     /// Picks the microphone, speaker or camera every recording, sound and call uses; `None` is
     /// the system default (the first camera, for video).
     SetPreferredDevice(crate::calls::DeviceKind, Option<String>),

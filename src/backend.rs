@@ -79,6 +79,43 @@ impl LinkStatus {
 mod tests {
     use super::LinkStatus;
 
+    /// The GIF service's key and the proxy setting, which can hold a user
+    /// name and password, never show in a command's or an action's `{:?}`:
+    /// a log line or a failed assertion would carry them.
+    #[test]
+    fn commands_and_actions_never_show_the_gif_key_or_the_proxy() {
+        use crate::model::{Action, Secret};
+        let proxy = || Secret("socks5://ana:hunter2@10.0.0.1:1080".to_owned());
+        let shown = [
+            format!("{:?}", super::Command::SetProxy(proxy())),
+            format!("{:?}", Action::SetProxy(proxy())),
+            format!(
+                "{:?}",
+                super::Command::SearchGifs {
+                    query: "cats".to_owned(),
+                    key: Secret("giphy-test-key".to_owned()),
+                    offset: 24,
+                    request: 3,
+                }
+            ),
+        ];
+        for text in &shown {
+            for secret in ["ana", "hunter2", "10.0.0.1", "giphy-test-key"] {
+                assert!(!text.contains(secret), "{text} shows {secret}");
+            }
+            assert!(text.contains("<redacted>"), "{text}");
+        }
+        assert!(
+            shown[2].contains("cats") && shown[2].contains("24"),
+            "the rest is shown"
+        );
+        assert_eq!(
+            format!("{:?}", Action::SetProxy(Secret::default())),
+            "SetProxy(\"\")",
+            "an empty setting, which follows the environment, says so"
+        );
+    }
+
     /// Quitting stops waiting for a runtime still busy at the deadline,
     /// and waits for one that ends in time.
     #[test]
@@ -1122,7 +1159,7 @@ pub enum Command {
     /// Searches GIPHY or lists trending results for an empty query.
     SearchGifs {
         query: String,
-        key: String,
+        key: crate::model::Secret,
         offset: usize,
         request: u64,
     },
@@ -1232,7 +1269,7 @@ pub enum Command {
     /// into the next link.
     Unlinked,
     /// Use this proxy setting and reconnect. Empty follows the environment.
-    SetProxy(String),
+    SetProxy(crate::model::Secret),
     /// The language of the worker's own words to the person: file dialog
     /// titles and failure texts. A worker starts in it; this follows a change.
     SetLocale(crate::i18n::Locale),

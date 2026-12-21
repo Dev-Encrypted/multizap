@@ -9136,7 +9136,7 @@ impl Worker {
                 });
             }
             Command::SetLocale(locale) => self.locale = locale,
-            Command::SetProxy(setting) => {
+            Command::SetProxy(crate::model::Secret(setting)) => {
                 crate::proxy::configure(&setting);
                 // Reconnect so the WhatsApp connection uses the new route.
                 if self.handle.is_some() {
@@ -9932,7 +9932,7 @@ impl Worker {
             Command::SendGif { chat, gif, quoting } => self.send_gif(chat, gif, quoting),
             Command::SearchGifs {
                 query,
-                key,
+                key: crate::model::Secret(key),
                 offset,
                 request,
             } => {

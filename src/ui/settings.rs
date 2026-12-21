@@ -1398,7 +1398,8 @@ fn sections(app: &App) -> Vec<Section> {
                 .desired_width(220.0),
         );
         if response.lost_focus() {
-            app.actions.push(Action::SetProxy(draft.clone()));
+            app.actions
+                .push(Action::SetProxy(crate::model::Secret(draft.clone())));
             ui.data_mut(|data| data.remove::<String>(id));
         } else if response.has_focus() {
             ui.data_mut(|data| data.insert_temp(id, draft));
