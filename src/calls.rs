@@ -547,6 +547,15 @@ pub enum VideoTick {
     RemoteFrom { sender: Jid, image: Arc<ColorImage> },
     /// The peer's picture could not be decoded: the peer is asked for a keyframe.
     Lost,
+    /// Camera `camera` of the call's line ([`FrameLine::next_camera`]) is open and delivering.
+    CameraUp { camera: u64 },
+    /// Camera `camera` could not open, or did not open in time, and has stopped. `asked` says
+    /// whether the person turned it on, as opposed to a call that started with it.
+    CameraFailed {
+        camera: u64,
+        error: String,
+        asked: bool,
+    },
 }
 
 /// The most group members whose pictures are decoded at once. Each has a decoder of its own; a new
@@ -586,23 +595,40 @@ struct CameraCapture {
     running: Arc<AtomicBool>,
     /// Set when the engine needs a keyframe; the next frame is encoded as one.
     keyframe: Arc<AtomicBool>,
-    /// Set by the capture thread as it leaves, so `stop` can wait for the device to be released
-    /// before another camera opens it, without waiting forever on a driver that hangs.
-    finished: std::sync::mpsc::Receiver<()>,
 }
 
-/// How long a camera is given to open and build its encoder before the video direction gives up.
+/// How long a camera is given to open and build its encoder before it is given up on.
 ///
-/// The wait is what keeps a busy camera or an encoder that will not start from signaling a video
-/// call with no outgoing picture. It covers macOS's permission prompt the first time a camera is
-/// used, which the capture thread waits on.
+/// It covers macOS's permission prompt the first time a camera is used, which the capture thread
+/// waits on. Nothing waits for it: the call goes on meanwhile, and a camera that has not come up
+/// by then is stopped and reported ([`VideoTick::CameraFailed`]).
 const CAMERA_STARTUP: std::time::Duration = std::time::Duration::from_secs(20);
-/// How long a stopping camera is waited for before its thread is left to finish on its own.
+/// How long a camera waits for the one before it to let go of the device before opening anyway,
+/// so a driver that hangs on to it is not waited for forever.
 const CAMERA_RELEASE: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// A camera that takes [`SLOW_TEST_CAMERA_OPEN`] to fail, for the tests that a call never waits
+/// for its camera.
+#[cfg(test)]
+pub(crate) const SLOW_TEST_CAMERA: &str = "slow test camera";
+#[cfg(test)]
+pub(crate) const SLOW_TEST_CAMERA_OPEN: std::time::Duration =
+    std::time::Duration::from_millis(1_500);
+
+/// Held by a capture thread for as long as its camera is open, so the next camera to start opens
+/// the device only once the one before has let go of it. There is one call at a time, so one
+/// camera at a time.
+static CAMERA_DEVICE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl CameraCapture {
-    /// Opens `device` (the first camera when `None`) on a thread of its own and waits until it
-    /// delivers, so a call never signals video it cannot send. Blocking: call it off the async loop.
+    /// Opens `device` (the first camera when `None`) on a thread of its own, and returns at once.
+    ///
+    /// The worker that drives the call never waits for a camera: one can take seconds to open, or
+    /// the whole of [`CAMERA_STARTUP`] behind a permission prompt or a driver that hangs, and the
+    /// worker's signaling, media events and every other chat of the account would wait with it.
+    /// The camera reads as running while it opens. A watch thread reports on `ticks` when it is up
+    /// ([`VideoTick::CameraUp`]) or why it is not ([`VideoTick::CameraFailed`], with `asked`), and
+    /// one that fails stops reading as running, which the call handles as a camera that stopped.
     ///
     /// `rate` is what the call's rate control last decided; the thread reads it between frames.
     /// The frames go into the call's own `line`, which outlives this camera, so the engine keeps
@@ -613,19 +639,26 @@ impl CameraCapture {
         ticks: async_channel::Sender<VideoTick>,
         rate: Arc<RateShare>,
         diag: Arc<crate::call_diag::CallVideo>,
+        asked: bool,
     ) -> Result<Self> {
         let (id, carried_us) = line.next_camera();
         let running = Arc::new(AtomicBool::new(true));
         let keyframe = Arc::new(AtomicBool::new(false));
         let (ready, came_up) = std::sync::mpsc::channel::<Result<(), String>>();
-        let (done, finished) = std::sync::mpsc::channel::<()>();
         let alive = CaptureAlive(Arc::clone(&running));
         let stopping = Arc::clone(&running);
         let forced = Arc::clone(&keyframe);
+        let frames = ticks.clone();
         std::thread::Builder::new()
             .name("multizap-camera".to_owned())
             .spawn(move || {
                 let _alive = alive;
+                // The camera before this one may still be letting go of the device.
+                let _device = claim_camera(&stopping);
+                if !stopping.load(Ordering::Relaxed) {
+                    // Turned off or replaced while it waited: there is nothing to open.
+                    return;
+                }
                 let controls = CaptureControls {
                     stopping: &stopping,
                     keyframe: &forced,
@@ -635,28 +668,26 @@ impl CameraCapture {
                     id,
                     carried_us,
                 };
-                capture(device, ticks, controls, ready);
-                let _ = done.send(());
+                capture(device, frames, controls, ready);
             })
             .context("camera thread could not be started")?;
-        let capture = Self {
-            running,
-            keyframe,
-            finished,
-        };
-        match came_up.recv_timeout(CAMERA_STARTUP) {
-            Ok(Ok(())) => Ok(capture),
-            Ok(Err(error)) => Err(anyhow!(error)),
-            Err(_) => Err(anyhow!("the camera did not start in time")),
+        let watched = Arc::clone(&running);
+        let watch = std::thread::Builder::new()
+            .name("multizap-camera-watch".to_owned())
+            .spawn(move || watch_startup(&came_up, &watched, &ticks, id, asked));
+        if let Err(error) = watch {
+            // Nobody would ever hear how the camera fared: it is not started at all.
+            running.store(false, Ordering::Relaxed);
+            return Err(anyhow!("camera watch thread could not be started: {error}"));
         }
+        Ok(Self { running, keyframe })
     }
 
-    /// Ends the camera: the loop sees the cleared flag after the frame it is waiting for, and the
-    /// device is released before this returns, unless the driver hangs past [`CAMERA_RELEASE`].
+    /// Ends the camera: the loop sees the cleared flag after the frame it is waiting for, and lets
+    /// go of the device. Nothing waits for that here; the next camera to open does
+    /// ([`claim_camera`]).
     fn stop(&mut self) {
-        if self.running.swap(false, Ordering::Relaxed) {
-            let _ = self.finished.recv_timeout(CAMERA_RELEASE);
-        }
+        self.running.store(false, Ordering::Relaxed);
     }
 
     fn running(&self) -> bool {
@@ -668,6 +699,56 @@ impl Drop for CameraCapture {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+/// Waits, up to [`CAMERA_RELEASE`], for the camera before this one to let go of the device, and
+/// holds the device from then on. A camera turned off while it waits stops waiting.
+fn claim_camera(running: &AtomicBool) -> Option<std::sync::MutexGuard<'static, ()>> {
+    let since = Instant::now();
+    loop {
+        match CAMERA_DEVICE.try_lock() {
+            Ok(held) => return Some(held),
+            // A capture thread that panicked still let go of the device as it unwound.
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => return Some(poisoned.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                if since.elapsed() >= CAMERA_RELEASE || !running.load(Ordering::Relaxed) {
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+}
+
+/// Waits for camera `camera` to come up, off every thread that drives the call, and says how it
+/// went on `ticks`: up, or failed and stopped.
+fn watch_startup(
+    came_up: &std::sync::mpsc::Receiver<Result<(), String>>,
+    running: &AtomicBool,
+    ticks: &async_channel::Sender<VideoTick>,
+    camera: u64,
+    asked: bool,
+) {
+    let error = match came_up.recv_timeout(CAMERA_STARTUP) {
+        Ok(Ok(())) => {
+            let _ = ticks.send_blocking(VideoTick::CameraUp { camera });
+            return;
+        }
+        Ok(Err(error)) => error,
+        // The capture thread may still be inside the driver; it stops once it gets out.
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            "the camera did not start in time".to_owned()
+        }
+        // The capture thread left without a word: turned off or replaced before it opened.
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+    };
+    // Off before the word goes out, so whoever hears it finds the camera off.
+    running.store(false, Ordering::Relaxed);
+    let _ = ticks.send_blocking(VideoTick::CameraFailed {
+        camera,
+        error,
+        asked,
+    });
 }
 
 /// Clears a capture's running flag on the way out, including when the thread panics.
@@ -818,22 +899,14 @@ pub struct VideoPipeline {
 }
 
 impl VideoPipeline {
-    /// Starts the camera and the peer's decoder. The returned receiver carries both directions'
-    /// frames to the UI. Waits for the camera, so it runs on a blocking thread.
-    pub async fn start(
+    /// Starts the peer's decoder and the camera. The returned receiver carries both directions'
+    /// frames to the UI, and what became of the camera, which opens on its own without being
+    /// waited for ([`CameraCapture::start`]).
+    pub fn start(
         device: Option<String>,
         call_id: &str,
     ) -> Result<(Self, async_channel::Receiver<VideoTick>)> {
         let diag = Arc::new(crate::call_diag::CallVideo::new(call_id));
-        tokio::task::spawn_blocking(move || Self::start_blocking(device, diag))
-            .await
-            .map_err(|error| anyhow!("the camera thread failed: {error}"))?
-    }
-
-    fn start_blocking(
-        device: Option<String>,
-        diag: Arc<crate::call_diag::CallVideo>,
-    ) -> Result<(Self, async_channel::Receiver<VideoTick>)> {
         // Room for a picture from each of several group members between two drains.
         let (ticks, tick_rx) = async_channel::bounded::<VideoTick>(8);
         let (remote_tx, remote_rx) = async_channel::bounded::<VideoFrame>(8);
@@ -842,14 +915,15 @@ impl VideoPipeline {
         let rate = RateControl::new(Arc::clone(&rate_share));
         let line = FrameLine::new();
         // A machine without a camera, or one whose camera is busy, still takes part in a video
-        // call: it sees the other side, its own camera reads as off, and the camera button says
-        // why when pressed.
+        // call: it sees the other side, its own camera reads as off once it fails, and the camera
+        // button says why when pressed.
         let camera = match CameraCapture::start(
             device.clone(),
             line.clone(),
             ticks.clone(),
             Arc::clone(&rate_share),
             Arc::clone(&diag),
+            false,
         ) {
             Ok(camera) => Some(camera),
             Err(error) => {
@@ -950,24 +1024,29 @@ impl VideoPipeline {
     }
 
     /// Starts capturing from `device` again, reusing the frame channel the UI already drains.
-    /// Waits for the camera, so it runs on a blocking thread.
-    pub async fn resume_camera(&mut self, device: Option<String>) -> Result<()> {
-        let previous = self.camera.take();
+    /// Returns at once: the camera before it lets go of the device on its own thread, and the new
+    /// one waits for that before opening it ([`claim_camera`]). The person asked for this camera,
+    /// so a failure to open it is reported as theirs ([`VideoTick::CameraFailed`]).
+    pub fn resume_camera(&mut self, device: Option<String>) -> Result<()> {
+        if let Some(mut previous) = self.camera.take() {
+            previous.stop();
+        }
         self.device = device.clone();
-        let line = self.line.clone();
-        let ticks = self.ticks.clone();
-        let rate = Arc::clone(&self.rate_share);
-        let diag = Arc::clone(&self.diag);
-        // The old camera is released first, on the same blocking thread, so the new one never
-        // races it for the device.
-        let camera = tokio::task::spawn_blocking(move || {
-            drop(previous);
-            CameraCapture::start(device, line, ticks, rate, diag)
-        })
-        .await
-        .map_err(|error| anyhow!("the camera thread failed: {error}"))??;
+        let camera = CameraCapture::start(
+            device,
+            self.line.clone(),
+            self.ticks.clone(),
+            Arc::clone(&self.rate_share),
+            Arc::clone(&self.diag),
+            true,
+        )?;
         self.camera = Some(camera);
         Ok(())
+    }
+
+    /// Whether `camera` is the one this pipeline sends from now, as numbered on its line.
+    fn is_current_camera(&self, camera: u64) -> bool {
+        self.line.gate().current == camera
     }
 
     /// Whether the camera is capturing right now. A capture thread that ended (an unplugged
@@ -1007,6 +1086,12 @@ fn capture(
     // The camera's own shape decides the frame the encoder runs at, within the budget either way
     // round, so a portrait camera is encoded portrait.
     let budget = (CAPTURE_LONG_SIDE, CAPTURE_SHORT_SIDE);
+    #[cfg(test)]
+    if device.as_deref() == Some(SLOW_TEST_CAMERA) {
+        std::thread::sleep(SLOW_TEST_CAMERA_OPEN);
+        let _ = ready.send(Err("the test camera does not open".to_owned()));
+        return;
+    }
     let mut source = match crate::camera::Source::open(device.as_deref(), budget, VIDEO_FPS) {
         Ok(source) => source,
         Err(error) => {
@@ -2084,11 +2169,12 @@ impl Call {
         {
             return Err(anyhow!("no {missing} is available; a call needs one"));
         }
-        // Video first: a camera or encoder that will not start refuses the call before any stream
-        // exists and before the peer is rung, because a video call must not silently become voice.
+        // Video first: a video path that will not start refuses the call before any stream exists
+        // and before the peer is rung, because a video call must not silently become voice. The
+        // camera itself opens on its own meanwhile, and is not waited for.
         let mut pipe = None;
         if video {
-            match VideoPipeline::start(camera.clone(), "").await {
+            match VideoPipeline::start(camera.clone(), "") {
                 Ok((pipeline, frames)) => pipe = Some((pipeline, frames)),
                 Err(error) => log::warn!("[CALL] video pipeline could not start: {error}"),
             }
@@ -2232,7 +2318,7 @@ impl Call {
         }
         let mut pipe = None;
         if video {
-            match VideoPipeline::start(camera.clone(), "").await {
+            match VideoPipeline::start(camera.clone(), "") {
                 Ok((pipeline, frames)) => pipe = Some((pipeline, frames)),
                 Err(error) => log::warn!("[CALL] video pipeline could not start: {error}"),
             }
@@ -2339,7 +2425,7 @@ impl Call {
         }
         let mut pipe = None;
         if video {
-            match VideoPipeline::start(camera.clone(), "").await {
+            match VideoPipeline::start(camera.clone(), "") {
                 Ok((pipeline, frames)) => pipe = Some((pipeline, frames)),
                 Err(error) => log::warn!("[CALL] video pipeline could not start: {error}"),
             }
@@ -2550,6 +2636,24 @@ impl Call {
             group: None,
             join_task: None,
         }
+    }
+
+    /// An answered call whose video runs on `camera`, for a test, with the channel its pictures and
+    /// its camera's word arrive on.
+    #[cfg(test)]
+    pub(crate) fn test_with_camera(
+        chat: &str,
+        camera: &str,
+    ) -> (Self, async_channel::Receiver<VideoTick>) {
+        let (pipe, ticks) =
+            VideoPipeline::start(Some(camera.to_owned()), "test").expect("the pipeline starts");
+        let call = Self {
+            video: true,
+            camera_wanted: true,
+            video_pipe: Some(pipe),
+            ..Self::test_answered(chat)
+        };
+        (call, ticks)
     }
 
     /// An incoming call this side has already picked up, for a test: the offer is spent, the way
@@ -2800,7 +2904,7 @@ impl Call {
         // ringing and the user can still decline it.
         let mut pipe = None;
         if self.video {
-            match VideoPipeline::start(camera.clone(), &self.call_id).await {
+            match VideoPipeline::start(camera.clone(), &self.call_id) {
                 Ok((pipeline, frames)) => pipe = Some((pipeline, frames)),
                 Err(error) => log::warn!("[CALL] video pipeline could not start: {error}"),
             }
@@ -3618,7 +3722,7 @@ impl Call {
             // refuses, the capture that was just started is rolled back: leaving it running would
             // be a camera holding the device and frames going to nobody, while the screen still
             // reads the call as video-off.
-            pipe.resume_camera(self.camera.clone()).await?;
+            pipe.resume_camera(self.camera.clone())?;
             let (source, sink) = (pipe.source(), pipe.sink());
             // The camera stream exists now, so the graph has relinked around it.
             if let Some(speaker) = &self.speaker {
@@ -3680,7 +3784,7 @@ impl Call {
         self.note_transition("video requested");
         if self.video_pipe.is_none() {
             let request = self.peer_video_request.take();
-            let (pipe, frames) = VideoPipeline::start(camera.clone(), &self.call_id).await?;
+            let (pipe, frames) = VideoPipeline::start(camera.clone(), &self.call_id)?;
             self.media_stream_changed();
             self.camera_wanted = pipe.camera_running();
             self.video_pipe = Some(pipe);
@@ -3779,10 +3883,25 @@ impl Call {
         if let Some(pipe) = self.video_pipe.as_mut()
             && pipe.camera_running()
         {
-            pipe.resume_camera(device).await?;
+            pipe.resume_camera(device)?;
         }
         log::info!("[CALL] camera device {:?}", self.camera);
         Ok(self.update())
+    }
+
+    /// Whether `camera`, as numbered on the call's frame line, is the camera this call sends from
+    /// now: one switched away from before it reported is no longer this call's concern.
+    pub fn is_current_camera(&self, camera: u64) -> bool {
+        self.video_pipe
+            .as_ref()
+            .is_some_and(|pipe| pipe.is_current_camera(camera))
+    }
+
+    /// The camera came up: its stream joined the machine's media graph now, not when it was asked
+    /// for, so the speaker is told the graph is relinking again (see [`AudioOutput::relink`]).
+    pub fn camera_came_up(&self) {
+        self.media_stream_changed();
+        self.note_transition("camera up");
     }
 
     /// Notes a group member's picture: the id of the tile it belongs on, and whether it is the
@@ -4027,7 +4146,6 @@ mod tests {
         let (ticks, _ticks_rx) = async_channel::bounded::<VideoTick>(2);
         let (remote_tx, _remote_rx) = async_channel::bounded::<VideoFrame>(8);
         // No thread behind it.
-        let (_done, finished) = std::sync::mpsc::channel();
         let rate_share = Arc::new(RateShare::default());
         VideoPipeline {
             ticks,
@@ -4035,7 +4153,6 @@ mod tests {
             camera: Some(CameraCapture {
                 running: Arc::new(AtomicBool::new(true)),
                 keyframe: Arc::new(AtomicBool::new(false)),
-                finished,
             }),
             line: FrameLine::new(),
             device: None,
@@ -4361,19 +4478,25 @@ mod tests {
             return;
         };
         eprintln!("driving {device} ({label})");
-        let (mut pipe, ticks) = VideoPipeline::start(Some(device.clone()), "test")
-            .await
-            .expect("the camera opens");
+        let (mut pipe, ticks) =
+            VideoPipeline::start(Some(device.clone()), "test").expect("the camera opens");
         assert!(pipe.camera_running(), "a started camera reads as on");
-        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), ticks.recv())
-            .await
-            .expect("the camera delivers within five seconds")
-            .expect("the preview channel is open");
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                match ticks.recv().await {
+                    // Word that the camera is up comes before its first picture.
+                    Ok(VideoTick::CameraUp { .. }) => {}
+                    other => break other,
+                }
+            }
+        })
+        .await
+        .expect("the camera delivers within five seconds")
+        .expect("the preview channel is open");
         assert!(matches!(frame, VideoTick::Local(_)), "our own preview");
         pipe.pause_camera();
         assert!(!pipe.camera_running(), "a pause reads as off at once");
         pipe.resume_camera(Some(device))
-            .await
             .expect("the camera starts again");
         assert!(pipe.camera_running(), "a resumed camera reads as on again");
         pipe.shutdown();
@@ -4384,13 +4507,75 @@ mod tests {
     }
 
     /// A video call goes on without a camera that cannot be opened: the other side's picture
-    /// still arrives, and our own camera reads as off.
+    /// still arrives, and our own camera reads as off once it has failed, which is said on the
+    /// same channel, not as the person's own failure.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_video_call_goes_on_without_a_camera_it_cannot_open() {
-        let (pipe, _ticks) = VideoPipeline::start(Some("no such camera".to_owned()), "test")
-            .await
+        let (pipe, ticks) = VideoPipeline::start(Some("no such camera".to_owned()), "test")
             .expect("the decoder side starts");
+        let word = camera_word(&ticks);
+        assert!(
+            matches!(word, VideoTick::CameraFailed { asked: false, .. }),
+            "{word:?}"
+        );
         assert!(!pipe.camera_running(), "the camera reads as off");
+    }
+
+    /// The next word of the camera on a pipeline's channel, skipping pictures.
+    fn camera_word(ticks: &async_channel::Receiver<VideoTick>) -> VideoTick {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match ticks.try_recv() {
+                Ok(word @ (VideoTick::CameraUp { .. } | VideoTick::CameraFailed { .. })) => {
+                    return word;
+                }
+                Ok(_) => {}
+                Err(_) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("no word of the camera: {error}"),
+            }
+        }
+    }
+
+    /// Nothing that drives a call waits for its camera: the pipeline is there at once, its camera
+    /// reading as on while it opens, and a camera that fails says so afterwards and reads as off.
+    /// The worker used to wait for a camera to open, up to twenty seconds, and the account's
+    /// signaling and chats waited with it.
+    #[test]
+    fn a_call_never_waits_for_its_camera_to_open() {
+        let began = Instant::now();
+        let (mut pipe, ticks) = VideoPipeline::start(Some(SLOW_TEST_CAMERA.to_owned()), "test")
+            .expect("the pipeline starts");
+        assert!(
+            began.elapsed() < SLOW_TEST_CAMERA_OPEN / 2,
+            "started without waiting for the camera: {:?}",
+            began.elapsed()
+        );
+        assert!(
+            pipe.camera_running(),
+            "a camera that is opening reads as on"
+        );
+        let word = camera_word(&ticks);
+        assert!(
+            matches!(word, VideoTick::CameraFailed { asked: false, .. }),
+            "{word:?}"
+        );
+        assert!(!pipe.camera_running(), "and as off once it failed");
+
+        // Turned on by the person: just as quick, and the failure is theirs to hear about.
+        let began = Instant::now();
+        pipe.resume_camera(Some(SLOW_TEST_CAMERA.to_owned()))
+            .expect("the camera is asked for");
+        assert!(began.elapsed() < SLOW_TEST_CAMERA_OPEN / 2);
+        assert!(pipe.camera_running());
+        let word = camera_word(&ticks);
+        assert!(
+            matches!(word, VideoTick::CameraFailed { asked: true, camera, .. } if pipe.is_current_camera(camera)),
+            "{word:?}"
+        );
+        assert!(!pipe.camera_running());
+        pipe.shutdown();
     }
 
     fn snapshot(phase: CallPhase, camera_on: bool) -> CallUpdate {

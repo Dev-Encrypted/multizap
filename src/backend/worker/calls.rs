@@ -810,9 +810,21 @@ impl Worker {
         }
     }
 
-    /// One video frame from the current call, straight to the UI.
-    pub(super) fn call_frame(&mut self, tick: VideoTick) {
+    /// One video frame from the current call, straight to the UI, or word of how its camera fared.
+    pub(super) async fn call_frame(&mut self, tick: VideoTick) {
         match tick {
+            VideoTick::CameraUp { camera } => {
+                if let Some(runtime) = self.call.as_ref()
+                    && runtime.call.is_current_camera(camera)
+                {
+                    runtime.call.camera_came_up();
+                }
+            }
+            VideoTick::CameraFailed {
+                camera,
+                error,
+                asked,
+            } => self.camera_failed(camera, error, asked).await,
             VideoTick::Lost => {
                 if let Some(handle) = self.call.as_ref().and_then(|runtime| runtime.call.handle()) {
                     handle.request_peer_keyframe(KeyframeUrgency::Coalesced);
@@ -870,6 +882,38 @@ impl Worker {
                 }
             }
         }
+    }
+
+    /// The camera `camera` could not open, or not in time, and has stopped.
+    ///
+    /// Nothing waited for it to open, so this is where its failure lands: a camera the person
+    /// turned on says why it is not on, as it did when turning it on waited for the camera, and a
+    /// camera the peer was already told about is stopped with the peer as one that stopped by
+    /// itself is, rather than leaving them a frozen picture. The screen shows it off at once.
+    async fn camera_failed(&mut self, camera: u64, error: String, asked: bool) {
+        if !self
+            .call
+            .as_ref()
+            .is_some_and(|runtime| runtime.call.is_current_camera(camera))
+        {
+            return;
+        }
+        log::warn!("[CALL] the camera could not start: {error}");
+        if asked {
+            self.emit(Event::Error(error));
+        }
+        let update = match self.call.as_mut() {
+            Some(runtime) => {
+                if runtime.call.camera_stalled()
+                    && let Err(error) = runtime.call.set_camera(false).await
+                {
+                    log::warn!("[CALL] the peer was not told the camera stopped: {error}");
+                }
+                runtime.call.update()
+            }
+            None => return,
+        };
+        self.emit_call(update);
     }
 
     /// Routes one inbound `<call>` stanza: either it belongs to the call we own, or it is a new
@@ -2005,6 +2049,71 @@ mod tests {
         )));
     }
 
+    /// A camera the call went on without waiting for, and that then failed, is shown off at once;
+    /// only one the person turned on says why. A camera switched away from before it failed is no
+    /// longer the call's concern.
+    #[tokio::test]
+    async fn a_camera_that_fails_after_the_call_went_on_is_shown_off() {
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let (call, ticks) = Call::test_with_camera(
+            crate::calls::test_offers::GROUP,
+            crate::calls::SLOW_TEST_CAMERA,
+        );
+        worker.call = Some(CallRuntime::new(call, Some(ticks.clone())));
+        let word = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                match ticks.recv().await {
+                    Ok(word @ VideoTick::CameraFailed { .. }) => break word,
+                    Ok(_) => {}
+                    Err(error) => panic!("the camera's channel closed: {error}"),
+                }
+            }
+        })
+        .await
+        .expect("the camera's failure is reported");
+        let VideoTick::CameraFailed { camera, error, .. } = word.clone() else {
+            unreachable!()
+        };
+
+        worker
+            .call_frame(VideoTick::CameraFailed {
+                camera: camera + 1,
+                error: error.clone(),
+                asked: true,
+            })
+            .await;
+        assert!(
+            events.try_iter().next().is_none(),
+            "another camera's failure changes nothing"
+        );
+
+        worker.call_frame(word).await;
+        let said: Vec<Event> = events.try_iter().collect();
+        assert!(
+            !said.iter().any(|event| matches!(event, Event::Error(_))),
+            "a camera the call started with fails quietly"
+        );
+        assert!(
+            said.iter()
+                .any(|event| matches!(event, Event::Call(update) if !update.camera_on)),
+            "the screen shows the camera off"
+        );
+
+        worker
+            .call_frame(VideoTick::CameraFailed {
+                camera,
+                error,
+                asked: true,
+            })
+            .await;
+        assert!(
+            events
+                .try_iter()
+                .any(|event| matches!(event, Event::Error(_))),
+            "one the person turned on says why"
+        );
+    }
+
     /// Answering, declining and hanging up name the call they are for. A call that ended, with
     /// another ringing in its place before the worker read the command, leaves the new one alone:
     /// it is not picked up, declined or ended for the call the reader saw.
@@ -2045,8 +2154,8 @@ mod tests {
 
     /// A group call reaches the window under the app's own ids, without our own roster entry, and
     /// is filed in its group, under the member who rang, once it is over.
-    #[test]
-    fn a_group_call_is_drawn_and_filed_under_its_group() {
+    #[tokio::test]
+    async fn a_group_call_is_drawn_and_filed_under_its_group() {
         use crate::calls::test_offers::{GROUP, group_offer, member};
         let (mut worker, events, _, _) = super::super::receipt_tests::worker();
         worker.archive.ensure_chat(GROUP, "Book club").unwrap();
@@ -2083,10 +2192,12 @@ mod tests {
 
         // A member's picture reaches the window under their chat id, and turns their tile.
         let image = std::sync::Arc::new(egui::ColorImage::filled([2, 2], egui::Color32::BLACK));
-        worker.call_frame(VideoTick::RemoteFrom {
-            sender: "200000000000001:5@lid".parse().unwrap(),
-            image,
-        });
+        worker
+            .call_frame(VideoTick::RemoteFrom {
+                sender: "200000000000001:5@lid".parse().unwrap(),
+                image,
+            })
+            .await;
         let events: Vec<Event> = events.try_iter().collect();
         assert!(events.iter().any(|event| matches!(
             event,

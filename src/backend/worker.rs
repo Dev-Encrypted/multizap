@@ -1592,7 +1592,7 @@ pub async fn run(
                     Some(frames) => frames.recv().await.ok(),
                     None => std::future::pending().await,
                 }
-            } => worker.call_frame(tick),
+            } => worker.call_frame(tick).await,
             _ = async {
                 match deadline {
                     Some(deadline) => tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await,
