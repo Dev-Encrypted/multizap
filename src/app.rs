@@ -5136,28 +5136,28 @@ impl App {
                     if bare {
                         self.fetch_older(&chat, false);
                     }
-                    // After the first page, load toward a pending search anchor once.
-                    if !older && let Some(anchor) = self.scroll_anchor.clone() {
-                        let load = self.conversations.get_mut(&chat).and_then(|conversation| {
-                            if conversation.message(&anchor).is_none()
-                                && !conversation.loading_older
-                            {
-                                conversation.messages.first().map(|oldest| {
-                                    conversation.loading_older = true;
-                                    (oldest.timestamp, oldest.id.clone())
-                                })
-                            } else {
-                                None
-                            }
-                        });
-                        if let Some(before) = load {
-                            self.backend.send(Command::LoadUntil {
-                                chat,
-                                id: anchor,
-                                before,
-                            });
-                        }
+                    // A jump to a message not loaded yet (a search hit, a
+                    // notification, a replied message) is brought by pages
+                    // that each join what is loaded above them: after the
+                    // first page, and after each older one that still does not
+                    // reach it, until it arrives, a page comes back empty or
+                    // the archive has nothing older.
+                    // The archive hands at most `LoadUntil`'s limit at a time,
+                    // and a conversation holds only what was read, so a
+                    // single page from the message itself would leave a gap
+                    // below the newest ones that paging never fills.
+                    let target = self.scroll_anchor.clone().or_else(|| {
+                        self.pending_follow
+                            .as_ref()
+                            .filter(|follow| follow.chat == chat)
+                            .map(|follow| follow.message.clone())
+                    });
+                    if (!older || (!messages_empty && !complete))
+                        && let Some(target) = target
+                    {
+                        self.load_until(&chat, &target);
                     }
+                    self.load_toward_unread(&chat);
                 }
             }
             Event::ChatShared { request, result } => {
@@ -14504,6 +14504,39 @@ impl App {
         true
     }
 
+    /// Asks for the archive's next older page of `chat` while its unread
+    /// divider has not found its message: a chat opened with more unread
+    /// messages than its first page holds reads on, a page at a time, until
+    /// the first unread one is loaded or the archive has no more. Only the
+    /// conversation being read grows, and only as far as that message.
+    fn load_toward_unread(&mut self, chat: &str) {
+        if self.scroll_anchor.is_some() {
+            // A jump of the reader's own wins over the divider.
+            return;
+        }
+        let Some(count) = self
+            .unread_divider
+            .as_ref()
+            .filter(|divider| divider.chat == chat && !divider.placed)
+            .map(|divider| divider.count as usize)
+        else {
+            return;
+        };
+        let short = self.conversations.get(chat).is_some_and(|conversation| {
+            !conversation.complete
+                && !conversation.loading_older
+                && conversation
+                    .messages
+                    .iter()
+                    .filter(|message| message.counts_as_unread())
+                    .count()
+                    < count
+        });
+        if short {
+            self.load_older(chat, false);
+        }
+    }
+
     /// An older page arrived in `chat`: the replied message the keys wait for
     /// is followed once it is there. Another page (one already on its way when
     /// G was pressed, or the phone's) only lets the wait ask for its own; the
@@ -16628,6 +16661,122 @@ mod tests {
             asked,
             "opening the chat reads its messages from the archive"
         );
+    }
+
+    /// The `LoadUntil` asked for since the last batch of commands, if any.
+    fn asked_until(
+        commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>,
+    ) -> Option<(String, crate::backend::PageKey)> {
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter_map(|command| match command {
+                Command::LoadUntil { id, before, .. } => Some((id, before)),
+                _ => None,
+            })
+            .last()
+    }
+
+    /// A chat that took 3,000 live messages opens with its newest page, and
+    /// the reader jumps to the first message. The archive hands at most 2,000
+    /// rows at a time; each page joins the one above it and the window asks
+    /// on from its oldest row until the message is in, so the conversation
+    /// holds every message between, with no gap that paging would skip
+    /// (achado 7 da revisão dos commits de desempenho).
+    #[test]
+    fn a_jump_far_back_loads_every_page_between_without_a_gap() {
+        let mut app = app();
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let chat = "1@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Ada".into()));
+        let id = |n: usize| format!("n{n:04}");
+        let row = |n: usize| message(chat, &id(n), 1_700_000_000 + n as i64);
+        let page = |rows: std::ops::Range<usize>, older| Event::Messages {
+            chat: chat.into(),
+            messages: rows.map(row).collect(),
+            older,
+            complete: false,
+        };
+        app.open_chat(chat.into());
+        events.send(page(2940..3000, false)).unwrap();
+        app.handle_events();
+        while commands.try_recv().is_ok() {}
+        assert!(app.scroll_to_message(id(0), false));
+        let (target, before) = asked_until(&mut commands).expect("asks toward the message");
+        assert_eq!((target.as_str(), before.1.as_str()), ("n0000", "n2940"));
+        // The 2,000 rows nearest the page above, as the archive hands them.
+        events.send(page(940..2940, true)).unwrap();
+        app.handle_events();
+        let (_, before) = asked_until(&mut commands).expect("asks on toward the message");
+        assert_eq!(before.1, "n0940");
+        events.send(page(0..940, true)).unwrap();
+        app.handle_events();
+        assert_eq!(asked_until(&mut commands), None, "the message is in");
+        let held: Vec<String> = app.conversations[chat]
+            .messages
+            .iter()
+            .map(|message| message.id.clone())
+            .collect();
+        assert_eq!(held, (0..3000).map(id).collect::<Vec<_>>());
+    }
+
+    /// A chat never opened takes 100 live messages, none of them kept in
+    /// memory. Opened, its first page holds 60: the window reads on, a page at
+    /// a time, until the first unread message is in, so the divider finds it
+    /// and the chat opens there, not at its end; then it stops (achado 6 da
+    /// revisão dos commits de desempenho).
+    #[test]
+    fn a_chat_with_more_unread_than_a_page_loads_back_to_the_first_unread() {
+        let mut app = app();
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let chat = "1@s.whatsapp.net";
+        let mut row = Chat::new(chat.into(), "Ada".into());
+        row.unread = 100;
+        app.chats.push(row);
+        let message_at = |n: usize| message(chat, &format!("n{n:03}"), 1_700_000_000 + n as i64);
+        let older_asked = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .filter_map(|command| match command {
+                    Command::LoadChat {
+                        before: Some(before),
+                        ..
+                    } => Some(before.1),
+                    _ => None,
+                })
+                .last()
+        };
+        app.open_chat(chat.into());
+        assert_eq!(
+            app.unread_divider.as_ref().map(|divider| divider.count),
+            Some(100)
+        );
+        while commands.try_recv().is_ok() {}
+        events
+            .send(Event::Messages {
+                chat: chat.into(),
+                messages: (90..150).map(message_at).collect(),
+                older: false,
+                complete: false,
+            })
+            .unwrap();
+        app.handle_events();
+        assert_eq!(older_asked(&mut commands).as_deref(), Some("n090"));
+        events
+            .send(Event::Messages {
+                chat: chat.into(),
+                messages: (30..90).map(message_at).collect(),
+                older: true,
+                complete: false,
+            })
+            .unwrap();
+        app.handle_events();
+        assert_eq!(older_asked(&mut commands), None, "the first unread is in");
+        let incoming = app.conversations[chat]
+            .messages
+            .iter()
+            .filter(|message| message.counts_as_unread())
+            .count();
+        assert!(incoming >= 100, "{incoming} incoming loaded");
     }
 
     /// Conversations nothing holds are let go once left alone long enough or

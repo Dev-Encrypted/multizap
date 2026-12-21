@@ -2409,7 +2409,10 @@ impl Archive {
         self.connection.execute_batch(sql).unwrap();
     }
 
-    /// Returns messages from `from` through `before`, ascending and limited.
+    /// Returns messages from `from` up to `before`, ascending. When more than
+    /// `limit` lie between, they are the `limit` nearest `before`, so the rows
+    /// join the page loaded above them without a gap, and the next call from
+    /// the oldest of them brings the rest.
     pub fn messages_range(
         &self,
         chat: &str,
@@ -2423,7 +2426,7 @@ impl Archive {
              WHERE chat = ?1 AND timestamp >= ?2 AND (timestamp < ?3 OR (timestamp = ?3 AND (COALESCE(history_order, 9223372036854775807), rowid) <
                  (SELECT COALESCE(history_order, 9223372036854775807), rowid
                   FROM messages WHERE chat = ?1 AND id = ?4)))
-             ORDER BY timestamp ASC, COALESCE(history_order, 9223372036854775807) ASC, rowid ASC
+             ORDER BY timestamp DESC, COALESCE(history_order, 9223372036854775807) DESC, rowid DESC
              LIMIT ?5",
         )?;
         let rows = statement.query_map(
@@ -2456,7 +2459,9 @@ impl Archive {
                 })
             },
         )?;
-        rows.collect()
+        let mut rows = rows.collect::<Result<Vec<_>>>()?;
+        rows.reverse();
+        Ok(rows)
     }
 
     /// Returns downloaded stickers we sent (`from_me`) or received, newest
@@ -7167,6 +7172,40 @@ pub(crate) mod tests {
         assert_eq!(
             range.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
             ["a0", "a1"]
+        );
+    }
+
+    /// A range cut by its limit keeps the rows nearest `before`, which join
+    /// the page loaded above them, not those nearest `from`, which left a gap
+    /// under them that paging never filled (achado 7 da revisão dos commits
+    /// de desempenho). Asked again from its oldest row, it brings the rest.
+    #[test]
+    fn a_range_cut_by_its_limit_joins_the_page_above_it() {
+        let archive = Archive::in_memory().expect("opens");
+        let chat = "1@s.whatsapp.net";
+        archive.ensure_chat(chat, "A").expect("chat");
+        for index in 0..6 {
+            archive
+                .insert_message(
+                    &message(chat, &format!("m{index}"), 100 + index, false),
+                    None,
+                )
+                .expect("insert");
+        }
+        let ids = |rows: Vec<Message>| rows.into_iter().map(|m| m.id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(archive.messages_range(chat, 101, (105, "m5"), 2).unwrap()),
+            ["m3", "m4"]
+        );
+        assert_eq!(
+            ids(archive.messages_range(chat, 101, (103, "m3"), 2).unwrap()),
+            ["m1", "m2"]
+        );
+        assert!(
+            archive
+                .messages_range(chat, 101, (101, "m1"), 2)
+                .unwrap()
+                .is_empty()
         );
     }
 
