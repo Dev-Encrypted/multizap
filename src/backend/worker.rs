@@ -1484,6 +1484,7 @@ pub async fn run(
         commands,
         waker,
         shown,
+        notified: std::sync::Mutex::default(),
         archive,
         client: None,
         handle: None,
@@ -2182,6 +2183,11 @@ struct Worker {
     /// refreshes its lists wakes the window after [`OFF_SCREEN_WAKE`]
     /// rather than at once.
     shown: Arc<std::sync::atomic::AtomicBool>,
+    /// The chats whose message asked for a notification since the window last
+    /// heard them read or locked. An update that reads or locks one takes
+    /// that notification back, or keeps it from showing at all, so it wakes
+    /// the window at once even off screen ([`Worker::wakes_now`]).
+    notified: std::sync::Mutex<HashSet<ChatId>>,
     archive: Archive,
     client: Option<Arc<Client>>,
     handle: Option<BotHandle>,
@@ -2729,14 +2735,49 @@ impl Worker {
         // account off screen redrew it in full each time. What the person
         // expects at once (a notification, a call, the link, an answer to
         // what they did) wakes it now, and with it all queued before.
-        let wake_now =
-            self.shown.load(std::sync::atomic::Ordering::Relaxed) || !waits_off_screen(&event);
+        let wake_now = self.wakes_now(&event);
         let _ = self.events.send(event);
         if wake_now {
             self.waker.wake();
         } else {
             self.waker.wake_after(OFF_SCREEN_WAKE);
         }
+    }
+
+    /// Whether `event` wakes the window at once rather than after
+    /// [`OFF_SCREEN_WAKE`]. Off screen, a list update waits, unless it reads
+    /// or locks a chat whose message asked for a notification: the window
+    /// takes that notification back as it applies the update, and the
+    /// notification waits only [`crate::notify`]'s second for a read on
+    /// another device before it rings, so half a second more could show
+    /// what was read on the phone, or a chat just locked there.
+    fn wakes_now(&self, event: &Event) -> bool {
+        let mut notified = self
+            .notified
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let takes_back = |chat: &Chat| chat.unread == 0 || chat.locked;
+        match event {
+            Event::Incoming {
+                chat, notify: true, ..
+            } => {
+                notified.insert(chat.clone());
+            }
+            Event::ChatUpdated(chat) if takes_back(chat) && notified.remove(&chat.id) => {
+                return true;
+            }
+            Event::Chats(chats) => {
+                let before = notified.len();
+                for chat in chats.iter().filter(|chat| takes_back(chat)) {
+                    notified.remove(&chat.id);
+                }
+                if notified.len() != before {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        self.shown.load(std::sync::atomic::Ordering::Relaxed) || !waits_off_screen(event)
     }
 
     /// Syncs a chat setting to the phone without blocking the worker.
@@ -24967,6 +25008,78 @@ mod receipt_tests {
         assert_eq!(take(), [Duration::ZERO]);
     }
 
+    /// Off screen, an update that reads or locks a chat whose message asked
+    /// for a notification wakes the window at once: applying it takes the
+    /// notification back, and the notification rings once its one-second
+    /// wait for a read on the phone is over. A message at 0 ms read on the
+    /// phone at 800 ms was drawn at 1,300 ms, after the banner had shown
+    /// (achado 2 da revisão dos commits de desempenho). Updates of chats
+    /// with nothing to take back still wait.
+    #[test]
+    fn an_update_that_takes_a_notification_back_wakes_the_window_at_once() {
+        let (worker, _events, _inbox, _wa) = worker();
+        let ctx = egui::Context::default();
+        let delays = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&delays);
+        ctx.set_repaint_observer(move |info| seen.lock().unwrap().push(info.delay));
+        worker.waker.attach(&ctx);
+        let take = || std::mem::take(&mut *delays.lock().unwrap());
+        worker
+            .shown
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        let notify = |chat: &str| Event::Incoming {
+            chat: chat.into(),
+            message: Box::new(Message {
+                chat: chat.into(),
+                ..incoming("m1", 100)
+            }),
+            notify: true,
+        };
+        let row = |chat: &str, unread: u32, locked: bool| {
+            let mut row = Chat::new(chat.into(), "Ada".into());
+            row.unread = unread;
+            row.locked = locked;
+            row
+        };
+        let (ada, bob, eve) = (PEER, "2@s.whatsapp.net", "3@s.whatsapp.net");
+
+        // Read on the phone.
+        worker.emit(notify(ada));
+        assert_eq!(take(), [Duration::ZERO]);
+        worker.emit(Event::ChatUpdated(Box::new(row(ada, 1, false))));
+        assert_eq!(
+            take(),
+            [OFF_SCREEN_WAKE],
+            "still unread: nothing to take back"
+        );
+        worker.emit(Event::ChatUpdated(Box::new(row(ada, 0, false))));
+        assert_eq!(take(), [Duration::ZERO], "read on the phone");
+        worker.emit(Event::ChatUpdated(Box::new(row(ada, 0, false))));
+        assert_eq!(take(), [OFF_SCREEN_WAKE], "already taken back");
+        worker.emit(Event::ChatUpdated(Box::new(row(bob, 0, false))));
+        assert_eq!(take(), [OFF_SCREEN_WAKE], "never notified");
+
+        // Locked on the phone, with its message still unread.
+        worker.emit(notify(ada));
+        assert_eq!(take(), [Duration::ZERO]);
+        worker.emit(Event::ChatUpdated(Box::new(row(ada, 1, true))));
+        assert_eq!(take(), [Duration::ZERO], "locked on the phone");
+
+        // The whole list, as each history chunk sends it.
+        worker.emit(notify(bob));
+        assert_eq!(take(), [Duration::ZERO]);
+        worker.emit(Event::Chats(vec![row(eve, 0, false), row(bob, 2, false)]));
+        assert_eq!(
+            take(),
+            [OFF_SCREEN_WAKE],
+            "the notified chat is still unread"
+        );
+        worker.emit(Event::Chats(vec![row(eve, 0, false), row(bob, 0, false)]));
+        assert_eq!(take(), [Duration::ZERO], "the list reads the notified chat");
+        worker.emit(Event::Chats(vec![row(eve, 0, false), row(bob, 0, false)]));
+        assert_eq!(take(), [OFF_SCREEN_WAKE]);
+    }
+
     pub(super) fn worker() -> (
         Worker,
         std::sync::mpsc::Receiver<Event>,
@@ -25017,6 +25130,7 @@ mod receipt_tests {
             commands,
             waker: Waker::default(),
             shown: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            notified: std::sync::Mutex::default(),
             archive: Archive::in_memory().expect("archive"),
             client: None,
             handle: None,
