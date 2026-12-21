@@ -5703,6 +5703,7 @@ pub fn ai_sample(app: &mut App) {
         enabled: true,
         all_chats: false,
         chats: vec![FAMILY.into(), SAMPLES[0].id.into()],
+        recipient: Some(app.settings.ai.recipient()),
     };
 }
 

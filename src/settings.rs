@@ -1439,6 +1439,7 @@ impl Settings {
             Ok(contents) => match serde_json::from_str::<Self>(&contents) {
                 Ok(mut settings) => {
                     settings.migrate();
+                    settings.ai.adopt_unbound_key();
                     settings.bound_sizes();
                     settings.fold_legacy_media_pause();
                     if let Some(code) = settings.chat_lock_code.take() {

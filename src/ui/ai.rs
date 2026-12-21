@@ -246,7 +246,9 @@ pub(super) fn consent(app: &mut App, ui: &mut egui::Ui, asked: AiAction) {
         .chat(&chat)
         .map(|found| app.chat_title(found))
         .unwrap_or_default();
-    let provider = app.settings.ai.provider.name(locale);
+    // The host too for the OpenAI-compatible provider, whose name alone
+    // does not say who will read the chat.
+    let provider = app.settings.ai.recipient_name(locale);
     super::dialogs::title(ui, app, &gettext(locale, "Use AI in this chat?"));
     theme::paragraph(
         ui,
@@ -413,7 +415,16 @@ fn key_row(ui: &mut egui::Ui, app: &mut App, provider: AiProvider) {
         }
         (Some(other), _) => gettext(locale, "Saving the key for {provider}…")
             .replace("{provider}", &other.provider().name(locale)),
-        (None, status) => key_help(locale, provider, held, status.as_ref()),
+        (None, status) => key_help(
+            locale,
+            provider,
+            held,
+            status.as_ref(),
+            app.settings
+                .ai
+                .openai_key_elsewhere()
+                .filter(|_| provider == AiProvider::OpenAi),
+        ),
     };
     widgets::setting_row(ui, &palette, &gettext(locale, "API key"), &help, |ui| {
         if busy {
@@ -455,12 +466,14 @@ fn key_row(ui: &mut egui::Ui, app: &mut App, provider: AiProvider) {
 }
 
 /// What the key row of `provider` says under its name, from how its last
-/// change went (`status`) and whether a key is `held`.
+/// change went (`status`), whether a key is `held` and, for the
+/// OpenAI-compatible one, the other address it was saved for (`elsewhere`).
 fn key_help(
     locale: Locale,
     provider: AiProvider,
     held: bool,
     status: Option<&KeyStatus>,
+    elsewhere: Option<&str>,
 ) -> String {
     match status {
         Some(KeyStatus::Saving(_)) => gettext(locale, "Saving…").into_owned(),
@@ -468,6 +481,19 @@ fn key_help(
         Some(KeyStatus::Failed(_, error)) => {
             gettext(locale, "The OS keyring said: {error}").replace("{error}", error)
         }
+        // Saved for another address, so it is not sent to this one.
+        _ if held && elsewhere.is_some_and(|origin| !origin.is_empty()) => gettext(
+            locale,
+            "Saved for {address}, so it is not sent to this address. Delete it to save one \
+             for this address.",
+        )
+        .replace("{address}", elsewhere.unwrap_or_default()),
+        _ if held && elsewhere.is_some() => gettext(
+            locale,
+            "Saved for another address, so it is not sent to this one. Delete it to save one \
+             for this address.",
+        )
+        .into_owned(),
         _ if held => gettext(locale, "Key saved in the OS keyring.").into_owned(),
         _ if !provider.needs_key() => gettext(
             locale,
@@ -510,11 +536,12 @@ fn account_rows(ui: &mut egui::Ui, app: &mut App) {
     if all {
         return;
     }
+    let recipient = app.settings.ai.recipient();
     let allowed: Vec<(String, String)> = app
         .account()
         .settings
         .ai
-        .chats
+        .allowed(&recipient)
         .iter()
         .filter_map(|id| app.chat(id))
         .filter(|chat| crate::mcp::policy::shareable(chat))

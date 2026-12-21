@@ -92,6 +92,11 @@ pub struct AiSettings {
     pub openai_model: String,
     pub gemini_model: String,
     pub keys: Vec<AiProvider>,
+    /// The address (scheme, host and port: [`providers::origin`]) the
+    /// OpenAI-compatible key was saved for. Its key goes to that address
+    /// only: a request to another one goes without it, so an address
+    /// changed later, by hand or by mistake, never receives the key.
+    pub openai_key_origin: Option<String>,
 }
 
 impl Default for AiSettings {
@@ -105,6 +110,7 @@ impl Default for AiSettings {
             openai_model: String::new(),
             gemini_model: String::new(),
             keys: Vec::new(),
+            openai_key_origin: None,
         }
     }
 }
@@ -133,11 +139,71 @@ impl AiSettings {
         self.keys.contains(&provider)
     }
 
-    /// Marks `provider` as having a key saved, or not.
+    /// Marks `provider` as having a key saved, or not. The OpenAI-compatible
+    /// key's address goes with its mark.
     pub fn mark_key(&mut self, provider: AiProvider, held: bool) {
         self.keys.retain(|known| *known != provider);
         if held {
             self.keys.push(provider);
+        } else if provider == AiProvider::OpenAi {
+            self.openai_key_origin = None;
+        }
+    }
+
+    /// Binds an OpenAI-compatible key saved before keys were bound to an
+    /// address to the address set now, the one it was most likely saved
+    /// for. Run once, as the settings are read.
+    pub fn adopt_unbound_key(&mut self) {
+        if self.has_key(AiProvider::OpenAi) && self.openai_key_origin.is_none() {
+            self.openai_key_origin = providers::origin(&self.openai_base_url);
+        }
+    }
+
+    /// Whether a request to the OpenAI-compatible provider sends its key:
+    /// only to the address it was saved for.
+    fn openai_key_use(&self) -> KeyUse {
+        if !self.has_key(AiProvider::OpenAi) {
+            KeyUse::Without
+        } else if self.openai_key_origin.is_some()
+            && self.openai_key_origin == providers::origin(&self.openai_base_url)
+        {
+            KeyUse::Send
+        } else {
+            KeyUse::Elsewhere
+        }
+    }
+
+    /// Whether the OpenAI-compatible key is saved for another address than
+    /// the one set, and so is not sent: the address it was saved for.
+    pub fn openai_key_elsewhere(&self) -> Option<&str> {
+        (self.openai_key_use() == KeyUse::Elsewhere)
+            .then(|| self.openai_key_origin.as_deref().unwrap_or_default())
+    }
+
+    /// Who reads a chat the person allows: the provider, and for the
+    /// OpenAI-compatible one the address it answers at. A chat allowed for
+    /// one is not allowed for another ([`AiAccess::covers`]).
+    pub fn recipient(&self) -> String {
+        match self.provider {
+            AiProvider::OpenAi => {
+                let address = providers::origin(&self.openai_base_url)
+                    .unwrap_or_else(|| self.openai_base_url.trim().to_owned());
+                format!("{} {address}", self.provider.log_name())
+            }
+            provider => provider.log_name().to_owned(),
+        }
+    }
+
+    /// The provider's name as the window says it, with the host of the
+    /// OpenAI-compatible one, whose name alone does not say who answers.
+    pub fn recipient_name(&self, locale: Locale) -> String {
+        let name = self.provider.name(locale);
+        if self.provider != AiProvider::OpenAi {
+            return name;
+        }
+        match providers::host(&self.openai_base_url) {
+            Some(host) => format!("{name} ({host})"),
+            None => name,
         }
     }
 
@@ -151,14 +217,18 @@ impl AiSettings {
         if provider == AiProvider::Gemini && !providers::gemini_model_valid(model) {
             return Err(AiError::BadModel);
         }
-        let base_url = match provider {
-            AiProvider::OpenAi => providers::openai_base(&self.openai_base_url)?,
-            _ => String::new(),
+        let (base_url, key) = match provider {
+            AiProvider::OpenAi => (
+                providers::openai_base(&self.openai_base_url)?,
+                self.openai_key_use(),
+            ),
+            _ => (String::new(), KeyUse::Send),
         };
         Ok(Target {
             provider,
             model: model.to_owned(),
             base_url,
+            key,
         })
     }
 }
@@ -170,6 +240,23 @@ pub struct Target {
     pub provider: AiProvider,
     pub model: String,
     pub base_url: String,
+    /// Whether the request reads the provider's key and sends it.
+    pub key: KeyUse,
+}
+
+/// Whether a request reads its provider's key from the keyring and sends
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyUse {
+    /// Read and sent: Anthropic's and Gemini's always, the OpenAI-compatible
+    /// one's only to the address it was saved for.
+    Send,
+    /// None is sent: no key is saved for the OpenAI-compatible provider,
+    /// whose server may take none.
+    Without,
+    /// None is sent: the OpenAI-compatible key was saved for another
+    /// address. A refusal then asks for a key for this one.
+    Elsewhere,
 }
 
 /// What one account lets the built-in AI read. Off by default; once on, a
@@ -180,23 +267,43 @@ pub struct Target {
 pub struct AiAccess {
     /// The built-in AI may be used in this account at all.
     pub enabled: bool,
-    /// Every chat, rather than only `chats`.
+    /// Every chat, rather than only `chats`, whoever the provider is: the
+    /// switch is turned on in the settings that name the provider.
     pub all_chats: bool,
     /// The chats allowed one by one, by canonical id.
     pub chats: Vec<ChatId>,
+    /// Who `chats` were allowed for ([`AiSettings::recipient`]): the
+    /// question before a chat's first request names the provider, so a chat
+    /// allowed for one asks again before going to another.
+    pub recipient: Option<String>,
 }
 
 impl AiAccess {
-    /// Whether `chat` may be sent to the provider. A locked chat never,
-    /// even with its folder open, nor a community's parent, which holds no
+    /// Whether `chat` may be sent to `recipient`. A locked chat never, even
+    /// with its folder open, nor a community's parent, which holds no
     /// messages of its own: the same rule as for assistants.
-    pub fn covers(&self, chat: &Chat) -> bool {
+    pub fn covers(&self, chat: &Chat, recipient: &str) -> bool {
         crate::mcp::policy::shareable(chat)
-            && (self.all_chats || self.chats.iter().any(|id| id == &chat.id))
+            && (self.all_chats || self.allowed(recipient).iter().any(|id| id == &chat.id))
     }
 
-    /// Allows `chat`, or takes it back.
-    pub fn allow(&mut self, chat: &str, allowed: bool) {
+    /// The chats allowed one by one for `recipient`: none when they were
+    /// allowed for another.
+    pub fn allowed(&self, recipient: &str) -> &[ChatId] {
+        if self.recipient.as_deref() == Some(recipient) {
+            &self.chats
+        } else {
+            &[]
+        }
+    }
+
+    /// Allows `chat` for `recipient`, or takes it back. The chats allowed
+    /// for another recipient are let go.
+    pub fn allow(&mut self, chat: &str, allowed: bool, recipient: &str) {
+        if self.recipient.as_deref() != Some(recipient) {
+            self.chats.clear();
+            self.recipient = Some(recipient.to_owned());
+        }
         self.chats.retain(|id| id != chat);
         if allowed {
             self.chats.push(chat.to_owned());
@@ -316,6 +423,9 @@ pub enum AiError {
     Nothing,
     /// 401 or 403.
     KeyRefused,
+    /// 401 or 403 from an OpenAI-compatible address the saved key was not
+    /// for, and so was not sent to.
+    KeyElsewhere,
     /// 429, with the provider's word when it gave one.
     RateLimited(Option<String>),
     /// The provider could not be reached.
@@ -371,6 +481,11 @@ impl AiError {
                 locale,
                 "{provider} refused the key. Check it in Settings > AI assistants.",
             )),
+            Self::KeyElsewhere => with(gettext(
+                locale,
+                "{provider} needs a key. The key saved is for another address, so it was not \
+                 sent: save one for this address in Settings > AI assistants.",
+            )),
             Self::RateLimited(message) => {
                 let said = with(gettext(
                     locale,
@@ -411,6 +526,7 @@ impl AiError {
             Self::Keyring(_) => "keyring",
             Self::Nothing => "nothing to send",
             Self::KeyRefused => "key refused",
+            Self::KeyElsewhere => "key for another address",
             Self::RateLimited(_) => "rate limited",
             Self::Network(_) => "network",
             Self::TimedOut => "timed out",
@@ -692,17 +808,34 @@ fn call_provider(
     deadline: Instant,
 ) -> Result<Completion, AiError> {
     let provider = request.target.provider;
-    let key = crate::secrets::read(provider.secret())
-        .map_err(|error| AiError::Keyring(format!("{error:#}")))?;
+    // A key bound to another address is not even read.
+    let key = match request.target.key {
+        KeyUse::Send => crate::secrets::read(provider.secret())
+            .map_err(|error| AiError::Keyring(format!("{error:#}")))?,
+        KeyUse::Without | KeyUse::Elsewhere => None,
+    };
     if cancelled.load(Ordering::Relaxed) {
         return Err(AiError::Cancelled);
     }
-    providers::run(
+    let result = providers::run(
         &providers::Hosts::default(),
         request,
         key.as_deref().map(String::as_str),
         deadline,
-    )
+    );
+    withheld_key_refused(request.target.key, result)
+}
+
+/// A refusal from an address the saved key was withheld from asks for a
+/// key for it, rather than saying the key was refused: none was sent.
+fn withheld_key_refused(
+    key: KeyUse,
+    result: Result<Completion, AiError>,
+) -> Result<Completion, AiError> {
+    match result {
+        Err(AiError::KeyRefused) if key == KeyUse::Elsewhere => Err(AiError::KeyElsewhere),
+        result => result,
+    }
 }
 
 #[cfg(test)]
@@ -827,17 +960,113 @@ mod tests {
         let mut access = AiAccess::default();
         let mut chat = Chat::new("1@s.whatsapp.net".into(), "Ana".into());
         assert!(!access.enabled);
-        assert!(!access.covers(&chat));
-        access.allow(&chat.id, true);
-        assert!(access.covers(&chat));
+        assert!(!access.covers(&chat, "anthropic"));
+        access.allow(&chat.id, true, "anthropic");
+        assert!(access.covers(&chat, "anthropic"));
         chat.locked = true;
-        assert!(!access.covers(&chat));
+        assert!(!access.covers(&chat, "anthropic"));
         access.all_chats = true;
-        assert!(!access.covers(&chat), "even with every chat allowed");
+        assert!(
+            !access.covers(&chat, "anthropic"),
+            "even with every chat allowed"
+        );
         chat.locked = false;
         access.all_chats = false;
-        access.allow(&chat.id, false);
-        assert!(!access.covers(&chat));
+        access.allow(&chat.id, false, "anthropic");
+        assert!(!access.covers(&chat, "anthropic"));
+    }
+
+    /// The question before a chat's first request names the provider: a
+    /// chat allowed for one asks again before going to another, or to the
+    /// OpenAI-compatible provider at another address.
+    #[test]
+    fn a_chat_allowed_for_one_provider_is_not_allowed_for_another() {
+        let mut settings = AiSettings::default();
+        let anthropic = settings.recipient();
+        settings.provider = AiProvider::OpenAi;
+        settings.openai_base_url = "https://api.openai.com/v1".into();
+        let openai = settings.recipient();
+        settings.openai_base_url = "https://API.openai.com/v2/".into();
+        assert_eq!(settings.recipient(), openai, "the same server");
+        settings.openai_base_url = "https://elsewhere.example/v1".into();
+        let elsewhere = settings.recipient();
+        assert_ne!(elsewhere, openai);
+        assert_ne!(anthropic, openai);
+        let mut access = AiAccess::default();
+        let ana = Chat::new("1@s.whatsapp.net".into(), "Ana".into());
+        let bia = Chat::new("2@s.whatsapp.net".into(), "Bia".into());
+        access.allow(&ana.id, true, &anthropic);
+        assert!(access.covers(&ana, &anthropic));
+        assert!(!access.covers(&ana, &openai));
+        assert!(!access.covers(&ana, &elsewhere));
+        assert!(access.allowed(&openai).is_empty());
+        // Allowing a chat for another lets the earlier ones go.
+        access.allow(&bia.id, true, &openai);
+        assert!(access.covers(&bia, &openai));
+        assert!(!access.covers(&ana, &anthropic), "asked again");
+        // Every chat stays every chat: the switch sits beside the provider.
+        access.all_chats = true;
+        assert!(access.covers(&ana, &elsewhere));
+        // A file from before the recipient was kept asks again.
+        let read: AiAccess =
+            serde_json::from_str(r#"{"enabled": true, "chats": ["1@s.whatsapp.net"]}"#).unwrap();
+        assert!(!read.covers(&ana, &anthropic));
+    }
+
+    /// The OpenAI-compatible key goes only to the address it was saved
+    /// for: changed since, the request goes without it.
+    #[test]
+    fn the_openai_compatible_key_goes_only_where_it_was_saved_for() {
+        let mut settings = AiSettings {
+            provider: AiProvider::OpenAi,
+            openai_model: "m".into(),
+            openai_base_url: "https://api.openai.com/v1".into(),
+            ..AiSettings::default()
+        };
+        assert_eq!(settings.target().unwrap().key, KeyUse::Without);
+        settings.mark_key(AiProvider::OpenAi, true);
+        settings.openai_key_origin = providers::origin(&settings.openai_base_url);
+        assert_eq!(settings.target().unwrap().key, KeyUse::Send);
+        settings.openai_base_url = "https://api.openai.com/v1/other/".into();
+        assert_eq!(settings.target().unwrap().key, KeyUse::Send, "same server");
+        assert_eq!(settings.openai_key_elsewhere(), None);
+        settings.openai_base_url = "https://api.openai.com.evil.example/v1".into();
+        assert_eq!(settings.target().unwrap().key, KeyUse::Elsewhere);
+        assert_eq!(
+            settings.openai_key_elsewhere(),
+            Some("https://api.openai.com")
+        );
+        // A key marked with no address is sent nowhere.
+        settings.openai_key_origin = None;
+        settings.openai_base_url = "https://api.openai.com/v1".into();
+        assert_eq!(settings.target().unwrap().key, KeyUse::Elsewhere);
+        // Until the settings are read, which binds it to the address set.
+        settings.adopt_unbound_key();
+        assert_eq!(settings.target().unwrap().key, KeyUse::Send);
+        // Deleting the key forgets its address.
+        settings.mark_key(AiProvider::OpenAi, false);
+        assert_eq!(settings.openai_key_origin, None);
+        // Anthropic's and Gemini's keys have one address each.
+        settings.provider = AiProvider::Anthropic;
+        assert_eq!(settings.target().unwrap().key, KeyUse::Send);
+    }
+
+    /// A refusal from an address the key was withheld from says so, rather
+    /// than that the key was refused: none was sent.
+    #[test]
+    fn a_refusal_where_the_key_was_withheld_asks_for_one() {
+        assert_eq!(
+            withheld_key_refused(KeyUse::Elsewhere, Err(AiError::KeyRefused)),
+            Err(AiError::KeyElsewhere)
+        );
+        assert_eq!(
+            withheld_key_refused(KeyUse::Send, Err(AiError::KeyRefused)),
+            Err(AiError::KeyRefused)
+        );
+        assert_eq!(
+            withheld_key_refused(KeyUse::Elsewhere, Ok("hi".into())),
+            Ok("hi".into())
+        );
     }
 
     #[test]
@@ -883,6 +1112,7 @@ mod tests {
                 provider: AiProvider::Anthropic,
                 model: DEFAULT_ANTHROPIC_MODEL.into(),
                 base_url: String::new(),
+                key: KeyUse::Send,
             },
             task: AiTask::Summarize,
             system: "system".into(),

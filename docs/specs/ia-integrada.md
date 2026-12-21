@@ -28,7 +28,12 @@ quando ela envia.
    - Google Gemini: `generateContent` da API `v1beta`.
 2. **Chave.** Cada provedor tem a sua, guardada no cofre do sistema (o mesmo
    da chave do arquivo), nunca no `settings.json`, nunca em log, nunca mostrada
-   de volta. Na compatível com OpenAI a chave é opcional (servidor local).
+   de volta. Na compatível com OpenAI a chave é opcional (servidor local) e
+   presa à origem (esquema, host e porta) do endereço com que foi guardada
+   (`AiSettings::openai_key_origin`): com outro endereço o pedido sai sem
+   ela, e uma recusa 401/403 diz que a chave guardada é de outro endereço.
+   Uma chave guardada antes disso fica presa ao endereço da configuração
+   ao carregar.
 3. **Modelo.** Campo de texto por provedor. Anthropic vem com
    `claude-opus-5-5`. Nos outros dois o campo começa vazio e a função fica
    indisponível até a pessoa escrever um modelo: um nome padrão inventado
@@ -36,8 +41,10 @@ quando ela envia.
 4. **Liberação.** Desligada por padrão. Por conta (`AiAccess::enabled`) e por
    chat: na primeira vez que a pessoa usa a IA num chat, o MultiZap pergunta
    se pode mandar mensagens daquele chat ao provedor (nomeado), com
-   "Permitir neste chat" e "Cancelar"; a resposta fica em `AiAccess::chats`.
-   "Permitir em todos os chats desta conta" fica em Configurações. A lista
+   "Permitir neste chat" e "Cancelar"; a resposta fica em `AiAccess::chats`,
+   presa ao destinatário (`AiAccess::recipient`: o provedor e, na compatível
+   com OpenAI, a origem do endereço). Com outro destinatário a lista não vale
+   e a pergunta volta, nomeando o novo. "Permitir em todos os chats desta conta" fica em Configurações. A lista
    dos chats liberados aparece em Configurações, com remover.
 5. **Resumir a conversa.** Menu "Mais" do cabeçalho do chat, "Resumir com
    IA". Usa as mensagens não lidas quando há pelo menos uma; senão, as
@@ -208,8 +215,10 @@ presente, ou `finishReason` entre `SAFETY`, `RECITATION`, `BLOCKLIST`,
   `claude-opus-5-5`), `openai_base_url` (padrão
   `https://api.openai.com/v1`), `openai_model` (vazio), `gemini_model`
   (vazio), `keys: Vec<AiProvider>` (provedores com chave guardada, só uma
-  marca, para a página saber o que mostrar).
-- `AccountSettings::ai`: `enabled` (falso), `all_chats` (falso), `chats`.
+  marca, para a página saber o que mostrar), `openai_key_origin` (a origem
+  para a qual a chave compatível com OpenAI foi guardada).
+- `AccountSettings::ai`: `enabled` (falso), `all_chats` (falso), `chats`,
+  `recipient` (para quem os chats foram liberados).
 - Guardar a chave roda numa thread; a página mostra "Chave guardada" ou o
   erro do cofre. "Apagar" tira do cofre e da marca. A chave digitada some do
   campo depois de guardada.

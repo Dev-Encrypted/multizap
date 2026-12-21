@@ -106,6 +106,25 @@ pub fn openai_base(address: &str) -> Result<String, AiError> {
     Ok(address.to_owned())
 }
 
+/// The scheme, host and port of an OpenAI-compatible address, lower case,
+/// which a key is bound to: the same server whatever path it answers at.
+/// `None` for an address [`openai_base`] refuses.
+pub fn origin(address: &str) -> Option<String> {
+    let uri: http::Uri = openai_base(address).ok()?.parse().ok()?;
+    Some(format!(
+        "{}://{}",
+        uri.scheme_str()?,
+        uri.authority()?.as_str().to_ascii_lowercase()
+    ))
+}
+
+/// The host of an OpenAI-compatible address, for the window to name who
+/// answers. `None` for an address [`openai_base`] refuses.
+pub fn host(address: &str) -> Option<String> {
+    let uri: http::Uri = openai_base(address).ok()?.parse().ok()?;
+    Some(uri.host()?.to_ascii_lowercase())
+}
+
 /// Whether `host` is this computer: `localhost`, `127.0.0.0/8` or `::1`.
 fn loopback_host(host: &str) -> bool {
     let host = host.trim_start_matches('[').trim_end_matches(']');
@@ -408,7 +427,7 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
-    use crate::ai::{AiTask, Target};
+    use crate::ai::{AiTask, KeyUse, Target};
 
     /// The text [`super::run`] answers with, given the whole [`TIMEOUT`].
     fn run(hosts: &Hosts, request: &AiRequest, key: Option<&str>) -> Result<String, AiError> {
@@ -497,6 +516,7 @@ mod tests {
                 provider,
                 model: model.to_owned(),
                 base_url: base_url.to_owned(),
+                key: KeyUse::Send,
             },
             task: AiTask::Summarize,
             system: "the system".to_owned(),
@@ -859,6 +879,25 @@ mod tests {
         ] {
             assert_eq!(openai_base(bad), Err(AiError::BadAddress), "{bad}");
         }
+        // A key is bound to the server, whatever path it answers at.
+        assert_eq!(
+            origin("https://API.openai.com/v1/").as_deref(),
+            Some("https://api.openai.com")
+        );
+        assert_eq!(
+            origin("http://localhost:11434/v1").as_deref(),
+            Some("http://localhost:11434")
+        );
+        assert_ne!(
+            origin("http://localhost:11434/v1"),
+            origin("http://localhost:1234/v1"),
+            "another port is another server"
+        );
+        assert_eq!(origin("http://example.com/v1"), None);
+        assert_eq!(
+            host("https://openrouter.ai/api/v1").as_deref(),
+            Some("openrouter.ai")
+        );
         assert!(is_loopback("http://127.0.0.1:9/x"));
         assert!(is_loopback("http://[::1]:9/x"));
         assert!(!is_loopback("https://api.anthropic.com/v1/messages"));

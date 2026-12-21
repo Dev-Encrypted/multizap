@@ -420,9 +420,11 @@ or Google Gemini), the **Model**, the **Address** of an OpenAI-compatible
 server, and the **API key**, kept in the OS credential store (under the same
 service as the archive's key, named `ai-anthropic`, `ai-openai` or
 `ai-gemini`), never in `settings.json`, which records only which providers
-have a key. **Use AI in this account**, **Allow in every chat of this
-account** and the chats allowed are kept per account and start off; unlinking
-an account turns them off again. See
+have a key, and for the OpenAI-compatible one the address it was saved for
+(`openai_key_origin`; the key goes nowhere else). **Use AI in this account**,
+**Allow in every chat of this account** and the chats allowed are kept per
+account and start off, the chats allowed with the provider and address they
+were allowed for (`recipient`); unlinking an account turns them off again. See
 [Built-in AI]({{ '/ai-assistants/#built-in-ai' | relative_url }}).
 
 Under **AI clients on this computer**, it sets up the read-and-draft server that

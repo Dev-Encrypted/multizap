@@ -121,6 +121,9 @@ struct DraftWait {
 struct KeyJob {
     provider: AiProvider,
     saving: bool,
+    /// The address an OpenAI-compatible key is saved for, as it was when
+    /// the person saved it: the only one it will go to.
+    origin: Option<String>,
     done: mpsc::Receiver<Result<(), String>>,
 }
 
@@ -172,6 +175,7 @@ impl Ai {
         self.key_job = Some(KeyJob {
             provider,
             saving,
+            origin: None,
             done,
         });
         self.key_status = Some(if saving {
@@ -245,7 +249,13 @@ impl App {
                 self.start_ai(AiTask::Translate, chat, Some(message), ctx);
             }
             AiAction::Allow { chat, allowed } => {
-                self.account_mut().settings.ai.allow(&chat, allowed);
+                // Allowed for the provider the question named, which is
+                // the one set now.
+                let recipient = self.settings.ai.recipient();
+                self.account_mut()
+                    .settings
+                    .ai
+                    .allow(&chat, allowed, &recipient);
                 self.account_mut().mark_settings_dirty();
             }
             AiAction::AllowAll(all) => {
@@ -274,6 +284,9 @@ impl App {
         }
         let provider = self.settings.ai.provider;
         let saving = key.is_some();
+        let origin = (saving && provider == AiProvider::OpenAi)
+            .then(|| crate::ai::providers::origin(&self.settings.ai.openai_base_url))
+            .flatten();
         let (sender, receiver) = mpsc::channel();
         let keys = self.ai.keys.clone();
         let waker = self.waker.clone();
@@ -290,6 +303,7 @@ impl App {
                 self.ai.key_job = Some(KeyJob {
                     provider,
                     saving,
+                    origin,
                     done: receiver,
                 });
                 self.ai.key_status = Some(if saving {
@@ -322,7 +336,7 @@ impl App {
         let Some(job) = &self.ai.key_job else {
             return;
         };
-        let (provider, saving) = (job.provider, job.saving);
+        let (provider, saving, origin) = (job.provider, job.saving, job.origin.clone());
         let result = match wait {
             None => match job.done.try_recv() {
                 Ok(result) => result,
@@ -345,6 +359,9 @@ impl App {
         match result {
             Ok(()) => {
                 self.settings.ai.mark_key(provider, saving);
+                if saving && provider == AiProvider::OpenAi {
+                    self.settings.ai.openai_key_origin = origin;
+                }
                 self.mark_settings_dirty();
                 self.ai.key_status = Some(if saving {
                     KeyStatus::Saved(provider)
@@ -390,7 +407,7 @@ impl App {
             ));
             return;
         }
-        if !access.covers(&found) {
+        if !access.covers(&found, &self.settings.ai.recipient()) {
             let asked = match message {
                 Some(message) => AiAction::Translate { chat, message },
                 None => AiAction::Start { task, chat },
@@ -1191,6 +1208,81 @@ mod tests {
         app.poll_ai();
         assert!(app.toasts.is_empty());
         assert!(app.backend.take_demo_commands().is_empty());
+    }
+
+    /// A chat allowed for one provider asks again before its messages go
+    /// to another: the question named the one it was allowed for.
+    #[test]
+    fn a_chat_allowed_for_one_provider_asks_again_for_another() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ctx = egui::Context::default();
+        app.apply(
+            Action::Ai(AiAction::Allow {
+                chat: ANA.into(),
+                allowed: true,
+            }),
+            &ctx,
+        );
+        app.apply(start(AiTask::Summarize, ANA), &ctx);
+        assert_eq!(app.dialog, Some(Dialog::Ai), "allowed for Anthropic");
+        settle(&mut app);
+        app.apply(Action::CloseDialog, &ctx);
+        app.settings.ai.provider = AiProvider::Gemini;
+        app.settings.ai.gemini_model = "gemini-test".into();
+        app.apply(start(AiTask::Summarize, ANA), &ctx);
+        assert!(
+            matches!(app.dialog, Some(Dialog::AiConsent(_))),
+            "{:?}",
+            app.dialog
+        );
+        assert!(!app.ai.runner.busy(), "nothing is sent before the answer");
+    }
+
+    /// The OpenAI-compatible key is bound to the address it was saved
+    /// with, as it was when the person saved it.
+    #[test]
+    fn an_openai_compatible_key_is_bound_to_the_address_it_was_saved_for() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.settings.ai = crate::ai::AiSettings {
+            provider: AiProvider::OpenAi,
+            openai_model: "m".into(),
+            openai_base_url: "http://localhost:11434/v1".into(),
+            ..crate::ai::AiSettings::default()
+        };
+        let (release, gate) = mpsc::channel::<()>();
+        let gate = Mutex::new(gate);
+        app.ai.keys = Arc::new(move |_, _| {
+            let _ = gate.lock().unwrap().recv();
+            Ok(())
+        });
+        *app.ai.key_draft = "sk-local".into();
+        let ctx = egui::Context::default();
+        app.apply(Action::Ai(AiAction::SaveKey), &ctx);
+        // Changed while the keyring saves: the key is for the first.
+        app.settings.ai.openai_base_url = "https://elsewhere.example/v1".into();
+        release.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while app.ai.key_busy() {
+            app.poll_ai();
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(app.settings.ai.has_key(AiProvider::OpenAi));
+        assert_eq!(
+            app.settings.ai.openai_key_origin.as_deref(),
+            Some("http://localhost:11434")
+        );
+        assert_eq!(
+            app.settings.ai.target().unwrap().key,
+            crate::ai::KeyUse::Elsewhere
+        );
+        app.settings.ai.openai_base_url = "http://localhost:11434/v1/".into();
+        assert_eq!(
+            app.settings.ai.target().unwrap().key,
+            crate::ai::KeyUse::Send
+        );
     }
 
     #[test]

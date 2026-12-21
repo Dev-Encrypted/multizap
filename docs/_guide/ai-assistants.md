@@ -31,16 +31,21 @@ Open **Settings > AI assistants**. Under **Built-in AI**:
    computer, such as `http://localhost:11434/v1` for Ollama.
 3. Paste your **API key** and click **Save**. The key is kept in your
    system's keyring, never in MultiZap's files, and is not shown again.
-   **Delete** removes it. A server on this computer may need no key.
+   **Delete** removes it. A server on this computer may need no key. An
+   OpenAI-compatible key goes only to the address it was saved for: after
+   you change the **Address**, it is not sent, and Settings says so until
+   you delete it and save one for the new address.
 4. Turn on **Use AI in this account**.
 
 Then, in a chat, the **More** menu of the chat's header offers **Summarize
 with AI**, **Suggest a reply with AI** and **Pending questions with AI**, and
 the menu of a message with text offers **Translate with AI**. The first time
 you use one in a chat, MultiZap asks **Use AI in this chat?**, naming the
-provider; **Allow in this chat** remembers your answer. **Allow in every chat
-of this account** skips that question. Settings lists the chats you allowed,
-each with **Remove**. Locked chats are never offered.
+provider (and, for an OpenAI-compatible one, its address); **Allow in this
+chat** remembers your answer for that provider, and MultiZap asks again once
+you choose another provider or address. **Allow in every chat of this
+account** skips that question. Settings lists the chats you allowed, each
+with **Remove**. Locked chats are never offered.
 
 - **Summarize** reads the messages that came since you last read the chat,
   or, with nothing unread, the messages loaded in the window.
