@@ -2832,9 +2832,11 @@ impl Call {
     }
 
     /// Ends a call this side could not answer: the offer is refused when it is still ours to
-    /// refuse, so the caller is not left ringing, and the call reads as one that never came up.
-    pub async fn abandon(&mut self, client: &Arc<Client>) -> CallUpdate {
+    /// refuse and there is a connection to refuse it over, so the caller is not left ringing, and
+    /// the call reads as one that never came up.
+    pub async fn abandon(&mut self, client: Option<&Arc<Client>>) -> CallUpdate {
         if let Some(incoming) = self.incoming.take()
+            && let Some(client) = client
             && let Err(error) = client.voip().reject(&incoming).await
         {
             log::warn!("[CALL] the offer could not be refused: {error}");
@@ -2845,21 +2847,31 @@ impl Call {
         self.update()
     }
 
-    /// Declines a ringing call with the real `<reject>`.
-    pub async fn decline(&mut self, client: &Arc<Client>) -> Result<()> {
-        let Some(incoming) = self.incoming.clone() else {
-            return Err(anyhow!("nothing is ringing"));
-        };
+    /// Declines a ringing call with the real `<reject>`, and ends it here whatever WhatsApp says.
+    ///
+    /// The window took the call down at the press, so a `<reject>` that cannot go out (no
+    /// connection, or a refusal) must not leave it ringing here: it would hold the account's one
+    /// call slot, refusing every other offer as busy, until its ring lapsed two minutes later. The
+    /// caller then hears it ring out on their side instead of hearing it declined.
+    ///
+    /// `None` when nothing is ringing, which leaves an answered call alone.
+    pub async fn decline(&mut self, client: Option<&Arc<Client>>) -> Option<CallUpdate> {
+        let incoming = self.incoming.take()?;
         log::info!("[CALL] rejecting call_id={}", self.call_id);
-        client
-            .voip()
-            .reject(&incoming)
-            .await
-            .map_err(|error| anyhow!("WhatsApp refused the rejection: {error}"))?;
-        self.incoming = None;
+        match client {
+            Some(client) => {
+                if let Err(error) = client.voip().reject(&incoming).await {
+                    log::warn!(
+                        "[CALL] WhatsApp refused the rejection, ending the call here: {error}"
+                    );
+                }
+            }
+            None => log::warn!("[CALL] not connected, so the call is declined here only"),
+        }
+        self.cleanup();
         self.phase = CallPhase::Ended;
         self.outcome = Some(CallOutcome::Declined);
-        Ok(())
+        Some(self.update())
     }
 
     /// Ends the call: the real `<terminate>` (or `<reject>` while ringing), then every local

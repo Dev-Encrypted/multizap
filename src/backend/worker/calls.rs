@@ -514,6 +514,23 @@ impl Worker {
             return;
         }
         let Some(client) = self.client.clone() else {
+            // Nothing can be answered without a connection, and the window already drew the call
+            // as being picked up: it ends here, rather than holding the account's call slot until
+            // its ring lapses.
+            let update = match self.call.as_mut() {
+                Some(runtime) if runtime.call.answerable() => {
+                    log::warn!("[CALL] cannot answer the call: WhatsApp is not connected");
+                    Some(runtime.call.abandon(None).await)
+                }
+                _ => None,
+            };
+            if let Some(update) = update {
+                self.emit(Event::Error(
+                    crate::i18n::gettext(self.locale, "MultiZap is not connected to WhatsApp")
+                        .into_owned(),
+                ));
+                self.emit_call(update);
+            }
             return;
         };
         let update = match self.call.as_mut() {
@@ -548,7 +565,7 @@ impl Worker {
                     }
                     Err(error) => {
                         log::error!("[CALL] could not answer the call: {error}");
-                        let update = runtime.call.abandon(&client).await;
+                        let update = runtime.call.abandon(Some(&client)).await;
                         self.emit(Event::Error(
                             crate::i18n::gettext(
                                 self.locale,
@@ -568,17 +585,9 @@ impl Worker {
     }
 
     pub(super) async fn decline_call(&mut self) {
-        let Some(client) = self.client.clone() else {
-            return;
-        };
+        let client = self.client.clone();
         let update = match self.call.as_mut() {
-            Some(runtime) => match runtime.call.decline(&client).await {
-                Ok(()) => Some(runtime.call.update()),
-                Err(error) => {
-                    log::error!("[CALL] could not decline the call: {error}");
-                    return;
-                }
-            },
+            Some(runtime) => runtime.call.decline(client.as_ref()).await,
             None => None,
         };
         if let Some(update) = update {
@@ -1905,6 +1914,51 @@ mod tests {
                 .any(|event| matches!(event, Event::Error(_) | Event::Call(_))),
             "nothing is reported for an answer that came twice"
         );
+    }
+
+    /// A decline that cannot reach WhatsApp still ends the call here. The window took the call
+    /// down at the press; left ringing here it would refuse every other offer as busy until its
+    /// ring lapsed two minutes later.
+    #[tokio::test]
+    async fn a_decline_without_a_connection_ends_the_call_here() {
+        use crate::calls::test_offers::{GROUP, group_offer};
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        assert!(worker.client.is_none(), "the test worker has no connection");
+        let call = Call::ringing(GROUP.to_owned(), Box::new(group_offer(Vec::new())), false);
+        worker.call = Some(CallRuntime::new(call, None));
+        worker.decline_call().await;
+        assert!(worker.call.is_none(), "the call slot is free at once");
+        assert!(!worker.call_busy(), "so the next offer can ring");
+        let ended = events
+            .try_iter()
+            .find_map(|event| match event {
+                Event::Call(update) => Some(update),
+                _ => None,
+            })
+            .expect("the call's end is published");
+        assert_eq!(ended.phase, calls::CallPhase::Ended);
+        assert_eq!(ended.outcome, Some(calls::CallOutcome::Declined));
+    }
+
+    /// An answer with no connection to send it over ends the call here and says why, instead of
+    /// leaving it ringing behind a screen that already drew it as picked up.
+    #[tokio::test]
+    async fn an_answer_without_a_connection_ends_the_call_and_says_why() {
+        use crate::calls::test_offers::{GROUP, group_offer};
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let call = Call::ringing(GROUP.to_owned(), Box::new(group_offer(Vec::new())), false);
+        worker.call = Some(CallRuntime::new(call, None));
+        worker.answer_call().await;
+        assert!(worker.call.is_none(), "the call slot is free at once");
+        let events: Vec<Event> = events.try_iter().collect();
+        assert!(
+            events.iter().any(|event| matches!(event, Event::Error(_))),
+            "the reader is told why the call could not be answered"
+        );
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::Call(update) if update.phase == calls::CallPhase::Failed
+        )));
     }
 
     /// A group call reaches the window under the app's own ids, without our own roster entry, and
