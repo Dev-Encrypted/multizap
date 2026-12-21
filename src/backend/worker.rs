@@ -1370,6 +1370,7 @@ pub async fn run(
                 .is_ok());
     let mut worker = Worker {
         cache_drops_after_commit: Default::default(),
+        batch_commit_failed: false,
         locale,
         privacy_ready: privacy_confirmed,
         privacy_confirmed,
@@ -1925,6 +1926,9 @@ struct Worker {
     /// Cached files whose removal waits for the open archive batch to
     /// commit: should it roll back, their messages still point at them.
     cache_drops_after_commit: std::sync::Mutex<Vec<std::path::PathBuf>>,
+    /// The last batch of archive writes failed to commit, and the window was
+    /// told. It is told again only after a batch commits.
+    batch_commit_failed: bool,
     /// The language of the words the worker itself shows the person: file
     /// dialog titles and failure texts. The interface's, sent at start and
     /// whenever the setting changes.
@@ -7386,7 +7390,7 @@ impl Worker {
         }
     }
 
-    fn close_batch(&self, batched: bool) {
+    fn close_batch(&mut self, batched: bool) {
         if !batched {
             return;
         }
@@ -7397,9 +7401,26 @@ impl Worker {
                 .unwrap_or_else(|poisoned| poisoned.into_inner()),
         );
         match self.archive.end_batch() {
-            Ok(()) => self.drop_cached_media(&drops),
+            Ok(()) => {
+                self.batch_commit_failed = false;
+                self.drop_cached_media(&drops);
+            }
             Err(error) => {
+                // Every write of the batch rolled back, after the window was
+                // told of them: say so once, and show the chat list as the
+                // archive holds it. The files the batch let go stay, as the
+                // rows that point at them do.
                 log::warn!("could not commit a batch of archive writes: {error}");
+                if !std::mem::replace(&mut self.batch_commit_failed, true) {
+                    self.emit(Event::Error(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Recent messages could not be saved on this computer. Check that the disk has free space",
+                        )
+                        .into_owned(),
+                    ));
+                }
+                self.emit_chats();
             }
         }
     }
@@ -7893,9 +7914,11 @@ impl Worker {
             {
                 let _ = self.archive.history_marked_unread(&id, marked);
             }
-            if chat.more_on_phone == Some(false) {
+            if chat.more_on_phone == Some(false) && failed == 0 {
                 // The phone holds nothing older (or will not share it): later
                 // sessions skip asking instead of waiting out a silent phone.
+                // Not while a message of this chunk failed to land: asking
+                // again is the only way back to it.
                 let _ = self.archive.set_history_start(&id);
             }
             filed.push((id, count, chat.more_on_phone));
@@ -23880,6 +23903,7 @@ mod receipt_tests {
             std::env::temp_dir().join(format!("multizap-worker-test-{}-{n}", std::process::id()));
         let worker = Worker {
             cache_drops_after_commit: Default::default(),
+            batch_commit_failed: false,
             locale: crate::i18n::Locale::default(),
             privacy_ready: true,
             privacy_confirmed: true,
@@ -31254,7 +31278,7 @@ mod missing_attachment_tests {
 
     #[test]
     fn a_revoke_takes_its_cached_file_once_the_batch_commits() {
-        let (worker, _, _, _) = receipt_tests::worker();
+        let (mut worker, _, _, _) = receipt_tests::worker();
         let cache = worker.dirs.media_cache_dir();
         std::fs::create_dir_all(&cache).unwrap();
         let file = cache.join("revoked.jpg");
@@ -31273,6 +31297,48 @@ mod missing_attachment_tests {
         let row = stored(&worker, &other);
         assert!(worker.revoke_here(&row.chat, &row.id));
         assert!(!other.exists());
+    }
+
+    /// A batch that fails to commit rolled back what the window was told:
+    /// it is told once, with the chat list as the archive holds it, until a
+    /// batch commits again.
+    #[test]
+    fn a_batch_that_fails_to_commit_is_told_once() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        // A deferred foreign key fails only at the commit.
+        worker.archive.execute_for_tests(
+            "PRAGMA foreign_keys = ON;
+             CREATE TABLE parent_fixture (id INTEGER PRIMARY KEY);
+             CREATE TABLE child_fixture (parent INTEGER
+                 REFERENCES parent_fixture(id) DEFERRABLE INITIALLY DEFERRED);",
+        );
+        let batch = |worker: &mut Worker, fail: bool| {
+            let batched = worker.open_batch();
+            assert!(batched);
+            if fail {
+                worker
+                    .archive
+                    .execute_for_tests("INSERT INTO child_fixture VALUES (1)");
+            }
+            worker.close_batch(batched);
+            let events: Vec<Event> = events.try_iter().collect();
+            (
+                events
+                    .iter()
+                    .filter(|event| matches!(event, Event::Error(_)))
+                    .count(),
+                events.iter().any(|event| matches!(event, Event::Chats(_))),
+            )
+        };
+        assert_eq!(batch(&mut worker, true), (1, true));
+        assert_eq!(batch(&mut worker, true), (0, true), "told once");
+        assert_eq!(batch(&mut worker, false), (0, false));
+        assert_eq!(
+            batch(&mut worker, true),
+            (1, true),
+            "told again after a commit"
+        );
+        assert!(!worker.archive.in_batch_for_test(), "nothing is left open");
     }
 
     #[test]
@@ -32135,6 +32201,20 @@ mod older_history_tests {
             assert_eq!(warnings(&events), expected, "explicit: {explicit}");
             assert_eq!(fetched(&events), Some(true));
         }
+    }
+
+    /// A chunk saying nothing older remains, but one of whose messages did
+    /// not land, does not mark the chat's start: asking again is the only
+    /// way back to that message.
+    #[test]
+    fn a_chunk_with_a_failed_message_does_not_mark_the_start() {
+        let (mut worker, _events, _, _) = receipt_tests::worker();
+        crate::archive::tests::reject_message(&worker.archive, "m100");
+        let mut history = chat_removal_tests::history(CHAT, &[100, 200]);
+        history.chats[0].more_on_phone = Some(false);
+        worker.apply_history(history, true);
+        assert!(worker.archive.message(CHAT, "m200").unwrap().is_some());
+        assert!(!worker.archive.history_start(CHAT).unwrap());
     }
 
     /// A chat the phone said it holds nothing older for is never asked again,
