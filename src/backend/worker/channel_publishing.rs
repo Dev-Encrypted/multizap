@@ -556,18 +556,20 @@ mod tests {
         // Build only: never run or spawn this bot, so the fixture stays offline.
         let bot = Bot::builder().with_backend(store).build().await.unwrap();
         let jid: Jid = CHANNEL.parse().unwrap();
-        worker.dispatch_text(
-            bot.client(),
-            DispatchedText {
-                chat: CHANNEL.into(),
-                jid: jid.clone(),
-                text: "A post @all".into(),
-                context: None,
-                shown: None,
-                mentions: Vec::new(),
-                preview: None,
-            },
-        );
+        worker
+            .dispatch_text(
+                bot.client(),
+                DispatchedText {
+                    chat: CHANNEL.into(),
+                    jid: jid.clone(),
+                    text: "A post @all".into(),
+                    context: None,
+                    shown: None,
+                    mentions: Vec::new(),
+                    preview: None,
+                },
+            )
+            .expect("the archive keeps the post");
         let rows = worker.archive.messages(CHANNEL, None, 10).unwrap();
         assert_eq!(rows.len(), 1);
         let post = rows[0].clone();

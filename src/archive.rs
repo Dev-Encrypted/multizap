@@ -3965,6 +3965,17 @@ fn status_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<StatusUpdate> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    /// Makes filing any message of ours fail, as a full disk would.
+    pub(crate) fn reject_our_messages(archive: &super::Archive) {
+        archive
+            .connection
+            .execute_batch(
+                "CREATE TRIGGER reject_ours BEFORE INSERT ON messages WHEN NEW.from_me = 1
+                 BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
+            )
+            .unwrap();
+    }
+
     /// Makes filing the message `id` fail, as a full disk would.
     pub(crate) fn reject_message(archive: &super::Archive, id: &str) {
         archive

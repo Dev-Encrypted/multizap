@@ -622,18 +622,19 @@ impl Worker {
         let (Some(client), Some(jid)) = (self.connected_client(), Self::jid_of(&chat)) else {
             return refuse(self, id, text, Refusal::Offline);
         };
-        self.dispatch_text(
-            client,
-            DispatchedText {
-                chat,
-                jid,
-                text,
-                context: Some(context),
-                shown: Some(shown),
-                mentions: Vec::new(),
-                preview: None,
-            },
-        );
+        let dispatched = DispatchedText {
+            chat,
+            jid,
+            text,
+            context: Some(context),
+            shown: Some(shown),
+            mentions: Vec::new(),
+            preview: None,
+        };
+        if let Err(text) = self.dispatch_text(client, dispatched) {
+            let reason = self.not_stored();
+            refuse(self, id, text, reason);
+        }
     }
 
     /// The chat a reply to status `id` goes to, with the quote it carries

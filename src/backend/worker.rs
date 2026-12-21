@@ -7109,9 +7109,16 @@ impl Worker {
         }
     }
 
-    /// Archives a message and emits chat and row updates.
-    fn store_message(&mut self, message: Message, raw: Option<Vec<u8>>, push_name: Option<&str>) {
-        self.archive_message(message, raw, push_name, false);
+    /// Archives a message and emits chat and row updates. Returns false when
+    /// the archive refused it: a message of ours must then not be sent, as
+    /// it would never show here.
+    fn store_message(
+        &mut self,
+        message: Message,
+        raw: Option<Vec<u8>>,
+        push_name: Option<&str>,
+    ) -> bool {
+        self.archive_message(message, raw, push_name, false)
     }
 
     /// The phone's "Keep chats archived" once it has said, else Settings'.
@@ -7134,17 +7141,19 @@ impl Worker {
     /// Stores `message`; `poll_baseline` records a live poll creation's
     /// zero-vote baseline once the row is archived, before the interface
     /// hears of it. A skipped or failed insert leaves no baseline behind.
+    /// Returns false only when the archive refused the row; one skipped
+    /// because its chat was cleared or it was deleted counts as handled.
     fn archive_message(
         &mut self,
         message: Message,
         mut raw: Option<Vec<u8>>,
         push_name: Option<&str>,
         poll_baseline: bool,
-    ) {
+    ) -> bool {
         if self.predates_removal(&message.chat, message.timestamp)
             || self.message_was_removed(&message.chat, &message.id)
         {
-            return;
+            return true;
         }
         let chat = message.chat.clone();
         self.ensure_chat(&chat, if message.from_me { None } else { push_name });
@@ -7180,7 +7189,7 @@ impl Worker {
         }
         if let Err(error) = self.archive.insert_message(&message, raw.as_deref()) {
             log::warn!("could not store a message: {error}");
-            return;
+            return false;
         }
         // Only a stored message can be moved to the server's time.
         if message.from_me && message.status == Delivery::Pending {
@@ -7272,6 +7281,7 @@ impl Worker {
                 notify,
             });
         }
+        true
     }
 
     /// Parses a protocol quote, preserving its source chat separately from the containing conversation.
@@ -11410,6 +11420,20 @@ impl Worker {
         }
     }
 
+    /// Why a message taken on was not sent: the archive would not keep it,
+    /// and a message sent without its row would never show here.
+    fn not_stored(&self) -> Refusal {
+        Refusal::Failed(self.not_stored_text())
+    }
+
+    fn not_stored_text(&self) -> String {
+        crate::i18n::gettext(
+            self.locale,
+            "Not sent: MultiZap could not save the message on this computer.",
+        )
+        .into_owned()
+    }
+
     /// Dispatches composed text with its explicit quote target and restores it on refusal.
     fn send_text(
         &mut self,
@@ -11431,23 +11455,29 @@ impl Worker {
             self.refuse(chat, quoting, Unsent::Text(text), Refusal::Offline);
             return;
         };
-        self.dispatch_text(
-            client,
-            DispatchedText {
-                chat,
-                jid,
-                text,
-                context,
-                shown,
-                mentions,
-                preview,
-            },
-        );
+        let dispatched = DispatchedText {
+            chat: chat.clone(),
+            jid,
+            text,
+            context,
+            shown,
+            mentions,
+            preview,
+        };
+        if let Err(text) = self.dispatch_text(client, dispatched) {
+            let reason = self.not_stored();
+            self.refuse(chat, quoting, Unsent::Text(text), reason);
+        }
     }
 
     /// Files and sends text already cleared to go: its quote resolved and a
-    /// connection to send it on.
-    pub(super) fn dispatch_text(&mut self, client: Arc<Client>, text: DispatchedText) {
+    /// connection to send it on. Gives the text back, unsent, when the
+    /// archive would not keep it.
+    pub(super) fn dispatch_text(
+        &mut self,
+        client: Arc<Client>,
+        text: DispatchedText,
+    ) -> Result<(), String> {
         let DispatchedText {
             chat,
             jid,
@@ -11461,6 +11491,7 @@ impl Worker {
         if self.wants_mention_all(&chat, &text) {
             crate::mentions::push_everyone_id(&mut mentions);
         }
+        let written = text.clone();
         let (mut message, content, thumbnail) =
             self.compose_text(text, context, &mentions, preview);
         // A channel post has no disappearing timer.
@@ -11490,7 +11521,9 @@ impl Worker {
             forwarded: false,
             thumbnail,
         };
-        self.store_message(row, Some(message.encode_to_vec()), None);
+        if !self.store_message(row, Some(message.encode_to_vec()), None) {
+            return Err(written);
+        }
         tokio::spawn(send_outgoing(
             client,
             self.commands.clone(),
@@ -11501,6 +11534,7 @@ impl Worker {
             expiration,
             None,
         ));
+        Ok(())
     }
 
     /// Builds the outgoing body, its stored content and thumbnail. A preview
@@ -11608,7 +11642,11 @@ impl Worker {
             forwarded: false,
             thumbnail: None,
         };
-        self.store_message(row, Some(message.encode_to_vec()), None);
+        if !self.store_message(row, Some(message.encode_to_vec()), None) {
+            let reason = self.not_stored();
+            self.refuse(chat, quoting, unsent(), reason);
+            return;
+        }
         tokio::spawn(send_outgoing(
             client,
             self.commands.clone(),
@@ -11930,7 +11968,10 @@ impl Worker {
             thumbnail,
         );
         row.forwarded = !own;
-        self.store_message(row, Some(message.encode_to_vec()), None);
+        if !self.store_message(row, Some(message.encode_to_vec()), None) {
+            self.emit(Event::Error(self.not_stored_text()));
+            return None;
+        }
         Some((id, message, expiration))
     }
 
@@ -14242,7 +14283,12 @@ impl Worker {
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let raw = attachment_archive_raw(&message);
         let id = row.id.clone();
-        self.store_message(row, Some(raw), None);
+        if !self.store_message(row, Some(raw), None) {
+            self.drop_cached_media(&cached.into_iter().collect::<Vec<_>>());
+            let reason = self.not_stored();
+            self.give_back(chat, returned, reason);
+            return;
+        }
         tokio::spawn(send_outgoing(
             client,
             self.commands.clone(),
@@ -20775,13 +20821,14 @@ mod tests {
     /// arm).
     #[test]
     fn every_toast_the_worker_writes_is_asked_for_in_its_language() {
-        const PASSED_ON: [&str; 15] = [
+        const PASSED_ON: [&str; 16] = [
             // An error passed on as WhatsApp wrote it.
             "error",
             "error.to_string()",
             "error.clone()",
             // Asked for on the line above, or inside a helper that takes the language.
             "saved_words",
+            "self.not_stored_text()",
             "failure_text(self.locale,&error)",
             "sticker_failure(self.locale,&error)",
             "group_edit_refusal_text(self.locale)",
@@ -32388,6 +32435,60 @@ mod send_order_tests {
                 .is_some()
         );
         assert_eq!(sends(&mut commands), 1, "the send was attempted once");
+    }
+
+    /// An attachment the archive will not keep is not sent: it would never
+    /// show here, and a retry would send it twice.
+    #[tokio::test]
+    async fn an_attachment_the_archive_will_not_keep_is_not_sent() {
+        let (_session, bot) = receipt_tests::offline_bot().await;
+        let (mut worker, events, mut commands, _) = receipt_tests::worker();
+        worker.client = Some(bot.client());
+        let chat: ChatId = "15551234567@s.whatsapp.net".into();
+        crate::archive::tests::reject_message(&worker.archive, "attachment");
+        let samples = vec![0.5_f32; 480];
+        let (row, raw, cached) = uploaded_voice(&worker, &chat);
+        let returned = worker.returned(Some(reply()), Unsent::Voice(samples.clone()));
+        let generation = worker.privacy_generation;
+        worker.outbound(chat.clone(), row, raw, None, generation, returned);
+        settle().await;
+        assert_eq!(
+            given_back(&events),
+            [(
+                Unsent::Voice(samples),
+                Refusal::Failed(
+                    "Not sent: MultiZap could not save the message on this computer.".into()
+                ),
+                0
+            )]
+        );
+        assert!(!cached.exists());
+        assert_eq!(sends(&mut commands), 0, "nothing went out");
+    }
+
+    /// Text the archive will not keep comes back unsent too.
+    #[tokio::test]
+    async fn text_the_archive_will_not_keep_is_not_sent() {
+        let (_session, bot) = receipt_tests::offline_bot().await;
+        let (mut worker, _, mut commands, _) = receipt_tests::worker();
+        let chat: ChatId = "15551234567@s.whatsapp.net".into();
+        crate::archive::tests::reject_our_messages(&worker.archive);
+        let outcome = worker.dispatch_text(
+            bot.client(),
+            DispatchedText {
+                chat: chat.clone(),
+                jid: Worker::jid_of(&chat).unwrap(),
+                text: "Fixture text".into(),
+                context: None,
+                shown: None,
+                mentions: Vec::new(),
+                preview: None,
+            },
+        );
+        assert_eq!(outcome, Err("Fixture text".to_owned()));
+        settle().await;
+        assert!(worker.archive.messages(&chat, None, 10).unwrap().is_empty());
+        assert_eq!(sends(&mut commands), 0, "nothing went out");
     }
 }
 
