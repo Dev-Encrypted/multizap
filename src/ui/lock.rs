@@ -126,10 +126,7 @@ fn confirm_unlink(app: &mut App, ui: &mut egui::Ui) {
     );
     theme::paragraph(
         ui,
-        gettext(
-            locale,
-            "Without the password, the only way back in is to unlink. This removes the device from WhatsApp, deletes the chats stored here, and turns the app lock off. You can link again with a new code.",
-        ),
+        unlink_warning(locale, app.accounts.len()),
         theme::regular(13.5),
         palette.text,
     );
@@ -146,9 +143,42 @@ fn confirm_unlink(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
+/// What unlinking without the password does. The lock guards every number
+/// linked here, so every one of them is unlinked and loses its chats, and the
+/// warning says how many. It names none: the lock screen shows nothing of
+/// the accounts it hides.
+pub(crate) fn unlink_warning(locale: crate::i18n::Locale, accounts: usize) -> String {
+    if accounts <= 1 {
+        return gettext(
+            locale,
+            "Without the password, the only way back in is to unlink. This removes the device from WhatsApp, deletes the chats stored here, and turns the app lock off. You can link again with a new code.",
+        )
+        .into_owned();
+    }
+    crate::i18n::ngettext(
+        locale,
+        "Without the password, the only way back in is to unlink. This unlinks the {count} account on this computer from WhatsApp, deletes their chats stored here, and turns the app lock off. You can link them again with new codes.",
+        "Without the password, the only way back in is to unlink. This unlinks all {count} accounts on this computer from WhatsApp, deletes their chats stored here, and turns the app lock off. You can link them again with new codes.",
+        accounts as u32,
+    )
+    .replace("{count}", &accounts.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With several numbers linked, the warning says that every one of them
+    /// goes, and how many.
+    #[test]
+    fn unlinking_behind_the_lock_says_how_many_accounts_go() {
+        let locale = crate::i18n::Locale::English;
+        let one = unlink_warning(locale, 1);
+        assert!(one.contains("removes the device from WhatsApp"), "{one}");
+        let three = unlink_warning(locale, 3);
+        assert!(three.contains("all 3 accounts on this computer"), "{three}");
+        assert!(three.contains("deletes their chats"), "{three}");
+    }
 
     /// Runs the lock screen's keys on one Q press.
     fn press_q(modifiers: Modifiers) -> (Vec<Action>, bool) {

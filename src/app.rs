@@ -20174,6 +20174,26 @@ mod tests {
         );
     }
 
+    /// Removing an account names the number that goes, as the column and
+    /// the switcher name it.
+    #[test]
+    fn removing_an_account_names_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        app.accounts[1].me_name = Some("Studio".into());
+        let text = crate::ui::dialogs::remove_account_text(&app, &second_id());
+        assert!(
+            text.contains("This unlinks Studio on this computer"),
+            "{text}"
+        );
+        app.accounts[1].settings.nickname = Some("Work".into());
+        let text = crate::ui::dialogs::remove_account_text(&app, &second_id());
+        assert!(
+            text.contains("This unlinks Work on this computer"),
+            "{text}"
+        );
+    }
+
     /// A hidden account's toasts show and are spoken with its name first,
     /// since they show over the chats of the account on screen: a message of
     /// its own, and its way back online after a drop that was never announced.

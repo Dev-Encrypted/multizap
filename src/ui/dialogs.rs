@@ -1891,17 +1891,31 @@ fn confirm_clear_media(app: &mut App, ui: &mut egui::Ui, id: crate::model::Accou
 
 fn confirm_remove(app: &mut App, ui: &mut egui::Ui, id: crate::model::AccountId) {
     let locale = app.locale;
+    let body = remove_account_text(app, &id);
     confirm_destructive(
         app,
         ui,
         &crate::i18n::gettext(locale, "Remove this account?"),
-        &[&crate::i18n::gettext(
-            locale,
-            "This unlinks the number on this computer and deletes its local chats. Other accounts stay.",
-        )],
+        &[&body],
         &crate::i18n::gettext(locale, "Remove"),
         [Action::RemoveAccount(id)],
     );
+}
+
+/// What removing the account `id` does, naming it as the column and the
+/// switcher do, so the person knows which number goes.
+pub(crate) fn remove_account_text(app: &App, id: &crate::model::AccountId) -> String {
+    let account = app
+        .accounts
+        .iter()
+        .find(|account| &account.id == id)
+        .map(|account| account.display_label(app.locale))
+        .unwrap_or_default();
+    crate::i18n::gettext(
+        app.locale,
+        "This unlinks {account} on this computer and deletes its local chats. Other accounts stay.",
+    )
+    .replace("{account}", &account)
 }
 
 /// Stable id of the Rename account dialog's field, for tests.
