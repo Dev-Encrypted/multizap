@@ -5095,6 +5095,7 @@ impl App {
             }
             Event::SearchHits { query, messages } => {
                 if query == self.search.trim() {
+                    self.search_answered = Some(query);
                     // Locked chats' messages stay out of plain search.
                     self.search_hits = messages
                         .into_iter()
@@ -6902,6 +6903,7 @@ impl App {
     fn request_search(&mut self) {
         self.search_due = None;
         self.cancel_search_scan();
+        self.search_answered = None;
         let query = self.search.trim().to_owned();
         if query.is_empty() || self.locked_folder_open() || self.secret_code_matched() {
             return;
@@ -6909,6 +6911,16 @@ impl App {
         let ticket = crate::backend::SearchTicket::default();
         self.search_ticket = Some(ticket.clone());
         self.backend.send(Command::SearchMessages { query, ticket });
+    }
+
+    /// Whether the archive is still to be scanned, or being scanned, for the
+    /// chat list's search text: until it answers, no message hit is not "no
+    /// results".
+    pub(crate) fn message_search_pending(&self) -> bool {
+        let query = self.search.trim();
+        !query.is_empty()
+            && (self.search_due.is_some()
+                || (self.search_ticket.is_some() && self.search_answered.as_deref() != Some(query)))
     }
 
     /// Stops the scan of the archive the chat list's search asked for last,
@@ -11718,8 +11730,12 @@ impl App {
                 }
             }
             Action::Search(text) => {
-                if text.trim() != self.search.trim() {
+                let same = text.trim() == self.search.trim();
+                if !same {
                     self.cancel_search_scan();
+                    // Hits for the text before would pass for this one's.
+                    self.search_hits.clear();
+                    self.search_answered = None;
                 }
                 self.search = text;
                 self.search_selected = None;
@@ -11735,7 +11751,9 @@ impl App {
                 if query.is_empty() || self.locked_folder_open() || self.secret_code_matched() {
                     self.search_hits.clear();
                     self.search_due = None;
-                } else {
+                } else if !(same && self.search_ticket.is_some()) {
+                    // A scan of this very text is on its way: asking again
+                    // would only stop it to start over.
                     self.search_due = Some(Instant::now() + SEARCH_DELAY);
                 }
             }
@@ -31384,6 +31402,90 @@ mod tests {
         assert!(second.cancelled(), "a newer scan replaces it");
         app.apply(Action::Search(String::new()), &ctx);
         assert!(third.cancelled(), "the search was cleared");
+    }
+
+    /// Typing the same words again, a space after them say, keeps the scan
+    /// of them running or answered instead of stopping it to start over,
+    /// which over a long history never let it finish.
+    #[test]
+    fn typing_the_same_search_again_keeps_its_scan() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = App::headless(AppDirs::under(directory.path()), Settings::default()).0;
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.apply(Action::Search("eng".into()), &ctx);
+        app.search_due = Some(Instant::now());
+        app.tick(&ctx);
+        let ticket = std::iter::from_fn(|| commands.try_recv().ok())
+            .find_map(|command| match command {
+                Command::SearchMessages { ticket, .. } => Some(ticket),
+                _ => None,
+            })
+            .expect("a scan");
+        for text in ["eng ", " eng", "eng"] {
+            app.apply(Action::Search(text.into()), &ctx);
+            assert!(!ticket.cancelled(), "{text:?}");
+            assert!(app.search_due.is_none(), "{text:?}: not asked again");
+        }
+        events_for(
+            &mut app,
+            Event::SearchHits {
+                query: "eng".into(),
+                messages: Vec::new(),
+            },
+        );
+        assert!(!app.message_search_pending(), "answered");
+        app.apply(Action::Search("eng ".into()), &ctx);
+        assert!(app.search_due.is_none(), "its answer stands");
+        assert!(!app.message_search_pending());
+    }
+
+    /// The hits shown belong to the text in the search field: other text
+    /// takes them away, and the search is pending until the archive answers
+    /// it, even when that answer is an error with no hits.
+    #[test]
+    fn the_chat_search_is_pending_until_its_own_answer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = App::headless(AppDirs::under(directory.path()), Settings::default()).0;
+        let (backend, _commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.apply(Action::Search("en".into()), &ctx);
+        app.search_due = Some(Instant::now());
+        app.tick(&ctx);
+        assert!(app.message_search_pending(), "asked, not answered");
+        events_for(
+            &mut app,
+            Event::SearchHits {
+                query: "en".into(),
+                messages: vec![message("15550001111@s.whatsapp.net", "m1", 10)],
+            },
+        );
+        assert_eq!(app.search_hits.len(), 1);
+        assert!(!app.message_search_pending());
+        app.apply(Action::Search("eng".into()), &ctx);
+        assert!(app.search_hits.is_empty(), "the hits were for \"en\"");
+        assert!(app.message_search_pending());
+        app.search_due = Some(Instant::now());
+        app.tick(&ctx);
+        events_for(
+            &mut app,
+            Event::SearchHits {
+                query: "en".into(),
+                messages: vec![message("15550001111@s.whatsapp.net", "m1", 10)],
+            },
+        );
+        assert!(app.search_hits.is_empty(), "a late answer for other text");
+        assert!(app.message_search_pending());
+        events_for(
+            &mut app,
+            Event::SearchHits {
+                query: "eng".into(),
+                messages: Vec::new(),
+            },
+        );
+        assert!(!app.message_search_pending(), "no hits is an answer");
     }
 
     /// An answer to an earlier scan cannot end the wait a later keystroke

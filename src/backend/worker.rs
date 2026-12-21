@@ -12907,10 +12907,17 @@ impl Worker {
                 }
                 self.emit(Event::SearchHits { query, messages });
             }
-            Err(error) => self.emit(Event::Error(
-                crate::i18n::gettext(self.locale, "Could not search: {error}")
-                    .replace("{error}", &error.to_string()),
-            )),
+            Err(error) => {
+                self.emit(Event::Error(
+                    crate::i18n::gettext(self.locale, "Could not search: {error}")
+                        .replace("{error}", &error.to_string()),
+                ));
+                // The window waits for the scan's answer, which is none.
+                self.emit(Event::SearchHits {
+                    query,
+                    messages: Vec::new(),
+                });
+            }
         }
     }
 

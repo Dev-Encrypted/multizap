@@ -1641,14 +1641,26 @@ fn show_results(app: &mut App, ui: &mut egui::Ui, choices: &SearchChoices) {
     } = choices;
     let offer_self = *offer_self;
     let hits = app.search_hits.len();
+    // Until the archive answers, no message found is not no results.
+    let searching = hits == 0 && app.message_search_pending();
     if order.is_empty() && hits == 0 && contacts.is_empty() && !offer_self {
-        widgets::empty_state(
-            ui,
-            &palette,
-            Icon::Search,
-            &crate::i18n::gettext(locale, "No results"),
-            &crate::i18n::gettext(locale, "Try another name, number, or message text."),
-        );
+        if searching {
+            widgets::empty_state(
+                ui,
+                &palette,
+                Icon::Search,
+                &crate::i18n::gettext(locale, "Searching…"),
+                "",
+            );
+        } else {
+            widgets::empty_state(
+                ui,
+                &palette,
+                Icon::Search,
+                &crate::i18n::gettext(locale, "No results"),
+                &crate::i18n::gettext(locale, "Try another name, number, or message text."),
+            );
+        }
         return;
     }
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -1717,6 +1729,23 @@ fn show_results(app: &mut App, ui: &mut egui::Ui, choices: &SearchChoices) {
                     let hit = app.search_hits[n].clone();
                     ui.push_id(("hit", &hit.chat, &hit.id), |ui| hit_row(app, ui, &hit));
                 }
+            } else if searching {
+                section(ui, &palette, &crate::i18n::gettext(locale, "Messages"));
+                Frame::new()
+                    .inner_margin(Margin {
+                        left: 14,
+                        right: 14,
+                        top: 0,
+                        bottom: 10,
+                    })
+                    .show(ui, |ui| {
+                        theme::text(
+                            ui,
+                            crate::i18n::gettext(locale, "Searching…"),
+                            theme::regular(13.5),
+                            palette.secondary,
+                        );
+                    });
             }
             if !contacts.is_empty() || offer_self {
                 section(ui, &palette, &crate::i18n::gettext(locale, "Contacts"));
@@ -4308,6 +4337,37 @@ mod tests {
             forwarded: false,
             thumbnail: None,
         }
+    }
+
+    /// Until the archive answers the search, the results say it is being
+    /// searched rather than that nothing was found, in place of the list
+    /// when nothing else matched and under Messages when chats did.
+    #[test]
+    fn search_results_say_searching_until_the_archive_answers() {
+        let (_directory, mut app, _ids, ctx) = rail_app(3);
+        let searching = |shown: &[String]| shown.iter().any(|text| text == "Searching…");
+        let nothing = |shown: &[String]| shown.iter().any(|text| text == "No results");
+        app.search = "nowhere".into();
+        app.search_due = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        let shown = list_frame(&mut app, &ctx, 800.0, Vec::new());
+        assert!(searching(&shown) && !nothing(&shown), "{shown:?}");
+        // Asked for and not answered yet.
+        app.search_due = None;
+        app.search_ticket = Some(crate::backend::SearchTicket::default());
+        let shown = list_frame(&mut app, &ctx, 800.0, Vec::new());
+        assert!(searching(&shown) && !nothing(&shown), "{shown:?}");
+        app.search_answered = Some("nowhere".into());
+        let shown = list_frame(&mut app, &ctx, 800.0, Vec::new());
+        assert!(nothing(&shown) && !searching(&shown), "{shown:?}");
+        // Chats match while the messages are still being searched.
+        app.search = "Chat".into();
+        let shown = list_frame(&mut app, &ctx, 800.0, Vec::new());
+        assert!(shown.iter().any(|text| text == "Messages"), "{shown:?}");
+        assert!(searching(&shown), "{shown:?}");
+        app.search_answered = Some("Chat".into());
+        let shown = list_frame(&mut app, &ctx, 800.0, Vec::new());
+        assert!(!shown.iter().any(|text| text == "Messages"), "{shown:?}");
+        assert!(!searching(&shown), "{shown:?}");
     }
 
     /// Chats, message hits and contacts as the results list them: the chats

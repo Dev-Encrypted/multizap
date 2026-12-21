@@ -79,6 +79,9 @@ pub struct Account {
     /// The scan of the archive last asked for the chat list's search, which
     /// the window cancels once its text changes.
     pub search_ticket: Option<crate::backend::SearchTicket>,
+    /// The text the archive last answered the chat list's search for, until
+    /// a new scan is asked: until then, no message found is not no results.
+    pub search_answered: Option<String>,
     /// Normalized forms of the names and previews the chat list's search
     /// compares, keyed by the text they came from. Normalizing ICU text costs
     /// microseconds, and repeating it for every chat on every frame made the
@@ -648,6 +651,7 @@ impl Account {
             search_hits: Vec::new(),
             search_due: None,
             search_ticket: None,
+            search_answered: None,
             search_keys: RefCell::new(HashMap::new()),
             typing: HashMap::new(),
             presence: HashMap::new(),
