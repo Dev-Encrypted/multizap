@@ -578,6 +578,12 @@ pub struct App {
     /// Whether the window had room for that pane in the last frame. While it
     /// did not, its account is as hidden as any other.
     pub(crate) beside_shown: bool,
+    /// Whether the window's own pane was laid out narrow in the last frame,
+    /// the chat list and the open chat taking turns at it
+    /// ([`crate::ui::narrow`]). With [`crate::ui::list_pane_only`] it says
+    /// whether that pane draws its open chat ([`App::shows_open_chat`]),
+    /// between frames too. The pane beside is always laid out narrow.
+    pub(crate) narrow_window: bool,
     /// Whether something covered the whole window when the last frame was
     /// drawn ([`App::window_covered`]), so the frame that uncovers the chats
     /// reads them as coming back to the window does.
@@ -1595,6 +1601,7 @@ impl App {
             active,
             beside,
             beside_shown: beside_on_start,
+            narrow_window: false,
             window_was_covered: false,
             beside_focus: false,
             beside_rect: None,
@@ -1831,27 +1838,41 @@ impl App {
             })
     }
 
+    /// Whether `chat` of `account` is drawn: open in a pane on screen
+    /// ([`App::chat_on_screen`]) whose page shows it
+    /// ([`App::shows_open_chat`], asked as that account in its pane). Settings,
+    /// Updates or the Calls tab's history in a narrow window leave the chat
+    /// open behind them, but nobody sees it there.
+    fn chat_drawn(&mut self, account: &AccountId, chat: &str) -> bool {
+        if !self.chat_on_screen(account, chat) {
+            return false;
+        }
+        let Some(index) = self.accounts.iter().position(|known| &known.id == account) else {
+            return false;
+        };
+        self.run_as(index, |app| app.shows_open_chat())
+    }
+
     /// Ends the camera and the recording once the chat they were started for
-    /// leaves the screen, in whichever pane it stood, or the window goes
-    /// away. Nobody sees a viewfinder or the recording bars without a
-    /// window, so neither the camera nor the microphone keeps capturing
-    /// behind the tray, and a photo or a voice message goes only to the chat
-    /// it was taken in, never to whatever chat is open later.
+    /// is no longer drawn, in whichever pane it stood (another chat opened,
+    /// another page over it, its pane closed or without room), or the window
+    /// goes away. Nobody sees a viewfinder or the recording bars then, so
+    /// neither the camera nor the microphone keeps capturing unseen, and a
+    /// photo or a voice message goes only to the chat it was taken in, never
+    /// to whatever chat is open later.
     fn settle_capture(&mut self) {
-        if self.window_hidden
-            || !self
-                .camera_chat
-                .as_ref()
-                .is_some_and(|(account, chat)| self.chat_on_screen(account, chat))
-        {
+        let camera_drawn = self
+            .camera_chat
+            .clone()
+            .is_some_and(|(account, chat)| self.chat_drawn(&account, &chat));
+        if self.window_hidden || !camera_drawn {
             self.camera = None;
         }
-        if self.window_hidden
-            || !self
-                .recording_chat
-                .as_ref()
-                .is_some_and(|(account, chat)| self.chat_on_screen(account, chat))
-        {
+        let recording_drawn = self
+            .recording_chat
+            .clone()
+            .is_some_and(|(account, chat)| self.chat_drawn(&account, &chat));
+        if self.window_hidden || !recording_drawn {
             self.recording = None;
         }
         if self.recording.is_none() {
@@ -1859,13 +1880,16 @@ impl App {
         }
     }
 
-    /// Whether the recording is for the open chat of the account drawn now:
-    /// only that composer shows it, and only from there is it sent.
+    /// Whether the recording is for the open chat of the account drawn now,
+    /// while its pane shows that chat: only that composer shows it, and only
+    /// from there is it sent. Enter on a page drawn over the chat (Settings,
+    /// Updates) sends nothing.
     pub fn recording_here(&self) -> bool {
         self.recording.is_some()
             && self.recording_chat.as_ref().is_some_and(|(account, chat)| {
                 *account == self.account().id && self.open_chat.as_ref() == Some(chat)
             })
+            && self.shows_open_chat()
     }
 
     /// Records a voice message for the open chat of the account drawn now.
@@ -3272,11 +3296,22 @@ impl App {
         matches!(self.page, Page::Chats | Page::Calls | Page::Communities)
     }
 
+    /// Whether the pane drawing this account shows its open chat: on a page
+    /// that holds chats, and, laid out narrow (the pane beside always is),
+    /// not while that page shows only its list pane, such as the Calls tab's
+    /// history with no call picked from it. The layout decides with the same
+    /// rule ([`crate::ui::list_pane_only`]), so what counts as seen is what
+    /// the window draws.
+    pub(crate) fn shows_open_chat(&self) -> bool {
+        let narrow = crate::ui::in_side_pane() || self.narrow_window;
+        self.chat_view() && !(narrow && crate::ui::list_pane_only(self))
+    }
+
     /// Whether the open chat can be seen: its pane shows it and nothing
     /// drawn over the whole window hides it. Only then is it read without
     /// the person asking.
     fn chat_seen(&self) -> bool {
-        self.chat_view() && !self.window_covered()
+        self.shows_open_chat() && !self.window_covered()
     }
 
     /// Whether something drawn over the whole window hides the chats of
@@ -11504,7 +11539,7 @@ impl App {
                     // when a chat opens there, unless a narrow window shows
                     // only the history; every other page gives way to the
                     // chats.
-                    if self.page != Page::Calls || (crate::ui::narrow(ctx) && !self.call_picked()) {
+                    if self.page != Page::Calls || !self.shows_open_chat() {
                         self.page = Page::Chats;
                     }
                     self.focus_search = false;
@@ -18375,6 +18410,9 @@ mod tests {
         let ctx = egui::Context::default();
         let ada = "15550000001@s.whatsapp.net";
         let grace = "15550000003@s.whatsapp.net";
+        // The pane beside draws a chat it has: one it does not know leaves
+        // its chat list on screen.
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
         app.accounts[0].open_chat = Some(ada.into());
         app.accounts[1].open_chat = Some(grace.into());
 
@@ -18454,6 +18492,135 @@ mod tests {
             .collect()
     }
 
+    /// The only account, linked, with a recording backend and a chat with
+    /// Ada open, attached to `ctx`.
+    fn linked_with_ada(
+        directory: &std::path::Path,
+        ctx: &egui::Context,
+    ) -> (App, tokio::sync::mpsc::UnboundedReceiver<Command>) {
+        let mut app = App::headless(AppDirs::under(directory), Settings::default()).0;
+        let (backend, commands) = Backend::recording();
+        app.backend = backend;
+        app.link = LinkStatus::Connected;
+        app.attach(ctx);
+        let ada = "15550000001@s.whatsapp.net";
+        app.chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.open_chat = Some(ada.into());
+        (app, commands)
+    }
+
+    /// A narrow window on the Calls tab with no call picked shows only the
+    /// history: the chat left open behind it is not drawn, so a message
+    /// arriving there is neither marked read nor kept quiet. Beside the
+    /// history in a wide window it is drawn, and read.
+    #[test]
+    fn a_narrow_calls_tab_does_not_read_the_chat_behind_its_history() {
+        let directory = tempfile::tempdir().unwrap();
+        let ctx = egui::Context::default();
+        let (mut app, mut commands) = linked_with_ada(directory.path(), &ctx);
+        let ada = "15550000001@s.whatsapp.net";
+        app.apply(Action::Open(Page::Calls), &ctx);
+        assert!(app.picked_call.is_none());
+        focused_frame(&mut app, &ctx, 500.0);
+        assert!(app.narrow_window);
+        assert!(app.window_focused);
+        sent(&mut commands);
+        let mut update = Chat::new(ada.into(), "Ada".into());
+        update.unread = 1;
+        app.handle_chat_updated(update.clone(), true);
+        assert!(
+            marked_read(&mut commands).is_empty(),
+            "no receipt for a chat the window does not show"
+        );
+        assert_eq!(app.chat(ada).map(|chat| chat.unread), Some(1));
+        let message = message(ada, "m1", crate::util::now());
+        app.maybe_notify(ada, &message);
+        assert_eq!(app.notifications.shown.len(), 1, "the message is announced");
+
+        focused_frame(&mut app, &ctx, 1000.0);
+        assert!(!app.narrow_window);
+        sent(&mut commands);
+        app.handle_chat_updated(update, true);
+        assert_eq!(marked_read(&mut commands), [ada.to_owned()]);
+        app.chats[0].unread = 1;
+        app.maybe_notify(ada, &message);
+        assert_eq!(
+            app.notifications.shown.len(),
+            1,
+            "a chat being read does not notify"
+        );
+    }
+
+    /// A recording belongs to the chat it was started in while that chat is
+    /// drawn: another page opened over it ends the recording, and Enter there
+    /// sends nothing.
+    #[test]
+    fn a_recording_ends_when_another_page_covers_its_chat() {
+        let directory = tempfile::tempdir().unwrap();
+        let ctx = egui::Context::default();
+        let (mut app, mut commands) = linked_with_ada(directory.path(), &ctx);
+        app.record_here(Recorder::rehearsal());
+        app.settle_capture();
+        assert!(app.recording_here(), "its chat is drawn");
+
+        app.apply(Action::Open(Page::Settings), &ctx);
+        assert!(
+            !app.recording_here(),
+            "Settings shows no recording, and sends none"
+        );
+        // Enter on the Settings page.
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: Some(egui::Key::Enter),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ui| crate::ui::keys::handle(&mut app, ui.ctx()),
+        );
+        output.textures_delta.clear();
+        assert!(!app.actions.contains(&Action::SendRecording));
+        app.settle_capture();
+        assert!(app.recording.is_none(), "the microphone stops");
+        assert!(app.recording_chat.is_none());
+        app.apply_actions(&ctx);
+        assert!(
+            !sent(&mut commands)
+                .iter()
+                .any(|command| matches!(command, Command::SendVoice { .. }))
+        );
+    }
+
+    /// In a narrow window the Calls tab's history hides the chat open behind
+    /// it, and a recording there ends as on any other page; a picked call
+    /// shows its chat, and the recording carries on.
+    #[test]
+    fn a_recording_ends_under_a_narrow_calls_history() {
+        let directory = tempfile::tempdir().unwrap();
+        let ctx = egui::Context::default();
+        let (mut app, _commands) = linked_with_ada(directory.path(), &ctx);
+        let ada = "15550000001@s.whatsapp.net";
+        app.apply(Action::Open(Page::Calls), &ctx);
+        app.apply(
+            Action::PickCall {
+                chat: ada.into(),
+                message: "call-1".into(),
+            },
+            &ctx,
+        );
+        focused_frame(&mut app, &ctx, 500.0);
+        app.record_here(Recorder::rehearsal());
+        app.settle_capture();
+        assert!(app.recording_here(), "the picked call shows its chat");
+        app.picked_call = None;
+        app.settle_capture();
+        assert!(app.recording.is_none(), "the history covers it");
+    }
+
     /// Coming back to a window too narrow now for the pane beside marks
     /// nothing read there: what this frame draws decides, not the room the
     /// pane had before.
@@ -18516,6 +18683,10 @@ mod tests {
         let ctx = egui::Context::default();
         let ada = "15550000001@s.whatsapp.net";
         let grace = "15550000003@s.whatsapp.net";
+        // The pane beside draws a chat it has: one it does not know leaves
+        // its chat list on screen.
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
         app.accounts[0].open_chat = Some(ada.into());
         app.accounts[1].open_chat = Some(grace.into());
         app.as_beside(|app| app.record_here(Recorder::rehearsal()));
@@ -18620,6 +18791,10 @@ mod tests {
         let (mut app, _main, _beside) = two_panes(directory.path());
         let ada = "15550000001@s.whatsapp.net";
         let grace = "15550000003@s.whatsapp.net";
+        // The pane beside draws a chat it has: one it does not know leaves
+        // its chat list on screen.
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
         app.accounts[0].open_chat = Some(ada.into());
         app.accounts[1].open_chat = Some(grace.into());
         app.as_beside(|app| {

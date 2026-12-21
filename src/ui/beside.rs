@@ -83,7 +83,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     app.beside_rect = Some(ui.max_rect());
     strip(app, ui);
-    if app.current_chat().is_none() {
+    // The rule that also says whether its chat counts as seen.
+    if !app.shows_open_chat() {
         super::chats::side_show(app, ui);
         return;
     }

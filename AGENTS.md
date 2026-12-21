@@ -246,7 +246,13 @@ protocol. These notes are for coding agents and new contributors.
   in every account in the group (a download that lands for one account never
   starts the other's video or voice run). It is shown only in that pane
   (`recording_here`, `voice_elsewhere`), ends once its chat leaves the screen
-  or the window goes away (`settle_capture`, `chat_on_screen`); a switch of
+  or the window goes away (`settle_capture`, `chat_on_screen`); the camera and
+  a recording end, too, once their pane no longer draws the chat (`chat_drawn`:
+  Settings or Updates in its place, or a narrow window's Calls history).
+  Whether a pane draws its open chat is `App::shows_open_chat`, the layout's
+  own rule (`ui::list_pane_only`, with `App::narrow_window` from the last
+  frame), which `chat_seen` reads too, so a chat is read only where it is
+  drawn. A switch of
   accounts keeps a recording or the camera whose chat stays on screen (a swap
   of the panes, or the pane beside), and what the window does for it later
   runs as its account (`App::as_account`). The voice clip in the player

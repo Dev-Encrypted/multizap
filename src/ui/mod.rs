@@ -133,6 +133,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     let narrow = narrow(ctx);
+    // Kept for what is decided between frames (whether the open chat is
+    // read, whether a recording carries on), by the rule drawn here.
+    app.narrow_window = narrow;
     let list_only = narrow && list_pane_only(app);
     let view = narrow.then_some(if list_only {
         NarrowView::List
@@ -257,7 +260,9 @@ pub(crate) fn overlay_owner(app: &App) -> Option<bool> {
 /// Whether a narrow window shows the list pane: the chat list with no chat
 /// open, or the Calls tab's history with no call picked from it. Its header's
 /// buttons, its rows and the rail beside it lead on to the rest.
-fn list_pane_only(app: &App) -> bool {
+/// [`App::shows_open_chat`] reads the same rule, so a chat counts as seen
+/// only where it is drawn.
+pub(crate) fn list_pane_only(app: &App) -> bool {
     match app.page {
         Page::Chats => app.current_chat().is_none(),
         Page::Calls => app.current_chat().is_none() || !app.call_picked(),
