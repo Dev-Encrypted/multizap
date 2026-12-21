@@ -3683,7 +3683,7 @@ mod tests {
         app.attach(&ctx);
         app.open_chat(ANA.into());
         app.composer = "Hi".into();
-        app.unsent_voice.insert(ANA.into(), vec![0.0; 800]);
+        app.unsent_voice.push(ANA.into(), vec![0.0; 800]);
         window_frame(&mut app, &ctx, 0.0, false, vec![]);
         let call = draft_in(&mut app, "1", ANA, "See you at 8", true);
         answer_now(&mut app, &ctx, call);

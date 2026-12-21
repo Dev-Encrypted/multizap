@@ -5,7 +5,7 @@
 //! thread, archive, and folders.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,53 @@ use crate::settings::AccountSettings;
 /// WhatsApp for it again. A picture changed on the phone then shows without
 /// waiting out the worker's day-long cache.
 pub(crate) const AVATAR_REVALIDATE: Duration = Duration::from_secs(15 * 60);
+
+/// Refused voice messages, per chat in the order they were sent. Two
+/// recordings sent to one chat before the first refusal came back are both
+/// kept: the chat offers the oldest, to send again or discard, and the next
+/// one after it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct UnsentVoice(HashMap<ChatId, VecDeque<Vec<f32>>>);
+
+impl UnsentVoice {
+    /// Keeps a refused recording behind any its chat already holds.
+    pub(crate) fn push(&mut self, chat: ChatId, samples: Vec<f32>) {
+        self.0.entry(chat).or_default().push_back(samples);
+    }
+
+    /// The recording its chat offers now, the oldest refused.
+    pub(crate) fn first(&self, chat: &str) -> Option<&[f32]> {
+        self.0.get(chat)?.front().map(Vec::as_slice)
+    }
+
+    /// Takes the recording its chat offers, to send again or discard.
+    pub(crate) fn take_first(&mut self, chat: &str) -> Option<Vec<f32>> {
+        let waiting = self.0.get_mut(chat)?;
+        let samples = waiting.pop_front();
+        if waiting.is_empty() {
+            self.0.remove(chat);
+        }
+        samples
+    }
+
+    pub(crate) fn contains_key(&self, chat: &str) -> bool {
+        self.0.contains_key(chat)
+    }
+
+    /// Forgets every recording a chat holds, for a chat that is gone.
+    pub(crate) fn remove(&mut self, chat: &str) {
+        self.0.remove(chat);
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
 
 /// One WhatsApp account's runtime state.
 pub struct Account {
@@ -264,10 +311,10 @@ pub struct Account {
     /// Account baseline, advanced on unlink without reusing an old destination lifetime.
     /// Reply target in the open chat.
     pub(crate) reply_to: Option<crate::model::ReplyTarget>,
-    /// Voice messages the worker refused or could not send, one per chat,
-    /// each kept so it can be sent again from its chat or discarded. Their
-    /// chats are this account's.
-    pub(crate) unsent_voice: HashMap<ChatId, Vec<f32>>,
+    /// Voice messages the worker refused or could not send, each kept so it
+    /// can be sent again from its chat or discarded. Their chats are this
+    /// account's.
+    pub(crate) unsent_voice: UnsentVoice,
     /// How many times this account was unlinked in this run. Each unlink
     /// sends the worker `Command::Unlinked`, and every refusal hands back the
     /// count as of its command, so a send queued before an unlink restores
@@ -900,7 +947,7 @@ impl Account {
             mention_start: None,
             mention_selected: 0,
             reply_to: None,
-            unsent_voice: HashMap::new(),
+            unsent_voice: UnsentVoice::default(),
             unlinks: 0,
             editing: None,
             composing: false,

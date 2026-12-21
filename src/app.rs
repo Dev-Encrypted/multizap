@@ -7152,9 +7152,9 @@ impl App {
                 }
             }
             Unsent::Voice(samples) => {
-                // Each chat keeps its own: a second refusal elsewhere must
-                // not drop the first.
-                self.unsent_voice.insert(chat, samples);
+                // Kept behind any refused before it, in this chat or
+                // another: a second refusal must not drop the first.
+                self.unsent_voice.push(chat, samples);
                 self.focus_composer = open;
             }
             Unsent::Files {
@@ -10815,9 +10815,10 @@ impl App {
                 self.refocus_composer(ctx);
             }
             Action::DiscardUnsentVoice => {
-                // The strip offering it is the open chat's.
+                // The strip offering it is the open chat's, and offers the
+                // oldest; the next one, if any, takes its place.
                 if let Some(chat) = self.open_chat.clone() {
-                    self.unsent_voice.remove(&chat);
+                    self.unsent_voice.take_first(&chat);
                 }
             }
             Action::CancelUpload(id) => {
@@ -14395,7 +14396,7 @@ impl App {
                     );
                     return;
                 }
-                let Some(samples) = self.unsent_voice.remove(&chat) else {
+                let Some(samples) = self.unsent_voice.take_first(&chat) else {
                     return;
                 };
                 let quoting = self.reply_to.take();
@@ -19706,7 +19707,7 @@ mod tests {
             account.chats = vec![Chat::new(group.into(), "Both".into())].into();
             account.open_chat = Some(group.into());
         }
-        app.unsent_voice.insert(group.into(), vec![0.1; 10]);
+        app.unsent_voice.push(group.into(), vec![0.1; 10]);
         assert_eq!(
             app.as_beside(|app| !app.unsent_voice.is_empty()),
             Some(false)
@@ -30835,10 +30836,8 @@ mod tests {
             events.send(event).unwrap();
         }
         app.handle_events();
-        assert_eq!(
-            app.unsent_voice,
-            HashMap::from([(chat.to_owned(), first), (other.to_owned(), second)])
-        );
+        assert_eq!(app.unsent_voice.first(chat), Some(first.as_slice()));
+        assert_eq!(app.unsent_voice.first(other), Some(second.as_slice()));
         assert!(
             app.pending.is_empty(),
             "the open chat's composer takes none"
@@ -30895,10 +30894,7 @@ mod tests {
             ))
             .unwrap();
         app.handle_events();
-        assert_eq!(
-            app.unsent_voice,
-            HashMap::from([(chat.to_owned(), clip.clone())])
-        );
+        assert_eq!(app.unsent_voice.first(chat), Some(clip.as_slice()));
         assert_eq!(app.reply_to.as_deref(), Some("original"));
         assert!(app.composer.is_empty(), "the composer stays empty");
         // Another chat's Send neither sends nor drops the clip.
@@ -30951,6 +30947,43 @@ mod tests {
         assert!(app.unsent_voice.is_empty());
         app.apply(Action::SendRecording, &ctx);
         assert!(commands.try_recv().is_err());
+    }
+
+    /// Two voice messages sent to one chat, both refused once their uploads
+    /// fail, are both kept: the chat offers the older first, and the newer
+    /// once that one is sent again or discarded.
+    #[test]
+    fn two_refused_voice_messages_in_one_chat_are_both_kept() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let chat = "fixture@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.open_chat = Some(chat.into());
+        let first = vec![0.25; crate::voice::RATE as usize];
+        let second = vec![0.5; crate::voice::RATE as usize * 2];
+        for clip in [&first, &second] {
+            events
+                .send(refused(
+                    chat,
+                    None,
+                    Unsent::Voice(clip.clone()),
+                    Refusal::Offline,
+                ))
+                .unwrap();
+        }
+        app.handle_events();
+        assert_eq!(app.unsent_voice.first(chat), Some(first.as_slice()));
+        app.apply(Action::SendRecording, &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::SendVoice { samples, .. }) if samples == first
+        ));
+        assert_eq!(app.unsent_voice.first(chat), Some(second.as_slice()));
+        app.apply(Action::DiscardUnsentVoice, &ctx);
+        assert!(app.unsent_voice.is_empty());
     }
 
     /// A refusal goes with its account's link and with its chat, whatever was
@@ -31050,7 +31083,7 @@ mod tests {
         app.handle_events();
         assert_eq!(app.composer, "Fixture text");
         assert_eq!(app.pending.len(), 1);
-        assert_eq!(app.unsent_voice, HashMap::from([(chat.to_owned(), clip)]));
+        assert_eq!(app.unsent_voice.first(chat), Some(clip.as_slice()));
     }
 
     #[test]
@@ -31176,7 +31209,7 @@ mod tests {
             let target = app.reply_to.clone().unwrap();
             let unsent = if voice {
                 let samples = vec![0.0; 10];
-                app.unsent_voice.insert(recipient.into(), samples.clone());
+                app.unsent_voice.push(recipient.into(), samples.clone());
                 app.apply(Action::SendRecording, &ctx);
                 Unsent::Voice(samples)
             } else {
@@ -31574,7 +31607,7 @@ mod tests {
                         height: 2,
                     }),
                     4 => {
-                        app.unsent_voice.insert(recipient.into(), vec![0.0; 10]);
+                        app.unsent_voice.push(recipient.into(), vec![0.0; 10]);
                         Action::SendRecording
                     }
                     5 => {

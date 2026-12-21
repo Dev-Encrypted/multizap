@@ -4634,7 +4634,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 let chat = SAMPLES[0].id;
                 app.open_chat = Some(chat.to_owned());
                 app.unsent_voice
-                    .insert(chat.to_owned(), vec![0.0; crate::voice::RATE as usize * 6]);
+                    .push(chat.to_owned(), vec![0.0; crate::voice::RATE as usize * 6]);
             }
             // A photo of the album coming in, and a file going out.
             "transfers" => {
@@ -16194,7 +16194,7 @@ mod tests {
         let clip = vec![0.25; crate::voice::RATE as usize * 6];
         app.actions.push(crate::model::Action::OpenChat(other));
         render(&mut app, &ctx);
-        app.unsent_voice.insert(own.clone(), clip.clone());
+        app.unsent_voice.push(own.clone(), clip.clone());
         let discard = |ctx: &egui::Context| {
             ctx.data(|data| data.get_temp::<egui::Rect>(egui::Id::unique("unsent-voice-discard")))
         };
@@ -16234,7 +16234,7 @@ mod tests {
         );
         assert!(app.unsent_voice.is_empty());
         // The strip's X discards a clip without sending it.
-        app.unsent_voice.insert(own, clip);
+        app.unsent_voice.push(own, clip);
         render(&mut app, &ctx);
         let pos = discard(&ctx).unwrap().center();
         let click = |pressed| egui::Event::PointerButton {
