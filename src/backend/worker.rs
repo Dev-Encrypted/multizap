@@ -9199,6 +9199,9 @@ impl Worker {
                 crate::proxy::configure(&setting);
                 // Reconnect so the WhatsApp connection uses the new route.
                 if self.handle.is_some() {
+                    // A call does not outlive the connection it was made
+                    // over, so it is ended before that one stops.
+                    self.shutdown_call().await;
                     self.stop_bot().await;
                     self.start_bot().await;
                 }
@@ -10675,6 +10678,9 @@ impl Worker {
                 }
             },
             Command::Unlink => {
+                // A call is ended while the link it is ended over is still
+                // up, as when the account is removed.
+                self.shutdown_call().await;
                 if let Some(client) = self.client.clone() {
                     // The logged-out event clears this side either way; a
                     // phone that never confirmed may still list the device.

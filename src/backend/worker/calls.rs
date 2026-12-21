@@ -3549,6 +3549,26 @@ mod tests {
         assert!(worker.call_tasks.is_empty());
     }
 
+    /// Unlinking ends the call before the logout, which closes the link it is ended over. The
+    /// logout is announced through the library's own event, so a call still here once the command
+    /// returns would have waited for that.
+    #[tokio::test]
+    async fn unlinking_ends_the_call_before_the_logout() {
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let (_session, bot) = super::super::receipt_tests::offline_bot().await;
+        worker.client = Some(bot.client());
+        let (answers, generation) = answering(&mut worker);
+        worker.handle_command(Command::Unlink).await;
+        assert!(worker.call.is_none());
+        assert!(answers.is_closed());
+        assert!(
+            updates_for(&events, generation)
+                .iter()
+                .any(|update| !update.phase.is_live()),
+            "the window lets the call go"
+        );
+    }
+
     /// Removing the account ends its call while the link is still up, before the bot stops and
     /// the account is reported removed: a call let go after the bot stopped could not be ended
     /// with the peer.
