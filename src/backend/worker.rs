@@ -1441,6 +1441,8 @@ pub async fn run(
         communities_refresh: None,
         early_acks: HashMap::new(),
         pin_generation: HashMap::new(),
+        reactions_in_flight: HashMap::new(),
+        reaction_sequence: 0,
         withheld_pages: Vec::new(),
         dirs,
         events,
@@ -1969,6 +1971,14 @@ struct FileSendOptions {
 
 /// Text cleared to send: its destination, the quote already resolved (the
 /// wire context and the copy the bubble shows), its mentions, and a preview.
+/// A reaction of ours WhatsApp has not answered yet (`Worker::react`).
+struct ReactionInFlight {
+    /// The newest attempt for its message.
+    generation: u64,
+    /// Our reaction as WhatsApp last knew it, empty for none.
+    known: String,
+}
+
 struct DispatchedText {
     chat: ChatId,
     jid: Jid,
@@ -2039,6 +2049,13 @@ struct Worker {
     /// Latest pin or unpin attempt per message. A finished request whose
     /// generation is older than this is dropped.
     pin_generation: HashMap<(String, String), u64>,
+    /// Our reactions WhatsApp has not answered yet, per message: the newest
+    /// attempt, and our reaction as WhatsApp last knew it, which a failure of
+    /// that attempt puts back. The archive shows a reaction as soon as it is
+    /// made.
+    reactions_in_flight: HashMap<(ChatId, String), ReactionInFlight>,
+    /// Numbers each reaction attempt, for `reactions_in_flight`.
+    reaction_sequence: u64,
     /// Transcript pages asked for while private content was withheld. Their
     /// answers never reached the interface, which still waits for them, so
     /// they are read again once content is shown (#180).
@@ -10188,6 +10205,13 @@ impl Worker {
                 message,
                 emoji,
             } => self.react(chat, message, emoji),
+            Command::ReactionSent {
+                chat,
+                message,
+                generation,
+                emoji,
+                error,
+            } => self.reaction_sent(chat, message, generation, emoji, error),
             Command::LeaveGroup { chat, archive } => self.leave_group(chat, archive),
             Command::GroupLeft {
                 chat,
@@ -14117,8 +14141,11 @@ impl Worker {
         ));
     }
 
+    /// Reacts to a message, showing the reaction at once; a reaction WhatsApp
+    /// refuses is taken back (`reaction_sent`). Without a connection nothing
+    /// is shown, as nothing could be sent.
     fn react(&mut self, chat: ChatId, id: String, emoji: String) {
-        let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
+        let (Some(client), Some(jid)) = (self.connected_client(), Self::jid_of(&chat)) else {
             self.emit(Event::Error(
                 crate::i18n::gettext(self.locale, "Not connected to WhatsApp").into_owned(),
             ));
@@ -14128,6 +14155,20 @@ impl Worker {
             return;
         };
         let me = self.me();
+        self.reaction_sequence += 1;
+        let generation = self.reaction_sequence;
+        // While an earlier attempt is unanswered, WhatsApp still knows the
+        // reaction from before it.
+        let known = target
+            .reactions
+            .iter()
+            .find(|reaction| reaction.sender == me)
+            .map(|reaction| reaction.emoji.clone())
+            .unwrap_or_default();
+        self.reactions_in_flight
+            .entry((chat.clone(), id.clone()))
+            .and_modify(|flight| flight.generation = generation)
+            .or_insert(ReactionInFlight { generation, known });
         if let Ok(Some(updated)) = self.archive.set_reaction(&chat, &id, &me, true, &emoji) {
             self.emit(Event::MessageUpdated(Box::new(updated)));
         }
@@ -14135,15 +14176,81 @@ impl Worker {
             let mut proto = wa::MessageKey::default();
             proto.remote_jid = Some(chat.clone());
             proto.from_me = Some(target.from_me);
-            proto.id = Some(id);
+            proto.id = Some(id.clone());
             proto.participant = (jid.is_group() && !target.from_me).then(|| target.sender.clone());
             proto
         };
+        let commands = self.commands.clone();
         tokio::spawn(async move {
-            if client.send_reaction_raw(jid, key, &emoji).await.is_err() {
-                log::warn!("could not send a reaction");
-            }
+            let error = client
+                .send_reaction_raw(jid, key, &emoji)
+                .await
+                .err()
+                .map(|error| error.to_string());
+            let _ = commands.send(Command::ReactionSent {
+                chat,
+                message: id,
+                generation,
+                emoji,
+                error,
+            });
         });
+    }
+
+    /// Settles a reaction attempt. A refusal of the newest one puts back the
+    /// reaction WhatsApp knows, unless ours changed meanwhile on another
+    /// device; an older attempt that went out becomes what WhatsApp knows.
+    fn reaction_sent(
+        &mut self,
+        chat: ChatId,
+        id: String,
+        generation: u64,
+        emoji: String,
+        error: Option<String>,
+    ) {
+        let key = (chat, id);
+        let Some(flight) = self.reactions_in_flight.get_mut(&key) else {
+            return;
+        };
+        if flight.generation != generation {
+            if error.is_none() {
+                flight.known = emoji;
+            }
+            return;
+        }
+        let Some(flight) = self.reactions_in_flight.remove(&key) else {
+            return;
+        };
+        let Some(error) = error else {
+            return;
+        };
+        log::warn!("could not send a reaction");
+        let (chat, id) = key;
+        let me = self.me();
+        let shown = self
+            .archive
+            .message(&chat, &id)
+            .ok()
+            .flatten()
+            .and_then(|message| {
+                message
+                    .reactions
+                    .into_iter()
+                    .find(|reaction| reaction.sender == me)
+            })
+            .map(|reaction| reaction.emoji)
+            .unwrap_or_default();
+        if shown == emoji
+            && let Ok(Some(updated)) =
+                self.archive
+                    .set_reaction(&chat, &id, &me, true, &flight.known)
+        {
+            self.emit(Event::MessageUpdated(Box::new(updated)));
+        }
+        self.emit(Event::Error(
+            crate::i18n::gettext(self.locale, "Could not send the reaction: {error}")
+                .replace("{error}", &failure_text(self.locale, &error)),
+        ));
     }
 
     /// Pins or unpins one message for everyone in the chat, for seven days.
@@ -24195,6 +24302,98 @@ mod receipt_tests {
         );
     }
 
+    /// A reaction shows at once, and one WhatsApp refuses is taken back to
+    /// what WhatsApp knows; one changed meanwhile on another device stays,
+    /// and an older attempt that went out counts as known. With the socket
+    /// down nothing is shown at all.
+    #[tokio::test]
+    async fn a_refused_reaction_is_taken_back() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        let (_store, bot) = offline_bot().await;
+        worker.client = Some(bot.client());
+        worker.store_message(own_message("m", 1), None, None);
+        let me = worker.me();
+        let shown = |worker: &Worker| {
+            worker
+                .archive
+                .message(PEER, "m")
+                .unwrap()
+                .unwrap()
+                .reactions
+                .into_iter()
+                .find(|reaction| reaction.sender == me)
+                .map(|reaction| reaction.emoji)
+        };
+        worker.react(PEER.into(), "m".into(), "👍".into());
+        assert_eq!(shown(&worker), None, "nothing shows on a dropped socket");
+        assert!(worker.reactions_in_flight.is_empty());
+        assert!(events.try_iter().any(|event| matches!(
+            event,
+            Event::Error(error) if error == "Not connected to WhatsApp"
+        )));
+
+        let key = (PEER.to_owned(), "m".to_owned());
+        let attempt = |worker: &mut Worker, generation, known: &str, emoji: &str| {
+            worker.reactions_in_flight.insert(
+                key.clone(),
+                ReactionInFlight {
+                    generation,
+                    known: known.to_owned(),
+                },
+            );
+            worker
+                .archive
+                .set_reaction(PEER, "m", &worker.me(), true, emoji)
+                .unwrap();
+        };
+        let settle = |worker: &mut Worker, generation, emoji: &str, error: Option<&str>| {
+            worker.reaction_sent(
+                PEER.into(),
+                "m".into(),
+                generation,
+                emoji.into(),
+                error.map(str::to_owned),
+            );
+        };
+        // Refused: back to the reaction WhatsApp knows, and said.
+        worker
+            .archive
+            .set_reaction(PEER, "m", &me, true, "👍")
+            .unwrap();
+        attempt(&mut worker, 1, "👍", "❤️");
+        settle(&mut worker, 1, "❤️", Some("socket closed"));
+        assert_eq!(shown(&worker).as_deref(), Some("👍"));
+        assert!(worker.reactions_in_flight.is_empty());
+        assert!(events.try_iter().any(|event| matches!(
+            event,
+            Event::Error(error) if error == "Could not send the reaction: socket closed"
+        )));
+        // An older attempt went out while a newer one waited: the newer one's
+        // refusal puts the older one back, not what came before both.
+        attempt(&mut worker, 2, "👍", "😂");
+        attempt(&mut worker, 3, "👍", "😮");
+        settle(&mut worker, 2, "😂", None);
+        assert_eq!(shown(&worker).as_deref(), Some("😮"));
+        settle(&mut worker, 3, "😮", Some("socket closed"));
+        assert_eq!(shown(&worker).as_deref(), Some("😂"));
+        // Accepted: nothing changes.
+        attempt(&mut worker, 4, "😂", "🙏");
+        settle(&mut worker, 4, "🙏", None);
+        assert_eq!(shown(&worker).as_deref(), Some("🙏"));
+        assert!(worker.reactions_in_flight.is_empty());
+        // Changed on another device before the refusal came: that one stays.
+        attempt(&mut worker, 5, "🙏", "🎉");
+        worker
+            .archive
+            .set_reaction(PEER, "m", &me, true, "👏")
+            .unwrap();
+        settle(&mut worker, 5, "🎉", Some("socket closed"));
+        assert_eq!(shown(&worker).as_deref(), Some("👏"));
+        // A refusal for an attempt nobody waits for any more does nothing.
+        settle(&mut worker, 5, "👏", Some("socket closed"));
+        assert_eq!(shown(&worker).as_deref(), Some("👏"));
+    }
+
 
     /// A WhatsApp client over a fixture store that never connects: sends
     /// through it fail, and nothing leaves this computer.
@@ -24252,6 +24451,8 @@ mod receipt_tests {
             communities_refresh: None,
             early_acks: HashMap::new(),
             pin_generation: HashMap::new(),
+            reactions_in_flight: HashMap::new(),
+            reaction_sequence: 0,
             withheld_pages: Vec::new(),
             dirs: crate::paths::AppDirs::under(&root).as_account(),
             events,

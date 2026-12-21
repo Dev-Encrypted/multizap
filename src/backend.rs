@@ -1142,6 +1142,14 @@ pub enum Command {
         message: String,
         emoji: String,
     },
+    /// Internal: how sending reaction `generation` to `message` went.
+    ReactionSent {
+        chat: ChatId,
+        message: String,
+        generation: u64,
+        emoji: String,
+        error: Option<String>,
+    },
     SetArchived(ChatId, bool),
     Archived {
         chat: ChatId,
