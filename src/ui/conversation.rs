@@ -3477,8 +3477,11 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         video_here: app.video_in(&chat.id),
         // Whole-message exports are already formatted. Do not let the
         // text-selection annotator reinterpret them as drawn body text.
-        copy_rows: (!app.selection.as_ref().is_some_and(|(id, _)| *id == chat.id))
-            .then_some(app.copy_rows.as_ref()),
+        // Only the pane with the keyboard, where a copy comes from, lends
+        // its rows: the two panes' rows would read as one transcript.
+        copy_rows: (app.keyboard_here()
+            && !app.selection.as_ref().is_some_and(|(id, _)| *id == chat.id))
+        .then_some(app.copy_rows.as_ref()),
         download_progress: app.download_progress.get(&chat.id),
         ai: super::ai::offered(app, chat),
     };
@@ -8112,7 +8115,7 @@ pub(crate) fn list_menu(
         video: &app.video,
         video_here: app.video_in(&chat.id),
         account_receipts_off: app.account_receipts_off,
-        copy_rows: Some(app.copy_rows.as_ref()),
+        copy_rows: app.keyboard_here().then_some(app.copy_rows.as_ref()),
         download_progress: app.download_progress.get(&chat.id),
         selecting: false,
         motion_playing: None,

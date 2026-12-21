@@ -3391,6 +3391,13 @@ impl App {
             })
     }
 
+    /// Whether the pane being drawn has the keyboard: the window's own, or
+    /// the one beside while it does ([`App::beside_focus`]). A copy comes from
+    /// there, as the press that selected the text moved the keyboard with it.
+    pub(crate) fn keyboard_here(&self) -> bool {
+        crate::ui::in_side_pane() == self.beside_focus
+    }
+
     /// Whether the open chat is the one picked from the Calls tab's history.
     pub fn call_picked(&self) -> bool {
         self.picked_call
@@ -18656,6 +18663,59 @@ mod tests {
         app.apply(Action::CloseBeside, &ctx);
         frame_with_key(&mut app, &ctx, egui::Key::F6);
         assert!(!app.beside_focus, "one pane keeps the keyboard");
+    }
+
+    /// The bodies a copy is rebuilt from come from the pane with the
+    /// keyboard alone: the other pane's rows are another account's chat, and
+    /// a copy could be stitched across the two, or take its emoji from there.
+    #[test]
+    fn only_the_pane_with_the_keyboard_lends_its_rows_to_a_copy() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _main, _beside) = two_panes(directory.path());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let ada = "15550000001@s.whatsapp.net";
+        let grace = "15550000003@s.whatsapp.net";
+        for (index, chat, body) in [(0, ada, "from-ada"), (1, grace, "from-grace")] {
+            let account = &mut app.accounts[index];
+            account.chats = vec![Chat::new(chat.into(), "Someone".into())];
+            account.open_chat = Some(chat.into());
+            account
+                .conversations
+                .entry(chat.into())
+                .or_default()
+                .merge(vec![message(chat, body, 1)], false);
+        }
+        let bodies = |app: &App| -> Vec<String> {
+            app.copy_rows
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|row| row.body.clone())
+                .collect()
+        };
+        focused_frame(&mut app, &ctx, 1400.0);
+        assert!(app.beside_shown);
+        let drawn = bodies(&app);
+        assert!(
+            drawn.iter().any(|body| body.contains("from-ada")),
+            "{drawn:?}"
+        );
+        assert!(
+            !drawn.iter().any(|body| body.contains("from-grace")),
+            "{drawn:?}"
+        );
+        app.beside_focus = true;
+        focused_frame(&mut app, &ctx, 1400.0);
+        let drawn = bodies(&app);
+        assert!(
+            drawn.iter().any(|body| body.contains("from-grace")),
+            "{drawn:?}"
+        );
+        assert!(
+            !drawn.iter().any(|body| body.contains("from-ada")),
+            "{drawn:?}"
+        );
     }
 
     /// A voice message recorded in the pane beside is that account's: only
