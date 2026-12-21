@@ -195,8 +195,12 @@ pub(crate) const PICTURE_CHECK: Duration = Duration::from_secs(5);
 /// Each update used to sort every chat again, which with 5,000 chats was
 /// nine tenths of what a catch-up cost the window (`burst_bench`). A list out
 /// of order anywhere else is still sorted whole, so the result is always
-/// that stable sort's.
-fn settle_by_activity(chats: &mut [Chat], index: usize) {
+/// that stable sort's. Returns the rows that moved, or `None` when the whole
+/// list was sorted.
+pub(crate) fn settle_by_activity(
+    chats: &mut [Chat],
+    index: usize,
+) -> Option<std::ops::RangeInclusive<usize>> {
     let key = |chat: &Chat| std::cmp::Reverse(chat.last_activity);
     let others_sorted = chats[..index].is_sorted_by_key(key)
         && chats[index + 1..].is_sorted_by_key(key)
@@ -205,7 +209,7 @@ fn settle_by_activity(chats: &mut [Chat], index: usize) {
             || key(&chats[index - 1]) <= key(&chats[index + 1]));
     if !others_sorted {
         chats.sort_by_key(key);
-        return;
+        return None;
     }
     let own = key(&chats[index]);
     // A stable sort keeps rows of the same activity in their order, so the
@@ -213,9 +217,11 @@ fn settle_by_activity(chats: &mut [Chat], index: usize) {
     let before = chats[..index].partition_point(|chat| key(chat) <= own);
     if before < index {
         chats[before..=index].rotate_right(1);
+        Some(before..=index)
     } else {
         let after = chats[index + 1..].partition_point(|chat| key(chat) < own);
         chats[index..=index + after].rotate_left(1);
+        Some(index..=index + after)
     }
 }
 
@@ -3252,7 +3258,7 @@ impl App {
     }
 
     pub fn chat(&self, id: &str) -> Option<&Chat> {
-        self.chats.iter().find(|chat| chat.id == id)
+        self.chats.by_id(id)
     }
 
     /// The speed voice messages play at in `chat`: its own, else the one in
@@ -3264,7 +3270,7 @@ impl App {
     }
 
     pub fn chat_mut(&mut self, id: &str) -> Option<&mut Chat> {
-        self.chats.iter_mut().find(|chat| chat.id == id)
+        self.chats.by_id_mut(id)
     }
 
     /// Drops every trace of a chat that no longer exists. Unlike hiding a
@@ -4930,7 +4936,7 @@ impl App {
                         self.clear_chat_notifications(&chat.id);
                     }
                 }
-                self.chats = chats;
+                self.chats = chats.into();
                 // A chat locked meanwhile takes its panel and its viewer with
                 // it in an account that is not on screen too: the pane beside
                 // shows them again once it has room.
@@ -6469,17 +6475,7 @@ impl App {
         }
         let newly_locked = chat.locked && self.chat(&chat.id).is_none_or(|known| !known.locked);
         let locked_id = chat.id.clone();
-        let index = match self.chats.iter().position(|known| known.id == chat.id) {
-            Some(index) => {
-                self.chats[index] = chat;
-                index
-            }
-            None => {
-                self.chats.push(chat);
-                self.chats.len() - 1
-            }
-        };
-        settle_by_activity(&mut self.chats, index);
+        self.chats.upsert_by_activity(chat);
         // The starred query hides locked chats. Drop the row now, before the
         // reload comes back, so the open panel does not keep painting it.
         if newly_locked {
@@ -11417,7 +11413,7 @@ impl App {
                     _ => None,
                 });
                 if let Some((id, code, info)) = ready {
-                    if self.chats.iter().any(|chat| chat.id == id) {
+                    if self.chats.by_id(&id).is_some() {
                         self.invite = None;
                         self.dialog = None;
                         self.actions.push(Action::OpenChat(id));
@@ -13705,7 +13701,7 @@ impl App {
             return 1.0;
         }
         self.clip_place()
-            .and_then(|(account, chat)| account.chats.iter().find(|known| known.id == chat))
+            .and_then(|(account, chat)| account.chats.by_id(chat))
             .and_then(|chat| chat.voice_speed)
             .unwrap_or(self.settings.voice_speed)
     }
@@ -16143,7 +16139,7 @@ mod tests {
             Event::BlocklistMapped {
                 from: lid.into(),
                 to: pn.into(),
-                chats: app.chats.clone(),
+                chats: app.chats.to_vec(),
                 state: app.blocklist.clone(),
             },
             true,
@@ -18344,7 +18340,7 @@ mod tests {
         let ctx = egui::Context::default();
         app.apply(Action::OpenBeside(second_id()), &ctx);
         let grace = "15550000003@s.whatsapp.net";
-        app.accounts[1].chats = vec![unread_chat(grace, "Grace", 0, 30)];
+        app.accounts[1].chats = vec![unread_chat(grace, "Grace", 0, 30)].into();
         let ran = app.as_beside(|app| {
             assert_eq!(app.account().id, second_id(), "it draws as that account");
             app.actions.push(Action::OpenChat(grace.into()));
@@ -18465,7 +18461,7 @@ mod tests {
         let grace = "15550000003@s.whatsapp.net";
         let mut chat = Chat::new(grace.into(), "Grace".into());
         let beside = &mut app.accounts[1];
-        beside.chats = vec![chat.clone()];
+        beside.chats = vec![chat.clone()].into();
         beside.open_chat = Some(grace.into());
         beside.composer = "for Grace".into();
         beside.image_preview = Some(PreviewState::new(None, grace.into(), "m1".into()));
@@ -18518,7 +18514,7 @@ mod tests {
         app.beside_shown = false;
         let grace = "15550000003@s.whatsapp.net";
         let mut chat = Chat::new(grace.into(), "Grace".into());
-        app.accounts[1].chats = vec![chat.clone()];
+        app.accounts[1].chats = vec![chat.clone()].into();
         app.accounts[1].open_chat = Some(grace.into());
         app.accounts[1].composer = "for Grace".into();
         events
@@ -18720,7 +18716,7 @@ mod tests {
         let (mut app, _main, mut beside) = two_panes(directory.path());
         let ctx = egui::Context::default();
         let grace = "15550000003@s.whatsapp.net";
-        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())].into();
         app.accounts[1].open_chat = Some(grace.into());
         app.window_focused = true;
         app.beside_focus = true;
@@ -18876,9 +18872,9 @@ mod tests {
         app.attach(&ctx);
         let ada = "15550000001@s.whatsapp.net";
         let grace = "15550000003@s.whatsapp.net";
-        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())].into();
         app.accounts[0].open_chat = Some(ada.into());
-        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())].into();
         app.accounts[1].open_chat = Some(grace.into());
         focused_frame(&mut app, &ctx, 1400.0);
         assert!(app.beside_shown);
@@ -18919,7 +18915,7 @@ mod tests {
         let grace = "15550000003@s.whatsapp.net";
         for (index, chat, body) in [(0, ada, "from-ada"), (1, grace, "from-grace")] {
             let account = &mut app.accounts[index];
-            account.chats = vec![Chat::new(chat.into(), "Someone".into())];
+            account.chats = vec![Chat::new(chat.into(), "Someone".into())].into();
             account.open_chat = Some(chat.into());
             account
                 .conversations
@@ -18969,9 +18965,9 @@ mod tests {
         let ctx = egui::Context::default();
         let ada = "15550000001@s.whatsapp.net";
         let grace = "15550000003@s.whatsapp.net";
-        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())].into();
         app.accounts[0].open_chat = Some(ada.into());
-        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())].into();
         app.accounts[1].open_chat = Some(grace.into());
         let samples = vec![0.1; crate::voice::RATE as usize];
         app.as_beside(|app| app.record_here(Recorder::recorded_fixture(samples.clone())));
@@ -19021,7 +19017,7 @@ mod tests {
         let grace = "15550000003@s.whatsapp.net";
         // The pane beside draws a chat it has: one it does not know leaves
         // its chat list on screen.
-        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())].into();
         app.accounts[0].open_chat = Some(ada.into());
         app.accounts[1].open_chat = Some(grace.into());
 
@@ -19129,7 +19125,7 @@ mod tests {
         app.link = LinkStatus::Connected;
         app.attach(ctx);
         let ada = "15550000001@s.whatsapp.net";
-        app.chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.chats = vec![Chat::new(ada.into(), "Ada".into())].into();
         app.open_chat = Some(ada.into());
         (app, commands)
     }
@@ -19258,7 +19254,7 @@ mod tests {
         let grace = "15550000003@s.whatsapp.net";
         let mut chat = Chat::new(grace.into(), "Grace".into());
         chat.unread = 2;
-        app.accounts[1].chats = vec![chat];
+        app.accounts[1].chats = vec![chat].into();
         app.accounts[1].open_chat = Some(grace.into());
         app.window_focused = false;
         focused_frame(&mut app, &ctx, 800.0);
@@ -19310,8 +19306,8 @@ mod tests {
         let grace = "15550000003@s.whatsapp.net";
         // The pane beside draws a chat it has: one it does not know leaves
         // its chat list on screen.
-        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
-        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())].into();
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())].into();
         app.accounts[0].open_chat = Some(ada.into());
         app.accounts[1].open_chat = Some(grace.into());
         app.as_beside(|app| app.record_here(Recorder::rehearsal()));
@@ -19339,7 +19335,7 @@ mod tests {
         let ctx = egui::Context::default();
         let group = "120363000000000001@g.us";
         for account in &mut app.accounts {
-            account.chats = vec![Chat::new(group.into(), "Both".into())];
+            account.chats = vec![Chat::new(group.into(), "Both".into())].into();
             account.open_chat = Some(group.into());
         }
         app.unsent_voice.insert(group.into(), vec![0.1; 10]);
@@ -19421,8 +19417,8 @@ mod tests {
         let grace = "15550000003@s.whatsapp.net";
         // The pane beside draws a chat it has: one it does not know leaves
         // its chat list on screen.
-        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
-        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())].into();
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())].into();
         app.accounts[0].open_chat = Some(ada.into());
         app.accounts[1].open_chat = Some(grace.into());
         app.as_beside(|app| {
@@ -19447,9 +19443,9 @@ mod tests {
         let (mut app, _main, _beside) = two_panes(directory.path());
         let ada = "15550000001@s.whatsapp.net";
         let grace = "15550000003@s.whatsapp.net";
-        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())].into();
         app.accounts[0].open_chat = Some(ada.into());
-        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())].into();
         app.accounts[1].open_chat = Some(grace.into());
         app.camera = Some(crate::camera::Viewfinder::showing(
             crate::demo::camera_frame(),
@@ -19485,7 +19481,7 @@ mod tests {
         let ctx = egui::Context::default();
         let group = "120363000000000001@g.us";
         for account in &mut app.accounts {
-            account.chats = vec![Chat::new(group.into(), "Both".into())];
+            account.chats = vec![Chat::new(group.into(), "Both".into())].into();
             account.open_chat = Some(group.into());
             account
                 .conversations
@@ -19537,7 +19533,7 @@ mod tests {
         let ctx = egui::Context::default();
         let group = "120363000000000001@g.us";
         for account in &mut app.accounts {
-            account.chats = vec![Chat::new(group.into(), "Both".into())];
+            account.chats = vec![Chat::new(group.into(), "Both".into())].into();
             account.open_chat = Some(group.into());
             account
                 .conversations
@@ -19586,7 +19582,7 @@ mod tests {
         let (mut app, mut main, mut beside) = two_panes(directory.path());
         let group = "120363000000000001@g.us";
         for account in &mut app.accounts {
-            account.chats = vec![Chat::new(group.into(), "Both".into())];
+            account.chats = vec![Chat::new(group.into(), "Both".into())].into();
             account.open_chat = Some(group.into());
             account
                 .conversations
@@ -19644,7 +19640,7 @@ mod tests {
         let ctx = egui::Context::default();
         let group = "120363000000000001@g.us";
         for account in &mut app.accounts {
-            account.chats = vec![Chat::new(group.into(), "Both".into())];
+            account.chats = vec![Chat::new(group.into(), "Both".into())].into();
             account.open_chat = Some(group.into());
             account
                 .conversations
@@ -19701,7 +19697,8 @@ mod tests {
         app.chats = vec![
             Chat::new(ada.into(), "Ada".into()),
             Chat::new(grace.into(), "Grace".into()),
-        ];
+        ]
+        .into();
         app.conversations
             .entry(ada.into())
             .or_default()
@@ -19745,7 +19742,7 @@ mod tests {
                 gif: false,
                 note: true,
             };
-            account.chats = vec![Chat::new(group.into(), "Both".into())];
+            account.chats = vec![Chat::new(group.into(), "Both".into())].into();
             account.open_chat = Some(group.into());
             account
                 .conversations
@@ -19815,8 +19812,8 @@ mod tests {
         let grace = "15550000003@s.whatsapp.net";
         let mut slow = Chat::new(grace.into(), "Grace".into());
         slow.voice_speed = Some(2.0);
-        app.accounts[1].chats = vec![slow, Chat::new(ada.into(), "Ada".into())];
-        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
+        app.accounts[1].chats = vec![slow, Chat::new(ada.into(), "Ada".into())].into();
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())].into();
         app.accounts[0].open_chat = Some(ada.into());
         app.accounts[1].open_chat = Some(ada.into());
         app.player.hold_paused("clip");
@@ -19997,7 +19994,7 @@ mod tests {
         let grace = "15550000003@s.whatsapp.net";
         let prepare = |directory: &std::path::Path| {
             let (mut app, main, beside) = two_panes(directory);
-            app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+            app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())].into();
             app.accounts[1].open_chat = Some(grace.into());
             app.accounts[1].composer = "typed beside".into();
             (app, main, beside)
@@ -20055,7 +20052,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let (mut app, _main, mut beside) = two_panes(directory.path());
         let grace = "15550000003@s.whatsapp.net";
-        app.accounts[1].chats = vec![unread_chat(grace, "Grace", 2, 30)];
+        app.accounts[1].chats = vec![unread_chat(grace, "Grace", 2, 30)].into();
         app.accounts[1].open_chat = Some(grace.into());
         app.beside_shown = false;
         app.read_open_chats();
@@ -20083,8 +20080,8 @@ mod tests {
         let ctx = egui::Context::default();
         let ada = "15550000001@s.whatsapp.net";
         let grace = "15550000003@s.whatsapp.net";
-        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())];
-        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())];
+        app.accounts[0].chats = vec![Chat::new(ada.into(), "Ada".into())].into();
+        app.accounts[1].chats = vec![Chat::new(grace.into(), "Grace".into())].into();
         for (account, chat) in [(second_id(), grace), (AccountId::first(), ada)] {
             app.notification_opens.lock().unwrap().push(
                 crate::notify::NotificationTarget {
@@ -20121,7 +20118,7 @@ mod tests {
         for account in &mut app.accounts {
             let mut unread = Chat::new(chat.into(), "Ada".into());
             unread.unread = 1;
-            account.chats = vec![unread];
+            account.chats = vec![unread].into();
         }
         app.notification_opens.lock().unwrap().push(
             crate::notify::NotificationTarget {
@@ -20172,12 +20169,14 @@ mod tests {
             archived,
             locked,
             unread_chat("120363000000000001@newsletter", "Channel", 3, 70),
-        ];
+        ]
+        .into();
         app.accounts[1].chats = vec![
             unread_chat("15550000003@s.whatsapp.net", "Grace", 1, 30),
             // The same id in another account is another chat.
             unread_chat("15550000001@s.whatsapp.net", "Ada at work", 4, 20),
-        ];
+        ]
+        .into();
         let rows = app.all_unread_rows();
         let listed: Vec<(&str, &str)> = rows
             .iter()
@@ -20195,7 +20194,7 @@ mod tests {
         let (mut app, _commands) = two_accounts(directory.path());
         app.accounts[0].link = LinkStatus::Connected;
         let grace = "15550000003@s.whatsapp.net";
-        app.accounts[1].chats = vec![unread_chat(grace, "Grace", 1, 30)];
+        app.accounts[1].chats = vec![unread_chat(grace, "Grace", 1, 30)].into();
         let ctx = egui::Context::default();
         app.apply(Action::ShowAllUnread(true), &ctx);
         assert!(app.show_all_unread);
@@ -20230,7 +20229,7 @@ mod tests {
         let (mut app, _commands) = two_accounts(directory.path());
         app.accounts[0].link = LinkStatus::Connected;
         let grace = "15550000003@s.whatsapp.net";
-        app.accounts[1].chats = vec![unread_chat(grace, "Grace", 1, 30)];
+        app.accounts[1].chats = vec![unread_chat(grace, "Grace", 1, 30)].into();
         let ctx = egui::Context::default();
         app.apply(Action::ShowAllUnread(true), &ctx);
         app.refresh_all_unread();
@@ -20261,8 +20260,8 @@ mod tests {
         let (mut app, _commands) = two_accounts(directory.path());
         app.accounts[0].link = LinkStatus::Connected;
         let (ada, grace) = ("15550000001@s.whatsapp.net", "15550000003@s.whatsapp.net");
-        app.accounts[0].chats = vec![unread_chat(ada, "Ada", 1, 10)];
-        app.accounts[1].chats = vec![unread_chat(grace, "Grace", 1, 30)];
+        app.accounts[0].chats = vec![unread_chat(ada, "Ada", 1, 10)].into();
+        app.accounts[1].chats = vec![unread_chat(grace, "Grace", 1, 30)].into();
         let ctx = egui::Context::default();
         app.apply(Action::ShowAllUnread(true), &ctx);
         app.actions = vec![
@@ -23700,7 +23699,7 @@ mod tests {
             app.tick_video(&ctx);
         }
         assert!(app.image_preview.is_some(), "a frame leaves it open");
-        app.apply_backend_event(Event::Chats(app.chats.clone()), true);
+        app.apply_backend_event(Event::Chats(app.chats.to_vec()), true);
         assert!(app.image_preview.is_some(), "a chat update leaves it open");
         for step in [-1, 1] {
             app.apply(Action::ViewerStep(step), &ctx);
@@ -25082,7 +25081,7 @@ mod tests {
         let channel = labeled("1@newsletter", 0, &["label-1"]);
         let mut archived = labeled("2@s.whatsapp.net", 0, &["label-1"]);
         archived.archived = true;
-        app.chats = vec![channel, archived, labeled("3@s.whatsapp.net", 0, &[])];
+        app.chats = vec![channel, archived, labeled("3@s.whatsapp.net", 0, &[])].into();
         app.apply(Action::ShowArchived(true), &ctx);
         app.apply(Action::SelectLabel(Some("label-1".into())), &ctx);
         assert!(!app.show_archived, "a label chip leaves the archive");
@@ -25151,7 +25150,8 @@ mod tests {
             labeled("6@s.whatsapp.net", 0, &["label-1"]),
             archived,
             locked,
-        ];
+        ]
+        .into();
         assert_eq!(
             app.label_unread("label-1"),
             2,
@@ -25168,7 +25168,8 @@ mod tests {
         app.chats = vec![
             labeled("1@s.whatsapp.net", 0, &["label-1"]),
             labeled("2@s.whatsapp.net", 0, &[]),
-        ];
+        ]
+        .into();
         app.label_filter = Some("label-1".into());
         let listed: Vec<String> = app
             .visible_chats()
@@ -26279,7 +26280,7 @@ mod tests {
         app.backend = backend;
         let ctx = egui::Context::default();
         let chat = "1@s.whatsapp.net";
-        app.chats = vec![Chat::new(chat.into(), "Ada".into())];
+        app.chats = vec![Chat::new(chat.into(), "Ada".into())].into();
         app.open_chat = Some(chat.into());
         app.conversations.entry(chat.into()).or_default().merge(
             vec![
@@ -26498,7 +26499,7 @@ mod tests {
         let mut app = app();
         let ctx = egui::Context::default();
         let chat = "1@s.whatsapp.net";
-        app.chats = vec![Chat::new(chat.into(), "Ada".into())];
+        app.chats = vec![Chat::new(chat.into(), "Ada".into())].into();
         app.open_chat = Some(chat.into());
         let mut gone = message(chat, "gone", 3);
         gone.content = Content::Revoked;
@@ -26676,7 +26677,7 @@ mod tests {
         let mut busy = Chat::new("1@s.whatsapp.net".into(), "Ada".into());
         busy.unread = 4;
         let quiet = Chat::new("2@s.whatsapp.net".into(), "Bob".into());
-        app.chats = vec![busy, quiet];
+        app.chats = vec![busy, quiet].into();
         app.open_chat("1@s.whatsapp.net".into());
         assert_eq!(
             app.unread_divider.as_ref().map(|divider| divider.count),
@@ -27790,7 +27791,7 @@ mod tests {
         let chat = "1@s.whatsapp.net";
         let mut locked = Chat::new(chat.into(), "Ada".into());
         locked.locked = true;
-        app.chats = vec![locked];
+        app.chats = vec![locked].into();
         app.conversations
             .entry(chat.into())
             .or_default()
@@ -27819,7 +27820,7 @@ mod tests {
         let mut app = app();
         let ctx = egui::Context::default();
         let chat = "1@s.whatsapp.net";
-        app.chats = vec![Chat::new(chat.into(), "Ada".into())];
+        app.chats = vec![Chat::new(chat.into(), "Ada".into())].into();
         app.conversations.entry(chat.into()).or_default().merge(
             vec![message(chat, "first", 1), message(chat, "second", 2)],
             false,
@@ -28037,7 +28038,7 @@ mod tests {
         let mut app = app();
         let ctx = egui::Context::default();
         let chat = "1@s.whatsapp.net";
-        app.chats = vec![Chat::new(chat.into(), "Ada".into())];
+        app.chats = vec![Chat::new(chat.into(), "Ada".into())].into();
         app.open_chat = Some(chat.into());
         let account = app.account().id.clone();
         app.player.hold_playing("first");
@@ -28075,7 +28076,7 @@ mod tests {
         let mut app = app();
         let ctx = egui::Context::default();
         let chat = "1@s.whatsapp.net";
-        app.chats = vec![Chat::new(chat.into(), "Ada".into())];
+        app.chats = vec![Chat::new(chat.into(), "Ada".into())].into();
         app.open_chat = Some(chat.into());
         let account = app.account().id.clone();
         app.player.hold_paused("first");
@@ -28102,7 +28103,7 @@ mod tests {
         app.backend = backend;
         let ctx = egui::Context::default();
         let chat = "1@s.whatsapp.net";
-        app.chats = vec![Chat::new(chat.into(), "Ada".into())];
+        app.chats = vec![Chat::new(chat.into(), "Ada".into())].into();
         app.open_chat = Some(chat.into());
         app.settings.pause_other_media = true;
         app.conversations.entry(chat.into()).or_default().merge(
@@ -28204,7 +28205,8 @@ mod tests {
         app.chats = vec![
             Chat::new(chat.into(), "Ada".into()),
             Chat::new(other.into(), "Bob".into()),
-        ];
+        ]
+        .into();
         app.conversations.entry(chat.into()).or_default().merge(
             vec![
                 voice(chat, "first", 1, Some("first.ogg")),
@@ -32824,7 +32826,7 @@ mod tests {
             .unwrap();
         app.handle_events();
         assert!(app.info_media.is_some());
-        let mut locked_now = app.chats.clone();
+        let mut locked_now = app.chats.to_vec();
         locked_now
             .iter_mut()
             .find(|chat| chat.id == mira)
@@ -32891,7 +32893,7 @@ mod tests {
         app.chat_mut(mira).expect("chat").locked = true;
         app.apply(Action::OpenInfo(mira.into()), &ctx);
         media_requests(&mut commands);
-        let mut unlocked = app.chats.clone();
+        let mut unlocked = app.chats.to_vec();
         unlocked
             .iter_mut()
             .find(|chat| chat.id == mira)
@@ -33119,7 +33121,8 @@ mod tests {
             Chat::new("1@newsletter".into(), "News".into()),
             Chat::new("2@newsletter".into(), "More news".into()),
             Chat::new("3@s.whatsapp.net".into(), "Ada".into()),
-        ];
+        ]
+        .into();
         app.apply(Action::MuteAllChannels(true), &ctx);
         app.apply_actions(&ctx);
         let muted: Vec<String> = std::iter::from_fn(|| commands.try_recv().ok())
@@ -33138,7 +33141,7 @@ mod tests {
         let mut marked = Chat::new("1@s.whatsapp.net".into(), "Ada".into());
         marked.marked_unread = true;
         let read = Chat::new("2@s.whatsapp.net".into(), "Grace".into());
-        app.chats = vec![marked, read];
+        app.chats = vec![marked, read].into();
         assert_eq!(app.unread_chats(ChatFilter::Unread), 1);
         app.apply(Action::SetChatFilter(ChatFilter::Unread), &ctx);
         let shown: Vec<&str> = app
@@ -33164,7 +33167,7 @@ mod tests {
             id: "m2".into(),
             kind: crate::model::MentionKind::Everyone,
         });
-        app.chats = vec![club, Chat::new("3@s.whatsapp.net".into(), "Ada".into())];
+        app.chats = vec![club, Chat::new("3@s.whatsapp.net".into(), "Ada".into())].into();
         app.conversations.entry(id.into()).or_default().merge(
             (1..=4).map(|n| message(id, &format!("m{n}"), n)).collect(),
             false,
@@ -33196,7 +33199,7 @@ mod tests {
         muted.muted_until = Some(i64::MAX);
         muted.unread = 9;
         let read = Chat::new("5@s.whatsapp.net".into(), "Done".into());
-        app.chats = vec![busy, quiet, archived, muted, read];
+        app.chats = vec![busy, quiet, archived, muted, read].into();
         assert_eq!(app.unread_chat_count(), 2);
     }
 
@@ -33211,7 +33214,7 @@ mod tests {
         let mut archived = Chat::new("3@s.whatsapp.net".into(), "Old".into());
         archived.archived = true;
         archived.unread = 2;
-        app.chats = vec![friend, channel, archived];
+        app.chats = vec![friend, channel, archived].into();
         let names = |app: &App| {
             app.visible_chats()
                 .iter()
@@ -33278,7 +33281,7 @@ mod tests {
         c.pinned = true;
         let mut d = Chat::new("4@s.whatsapp.net".into(), "Dee".into());
         d.archived = true;
-        app.chats = vec![b, a, c, d];
+        app.chats = vec![b, a, c, d].into();
         let names: Vec<&str> = app
             .visible_chats()
             .iter()
@@ -33314,7 +33317,8 @@ mod tests {
                 last_activity: 1,
                 ..Chat::new("4@s.whatsapp.net".into(), "Dee".into())
             },
-        ];
+        ]
+        .into();
         app.chat_filter = ChatFilter::Favorites;
         app.drafts
             .insert("1@s.whatsapp.net".into(), "Unsent favorite".into());
@@ -33385,7 +33389,7 @@ mod tests {
         // list once their draft is gone.
         let mut draft = Chat::new("draft".into(), "Draft".into());
         draft.last_activity = 10;
-        app.chats = vec![recent, draft];
+        app.chats = vec![recent, draft].into();
         let ids = |app: &App| -> Vec<String> {
             app.visible_chats()
                 .iter()
@@ -33413,7 +33417,7 @@ mod tests {
             let mut app = app();
             let mut recent = Chat::new("recent".into(), "Recent".into());
             recent.last_activity = 20;
-            app.chats = vec![recent, Chat::new("draft".into(), "Draft".into())];
+            app.chats = vec![recent, Chat::new("draft".into(), "Draft".into())].into();
             app.open_chat("draft".into());
             if staged_attachment {
                 app.stage_files(vec!["Synthetic document.pdf".into()]);
@@ -33444,7 +33448,7 @@ mod tests {
         for account in &mut app.accounts {
             let mut recent = Chat::new("recent".into(), "Recent".into());
             recent.last_activity = 20;
-            account.chats = vec![recent, Chat::new("draft".into(), "Draft".into())];
+            account.chats = vec![recent, Chat::new("draft".into(), "Draft".into())].into();
         }
         let first = app.account().id.clone();
         let second = app.accounts[1].id.clone();
@@ -33476,7 +33480,7 @@ mod tests {
         let mut old = Chat::new("5@g.us".into(), "Old group".into());
         old.archived = true;
         old.unread = 3;
-        app.chats = vec![ada, bob, club, news, old];
+        app.chats = vec![ada, bob, club, news, old].into();
         let names = |app: &App| -> Vec<String> {
             app.visible_chats()
                 .iter()
@@ -33515,7 +33519,7 @@ mod tests {
         ada.unread = 1;
         ada.last_activity = 2;
         let bob = Chat::new("2@s.whatsapp.net".into(), "Bob".into());
-        app.chats = vec![ada, bob];
+        app.chats = vec![ada, bob].into();
         let mut cy = Chat::new("3@s.whatsapp.net".into(), "Cy".into());
         cy.unread = 1;
         cy.last_activity = 1;
@@ -33552,7 +33556,7 @@ mod tests {
         ada.last_activity = 10;
         let stranger = Chat::new("2@s.whatsapp.net".into(), "Stranger".into());
         let group = Chat::new("3@g.us".into(), "Group".into());
-        app.chats = vec![ada, stranger, group];
+        app.chats = vec![ada, stranger, group].into();
         let names = |app: &App| {
             app.visible_chats()
                 .iter()
@@ -33588,7 +33592,7 @@ mod tests {
         labeled.labels = vec!["label".into()];
         let mut archived = stranger("5@s.whatsapp.net");
         archived.archived = true;
-        app.chats = vec![pinned, favorite, unread, locked, labeled, archived];
+        app.chats = vec![pinned, favorite, unread, locked, labeled, archived].into();
         let unlisted: Vec<bool> = app
             .chats
             .iter()
@@ -33693,7 +33697,7 @@ mod tests {
         own.last_activity = 10;
         let mut ada = Chat::new("1@s.whatsapp.net".into(), "Ada".into());
         ada.last_activity = 20;
-        app.chats = vec![own, ada];
+        app.chats = vec![own, ada].into();
         assert_eq!(app.chat_title(&app.chats[0].clone()), "You");
         app.me_name = Some("Carmine Paolino".into());
         assert_eq!(
@@ -33731,7 +33735,7 @@ mod tests {
         assert!(app.offers_self("yourself"), "English still works");
         let mut own = Chat::new(app.me.clone().unwrap(), "You".into());
         own.locked = true;
-        app.chats = vec![own];
+        app.chats = vec![own].into();
         assert!(
             !app.offers_self(""),
             "a locked chat stays in the locked list"
@@ -33819,7 +33823,7 @@ mod tests {
         b.last_activity = 20;
         b.locked = true;
         b.unread = 5;
-        app.chats = vec![b, a];
+        app.chats = vec![b, a].into();
         app.settings.set_chat_lock_code(Some("1234"));
 
         // Hidden from the list, search, and the unread badge.
@@ -33882,7 +33886,7 @@ mod tests {
     fn locking_the_open_chat_closes_it() {
         let mut app = app();
         let id: ChatId = "2@s.whatsapp.net".into();
-        app.chats = vec![Chat::new(id.clone(), "Bob".into())];
+        app.chats = vec![Chat::new(id.clone(), "Bob".into())].into();
         app.open_chat = Some(id.clone());
         app.locked_folder = true;
         app.apply(Action::SetLocked(id, true), &egui::Context::default());
@@ -33894,7 +33898,7 @@ mod tests {
     fn a_remote_lock_closes_the_chat_and_hides_search_hits() {
         let mut app = app();
         let id: ChatId = "2@s.whatsapp.net".into();
-        app.chats = vec![Chat::new(id.clone(), "Bob".into())];
+        app.chats = vec![Chat::new(id.clone(), "Bob".into())].into();
         app.open_chat = Some(id.clone());
         app.search_hits.push(message(&id, "m", 1));
         app.composer = "Synthetic draft".into();
@@ -34863,7 +34867,7 @@ mod tests {
         let mut parent = Chat::new(parent_id.into(), "Neighborhood".into());
         parent.is_parent_group = true;
         let subgroup = Chat::new(subgroup_id.into(), "General".into());
-        app.chats = vec![parent, subgroup];
+        app.chats = vec![parent, subgroup].into();
         app.open_chat = Some(parent_id.into());
         app.composer = "remembered draft".into();
 
@@ -35694,7 +35698,7 @@ mod app_lock_tests {
         let ctx = egui::Context::default();
         let mut app = app_with(settings(Some(PASSWORD)));
         assert!(app.app_lock.is_locked());
-        app.chats = vec![Chat::new(CHAT.into(), "Ada Lovelace".into())];
+        app.chats = vec![Chat::new(CHAT.into(), "Ada Lovelace".into())].into();
 
         app.apply(
             Action::StartChat {
@@ -35780,7 +35784,7 @@ mod app_lock_tests {
 
         // The invite first, then the chat: the chat ends up open.
         let mut app = app_with(settings(Some(PASSWORD)));
-        app.chats = vec![Chat::new(CHAT.into(), "Ada Lovelace".into())];
+        app.chats = vec![Chat::new(CHAT.into(), "Ada Lovelace".into())].into();
         app.apply(Action::OpenUrl(INVITE.into()), &ctx);
         app.apply(
             Action::StartChat {
@@ -35796,7 +35800,7 @@ mod app_lock_tests {
 
         // The chat first, then the invite: the invite stays up over it.
         let mut app = app_with(settings(Some(PASSWORD)));
-        app.chats = vec![Chat::new(CHAT.into(), "Ada Lovelace".into())];
+        app.chats = vec![Chat::new(CHAT.into(), "Ada Lovelace".into())].into();
         app.apply(
             Action::StartChat {
                 id: CHAT.into(),
@@ -35847,7 +35851,7 @@ mod app_lock_tests {
     fn a_link_opens_at_once_when_no_lock_is_set() {
         let ctx = egui::Context::default();
         let mut app = unlocked_app();
-        app.chats = vec![Chat::new(CHAT.into(), "Ada Lovelace".into())];
+        app.chats = vec![Chat::new(CHAT.into(), "Ada Lovelace".into())].into();
 
         app.apply(
             Action::StartChat {
@@ -35893,7 +35897,7 @@ mod app_lock_tests {
     fn incoming(app: &mut App) -> Message {
         let mut chat = Chat::new(CHAT.into(), "Ada Lovelace".into());
         chat.unread = 1;
-        app.chats = vec![chat];
+        app.chats = vec![chat].into();
         Message {
             id: "m1".into(),
             chat: CHAT.into(),
@@ -36026,7 +36030,7 @@ mod app_lock_tests {
     fn while_locked_actions_do_nothing_and_a_clicked_notification_waits() {
         let ctx = egui::Context::default();
         let mut app = app_with(settings(Some(PASSWORD)));
-        app.chats = vec![Chat::new(CHAT.into(), "Ada".into())];
+        app.chats = vec![Chat::new(CHAT.into(), "Ada".into())].into();
         app.open_chat = None;
         app.apply(Action::OpenChat(CHAT.into()), &ctx);
         app.apply(Action::Open(Page::Settings), &ctx);

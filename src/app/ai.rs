@@ -796,7 +796,7 @@ mod tests {
         app.me = Some(ME.into());
         let mut secret = Chat::new(SECRET.into(), "Secret".into());
         secret.locked = true;
-        app.chats = vec![Chat::new(ANA.into(), "Ana".into()), secret];
+        app.chats = vec![Chat::new(ANA.into(), "Ana".into()), secret].into();
         app.conversations.insert(
             ANA.into(),
             Conversation {

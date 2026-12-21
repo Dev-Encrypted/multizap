@@ -253,7 +253,7 @@ mod tests {
             crate::demo::populate(&mut app);
             let mut chat = crate::model::Chat::new(lid.into(), "Private fixture".into());
             chat.locked = true;
-            app.chats = vec![chat];
+            app.chats = vec![chat].into();
             app.blocklist = worker.blocklist.clone();
             app.dialog = Some(crate::model::Dialog::ConfirmBlock {
                 chat: lid.into(),

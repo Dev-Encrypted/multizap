@@ -45,7 +45,7 @@ pub struct Account {
     pub me_about: Option<String>,
     /// The phone's "Disable link previews", for this account.
     pub link_previews_disabled: bool,
-    pub chats: Vec<Chat>,
+    pub chats: ChatList,
     pub contacts: HashMap<String, Contact>,
     pub conversations: HashMap<ChatId, Conversation>,
     pub open_chat: Option<ChatId>,
@@ -575,6 +575,157 @@ pub struct StatusDraft {
     pub caption: String,
 }
 
+/// An account's chats in the list's order, with an index by id beside them.
+///
+/// Looking a chat up by id walked the whole list, and the window does it for
+/// every member of a group without a name and every call it lists, on every
+/// frame. The list stays the one source: any change made through `DerefMut`
+/// (a push, a sort, a loop over `&mut`) drops the index, which the next
+/// lookup builds again, so the two never disagree. [`Self::by_id_mut`] and
+/// [`Self::upsert_by_activity`] change chats without dropping it, since they
+/// keep every chat's id and place, or move the index with them.
+#[derive(Default)]
+pub struct ChatList {
+    chats: Vec<Chat>,
+    index: RefCell<Option<HashMap<ChatId, usize>>>,
+}
+
+impl ChatList {
+    /// Where the chat `id` sits in the list. With several rows of one id,
+    /// which the list never holds on purpose, an index just built names the
+    /// first, as a search would.
+    pub fn position(&self, id: &str) -> Option<usize> {
+        let mut index = self.index.borrow_mut();
+        let index = index.get_or_insert_with(|| {
+            let mut index = HashMap::with_capacity(self.chats.len());
+            for (at, chat) in self.chats.iter().enumerate().rev() {
+                index.insert(chat.id.clone(), at);
+            }
+            index
+        });
+        index.get(id).copied()
+    }
+
+    /// The chat `id`, if the list holds it.
+    pub fn by_id(&self, id: &str) -> Option<&Chat> {
+        self.position(id).map(|at| &self.chats[at])
+    }
+
+    /// The chat `id`, to change in place. Its id must stay as it is: the
+    /// index is kept.
+    pub fn by_id_mut(&mut self, id: &str) -> Option<&mut Chat> {
+        let at = self.position(id)?;
+        Some(&mut self.chats[at])
+    }
+
+    /// Files `chat` in place of the one with its id, or adds it, and moves it
+    /// where the list's newest-first order puts it
+    /// ([`crate::app::settle_by_activity`]), keeping the index.
+    pub fn upsert_by_activity(&mut self, chat: Chat) {
+        let at = match self.position(&chat.id) {
+            Some(at) => {
+                self.chats[at] = chat;
+                at
+            }
+            None => {
+                let at = self.chats.len();
+                if let Some(index) = self.index.get_mut() {
+                    index.insert(chat.id.clone(), at);
+                }
+                self.chats.push(chat);
+                at
+            }
+        };
+        match crate::app::settle_by_activity(&mut self.chats, at) {
+            Some(moved) => {
+                // Each moved row's entry is updated where it is: a new entry
+                // per row (a copy of its id) cost more than the search the
+                // index replaces whenever a chat rose past many others.
+                if let Some(index) = self.index.get_mut() {
+                    for at in moved {
+                        if let Some(slot) = index.get_mut(self.chats[at].id.as_str()) {
+                            *slot = at;
+                        }
+                    }
+                }
+            }
+            None => *self.index.get_mut() = None,
+        }
+    }
+}
+
+impl std::ops::Deref for ChatList {
+    type Target = Vec<Chat>;
+
+    fn deref(&self) -> &Vec<Chat> {
+        &self.chats
+    }
+}
+
+impl std::ops::DerefMut for ChatList {
+    fn deref_mut(&mut self) -> &mut Vec<Chat> {
+        *self.index.get_mut() = None;
+        &mut self.chats
+    }
+}
+
+impl Clone for ChatList {
+    fn clone(&self) -> Self {
+        self.chats.clone().into()
+    }
+}
+
+impl std::fmt::Debug for ChatList {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.chats.fmt(f)
+    }
+}
+
+impl PartialEq for ChatList {
+    fn eq(&self, other: &Self) -> bool {
+        self.chats == other.chats
+    }
+}
+
+impl PartialEq<Vec<Chat>> for ChatList {
+    fn eq(&self, other: &Vec<Chat>) -> bool {
+        self.chats == *other
+    }
+}
+
+impl From<Vec<Chat>> for ChatList {
+    fn from(chats: Vec<Chat>) -> Self {
+        Self {
+            chats,
+            index: RefCell::new(None),
+        }
+    }
+}
+
+impl FromIterator<Chat> for ChatList {
+    fn from_iter<I: IntoIterator<Item = Chat>>(chats: I) -> Self {
+        Vec::from_iter(chats).into()
+    }
+}
+
+impl<'a> IntoIterator for &'a ChatList {
+    type Item = &'a Chat;
+    type IntoIter = std::slice::Iter<'a, Chat>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.chats.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut ChatList {
+    type Item = &'a mut Chat;
+    type IntoIter = std::slice::IterMut<'a, Chat>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        std::ops::DerefMut::deref_mut(self).iter_mut()
+    }
+}
+
 impl Account {
     /// Whether Create in the New community dialog waits: a community is on
     /// its way to WhatsApp (even from a dialog since closed), or one went
@@ -631,7 +782,7 @@ impl Account {
             me_name: None,
             me_about: None,
             link_previews_disabled: false,
-            chats: Vec::new(),
+            chats: ChatList::default(),
             contacts: HashMap::new(),
             conversations: HashMap::new(),
             open_chat,
@@ -1191,5 +1342,56 @@ mod tests {
         let older = AccountSettings::load(&path);
         assert_eq!(older.nickname, None);
         assert!(!older.notifications);
+    }
+
+    /// The index by id answers as a search of the list would after every
+    /// kind of change: a chat filed and moved by its activity, one changed in
+    /// place, and anything done to the list itself (achado M-23).
+    #[test]
+    fn the_chat_index_follows_every_change_to_the_list() {
+        fn chat(id: &str, activity: i64) -> Chat {
+            let mut chat = Chat::new(id.into(), id.into());
+            chat.last_activity = activity;
+            chat
+        }
+        fn agrees(list: &ChatList) {
+            for (at, chat) in list.iter().enumerate() {
+                let first = list.iter().position(|known| known.id == chat.id);
+                assert_eq!(list.position(&chat.id), first, "{} at {at}", chat.id);
+            }
+            assert_eq!(list.by_id("missing"), None);
+        }
+        let mut list: ChatList = (0..50).map(|n| chat(&format!("{n}"), 1000 - n)).collect();
+        agrees(&list);
+        // Moved to the top, to the bottom, and added.
+        list.upsert_by_activity(chat("30", 2000));
+        assert_eq!(list[0].id, "30");
+        agrees(&list);
+        list.upsert_by_activity(chat("0", 1));
+        assert_eq!(list.last().unwrap().id, "0");
+        agrees(&list);
+        list.upsert_by_activity(chat("new", 975));
+        agrees(&list);
+        assert_eq!(list.len(), 51);
+        // Changed in place, then through the list itself.
+        list.by_id_mut("7").unwrap().unread = 3;
+        assert_eq!(list.by_id("7").unwrap().unread, 3);
+        list.retain(|chat| chat.id != "7");
+        agrees(&list);
+        list.push(chat("pushed", 0));
+        list.swap(0, 1);
+        agrees(&list);
+        for chat in &mut list {
+            chat.last_activity = -chat.last_activity;
+        }
+        list.reverse();
+        agrees(&list);
+        // Out of order elsewhere, filing sorts the whole list.
+        list.upsert_by_activity(chat("10", 5000));
+        assert!(list.is_sorted_by_key(|chat| std::cmp::Reverse(chat.last_activity)));
+        agrees(&list);
+        let copy = list.clone();
+        assert_eq!(copy, list);
+        agrees(&copy);
     }
 }

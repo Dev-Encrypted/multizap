@@ -2827,7 +2827,8 @@ mod tests {
             left,
             locked,
             Chat::new(ada.into(), "Ada".into()),
-        ];
+        ]
+        .into();
         let names: Vec<String> = super::groups_in_common(&app, ada)
             .into_iter()
             .map(|(_, name)| name)

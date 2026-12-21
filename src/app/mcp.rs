@@ -2593,7 +2593,7 @@ mod tests {
         let mut secret = Chat::new(SECRET.into(), "Secret".into());
         secret.locked = true;
         secret.last_activity = 1_000;
-        app.chats = vec![ana, group, secret];
+        app.chats = vec![ana, group, secret].into();
         let messages = (1..=5)
             .map(|n| {
                 message(
@@ -3610,7 +3610,8 @@ mod tests {
         second.chats = vec![
             Chat::new(ANA.into(), "Ana".into()),
             Chat::new(GROUP.into(), "Family".into()),
-        ];
+        ]
+        .into();
         second.settings.mcp = McpAccess {
             enabled: true,
             all_chats: true,
@@ -5191,7 +5192,7 @@ mod tests {
         .unwrap()
         .0;
         second.link = LinkStatus::Connected;
-        second.chats = vec![Chat::new(GROUP.into(), "Work".into())];
+        second.chats = vec![Chat::new(GROUP.into(), "Work".into())].into();
         second.conversations.insert(
             GROUP.into(),
             conversation(vec![message(GROUP, "w1", 450, false, "hello from work")]),

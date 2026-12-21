@@ -1292,7 +1292,7 @@ mod tests {
         sub1.parent_group_jid = Some("comm@g.us".into());
         sub1.last_activity = 100;
 
-        app.chats = vec![parent.clone(), announce.clone(), sub1.clone()];
+        app.chats = vec![parent.clone(), announce.clone(), sub1.clone()].into();
 
         let visible_ids: Vec<&str> = app
             .visible_chats()
@@ -1391,7 +1391,7 @@ mod tests {
         left.left = true;
         left.unread = 2;
 
-        app.chats = vec![ann, locked, left];
+        app.chats = vec![ann, locked, left].into();
 
         // Read-only Announcements still counts as joined; locked and left do not.
         assert!(is_joined(&app, "ann@g.us"));

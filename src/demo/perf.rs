@@ -1289,6 +1289,80 @@ fn perf_assistants_chat_choice() {
     println!("PERF-END assistants-chat-choice");
 }
 
+/// The chat list on a large account whose groups have no subject, so each
+/// row is titled by its members (achado M-23), and the Calls page listing
+/// the most calls the archive hands it (achado M-24): frames at rest and
+/// scrolling. Every member is a number with no name and no chat, which
+/// looks each one up among the chats.
+#[test]
+#[ignore = "performance measurement, run by hand"]
+fn perf_unnamed_groups_and_calls() {
+    println!("PERF-BEGIN unnamed-groups-and-calls");
+    let mut app = app();
+    grow(&mut app, 5_000, 0, 0, false);
+    let newest = app
+        .chats
+        .iter()
+        .map(|chat| chat.last_activity)
+        .max()
+        .unwrap_or_default();
+    for n in 0..200 {
+        let mut group = Chat::new(format!("1203630{n:08}@g.us"), String::new());
+        group.last_activity = newest + 1000 - n as i64;
+        group.participants = (0..100)
+            .map(|m| format!("4930{n:04}{m:04}@s.whatsapp.net"))
+            .collect();
+        app.chats.push(group);
+    }
+    app.chats
+        .sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
+    let template = app.conversations[SAMPLES[0].id]
+        .messages
+        .iter()
+        .find(|m| matches!(m.content, Content::Text { .. }))
+        .cloned()
+        .expect("a text message");
+    let ids: Vec<String> = app
+        .chats
+        .iter()
+        .filter(|chat| chat.id.starts_with("4915"))
+        .map(|chat| chat.id.clone())
+        .collect();
+    let calls: Vec<Message> = (0..crate::archive::CALL_LOG_LIMIT)
+        .map(|n| {
+            let mut row = template.clone();
+            row.id = format!("{}perf-{n}", crate::model::CALL_ENTRY_PREFIX);
+            row.chat = ids[n % ids.len()].clone();
+            row.sender = row.chat.clone();
+            row.from_me = n % 2 == 0;
+            row.timestamp = newest - n as i64 * 600;
+            row.content = Content::Call {
+                video: n % 5 == 0,
+                status: if n % 3 == 0 {
+                    crate::model::CallStatus::Missed
+                } else {
+                    crate::model::CallStatus::Answered
+                },
+                duration: 60,
+                group: false,
+                participants: None,
+            };
+            row
+        })
+        .collect();
+    app.call_log = calls;
+    app.call_log_loaded = true;
+    let mut h = Harness::with_app(app, true);
+    h.settle();
+    rest(&mut h, "unnamed-groups-list", 300);
+    scroll(&mut h, "unnamed-groups-list", OVER_LIST, 150);
+    h.app.page = Page::Calls;
+    h.settle();
+    rest(&mut h, "calls-500", 300);
+    scroll(&mut h, "calls-500", OVER_LIST, 150);
+    println!("PERF-END unnamed-groups-and-calls");
+}
+
 #[cfg(test)]
 mod clock_tests {
     use super::*;
