@@ -1478,6 +1478,7 @@ pub async fn run(
         client: None,
         handle: None,
         call: None,
+        call_tasks: Vec::new(),
         phone_only_calls: Vec::new(),
         call_devices: crate::calls::DeviceList::default(),
         preferred_devices,
@@ -2327,6 +2328,10 @@ struct Worker {
     /// Serial forward in flight. The next send waits for the running one.
     forward_queue: Option<ForwardQueue<ForwardJob>>,
     call: Option<calls::CallRuntime>,
+    /// The tasks that may still end a call with the peer or the call service: each call task's
+    /// forwarding of its answer, and the ending of a call answered after it was let go. Letting
+    /// the call go on the way out waits for them before the connection stops.
+    call_tasks: Vec<tokio::task::JoinHandle<()>>,
     /// Group calls ringing on the phone that this device does not join while group calls are off
     /// (`calls::GROUP_CALLS_ENABLED`): kept only so each is filed in its group as it ends, as a
     /// call that rang here and was answered elsewhere or missed is. Oldest first, a few at most.
@@ -10699,6 +10704,10 @@ impl Worker {
                 }
             }
             Command::RemoveAccount => {
+                // A call on the account is ended while the link it is ended
+                // over is still up: stopping the bot first would leave it up
+                // with the peer or the call service.
+                self.shutdown_call().await;
                 // A link that does not answer must not keep the account:
                 // the folders go once the backend stops either way.
                 if let Some(client) = self.client.clone()
@@ -24753,6 +24762,7 @@ mod receipt_tests {
             client: None,
             handle: None,
             call: None,
+            call_tasks: Vec::new(),
             phone_only_calls: Vec::new(),
             call_devices: crate::calls::DeviceList::default(),
             preferred_devices: crate::settings::DevicePreferences::default(),

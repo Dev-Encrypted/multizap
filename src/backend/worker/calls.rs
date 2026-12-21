@@ -83,16 +83,31 @@ impl CallRuntimeEvent {
     }
 }
 
+/// How long letting the call go on the way out (quitting, removing the account) waits for the
+/// calls answered after they were let go to be ended, before the connection they are ended over
+/// stops. A `<terminate>` is one round trip; a library that has not answered by then is not
+/// waited for, so quitting stays within the window's own wait for the backend.
+const LATE_CALL_TIME: Duration = Duration::from_secs(3);
+
+/// Keeps a task that may still end a call with the peer or the call service, so letting the call
+/// go on the way out can wait for it ([`Worker::settle_call_tasks`]). Tasks already done are
+/// dropped as another is kept.
+fn keep_call_task(tasks: &mut Vec<tokio::task::JoinHandle<()>>, task: tokio::task::JoinHandle<()>) {
+    tasks.retain(|task| !task.is_finished());
+    tasks.push(task);
+}
+
 /// Hands a call task's answer to the worker as the runtime's first event, on a channel of its
 /// own. A runtime let go before it is read closes that channel, and the call the answer set up
 /// comes back here, to be ended: dropping its `CallHandle` would leave it up with the peer or the
-/// call service.
+/// call service. The forwarding task is kept in `tasks`, since it is what ends that call.
 fn forward_answer<E: Send + 'static>(
+    tasks: &mut Vec<tokio::task::JoinHandle<()>>,
     answers: async_channel::Receiver<Result<whatsapp_rust::voip::CallHandle, E>>,
     wrap: fn(Result<whatsapp_rust::voip::CallHandle, E>) -> CallRuntimeEvent,
 ) -> async_channel::Receiver<CallRuntimeEvent> {
     let (tx, events) = async_channel::bounded(1);
-    tokio::spawn(async move {
+    let task = tokio::spawn(async move {
         if let Ok(answer) = answers.recv().await
             && let Err(unread) = tx.send(wrap(answer)).await
             && let Some(handle) = unread.into_inner().into_late_call()
@@ -100,17 +115,21 @@ fn forward_answer<E: Send + 'static>(
             calls::end_late_call(handle).await;
         }
     });
+    keep_call_task(tasks, task);
     events
 }
 
 /// Closes a runtime's events as it is let go, and ends any call an answer already waiting there
-/// set up. Closed first, so an answer still on its way is handed back to [`forward_answer`],
-/// which ends it the same way.
-fn let_answers_go(events: &async_channel::Receiver<CallRuntimeEvent>) {
+/// set up, on a task kept in `tasks`. Closed first, so an answer still on its way is handed back
+/// to [`forward_answer`], which ends it the same way.
+fn let_answers_go(
+    tasks: &mut Vec<tokio::task::JoinHandle<()>>,
+    events: &async_channel::Receiver<CallRuntimeEvent>,
+) {
     events.close();
     while let Ok(event) = events.try_recv() {
         if let Some(handle) = event.into_late_call() {
-            tokio::spawn(calls::end_late_call(handle));
+            keep_call_task(tasks, tokio::spawn(calls::end_late_call(handle)));
         }
     }
 }
@@ -245,7 +264,7 @@ impl Worker {
             // A call task's answer may already wait in the runtime's queue: an offer that went
             // out, an answer the library completed, a group call the service started or a call
             // link it let us into, after all.
-            let_answers_go(&runtime.events);
+            let_answers_go(&mut self.call_tasks, &runtime.events);
             self.file_finished_call(&runtime.call, &update);
         }
     }
@@ -389,7 +408,7 @@ impl Worker {
                 let mut runtime = CallRuntime::joining(
                     call,
                     frames,
-                    forward_answer(answers, CallRuntimeEvent::Placed),
+                    forward_answer(&mut self.call_tasks, answers, CallRuntimeEvent::Placed),
                 );
                 runtime.cancel = Some(cancel);
                 self.call = Some(runtime);
@@ -453,7 +472,11 @@ impl Worker {
         match placed {
             Ok((call, frames)) => {
                 // The call service's answer, as the runtime's first event.
-                let events = forward_answer(answers, CallRuntimeEvent::GroupStarted);
+                let events = forward_answer(
+                    &mut self.call_tasks,
+                    answers,
+                    CallRuntimeEvent::GroupStarted,
+                );
                 let runtime = CallRuntime::joining(call, frames, events);
                 let update = runtime.call.update();
                 self.call = Some(runtime);
@@ -523,7 +546,8 @@ impl Worker {
         match joined {
             Ok((call, frames)) => {
                 // The join's answer, as the runtime's first event.
-                let events = forward_answer(answers, CallRuntimeEvent::LinkJoined);
+                let events =
+                    forward_answer(&mut self.call_tasks, answers, CallRuntimeEvent::LinkJoined);
                 let runtime = CallRuntime::joining(call, frames, events);
                 let update = runtime.call.update();
                 self.call = Some(runtime);
@@ -666,7 +690,11 @@ impl Worker {
                         // The library's answer arrives as [`CallRuntimeEvent::Answered`]. The
                         // window already draws the call as being picked up, so nothing is said
                         // until the call is: its controls need the call's handle.
-                        runtime.events = forward_answer(answers, CallRuntimeEvent::Answered);
+                        runtime.events = forward_answer(
+                            &mut self.call_tasks,
+                            answers,
+                            CallRuntimeEvent::Answered,
+                        );
                         answering = true;
                         None
                     }
@@ -914,7 +942,10 @@ impl Worker {
             None => {
                 // No call to apply it to: whatever the answer set up is ended, never dropped.
                 if let Some(handle) = event.into_late_call() {
-                    tokio::spawn(calls::end_late_call(handle));
+                    keep_call_task(
+                        &mut self.call_tasks,
+                        tokio::spawn(calls::end_late_call(handle)),
+                    );
                 }
                 None
             }
@@ -1284,17 +1315,36 @@ impl Worker {
     }
 
     /// Releases the call on the way out, so quitting leaves no child process or task behind.
+    ///
+    /// Called while the connection is still up, and waits (within [`LATE_CALL_TIME`]) for the
+    /// calls answered after they were let go to be ended: each is ended with a `<terminate>` over
+    /// that connection, and once the bot stops a call left up stays up with the peer or the call
+    /// service until it times out there.
     pub(super) async fn shutdown_call(&mut self) {
         if let Some(mut runtime) = self.call.take() {
             // A call task still on its way (an offer, an answer, a group call, a call link) ends
             // what it set up once it finishes, as does an answer already waiting here: a logout or
             // a removal must not leave a call up with the peer or the call service.
-            let_answers_go(&runtime.events);
+            let_answers_go(&mut self.call_tasks, &runtime.events);
             let update = runtime.call.hangup(self.client.as_ref()).await;
             let update = self.canonical_call(update);
             // The window lets the call go as it lets any other finished one.
             self.emit(Event::Call(Box::new(update.clone())));
             self.file_finished_call(&runtime.call, &update);
+        }
+        self.settle_call_tasks(LATE_CALL_TIME).await;
+    }
+
+    /// Waits, for `within` at most, for the tasks that may still end a call: an answer still on
+    /// its way when its call was let go, and the ending of one already answered. What is still
+    /// running then is left to finish on its own, if the runtime lasts that long.
+    async fn settle_call_tasks(&mut self, within: Duration) {
+        let deadline = tokio::time::Instant::now() + within;
+        for task in std::mem::take(&mut self.call_tasks) {
+            if tokio::time::timeout_at(deadline, task).await.is_err() {
+                log::warn!("[CALL] a call answered after it was let go may still be up");
+                return;
+            }
         }
     }
 
@@ -3456,5 +3506,75 @@ mod tests {
         worker.hangup_call(generation).await;
         assert!(worker.call.is_none());
         assert!(answers.is_closed());
+    }
+
+    /// Letting the call go on the way out waits for an answer still on its way: the library
+    /// answers a moment after the call was let go, and the task forwarding that answer, which
+    /// ends the call it set up, is seen through before the connection it would end it over stops.
+    #[tokio::test]
+    async fn letting_the_call_go_waits_for_an_answer_still_on_its_way() {
+        let (mut worker, _events, _, _) = super::super::receipt_tests::worker();
+        let (library, answers) = async_channel::bounded(1);
+        let events = forward_answer(&mut worker.call_tasks, answers, CallRuntimeEvent::Placed);
+        let call = Call::test_placing(crate::calls::test_offers::PERSON, 60);
+        worker.call = Some(CallRuntime::joining(call, None, events));
+        let late = library.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            let _ = late.send(Err("late".to_owned())).await;
+        });
+        worker.shutdown_call().await;
+        assert!(worker.call.is_none());
+        assert!(
+            library.is_closed(),
+            "the answer that came after the call was let go was seen through"
+        );
+        assert!(worker.call_tasks.is_empty());
+    }
+
+    /// A library that never answers does not hold quitting: the wait ends at its deadline.
+    #[tokio::test]
+    async fn letting_the_call_go_waits_no_longer_than_its_deadline() {
+        let (mut worker, _events, _, _) = super::super::receipt_tests::worker();
+        let (_library, answers) =
+            async_channel::bounded::<Result<whatsapp_rust::voip::CallHandle, String>>(1);
+        let events = forward_answer(&mut worker.call_tasks, answers, CallRuntimeEvent::Placed);
+        let_answers_go(&mut worker.call_tasks, &events);
+        let settled = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            worker.settle_call_tasks(std::time::Duration::from_millis(100)),
+        )
+        .await;
+        assert!(settled.is_ok(), "the wait ended at its deadline");
+        assert!(worker.call_tasks.is_empty());
+    }
+
+    /// Removing the account ends its call while the link is still up, before the bot stops and
+    /// the account is reported removed: a call let go after the bot stopped could not be ended
+    /// with the peer.
+    #[tokio::test]
+    async fn removing_the_account_ends_its_call_before_the_link_stops() {
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let (answers, generation) = answering(&mut worker);
+        worker.handle_command(Command::RemoveAccount).await;
+        assert!(worker.call.is_none());
+        assert!(
+            answers.is_closed(),
+            "the answer on its way is ended where it lands"
+        );
+        let said: Vec<Event> = events.try_iter().collect();
+        let ended = said.iter().position(|event| {
+            matches!(
+                event,
+                Event::Call(update) if update.generation == generation && !update.phase.is_live()
+            )
+        });
+        let removed = said
+            .iter()
+            .position(|event| matches!(event, Event::AccountRemoved));
+        assert!(
+            matches!((ended, removed), (Some(ended), Some(removed)) if ended < removed),
+            "{ended:?} {removed:?}"
+        );
     }
 }
