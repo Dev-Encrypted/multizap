@@ -59,6 +59,7 @@ use early_events::WaitingReaction;
 mod favorite_chats;
 mod group_admin;
 mod interactive;
+mod leave_group;
 mod link_preview;
 mod link_preview_setting;
 mod link_watch;
@@ -94,6 +95,9 @@ use crate::privacy::{self, PrivacyChoice, PrivacyKind};
 
 /// Delay after the last history chunk before sync is complete.
 const SYNC_QUIET: Duration = Duration::from_secs(20);
+/// The longest an unlink, or removing an account, waits for the phone to
+/// confirm before this side unlinks without it.
+const LOGOUT_TIME: Duration = Duration::from_secs(15);
 /// Profile-picture cache lifetime.
 const AVATAR_FRESH: Duration = Duration::from_secs(24 * 60 * 60);
 /// The whole download of one profile picture, at most a few hundred KiB: a
@@ -1425,6 +1429,7 @@ pub async fn run(
         sync_deadline: None,
         group_info_requested: HashSet::new(),
         leave_generation: HashMap::new(),
+        leaving: HashMap::new(),
         subject_generation: HashMap::new(),
         settings_generation: HashMap::new(),
         group_pictures_sent: HashMap::new(),
@@ -2064,6 +2069,9 @@ struct Worker {
     /// the snapshot carries the generation it was issued in and a stale one
     /// cannot resurrect the chat.
     leave_generation: HashMap<String, u64>,
+    /// Groups and channels whose leave is waiting for the phone, and whether
+    /// its answer archives the chat.
+    leaving: HashMap<ChatId, bool>,
     /// Bumped whenever a rename made here is confirmed, for the same reason:
     /// metadata asked for before it must not bring the old subject back.
     subject_generation: HashMap<String, u64>,
@@ -5694,6 +5702,7 @@ impl Worker {
         self.privacy_generation = self.privacy_generation.wrapping_add(1);
         self.message_removals_in_flight.clear();
         self.send_turns.clear();
+        self.leaving.clear();
         // End any call the old account was on before its data is cleared. A runtime left standing
         // would keep running for an account that is gone, hold the next account's calls off, and
         // later write its record into the archive this logout is about to clear.
@@ -10129,10 +10138,19 @@ impl Worker {
                 message,
                 emoji,
             } => self.react(chat, message, emoji),
-            Command::LeaveGroup { chat, archive } => {
-                self.leave_group(chat, archive).await;
-            }
+            Command::LeaveGroup { chat, archive } => self.leave_group(chat, archive),
+            Command::GroupLeft {
+                chat,
+                session,
+                result,
+            } => self.group_left(chat, session, result),
             Command::SetArchived(chat, archived) => {
+                // Asked after leaving was: the person's own choice wins over
+                // the archiving the leave would do once the phone answers,
+                // as it did when the leave was waited for before this ran.
+                if let Some(archive) = self.leaving.get_mut(&chat) {
+                    *archive = false;
+                }
                 self.archive_on_phone(&chat, archived);
             }
             Command::Archived {
@@ -10503,11 +10521,26 @@ impl Worker {
                 if let Some(client) = self.client.clone() {
                     // The logged-out event clears this side either way; a
                     // phone that never confirmed may still list the device.
-                    let report = client.logout().await;
-                    if let whatsapp_rust::DeregistrationOutcome::Failed { source } =
-                        &report.deregistration
-                    {
-                        log::warn!("the phone did not confirm the unlink: {source}");
+                    // The wait stays in line, so nothing sent after the
+                    // unlink goes out through the link it ends, but it is
+                    // bounded: the library waits up to 75 seconds for the
+                    // phone, and the account would answer nothing meanwhile.
+                    match tokio::time::timeout(LOGOUT_TIME, client.logout()).await {
+                        Ok(report) => {
+                            if let whatsapp_rust::DeregistrationOutcome::Failed { source } =
+                                &report.deregistration
+                            {
+                                log::warn!("the phone did not confirm the unlink: {source}");
+                            }
+                        }
+                        // Cut short before the library announced the logout,
+                        // so it never will: this side unlinks itself, and a
+                        // logout it did announce meanwhile names the session
+                        // this ends, which the worker then ignores.
+                        Err(_) => {
+                            log::warn!("the phone did not answer the unlink in time");
+                            self.on_logged_out().await;
+                        }
                     }
                 } else {
                     self.on_logged_out().await;
@@ -10517,7 +10550,7 @@ impl Worker {
                 // A link that does not answer must not keep the account:
                 // the folders go once the backend stops either way.
                 if let Some(client) = self.client.clone()
-                    && tokio::time::timeout(Duration::from_secs(15), client.logout())
+                    && tokio::time::timeout(LOGOUT_TIME, client.logout())
                         .await
                         .is_err()
                 {
@@ -11104,60 +11137,6 @@ impl Worker {
                 }
             }
         }
-    }
-
-    /// Tells the phone we are leaving, then keeps the local history.
-    ///
-    /// A group goes through the group API and a channel through the newsletter
-    /// API. Leaving does not delete anything here: the chat stays with its
-    /// messages, and only stops accepting new ones.
-    async fn leave_group(&mut self, chat: ChatId, archive: bool) {
-        let channel = chat.ends_with("@newsletter");
-        if !channel && ChatKind::from_id(&chat) != ChatKind::Group {
-            return;
-        }
-        // Leaving is a phone action. Without a connection nothing is changed
-        // here, so a later reconnect does not leave a chat that still counts
-        // us as a member.
-        let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
-            self.emit(Event::Error(if channel {
-                crate::i18n::gettext(self.locale, "Could not leave the channel.").into_owned()
-            } else {
-                crate::i18n::gettext(self.locale, "Could not leave the group.").into_owned()
-            }));
-            self.emit_chat(&chat);
-            return;
-        };
-        let result = if channel {
-            client
-                .newsletter()
-                .leave(&jid)
-                .await
-                .map_err(|error| error.to_string())
-        } else {
-            client
-                .groups()
-                .leave(jid)
-                .await
-                .map_err(|error| error.to_string())
-        };
-        if let Err(error) = result {
-            if channel {
-                log::warn!("could not leave channel: {error}");
-            } else {
-                log::warn!("could not leave group: {error}");
-            }
-            self.emit(Event::Error(if channel {
-                crate::i18n::gettext(self.locale, "Could not leave the channel.").into_owned()
-            } else {
-                crate::i18n::gettext(self.locale, "Could not leave the group.").into_owned()
-            }));
-            // The chat goes back to what the archive says, which rolls back
-            // the optimistic mark the interface made when the menu was used.
-            self.emit_chat(&chat);
-            return;
-        }
-        self.finish_leave(&chat, archive);
     }
 
     /// Marks the chat as one we can no longer post in, once the phone agreed.
@@ -24058,6 +24037,7 @@ mod receipt_tests {
             sync_deadline: None,
             group_info_requested: HashSet::new(),
             leave_generation: HashMap::new(),
+            leaving: HashMap::new(),
             subject_generation: HashMap::new(),
             settings_generation: HashMap::new(),
             group_pictures_sent: HashMap::new(),

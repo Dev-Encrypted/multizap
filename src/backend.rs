@@ -1118,6 +1118,13 @@ pub enum Command {
         chat: ChatId,
         archive: bool,
     },
+    /// The phone's answer to a `LeaveGroup`, from the task that asked it,
+    /// under the account session that asked.
+    GroupLeft {
+        chat: ChatId,
+        session: u64,
+        result: Result<(), String>,
+    },
     /// Deletes a chat on the phone, then here once the phone agreed.
     DeleteChat(ChatId),
     /// Whether the phone deleted a chat requested through `DeleteChat`.
