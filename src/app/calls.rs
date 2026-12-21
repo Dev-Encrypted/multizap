@@ -708,7 +708,17 @@ impl App {
             if let Some(cancel) = self.call_cancel.take() {
                 cancel.store(true, Ordering::Relaxed);
             }
-            self.handle_call_update(call.not_placed());
+            // The flag alone is read only once the library answers for the offer, or another
+            // call wants the slot: until then the worker would keep the microphone, the speaker
+            // and the camera the call opened. Its own account ends it now.
+            let generation = call.generation;
+            self.send_call_command(Command::HangupCall { generation });
+            // Applied as the call's account: as another, the failure would read as that
+            // account's update while a call is live, and the screen would stay connecting.
+            self.with_call_account(|app| app.handle_call_update(call.not_placed()));
+            // The failure drawn here is the call's last word: the end the worker reports for the
+            // hang-up is not drawn over it.
+            self.call_dismissed = Some(generation);
         }
         // Full screen belongs to the call surface while the reader is looking
         // at it: however the surface was put aside, the window comes back.
@@ -1840,6 +1850,61 @@ mod tests {
         app.tick_call(&ctx);
         assert_eq!(app.call.as_ref().unwrap().phase, CallPhase::Failed);
         assert!(cancel.load(Ordering::Relaxed), "and it is not placed late");
+    }
+
+    /// A call given up on while placing is ended by its worker at once, rather than holding the
+    /// microphone, the speaker and the camera it opened until the library answers for its offer.
+    /// The failure drawn here stays the call's last word.
+    #[test]
+    fn a_call_given_up_on_while_placing_is_hung_up_by_its_worker() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        let (generation, _) = press_call(&mut app, &mut commands, false);
+        app.call_placed = Some(Instant::now() - PLACING_TIMEOUT);
+        app.tick_call(&ctx);
+        assert!(
+            matches!(
+                sent(&mut commands).as_slice(),
+                [Command::HangupCall { generation: ended }] if *ended == generation
+            ),
+            "the worker is told to end it"
+        );
+        let mut hung_up = outgoing(generation, CallPhase::Ended);
+        hung_up.outcome = Some(CallOutcome::NoAnswer);
+        app.handle_call_update(hung_up);
+        let call = app.call.as_ref().expect("the farewell is drawn");
+        assert_eq!(call.phase, CallPhase::Failed, "{call:?}");
+    }
+
+    /// The same for a call placed from another account than the one on screen, such as the pane
+    /// beside's: its own worker ends it, and the screen says it failed instead of staying
+    /// connecting, which it did when the failure was applied as the account on screen.
+    #[test]
+    fn a_call_another_account_could_not_place_ends_there() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut first) = app(directory.path());
+        let mut second = second_account(&mut app);
+        let ctx = egui::Context::default();
+        app.active = 1;
+        let (generation, cancel) = press_call(&mut app, &mut second, false);
+        app.active = 0;
+        assert_eq!(app.call_account, AccountId::parse("2"));
+        app.call_placed = Some(Instant::now() - PLACING_TIMEOUT);
+        app.tick_call(&ctx);
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(
+            matches!(
+                sent(&mut second).as_slice(),
+                [Command::HangupCall { generation: ended }] if *ended == generation
+            ),
+            "the call's own account ends it"
+        );
+        assert!(sent(&mut first).is_empty(), "not the account on screen");
+        assert_eq!(app.call.as_ref().unwrap().phase, CallPhase::Failed);
+        assert_eq!(app.call_placed, None, "and it is given up on once");
+        app.tick_call(&ctx);
+        assert!(sent(&mut second).is_empty());
     }
 
     #[test]
