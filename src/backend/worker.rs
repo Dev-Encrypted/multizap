@@ -1752,7 +1752,16 @@ impl Worker {
             };
             self.runtime_event(event).await;
         }
-        self.close_batch(batched);
+        self.close_runtime_batch(batched);
+    }
+
+    /// Closes the batch `runtime_events` opened, unless a logout among its
+    /// events committed it already (`on_logged_out`). Only this batch's own
+    /// close takes that word: a batch opened after the logout, as history
+    /// filed by a later event in the same run opens one, closes as always.
+    fn close_runtime_batch(&mut self, batched: bool) {
+        let open = !std::mem::take(&mut self.batch_closed_early);
+        self.close_batch(batched && open);
     }
 
     /// Handles one event from the protocol runtime.
@@ -2100,7 +2109,8 @@ struct Worker {
     /// told. It is told again only after a batch commits.
     batch_commit_failed: bool,
     /// The open batch was committed before its events were all handled, by
-    /// a logout among them (`on_logged_out`): there is nothing left to close.
+    /// a logout among them (`on_logged_out`): `close_runtime_batch` has
+    /// nothing left to close.
     batch_closed_early: bool,
     /// The archive may still hold the data of a number that was unlinked
     /// (`AccountDirs::archive_erase_pending`): the bot does not start, so no
@@ -7768,7 +7778,7 @@ impl Worker {
     }
 
     fn close_batch(&mut self, batched: bool) {
-        if !batched || std::mem::take(&mut self.batch_closed_early) {
+        if !batched {
             return;
         }
         let drops = std::mem::take(
@@ -32783,13 +32793,19 @@ mod missing_attachment_tests {
         assert!(!worker.archive_erase_pending);
         assert!(worker.client.is_some(), "the next number may link");
         events.try_iter().for_each(drop);
-        worker.close_batch(batched);
+        // A later event of the same run that files history opens and closes
+        // a batch of its own, which commits by itself.
+        worker.in_one_commit(|worker| worker.archive.set_meta("after", "1").unwrap());
+        assert!(!worker.archive.in_batch_for_test());
+        worker.close_runtime_batch(batched);
         assert!(
             !events
                 .try_iter()
                 .any(|event| matches!(event, Event::Error(_))),
             "the batch the logout committed is not closed again"
         );
+        assert!(!worker.archive.in_batch_for_test());
+        assert_eq!(worker.archive.meta("after").unwrap().as_deref(), Some("1"));
         // The next batch opens and commits as before.
         let batched = worker.open_batch();
         assert!(batched);
