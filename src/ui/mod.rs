@@ -860,7 +860,8 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
             Icon::CircleAlert,
             message.clone(),
             palette.danger,
-            true,
+            // A worker that stopped answers no retry.
+            !app.backend.is_gone(),
             None,
         ),
         LinkStatus::Unlinked { .. } | LinkStatus::LoggedOut => (

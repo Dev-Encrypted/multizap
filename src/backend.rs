@@ -99,6 +99,40 @@ mod tests {
         assert!(never_started.wait_for_shutdown(Instant::now()));
     }
 
+    /// A worker that ends without being asked to is reported once, after
+    /// whatever it sent; one asked to stop is not.
+    #[test]
+    fn a_worker_that_ends_unasked_is_reported_once() {
+        let (mut died, events) = super::Backend::detached();
+        let thread = std::thread::spawn(move || {
+            let _ = events.send(super::Event::AccountRemoved);
+        });
+        while !thread.is_finished() {
+            std::thread::yield_now();
+        }
+        died.thread = Some(thread);
+        let first = died.poll();
+        assert!(matches!(
+            first.as_slice(),
+            [super::Event::AccountRemoved, super::Event::Stopped]
+        ));
+        assert!(died.is_gone());
+        assert!(died.poll().is_empty(), "reported once");
+
+        let (mut stopped, _) = super::Backend::detached();
+        stopped.request_shutdown();
+        stopped.thread = Some(std::thread::spawn(|| {}));
+        while !stopped.thread.as_ref().unwrap().is_finished() {
+            std::thread::yield_now();
+        }
+        assert!(stopped.poll().is_empty());
+        assert!(!stopped.is_gone());
+
+        // A detached backend has no worker to lose.
+        let (mut detached, _) = super::Backend::detached();
+        assert!(detached.poll().is_empty());
+    }
+
     #[test]
     fn backend_waits_for_window_acknowledgement_before_touching_storage() {
         let directory = tempfile::tempdir().unwrap();
@@ -2058,6 +2092,10 @@ pub enum Event {
     },
     /// The account folders were deleted after RemoveAccount.
     AccountRemoved,
+    /// The worker ended without being asked to (its start was called off,
+    /// or it failed): nothing will answer this account's commands until
+    /// MultiZap starts again. Made by [`Backend::poll`], never sent.
+    Stopped,
     ArchiveFailed {
         archived: bool,
         failure: ArchiveFailure,
@@ -2232,6 +2270,11 @@ pub struct Backend {
     events: std::sync::mpsc::Receiver<Event>,
     thread: Option<std::thread::JoinHandle<()>>,
     offline: bool,
+    /// Whether the worker was asked to stop. One that ends otherwise has
+    /// stopped working, and the window says so ([`Event::Stopped`]).
+    stopping: bool,
+    /// Whether [`Event::Stopped`] was handed to the window.
+    gone: bool,
     #[cfg(any(test, feature = "demo"))]
     demo_commands: Option<std::sync::Mutex<Vec<Command>>>,
     #[cfg(any(test, feature = "demo"))]
@@ -2255,6 +2298,9 @@ impl Backend {
             .expect("unable to start the async runtime");
         let worker_commands = command_tx.clone();
         let (startup, started) = tokio::sync::oneshot::channel();
+        // Whatever ends the worker, the window looks once more: one that
+        // ended unasked says so (`Backend::poll`).
+        let ended = waker.clone();
         let thread = std::thread::Builder::new()
             .name("multizap-backend".to_string())
             .spawn(move || {
@@ -2265,6 +2311,7 @@ impl Backend {
                     }
                 });
                 runtime.shutdown_timeout(Duration::from_secs(3));
+                ended.wake();
             })
             .expect("unable to start the backend thread");
 
@@ -2274,6 +2321,8 @@ impl Backend {
             events: event_rx,
             thread: Some(thread),
             offline: false,
+            stopping: false,
+            gone: false,
             #[cfg(any(test, feature = "demo"))]
             demo_commands: None,
             #[cfg(any(test, feature = "demo"))]
@@ -2294,6 +2343,8 @@ impl Backend {
                 events: event_rx,
                 thread: None,
                 offline: true,
+                stopping: false,
+                gone: false,
                 #[cfg(any(test, feature = "demo"))]
                 demo_commands: None,
                 #[cfg(any(test, feature = "demo"))]
@@ -2425,8 +2476,30 @@ impl Backend {
         }
     }
 
-    pub fn poll(&self) -> Vec<Event> {
-        self.events.try_iter().collect()
+    /// The worker's events since the last call. Once a worker that was not
+    /// asked to stop has ended (its start called off because an update could
+    /// not be confirmed, or a failure), [`Event::Stopped`] follows them, once.
+    pub fn poll(&mut self) -> Vec<Event> {
+        let mut events: Vec<Event> = self.events.try_iter().collect();
+        if !self.gone
+            && !self.stopping
+            && self
+                .thread
+                .as_ref()
+                .is_some_and(|thread| thread.is_finished())
+        {
+            // Whatever it sent before it ended comes first.
+            events.extend(self.events.try_iter());
+            events.push(Event::Stopped);
+            self.gone = true;
+        }
+        events
+    }
+
+    /// Whether the worker ended without being asked to, so nothing answers
+    /// this account's commands any more.
+    pub fn is_gone(&self) -> bool {
+        self.gone
     }
 
     /// Start database migrations only after the first window frame has been
@@ -2437,6 +2510,7 @@ impl Backend {
 
     /// Asks the runtime to stop, without waiting for it.
     pub fn request_shutdown(&mut self) {
+        self.stopping = true;
         self.startup.take();
         self.send(Command::Shutdown);
     }

@@ -6093,6 +6093,18 @@ impl App {
                 self.apply_backend_event(Event::Error(error), live);
             }
             Event::AccountRemoved => {}
+            // Nothing answers this account any more; only a new start brings
+            // its worker back, so the window says that rather than waiting.
+            Event::Stopped => self.handle_link(
+                LinkStatus::Failed(
+                    crate::i18n::gettext(
+                        self.locale,
+                        "MultiZap stopped working for this account. Quit MultiZap and open it again.",
+                    )
+                    .into_owned(),
+                ),
+                live,
+            ),
             Event::ArchiveFailed { archived, failure } => {
                 use crate::backend::ArchiveFailure;
                 let message = match failure {

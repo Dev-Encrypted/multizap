@@ -160,14 +160,18 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
                 .wrap(),
             );
             ui.add_space(12.0);
+            // A worker that stopped answers nothing: trying again would do
+            // nothing, and the message says what will.
+            let gone = app.backend.is_gone();
             ui.horizontal(|ui| {
-                if theme::pill_button(
-                    ui,
-                    &palette,
-                    &crate::i18n::gettext(locale, "Try again"),
-                    true,
-                )
-                .clicked()
+                if !gone
+                    && theme::pill_button(
+                        ui,
+                        &palette,
+                        &crate::i18n::gettext(locale, "Try again"),
+                        true,
+                    )
+                    .clicked()
                 {
                     app.actions.push(Action::Reconnect);
                 }
