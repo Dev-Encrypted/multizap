@@ -3378,17 +3378,20 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
     let cursor_id = cursor.map(|index| conversation.messages[index].id.clone());
     let typing = app.typing_in(&chat.id);
     let mut avatars = HashMap::new();
-    let mut senders = HashSet::new();
+    // Borrowed, and copied once per person below: copying every message's
+    // sender each frame cost an allocation per loaded message.
+    let me = app.me.clone();
+    let mut senders: HashSet<&str> = HashSet::new();
     if shows_sender_pictures(chat) {
         senders.extend(
             conversation
                 .messages
                 .iter()
                 .filter(|message| !message.from_me)
-                .map(|message| message.sender.clone()),
+                .map(|message| message.sender.as_str()),
         );
         // A typing participant may not have a visible message.
-        senders.extend(typing.iter().map(|(id, _, _)| id.clone()));
+        senders.extend(typing.iter().map(|(id, _, _)| id.as_str()));
     }
     // Reaction-only participants and our own picture appear in the popup in
     // direct chats too, where message-sender avatars are not drawn.
@@ -3399,15 +3402,14 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
             .flat_map(|message| &message.reactions)
             .map(|reaction| {
                 if reaction.from_me {
-                    app.me.clone().unwrap_or_else(|| reaction.sender.clone())
+                    me.as_deref().unwrap_or(&reaction.sender)
                 } else {
-                    reaction.sender.clone()
+                    reaction.sender.as_str()
                 }
             }),
     );
     for sender in senders {
-        let picture = app.avatar(&sender);
-        avatars.insert(sender, picture);
+        avatars.insert(sender.to_owned(), app.avatar(sender));
     }
     let names_or = |id: &str, hint: Option<&str>| app.display_name_or(id, hint);
     let mention_names = |id: &str| app.mention_name(id);
