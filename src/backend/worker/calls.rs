@@ -174,6 +174,17 @@ impl Worker {
                 .is_some_and(|runtime| runtime.call.generation() == update.generation)
             && let Some(runtime) = self.call.take()
         {
+            // The call service's answer may already wait in the runtime's queue: a group call it
+            // started, or a call link it let us into, after all. Closed first, so an answer still
+            // on its way is handed back to its sender, which ends it the same way.
+            runtime.events.close();
+            while let Ok(event) = runtime.events.try_recv() {
+                if let CallRuntimeEvent::GroupStarted(Ok(handle))
+                | CallRuntimeEvent::LinkJoined(Ok(handle)) = event
+                {
+                    tokio::spawn(calls::end_late_call(handle));
+                }
+            }
             self.file_finished_call(&runtime.call, &update);
         }
     }
@@ -363,8 +374,11 @@ impl Worker {
                 let (tx, events) = async_channel::bounded(1);
                 // The call service's answer, as the runtime's first event.
                 tokio::spawn(async move {
-                    if let Ok(answer) = answers.recv().await {
-                        let _ = tx.send(CallRuntimeEvent::GroupStarted(answer)).await;
+                    if let Ok(answer) = answers.recv().await
+                        && let Err(unread) = tx.send(CallRuntimeEvent::GroupStarted(answer)).await
+                        && let CallRuntimeEvent::GroupStarted(Ok(handle)) = unread.into_inner()
+                    {
+                        calls::end_late_call(handle).await;
                     }
                 });
                 let runtime = CallRuntime::joining(call, frames, events);
@@ -438,8 +452,11 @@ impl Worker {
                 let (tx, events) = async_channel::bounded(1);
                 // The join's answer, as the runtime's first event.
                 tokio::spawn(async move {
-                    if let Ok(answer) = answers.recv().await {
-                        let _ = tx.send(CallRuntimeEvent::LinkJoined(answer)).await;
+                    if let Ok(answer) = answers.recv().await
+                        && let Err(unread) = tx.send(CallRuntimeEvent::LinkJoined(answer)).await
+                        && let CallRuntimeEvent::LinkJoined(Ok(handle)) = unread.into_inner()
+                    {
+                        calls::end_late_call(handle).await;
                     }
                 });
                 let runtime = CallRuntime::joining(call, frames, events);

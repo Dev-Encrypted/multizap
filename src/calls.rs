@@ -1782,6 +1782,22 @@ impl GroupRefusal {
     }
 }
 
+/// Ends a call the call service started or let us into after we had hung up on it.
+///
+/// Hanging up while a group call was still being started, or a call link still joined, ends our
+/// side at once, and the service's answer can still arrive after it with the call it set up.
+/// Dropping that `CallHandle` does not end the call (the library leaves that to `terminate`), so
+/// the call would stay up on the service, ringing the group or holding our place, with nothing
+/// left here to end it.
+pub async fn end_late_call(handle: CallHandle) {
+    let outcome = handle.terminate().await;
+    log::info!(
+        "[CALL] ended a call that was answered after its hang-up call_id={} peer_notified={}",
+        handle.call_id(),
+        outcome.peer_notified()
+    );
+}
+
 /// Counter behind [`CallUpdate::generation`].
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
@@ -2420,6 +2436,10 @@ impl Call {
     ) -> Option<CallUpdate> {
         self.join_task = None;
         if !self.phase.is_live() {
+            // Hung up while the call service answered: the call it started is ended with it.
+            if let Ok(handle) = started {
+                tokio::spawn(end_late_call(handle));
+            }
             return None;
         }
         match started {
@@ -2472,6 +2492,10 @@ impl Call {
     ) -> Option<CallUpdate> {
         self.join_task = None;
         if !self.phase.is_live() {
+            // Hung up while the call service let us in: the call is left at once.
+            if let Ok(handle) = joined {
+                tokio::spawn(end_late_call(handle));
+            }
             return None;
         }
         match joined {
