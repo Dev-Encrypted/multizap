@@ -1,7 +1,7 @@
 //! Maps known choices to whatsapp-rust message types. The library owns quoting,
 //! encryption, fanout, stanza classification, receipts, and disappearing timers.
 
-use super::super::{ChatId, Delivery, Event, Message, MessageField, Quoted, send_outgoing};
+use super::super::{ChatId, Delivery, Event, Filed, Message, MessageField, Quoted, send_outgoing};
 use super::*;
 
 fn present(value: Option<&str>) -> Option<&str> {
@@ -291,7 +291,7 @@ impl Worker {
             message: source_id.clone(),
             pending: true,
         });
-        if !self.store_message(row, Some(message.encode_to_vec()), None) {
+        if self.store_message(row, Some(message.encode_to_vec()), None) != Filed::Stored {
             // Not sent, as it would never show here: the card takes a click
             // again.
             self.interactive_sending

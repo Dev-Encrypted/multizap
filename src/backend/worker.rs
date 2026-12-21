@@ -2022,6 +2022,18 @@ struct DispatchedText {
     preview: Option<crate::model::ComposedPreview>,
 }
 
+/// What became of a message handed to the archive (`Worker::store_message`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Filed {
+    /// The row is in the archive.
+    Stored,
+    /// A deletion or clear covers it, so it was not written.
+    Skipped,
+    /// It was not written: the archive refused it, or a deletion barrier
+    /// that might cover it could not be read.
+    Failed,
+}
+
 /// What a server ack settles.
 #[derive(Clone)]
 enum AwaitingAck {
@@ -3023,6 +3035,27 @@ impl Worker {
             Err(_) => {
                 log::warn!("could not check a chat's deletion point");
                 true
+            }
+        }
+    }
+
+    /// Whether the deletion or clear of `chat`, or the deletion of the
+    /// message itself, covers a message; `None` when a barrier cannot be
+    /// read, which callers must not take for either answer.
+    fn removal_covers(&self, chat: &str, timestamp: i64, id: &str) -> Option<bool> {
+        match self.archive.removal_point(chat) {
+            Ok(Some(through)) if timestamp <= through => return Some(true),
+            Ok(_) => {}
+            Err(_) => {
+                log::warn!("could not check a chat's deletion point");
+                return None;
+            }
+        }
+        match self.archive.message_removed(chat, id) {
+            Ok(removed) => Some(removed),
+            Err(_) => {
+                log::warn!("could not check a message's deletion state");
+                None
             }
         }
     }
@@ -7168,15 +7201,17 @@ impl Worker {
         }
     }
 
-    /// Archives a message and emits chat and row updates. Returns false when
-    /// the archive refused it: a message of ours must then not be sent, as
-    /// it would never show here.
+    /// Archives a message and emits chat and row updates. A message of ours
+    /// may be sent only once this says [`Filed::Stored`]: one skipped by a
+    /// deletion barrier (a clear in the same second, or a clock behind the
+    /// phone's) or refused by the archive would reach the chat without ever
+    /// showing here, and the person would send it again.
     fn store_message(
         &mut self,
         message: Message,
         raw: Option<Vec<u8>>,
         push_name: Option<&str>,
-    ) -> bool {
+    ) -> Filed {
         self.archive_message(message, raw, push_name, false)
     }
 
@@ -7200,19 +7235,20 @@ impl Worker {
     /// Stores `message`; `poll_baseline` records a live poll creation's
     /// zero-vote baseline once the row is archived, before the interface
     /// hears of it. A skipped or failed insert leaves no baseline behind.
-    /// Returns false only when the archive refused the row; one skipped
-    /// because its chat was cleared or it was deleted counts as handled.
     fn archive_message(
         &mut self,
         message: Message,
         mut raw: Option<Vec<u8>>,
         push_name: Option<&str>,
         poll_baseline: bool,
-    ) -> bool {
-        if self.predates_removal(&message.chat, message.timestamp)
-            || self.message_was_removed(&message.chat, &message.id)
-        {
-            return true;
+    ) -> Filed {
+        // Nothing is written past a deletion barrier, nor past one that
+        // cannot be read: filed there, a replay would bring back what was
+        // deleted. Only the caller knows what a row not written means.
+        match self.removal_covers(&message.chat, message.timestamp, &message.id) {
+            Some(false) => {}
+            Some(true) => return Filed::Skipped,
+            None => return Filed::Failed,
         }
         let chat = message.chat.clone();
         self.ensure_chat(&chat, if message.from_me { None } else { push_name });
@@ -7228,7 +7264,7 @@ impl Worker {
             Ok(existing) => existing,
             Err(error) => {
                 log::warn!("could not read a message before storing it: {error}");
-                return false;
+                return Filed::Failed;
             }
         };
         let is_new = existing.is_none();
@@ -7248,7 +7284,7 @@ impl Worker {
         }
         if let Err(error) = self.archive.insert_message(&message, raw.as_deref()) {
             log::warn!("could not store a message: {error}");
-            return false;
+            return Filed::Failed;
         }
         // Only a stored message can be moved to the server's time.
         if message.from_me && message.status == Delivery::Pending {
@@ -7340,7 +7376,7 @@ impl Worker {
                 notify,
             });
         }
-        true
+        Filed::Stored
     }
 
     /// Parses a protocol quote, preserving its source chat separately from the containing conversation.
@@ -11618,7 +11654,7 @@ impl Worker {
             forwarded: false,
             thumbnail,
         };
-        if !self.store_message(row, Some(message.encode_to_vec()), None) {
+        if self.store_message(row, Some(message.encode_to_vec()), None) != Filed::Stored {
             return Err(written);
         }
         tokio::spawn(send_outgoing(
@@ -11739,7 +11775,7 @@ impl Worker {
             forwarded: false,
             thumbnail: None,
         };
-        if !self.store_message(row, Some(message.encode_to_vec()), None) {
+        if self.store_message(row, Some(message.encode_to_vec()), None) != Filed::Stored {
             let reason = self.not_stored();
             self.refuse(chat, quoting, unsent(), reason);
             return;
@@ -12065,7 +12101,7 @@ impl Worker {
             thumbnail,
         );
         row.forwarded = !own;
-        if !self.store_message(row, Some(message.encode_to_vec()), None) {
+        if self.store_message(row, Some(message.encode_to_vec()), None) != Filed::Stored {
             self.emit(Event::Error(self.not_stored_text()));
             return None;
         }
@@ -14380,7 +14416,7 @@ impl Worker {
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let raw = attachment_archive_raw(&message);
         let id = row.id.clone();
-        if !self.store_message(row, Some(raw), None) {
+        if self.store_message(row, Some(raw), None) != Filed::Stored {
             self.drop_cached_media(&cached.into_iter().collect::<Vec<_>>());
             let reason = self.not_stored();
             self.give_back(chat, returned, reason);
@@ -32650,6 +32686,56 @@ mod send_order_tests {
         );
         assert_eq!(outcome, Err("Fixture text".to_owned()));
         settle().await;
+        assert!(worker.archive.messages(&chat, None, 10).unwrap().is_empty());
+        assert_eq!(sends(&mut commands), 0, "nothing went out");
+    }
+
+    /// A message of ours that a clear of its chat covers is skipped by the
+    /// archive, as a replay would be: here the clear reaches past this
+    /// computer's clock, as a phone ahead of it makes one. Skipped is not
+    /// stored, so it is not sent either, text or attachment, and both come
+    /// back to the person.
+    #[tokio::test]
+    async fn a_message_a_clear_covers_is_not_sent() {
+        let (_session, bot) = receipt_tests::offline_bot().await;
+        let (mut worker, events, mut commands, _) = receipt_tests::worker();
+        worker.client = Some(bot.client());
+        let chat: ChatId = "15551234567@s.whatsapp.net".into();
+        worker
+            .archive
+            .remove_chat_through(&chat, crate::util::now() + 3600, false)
+            .unwrap();
+        let outcome = worker.dispatch_text(
+            bot.client(),
+            DispatchedText {
+                chat: chat.clone(),
+                jid: Worker::jid_of(&chat).unwrap(),
+                text: "Fixture text".into(),
+                context: None,
+                shown: None,
+                mentions: Vec::new(),
+                preview: None,
+            },
+        );
+        assert_eq!(outcome, Err("Fixture text".to_owned()));
+
+        let samples = vec![0.5_f32; 480];
+        let (row, raw, cached) = uploaded_voice(&worker, &chat);
+        let returned = worker.returned(Some(reply()), Unsent::Voice(samples.clone()));
+        let generation = worker.privacy_generation;
+        worker.outbound(chat.clone(), row, raw, None, generation, returned);
+        settle().await;
+        assert_eq!(
+            given_back(&events),
+            [(
+                Unsent::Voice(samples),
+                Refusal::Failed(
+                    "Not sent: MultiZap could not save the message on this computer.".into()
+                ),
+                0
+            )]
+        );
+        assert!(!cached.exists());
         assert!(worker.archive.messages(&chat, None, 10).unwrap().is_empty());
         assert_eq!(sends(&mut commands), 0, "nothing went out");
     }
