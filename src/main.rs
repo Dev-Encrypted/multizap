@@ -653,15 +653,20 @@ fn startup_failure_dialog(error: &eframe::Error) {
 }
 
 /// Summarises the WhatsApp library's lines, which can quote protocol
-/// payloads, into fixed categories.
+/// payloads, into fixed categories, and masks any WhatsApp id left in
+/// MultiZap's own lines (the errors they quote come from the library), so the
+/// log stays free of phone numbers and chat ids with `--verbose` too.
 fn redact_protocol(
     record: &log::Record<'_>,
     message: &str,
 ) -> Option<std::borrow::Cow<'static, str>> {
-    use multizap::diagnostics::{is_protocol_target, protocol_summary};
-    (is_protocol_target(record.target())
-        || is_protocol_target(record.module_path().unwrap_or_default()))
-    .then(|| protocol_summary(message))
+    use multizap::diagnostics::{is_protocol_target, mask_whatsapp_ids, protocol_summary};
+    if is_protocol_target(record.target())
+        || is_protocol_target(record.module_path().unwrap_or_default())
+    {
+        return Some(protocol_summary(message));
+    }
+    mask_whatsapp_ids(message).map(std::borrow::Cow::Owned)
 }
 
 /// Whether the first window starts in the tray.
@@ -1353,6 +1358,23 @@ mod log_filter_tests {
                 "protocol diagnostic (private details omitted)"
             ))
         );
+    }
+
+    #[test]
+    fn multizap_lines_never_carry_a_whatsapp_id_into_the_log() {
+        let record = log::Record::builder()
+            .level(log::Level::Debug)
+            .target("multizap::backend::worker")
+            .module_path(Some("multizap::backend::worker"))
+            .args(format_args!("private"))
+            .build();
+        assert_eq!(
+            redact_protocol(&record, "no picture for 5511999990000@s.whatsapp.net yet"),
+            Some(std::borrow::Cow::Owned(
+                "no picture for <id>@s.whatsapp.net yet".to_owned()
+            ))
+        );
+        assert_eq!(redact_protocol(&record, "no picture yet"), None);
     }
 
     #[test]

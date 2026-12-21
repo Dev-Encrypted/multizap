@@ -55,8 +55,9 @@ lists every path for Linux, macOS and Windows.
   the run, and `multizap.previous.log` the run before. `panic.log` has one line
   per crash: the time, the version, the thread and the place in the code,
   without the crash's message. MultiZap's code is written never to log message
-  contents, phone numbers, keys or pairing codes, and lines from the WhatsApp
-  library are reduced to fixed categories before they are written. Logs stay on
+  contents, phone numbers, keys or pairing codes, lines from the WhatsApp
+  library are reduced to fixed categories before they are written, and any
+  WhatsApp id left in another line is masked, also with `--verbose`. Logs stay on
   your computer until you send one. If you attach one to an issue, read it
   first. See [The log]({{ '/settings-and-files/#the-log' | relative_url }}).
 

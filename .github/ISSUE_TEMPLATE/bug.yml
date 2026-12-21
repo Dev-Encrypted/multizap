@@ -12,8 +12,11 @@ body:
         - Windows: `%LOCALAPPDATA%\dev-encrypted\multizap\data\multizap.log`
 
         If the app crashed or vanished, include `panic.log` from the same folder.
-        The log leaves out message contents and phone numbers. Do not attach
-        screenshots of real conversations; crop and redact anything personal.
+        MultiZap writes the log without message contents, phone numbers or chat
+        ids, also when it runs with `--verbose`, and masks any WhatsApp id it
+        finds in a line. It still names your system, devices and folders, so
+        read it before you paste it. Do not attach screenshots of real
+        conversations; crop and redact anything personal.
   - type: input
     id: version
     attributes:

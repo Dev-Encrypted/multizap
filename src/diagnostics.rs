@@ -315,9 +315,85 @@ pub fn is_protocol_target(target: &str) -> bool {
         || module == "waproto"
 }
 
+/// The servers a WhatsApp id (`<user>@<server>`) can end in.
+const ID_SERVERS: [&str; 10] = [
+    "s.whatsapp.net",
+    "c.us",
+    "g.us",
+    "lid",
+    "hosted",
+    "hosted.lid",
+    "broadcast",
+    "newsletter",
+    "bot",
+    "msgr",
+];
+
+/// Masks the user part of every WhatsApp id in `message` (a phone number, a
+/// privacy id or a group id), or returns `None` when there is none.
+///
+/// MultiZap's own lines are written not to name a chat, but the errors they
+/// quote come from the library and its lines are free text, so this is the
+/// net under the log file, `--verbose` included.
+pub fn mask_whatsapp_ids(message: &str) -> Option<String> {
+    if !message.contains('@') {
+        return None;
+    }
+    let is_user = |c: char| c.is_ascii_alphanumeric() || matches!(c, ':' | '.' | '_' | '-' | '+');
+    let mut masked = String::with_capacity(message.len());
+    let mut changed = false;
+    let mut rest = message;
+    while let Some(at) = rest.find('@') {
+        let (before, after) = (&rest[..at], &rest[at + 1..]);
+        let server_end = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-')))
+            .unwrap_or(after.len());
+        let server = after[..server_end].trim_end_matches('.');
+        let user = before
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| is_user(*c))
+            .last()
+            .map_or(before.len(), |(start, _)| start);
+        if user < before.len() && ID_SERVERS.contains(&server) {
+            masked.push_str(&before[..user]);
+            masked.push_str("<id>@");
+            masked.push_str(server);
+            rest = &after[server.len()..];
+            changed = true;
+        } else {
+            masked.push_str(before);
+            masked.push('@');
+            rest = after;
+        }
+    }
+    masked.push_str(rest);
+    changed.then_some(masked)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whatsapp_ids_lose_their_user_part_and_other_text_is_untouched() {
+        assert_eq!(mask_whatsapp_ids("nothing to hide"), None);
+        assert_eq!(mask_whatsapp_ids("write to someone@example.com"), None);
+        assert_eq!(
+            mask_whatsapp_ids("receipt from 5511999990000@s.whatsapp.net (chat 1203630@g.us)"),
+            Some("receipt from <id>@s.whatsapp.net (chat <id>@g.us)".to_owned())
+        );
+        assert_eq!(
+            mask_whatsapp_ids("device 5511999990000:12@s.whatsapp.net, lid 9876@lid."),
+            Some("device <id>@s.whatsapp.net, lid <id>@lid.".to_owned())
+        );
+        assert_eq!(
+            mask_whatsapp_ids("no picture for 5511999990000@s.whatsapp.net yet: timed out"),
+            Some("no picture for <id>@s.whatsapp.net yet: timed out".to_owned())
+        );
+        // A bare server with no user part, or an unknown one, stays as it is.
+        assert_eq!(mask_whatsapp_ids("at @lid and x@unknown.example"), None);
+    }
 
     #[test]
     fn an_mlow_frame_outside_the_operating_point_keeps_only_what_names_it() {

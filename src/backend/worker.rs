@@ -5746,13 +5746,14 @@ impl Worker {
     fn on_receipt(&mut self, receipt: &wa_events::Receipt) {
         self.learn_source(&receipt.source);
         let chat = self.canonical(&receipt.source.chat);
+        // Counts and kinds only: the debug log is meant to be attached to bug
+        // reports, so it never names the sender, the chat or a message.
         log::debug!(
-            "receipt {:?} from {} (chat {chat}, from me: {}, offline: {}) for {:?}",
+            "receipt {:?} (from me: {}, offline: {}) for {} messages",
             receipt.r#type,
-            receipt.source.sender,
             receipt.source.is_from_me,
             receipt.offline,
-            receipt.message_ids
+            receipt.message_ids.len()
         );
         // Someone viewed one of our status posts.
         if receipt.source.chat.is_status_broadcast()
@@ -5880,7 +5881,7 @@ impl Worker {
             }
         }
         log::debug!(
-            "receipt moved {changed} of {} messages in {chat} to {status:?}",
+            "receipt moved {changed} of {} messages to {status:?}",
             message_ids.len()
         );
         // Read receipts advance all earlier messages.
@@ -12577,7 +12578,7 @@ impl Worker {
                     let _ = commands.send(Command::AvatarFetched { id, full, path });
                 }
                 Err(error) => {
-                    log::debug!("no picture for {id} yet: {error}");
+                    log::debug!("no picture yet: {error}");
                     let _ = commands.send(Command::AvatarFailed {
                         id,
                         full,

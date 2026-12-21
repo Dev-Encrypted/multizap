@@ -533,7 +533,9 @@ one.
 ## The log
 
 Each run starts `multizap.log` afresh and records warnings and errors, never
-message contents, phone numbers, or keys. Include the end of this file when
+message contents, phone numbers, or keys; with `--verbose` it records more
+detail, still without them, and any WhatsApp id found in a line is masked.
+Include the end of this file when
 reporting an issue. **Settings > Files > Log > Open** shows it. The run before
 is kept beside it as `multizap.previous.log`: if MultiZap froze and you had to
 restart it, that file holds what happened.
