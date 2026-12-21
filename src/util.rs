@@ -982,9 +982,9 @@ fn plain_disc(size: usize) -> Vec<u8> {
             let distance = ((px - center).powi(2) + (py - center).powi(2)).sqrt();
             let coverage = (radius - distance + 0.5).clamp(0.0, 1.0);
             let index = (y * size + x) * 4;
-            rgba[index] = 0x6f;
-            rgba[index + 1] = 0x5f;
-            rgba[index + 2] = 0xe8;
+            rgba[index] = 0x1b;
+            rgba[index + 1] = 0xb2;
+            rgba[index + 2] = 0x58;
             rgba[index + 3] = (coverage * 255.0) as u8;
         }
     }
@@ -996,13 +996,13 @@ fn plain_disc(size: usize) -> Vec<u8> {
 pub fn tray_template_rgba(size: usize) -> Vec<u8> {
     // The flat mark at every size: a template has no room for shading.
     let mut rgba = render_mark(SMALL_MARK, size).unwrap_or_else(|| plain_disc(size));
-    // The ribbon is white and a darker tint, whose green channels are 255 and
-    // 194, on a tile whose green is 95: how far a pixel's green is below the
+    // The ribbon is white and a darker tint, whose red channels are 255 and
+    // 182, on a tile whose red is 27: how far a pixel's red is below the
     // tint's says how much of it is tile, and both tones count as cut out.
-    const RIBBON: f32 = 194.0;
-    const TILE: f32 = 95.0;
+    const RIBBON: f32 = 182.0;
+    const TILE: f32 = 27.0;
     for pixel in rgba.as_chunks_mut::<4>().0 {
-        let tile = ((RIBBON - f32::from(pixel[1])) / (RIBBON - TILE)).clamp(0.0, 1.0);
+        let tile = ((RIBBON - f32::from(pixel[0])) / (RIBBON - TILE)).clamp(0.0, 1.0);
         pixel[3] = (f32::from(pixel[3]) * tile).round() as u8;
         pixel[0] = 0;
         pixel[1] = 0;

@@ -250,36 +250,36 @@ pub enum BubbleStyle {
 }
 
 impl Palette {
-    /// MultiZap's own dark theme, Indigo: cool ink greys with a violet
-    /// accent, your own bubbles in a deep indigo.
+    /// MultiZap's own dark theme, Green: ink greys with a breath of green, a
+    /// light green accent, your own bubbles in a deep green.
     pub fn dark() -> Self {
         Self {
             dark: true,
-            window: Color32::from_rgb(0x0f, 0x11, 0x17),
-            panel: Color32::from_rgb(0x15, 0x18, 0x21),
-            surface: Color32::from_rgb(0x1d, 0x21, 0x30),
-            surface_hover: Color32::from_rgb(0x25, 0x2a, 0x3b),
-            surface_active: Color32::from_rgb(0x2f, 0x35, 0x49),
-            outline: Color32::from_rgb(0x25, 0x2a, 0x38),
-            text: Color32::from_rgb(0xec, 0xee, 0xf6),
+            window: Color32::from_rgb(0x0e, 0x13, 0x11),
+            panel: Color32::from_rgb(0x14, 0x1a, 0x18),
+            surface: Color32::from_rgb(0x1c, 0x24, 0x21),
+            surface_hover: Color32::from_rgb(0x24, 0x30, 0x2b),
+            surface_active: Color32::from_rgb(0x2b, 0x3b, 0x34),
+            outline: Color32::from_rgb(0x24, 0x30, 0x2b),
+            text: Color32::from_rgb(0xeb, 0xf3, 0xef),
             // Secondary and dim text reach WCAG AA (4.5:1) on the window,
             // panel, surface, and menu colours, and on hovered and selected rows.
-            secondary: Color32::from_rgb(0xa3, 0xa8, 0xbc),
-            dim: Color32::from_rgb(0x98, 0x9e, 0xb2),
-            accent: Color32::from_rgb(0x8b, 0x7c, 0xff),
-            accent_hover: Color32::from_rgb(0xa4, 0x97, 0xff),
-            on_accent: Color32::from_rgb(0x0f, 0x11, 0x17),
+            secondary: Color32::from_rgb(0xa2, 0xb2, 0xab),
+            dim: Color32::from_rgb(0x97, 0xa8, 0xa0),
+            accent: Color32::from_rgb(0x25, 0xd3, 0x66),
+            accent_hover: Color32::from_rgb(0x52, 0xe0, 0x8a),
+            on_accent: Color32::from_rgb(0x0a, 0x1a, 0x11),
             danger: Color32::from_rgb(0xff, 0x6b, 0x7a),
             warning: Color32::from_rgb(0xff, 0xd2, 0x7a),
-            overlay: Color32::from_rgb(0x1f, 0x23, 0x33),
+            overlay: Color32::from_rgb(0x1e, 0x27, 0x24),
             shadow: Color32::from_black_alpha(150),
-            chat: Color32::from_rgb(0x0f, 0x11, 0x17),
-            bubble_in: Color32::from_rgb(0x1f, 0x24, 0x33),
-            bubble_out: Color32::from_rgb(0x3d, 0x35, 0x91),
-            // Light enough to stay at AA on your own indigo bubbles too.
-            link: Color32::from_rgb(0xb4, 0xac, 0xff),
-            // Sky blue, apart from the violet, so a read message shows it.
-            read: Color32::from_rgb(0x7c, 0xc4, 0xff),
+            chat: Color32::from_rgb(0x0e, 0x13, 0x11),
+            bubble_in: Color32::from_rgb(0x1e, 0x27, 0x24),
+            bubble_out: Color32::from_rgb(0x12, 0x4f, 0x37),
+            // Light enough to stay at AA on your own green bubbles too.
+            link: Color32::from_rgb(0x86, 0xec, 0xb0),
+            // Sky blue, apart from the green, so a read message shows it.
+            read: Color32::from_rgb(0x74, 0xc7, 0xff),
             bubbles: BubbleStyle::Rounded,
             chosen_bubbles: ChosenBubbles::default(),
             signature: Signature::Plain,
@@ -356,38 +356,39 @@ impl Palette {
         }
     }
 
-    /// MultiZap's own light theme, Indigo: a faintly violet grey around white
-    /// panels, the accent a deep violet, your own bubbles a pale lavender.
+    /// MultiZap's own light theme, Green: a faintly green grey around white
+    /// panels, your own bubbles a pale green. The accent is deeper than the
+    /// dark theme's, which white and small text cannot be read against.
     pub fn light() -> Self {
         Self {
             dark: false,
-            window: Color32::from_rgb(0xf4, 0xf4, 0xf8),
+            window: Color32::from_rgb(0xf3, 0xf7, 0xf5),
             panel: Color32::from_rgb(0xff, 0xff, 0xff),
-            surface: Color32::from_rgb(0xf1, 0xf0, 0xf7),
-            surface_hover: Color32::from_rgb(0xe8, 0xe6, 0xf2),
-            surface_active: Color32::from_rgb(0xdc, 0xd9, 0xea),
-            outline: Color32::from_rgb(0xe6, 0xe4, 0xef),
-            text: Color32::from_rgb(0x16, 0x17, 0x2b),
+            surface: Color32::from_rgb(0xef, 0xf5, 0xf1),
+            surface_hover: Color32::from_rgb(0xe4, 0xee, 0xe8),
+            surface_active: Color32::from_rgb(0xd3, 0xe8, 0xdb),
+            outline: Color32::from_rgb(0xe0, 0xea, 0xe4),
+            text: Color32::from_rgb(0x12, 0x20, 0x1a),
             // Secondary and dim text reach WCAG AA (4.5:1) on the window,
             // panel, surface, chat, and menu colours, and on hovered and
             // selected rows. The accent reads as text on white and under
             // white button labels.
-            secondary: Color32::from_rgb(0x54, 0x57, 0x72),
-            dim: Color32::from_rgb(0x5c, 0x5e, 0x74),
-            accent: Color32::from_rgb(0x5a, 0x48, 0xd6),
-            accent_hover: Color32::from_rgb(0x4a, 0x39, 0xc0),
+            secondary: Color32::from_rgb(0x4c, 0x5f, 0x56),
+            dim: Color32::from_rgb(0x53, 0x65, 0x5c),
+            accent: Color32::from_rgb(0x08, 0x84, 0x3f),
+            accent_hover: Color32::from_rgb(0x06, 0x6f, 0x35),
             on_accent: Color32::WHITE,
             danger: Color32::from_rgb(0xd6, 0x12, 0x3a),
-            warning: Color32::from_rgb(0x9a, 0x64, 0x00),
+            warning: Color32::from_rgb(0x8f, 0x5d, 0x00),
             overlay: Color32::from_rgb(0xff, 0xff, 0xff),
             shadow: Color32::from_black_alpha(LIGHT_SHADOW_ALPHA),
-            chat: Color32::from_rgb(0xf1, 0xf0, 0xf7),
+            chat: Color32::from_rgb(0xea, 0xf3, 0xed),
             bubble_in: Color32::from_rgb(0xff, 0xff, 0xff),
-            bubble_out: Color32::from_rgb(0xe5, 0xe1, 0xff),
-            link: Color32::from_rgb(0x4a, 0x3b, 0xb8),
-            // A blue apart from the violet text and links, still 3:1 on the
-            // lavender bubble.
-            read: Color32::from_rgb(0x3d, 0x63, 0xc9),
+            bubble_out: Color32::from_rgb(0xd9, 0xfd, 0xd3),
+            link: Color32::from_rgb(0x0a, 0x6e, 0x3a),
+            // A blue apart from the green text and links, still 3:1 on the
+            // pale green bubble.
+            read: Color32::from_rgb(0x1f, 0x6f, 0xd0),
             bubbles: BubbleStyle::Rounded,
             chosen_bubbles: ChosenBubbles::default(),
             signature: Signature::Plain,
@@ -1609,7 +1610,7 @@ pub fn circle_button(
     }
 }
 
-/// Draws the app's mark as it ships: the indigo tile and the folded ribbon M
+/// Draws the app's mark as it ships: the green tile and the folded ribbon M
 /// of `packaging/icons/multizap.svg`, rendered once per pixel size, `size`
 /// points across.
 pub fn mark(ui: &egui::Ui, center: egui::Pos2, size: f32) {
@@ -1643,35 +1644,24 @@ pub fn mark(ui: &egui::Ui, center: egui::Pos2, size: f32) {
 pub fn logo(ui: &egui::Ui, center: egui::Pos2, size: f32, tile: Color32, glyph: Color32) {
     let scale = size / 120.0;
     let at = |x: f32, y: f32| center + Vec2::new(x - 64.0, y - 64.0) * scale;
-    let polygon = |points: &[(f32, f32)], fill: Color32| {
-        let points = points.iter().map(|&(x, y)| at(x, y)).collect();
-        egui::Shape::convex_polygon(points, fill, Stroke::NONE)
-    };
     let painter = ui.painter();
     painter.rect_filled(
         egui::Rect::from_center_size(center, Vec2::splat(size)),
-        CornerRadius::same((28.0 * scale).round() as u8),
+        CornerRadius::same((32.0 * scale).round() as u8),
         tile,
     );
+    let width = 19.0 * scale;
+    let ribbon = |from: egui::Pos2, to: egui::Pos2, fill: Color32| {
+        painter.line_segment([from, to], Stroke::new(width, fill));
+        painter.circle_filled(from, width / 2.0, fill);
+        painter.circle_filled(to, width / 2.0, fill);
+    };
     let fold = tile.lerp_to_gamma(glyph, 0.62);
-    // The ribbon, each segment over the one before: the left stem, the
-    // diagonal down to the valley, the diagonal up, and the right stem.
-    painter.add(polygon(
-        &[(30.5, 34.0), (45.5, 34.0), (45.5, 94.0), (30.5, 94.0)],
-        glyph,
-    ));
-    painter.add(polygon(
-        &[(30.5, 34.0), (45.5, 34.0), (71.5, 82.0), (56.5, 82.0)],
-        fold,
-    ));
-    painter.add(polygon(
-        &[(56.5, 82.0), (71.5, 82.0), (97.5, 34.0), (82.5, 34.0)],
-        glyph,
-    ));
-    painter.add(polygon(
-        &[(82.5, 34.0), (97.5, 34.0), (97.5, 94.0), (82.5, 94.0)],
-        fold,
-    ));
+    // The two folds lie under the left stem and the diagonal up.
+    ribbon(at(36.0, 38.0), at(64.0, 74.0), fold);
+    ribbon(at(92.0, 38.0), at(92.0, 91.0), fold);
+    ribbon(at(36.0, 38.0), at(36.0, 91.0), glyph);
+    ribbon(at(64.0, 74.0), at(92.0, 38.0), glyph);
 }
 
 /// A pill-shaped text button: filled for the primary action, outlined
@@ -2646,7 +2636,7 @@ mod tests {
     ];
 
     /// A file that is only an accent colour gets a hover of that accent and
-    /// a colour on it that reads, not Indigo's violet and its ink.
+    /// a colour on it that reads, not the built-in green and its ink.
     #[test]
     fn a_file_with_only_an_accent_derives_its_hover_and_the_colour_on_it() {
         for (base, accent) in [

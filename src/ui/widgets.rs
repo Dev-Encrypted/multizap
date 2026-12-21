@@ -2574,7 +2574,7 @@ mod tests {
     }
 
     /// The fingerprint [`rounded_bubbles_are_unchanged`] recorded.
-    const ROUNDED_BUBBLES: u64 = 0x278f_416f_bc69_8a4c;
+    const ROUNDED_BUBBLES: u64 = 0x57ca_7e55_484e_2747;
 
     /// Every shape-checking test below draws into this view.
     const SCREEN: egui::Rangef = egui::Rangef {

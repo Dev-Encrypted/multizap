@@ -26956,7 +26956,7 @@ mod tests {
 
     /// The light and dark slots of "Follow system" fill from the catalogue,
     /// the palette on screen follows the system's mode, and an empty pair is
-    /// the Indigo it always was.
+    /// the built-in Green.
     #[test]
     fn follow_system_shows_the_pairs_theme_for_the_systems_mode() {
         use crate::theme::{Catalog, CustomTheme};
@@ -26987,7 +26987,7 @@ mod tests {
         for (dark, own) in [(true, Palette::dark()), (false, Palette::light())] {
             system(&ctx, dark);
             app.apply_theme(&ctx);
-            assert_eq!(app.palette, own, "an empty pair is the Indigo of today");
+            assert_eq!(app.palette, own, "an empty pair is the built-in Green");
         }
 
         app.apply(

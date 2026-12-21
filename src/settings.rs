@@ -290,28 +290,28 @@ impl QuickColor {
     /// appearance's panels, and bubbles under its text colours.
     pub fn presets(self, dark: bool) -> &'static [Rgb; 8] {
         const ACCENT_LIGHT: [Rgb; 8] = [
-            Rgb::new(0x5a, 0x48, 0xd6),
+            Rgb::new(0x08, 0x84, 0x3f),
             Rgb::new(0x1f, 0x6f, 0xeb),
             Rgb::new(0x0f, 0x76, 0x6e),
-            Rgb::new(0x15, 0x80, 0x3d),
+            Rgb::new(0x5a, 0x48, 0xd6),
             Rgb::new(0xc2, 0x41, 0x0c),
             Rgb::new(0xbe, 0x18, 0x5d),
             Rgb::new(0xb9, 0x1c, 0x1c),
             Rgb::new(0x47, 0x55, 0x69),
         ];
         const ACCENT_DARK: [Rgb; 8] = [
-            Rgb::new(0x8b, 0x7c, 0xff),
+            Rgb::new(0x25, 0xd3, 0x66),
             Rgb::new(0x58, 0xa6, 0xff),
             Rgb::new(0x2d, 0xd4, 0xbf),
-            Rgb::new(0x4a, 0xde, 0x80),
+            Rgb::new(0x8b, 0x7c, 0xff),
             Rgb::new(0xfb, 0x92, 0x3c),
             Rgb::new(0xf4, 0x72, 0xb6),
             Rgb::new(0xf8, 0x71, 0x71),
             Rgb::new(0x94, 0xa3, 0xb8),
         ];
         const OUT_LIGHT: [Rgb; 8] = [
-            Rgb::new(0xe5, 0xe1, 0xff),
             Rgb::new(0xd9, 0xfd, 0xd3),
+            Rgb::new(0xe5, 0xe1, 0xff),
             Rgb::new(0xdb, 0xea, 0xfe),
             Rgb::new(0xcc, 0xfb, 0xf1),
             Rgb::new(0xff, 0xed, 0xd5),
@@ -320,8 +320,8 @@ impl QuickColor {
             Rgb::new(0xe2, 0xe8, 0xf0),
         ];
         const OUT_DARK: [Rgb; 8] = [
+            Rgb::new(0x12, 0x4f, 0x37),
             Rgb::new(0x3d, 0x35, 0x91),
-            Rgb::new(0x00, 0x5c, 0x4b),
             Rgb::new(0x1e, 0x3a, 0x8a),
             Rgb::new(0x13, 0x4e, 0x4a),
             Rgb::new(0x7c, 0x2d, 0x12),
@@ -340,11 +340,11 @@ impl QuickColor {
             Rgb::new(0xf4, 0xf4, 0xf5),
         ];
         const IN_DARK: [Rgb; 8] = [
-            Rgb::new(0x1f, 0x24, 0x33),
+            Rgb::new(0x1e, 0x27, 0x24),
             Rgb::new(0x20, 0x2c, 0x33),
             Rgb::new(0x26, 0x26, 0x26),
             Rgb::new(0x1e, 0x29, 0x3b),
-            Rgb::new(0x1c, 0x2a, 0x26),
+            Rgb::new(0x1f, 0x24, 0x33),
             Rgb::new(0x2a, 0x23, 0x20),
             Rgb::new(0x2a, 0x1f, 0x2b),
             Rgb::new(0x27, 0x27, 0x2a),
@@ -2487,7 +2487,7 @@ mod tests {
         use crate::theme::Palette;
         use fastframe_theme::Base;
         let mut settings = Settings::default();
-        // An empty pair is the Indigo it always was.
+        // An empty pair is the built-in Green.
         assert_eq!(settings.palette_for(true), Palette::dark());
         assert_eq!(settings.palette_for(false), Palette::light());
         assert_eq!(settings.theme_preference(), egui::ThemePreference::System);

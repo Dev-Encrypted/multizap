@@ -1,25 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
 <defs>
-<linearGradient id="d" x1="0" y1="4" x2="0" y2="124" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#8b7cff"/>
-<stop offset="1" stop-color="#5a48d6"/>
+<linearGradient id="d" x1="20" y1="4" x2="108" y2="124" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#3ddb7c"/>
+<stop offset="0.5" stop-color="#1fc05c"/>
+<stop offset="1" stop-color="#0b8a45"/>
 </linearGradient>
 <linearGradient id="r" x1="0" y1="4" x2="0" y2="124" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
-<stop offset="0.5" stop-color="#ffffff" stop-opacity="0.08"/>
-<stop offset="1" stop-color="#2a1c8c" stop-opacity="0.35"/>
+<stop offset="0" stop-color="#ffffff" stop-opacity="0.5"/>
+<stop offset="0.5" stop-color="#ffffff" stop-opacity="0.06"/>
+<stop offset="1" stop-color="#04401f" stop-opacity="0.35"/>
 </linearGradient>
-<linearGradient id="m1" x1="0" y1="30" x2="0" y2="98" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#ffffff"/>
-<stop offset="1" stop-color="#ece9ff"/>
+<linearGradient id="a" x1="36" y1="36" x2="60" y2="76" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#74dba0"/>
+<stop offset="0.55" stop-color="#bdf3d2"/>
+<stop offset="1" stop-color="#d8fae5"/>
 </linearGradient>
-<linearGradient id="m2" x1="0" y1="30" x2="0" y2="98" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#d6d0ff"/>
-<stop offset="1" stop-color="#b3a8ff"/>
+<linearGradient id="b" x1="92" y1="92" x2="92" y2="36" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#d8fae5"/>
+<stop offset="0.5" stop-color="#bdf3d2"/>
+<stop offset="1" stop-color="#74dba0"/>
 </linearGradient>
 </defs>
-<path d="M32 4H96A28 28 0 0 1 124 32V96A28 28 0 0 1 96 124H32A28 28 0 0 1 4 96V32A28 28 0 0 1 32 4Z" fill="url(#d)"/>
-<path d="M32 4H96A28 28 0 0 1 124 32V96A28 28 0 0 1 96 124H32A28 28 0 0 1 4 96V32A28 28 0 0 1 32 4Z" fill="none" stroke="url(#r)" stroke-width="1.4"/>
-<g transform="translate(0 1.6)" opacity="0.18"><path d="M30.50 34.00L45.50 34.00L45.50 94.00L30.50 94.00Z" fill="#2a1c8c"/><path d="M30.50 34.00L45.50 34.00L71.50 82.00L56.50 82.00Z" fill="#2a1c8c"/><path d="M56.50 82.00L71.50 82.00L97.50 34.00L82.50 34.00Z" fill="#2a1c8c"/><path d="M82.50 34.00L97.50 34.00L97.50 94.00L82.50 94.00Z" fill="#2a1c8c"/></g>
-<path d="M30.50 34.00L45.50 34.00L45.50 94.00L30.50 94.00Z" fill="url(#m1)"/><path d="M30.50 34.00L45.50 34.00L71.50 82.00L56.50 82.00Z" fill="url(#m2)"/><path d="M56.50 82.00L71.50 82.00L97.50 34.00L82.50 34.00Z" fill="url(#m1)"/><path d="M82.50 34.00L97.50 34.00L97.50 94.00L82.50 94.00Z" fill="url(#m2)"/>
+<path d="M36 4H92A32 32 0 0 1 124 36V92A32 32 0 0 1 92 124H36A32 32 0 0 1 4 92V36A32 32 0 0 1 36 4Z" fill="url(#d)"/>
+<path d="M36 4H92A32 32 0 0 1 124 36V92A32 32 0 0 1 92 124H36A32 32 0 0 1 4 92V36A32 32 0 0 1 36 4Z" fill="none" stroke="url(#r)" stroke-width="1.4"/>
+<path d="M36 38L64 74" fill="none" stroke="url(#a)" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M92 38V91" fill="none" stroke="url(#b)" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M36 38V91" fill="none" stroke="#ffffff" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M64 74L92 38" fill="none" stroke="#ffffff" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

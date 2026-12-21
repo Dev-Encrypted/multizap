@@ -17,7 +17,7 @@ como qualquer outro.
 
 ## 2. O que existe hoje (revisão)
 
-- Temas embutidos: Seguir o sistema (Indigo claro ou escuro), Claro, Escuro e
+- Temas embutidos: Seguir o sistema (Verde claro ou escuro), Claro, Escuro e
   Messages (cinzas do macOS, balões com rabicho, vidro). `ThemeChoice` em
   `src/settings.rs`, paletas em `src/theme.rs`.
 - Temas personalizados: arquivos JSON na pasta `themes` (fastframe-theme),
@@ -31,15 +31,15 @@ como qualquer outro.
 
 Problemas achados na revisão:
 
-1. Um arquivo curto com só `accent` mantém o `accent_hover` violeta do Indigo
-   e o `on_accent` do Indigo, que pode não ler sobre o destaque novo. A
+1. Um arquivo curto com só `accent` mantém o `accent_hover` do tema embutido
+   e o `on_accent` do tema embutido, que pode não ler sobre o destaque novo. A
    documentação promete que um tema pode ser só uma cor de destaque.
 2. Um arquivo com `surface` e sem `surface_hover`/`surface_active` mantém o
-   realce e a seleção nos tons do Indigo.
+   realce e a seleção nos tons do tema embutido.
 3. Um arquivo com `text`, `panel` ou `window` e sem `secondary`/`dim` mantém
-   os cinzas do Indigo, que podem ficar abaixo de 4,5:1.
+   os cinzas do tema embutido, que podem ficar abaixo de 4,5:1.
 4. O mesmo vale para `outline` quando `panel` muda.
-5. "Seguir o sistema" só alterna entre os dois Indigo: um tema personalizado
+5. "Seguir o sistema" só alterna entre os dois temas embutidos: um tema personalizado
    fica preso a claro ou escuro, embora o fastframe-theme já ofereça `Pair`
    (um tema para o modo claro e outro para o escuro).
 6. Criar um tema exige escrever JSON à mão, sem prévia e sem aviso de
@@ -165,7 +165,7 @@ compartilhada apagada não volta (o fastframe-theme já cuida disso).
   `theme_pair` e omitido quando vazio.
 - Resolução, num lugar só: tema personalizado escolhido, senão Omarchy quando
   seguido, senão, em Seguir o sistema, `theme_pair.palette(base)` com a base
-  do modo do sistema. Um par vazio é exatamente o Indigo de hoje.
+  do modo do sistema. Um par vazio é exatamente o tema embutido.
 - O catálogo lê primeiro o tema escolhido e os dois arquivos do par; depois de
   cada varredura, `Pair::refresh` atualiza o cache e salva as configurações.
 - Em Aparência, com Seguir o sistema escolhido e sem Omarchy, duas linhas:

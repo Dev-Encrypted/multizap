@@ -594,12 +594,12 @@ fn deliver(
             App::new(notification_app_id(), "MultiZap")
                 .desktop_entry("multizap")
                 .icon("multizap")
-                // The app icon's own indigo, the middle of its tile's
+                // The app icon's own green, the middle of its tile's
                 // gradient, behind the logo on Windows toasts, so Windows
                 // 11's dark theme leaves it as drawn.
                 .logo(
                     include_bytes!("../packaging/macos/icon-1024.png"),
-                    [0x72, 0x62, 0xea],
+                    [0x1f, 0xc0, 0x5c],
                 ),
         )
     }) {

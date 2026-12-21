@@ -6779,7 +6779,7 @@ fn settled_width(ui: &egui::Ui, view: &View<'_>, message: &Message, cap: f32) ->
 
 /// Widest wrapped text row, including footer space on the last line.
 /// Mentions in a message's text: the accent, kept readable on its bubble
-/// (the dark palette's accent all but vanishes on your own indigo bubble).
+/// (the dark palette's accent all but vanishes on your own green bubble).
 fn mention_colour(palette: &Palette, message: &Message) -> Color32 {
     let bubble = if message.from_me {
         palette.bubble_out
