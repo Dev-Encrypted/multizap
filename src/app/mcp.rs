@@ -179,6 +179,9 @@ struct DraftWritten {
     before: DraftBefore,
     out: DraftOut,
     waiting: mpsc::Receiver<DraftStored>,
+    /// The toast that announced it, if one did: taken back with the draft,
+    /// leaving those of other drafts from the same client.
+    notice: Option<u64>,
 }
 
 /// What a chat's composer, or its stored draft, held before an assistant's
@@ -1507,12 +1510,13 @@ impl App {
             // composer.
             app.assistant_drafts.insert(chat.id.clone(), text.clone());
         });
-        if open && undoable {
+        let notice = (open && undoable).then(|| {
             self.toast(
                 crate::i18n::gettext(self.locale, "Draft written by {client}")
                     .replace("{client}", client),
             );
-        }
+            self.toasts.last().map(|toast| toast.id)
+        });
         Ok(DraftWritten {
             account: self.accounts[index].id.clone(),
             unlinks: self.accounts[index].unlinks,
@@ -1524,6 +1528,7 @@ impl App {
                 shown_in_composer: open,
             },
             waiting,
+            notice: notice.flatten(),
         })
     }
 
@@ -1551,13 +1556,10 @@ impl App {
         if stored == Some(DraftStored::Failed)
             && let Some(index) = same_link
             && self.take_draft_back(index, written)
+            && let Some(notice) = written.notice
         {
             // Its notice would announce a draft that is no longer there.
-            let notice = crate::i18n::gettext(self.locale, "Draft written by {client}")
-                .replace("{client}", client);
-            self.toasts.retain(|toast| {
-                toast.kind != crate::model::ToastKind::Info || toast.message != notice
-            });
+            self.toasts.retain(|toast| toast.id != notice);
         }
         let answer = self
             .mcp_still(&written.account, written.unlinks, Capability::Draft)
@@ -5802,6 +5804,38 @@ mod tests {
         );
         assert_eq!(logged(&commands_of(&mut commands)), ["ok"]);
         assert_eq!(app.composer, "See you at 8");
+    }
+
+    /// Taking back a refused draft takes back its own notice only: another
+    /// draft's from the same client reads the same, and its draft stays.
+    #[test]
+    fn a_draft_taken_back_takes_back_only_its_own_notice() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        let ana = reference(&mut app, ANA);
+        let mut commands = recorded(&mut app);
+        let ctx = egui::Context::default();
+        app.open_chat = Some(ANA.into());
+        let notices = |app: &App| {
+            app.toasts
+                .iter()
+                .filter(|toast| toast.message.starts_with("Draft written by"))
+                .count()
+        };
+        let mut first = waiting_draft(&mut app, &ctx, draft(&ana, "See you at 8", true));
+        let (replies, _) = draft_replies(commands_of(&mut commands));
+        replies[0].send(DraftStored::Stored).unwrap();
+        app.settle_mcp_work(&mut first, CLIENT, false).unwrap();
+        let mut second = waiting_draft(&mut app, &ctx, draft(&ana, "See you at 9", true));
+        assert_eq!(notices(&app), 2);
+        let (replies, _) = draft_replies(commands_of(&mut commands));
+        replies[0].send(DraftStored::Failed).unwrap();
+        assert_eq!(
+            code(app.settle_mcp_work(&mut second, CLIENT, false).unwrap()),
+            ErrorCode::DraftNotSaved
+        );
+        assert_eq!(app.composer, "See you at 8", "the first draft stays");
+        assert_eq!(notices(&app), 1, "and so does its notice");
     }
 
     /// A draft the archive refused is taken back while the chat holds it as

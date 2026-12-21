@@ -3342,6 +3342,21 @@ pub struct Toast {
     pub message: String,
     pub kind: ToastKind,
     pub created: Instant,
+    /// Tells apart toasts that read the same, so taking one back leaves the
+    /// others.
+    pub id: u64,
+}
+
+impl Toast {
+    pub fn new(message: String, kind: ToastKind) -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self {
+            message,
+            kind,
+            created: Instant::now(),
+            id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        }
+    }
 }
 
 /// A scroll request for the open chat's message list, from the keyboard.

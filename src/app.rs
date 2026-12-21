@@ -12715,11 +12715,7 @@ impl App {
         let message = self.toast_text(&message.into());
         self.announcer
             .say(crate::announcer::Category::Toast, message.clone());
-        self.toasts.push(Toast {
-            message,
-            kind: ToastKind::Info,
-            created: Instant::now(),
-        });
+        self.toasts.push(Toast::new(message, ToastKind::Info));
         while self
             .toasts
             .iter()
@@ -12816,11 +12812,7 @@ impl App {
                 .expect("counted above");
             self.toasts.remove(oldest);
         }
-        self.toasts.push(Toast {
-            message,
-            kind: ToastKind::Error,
-            created: Instant::now(),
-        });
+        self.toasts.push(Toast::new(message, ToastKind::Error));
     }
 
     /// Starts the quote a starred row asked for, once the message it points at
