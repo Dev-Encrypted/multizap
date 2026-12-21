@@ -1452,6 +1452,8 @@ pub async fn run(
     let mut worker = Worker {
         cache_drops_after_commit: Default::default(),
         batch_commit_failed: false,
+        batch_closed_early: false,
+        archive_erase_pending: false,
         locale,
         privacy_ready: privacy_confirmed,
         privacy_confirmed,
@@ -1594,6 +1596,9 @@ pub async fn run(
         Ok(count) => log::info!("{count} sends left unfinished by an earlier run marked failed"),
         Err(error) => log::warn!("could not mark unfinished sends failed: {error}"),
     }
+    // Before anything reads the archive: what is left of an unlinked number
+    // is neither shown nor linked over.
+    worker.resume_archive_erase();
     worker.load_state();
     worker.backfill();
     worker.backfill_wrapped_stickers();
@@ -2094,6 +2099,13 @@ struct Worker {
     /// The last batch of archive writes failed to commit, and the window was
     /// told. It is told again only after a batch commits.
     batch_commit_failed: bool,
+    /// The open batch was committed before its events were all handled, by
+    /// a logout among them (`on_logged_out`): there is nothing left to close.
+    batch_closed_early: bool,
+    /// The archive may still hold the data of a number that was unlinked
+    /// (`AccountDirs::archive_erase_pending`): the bot does not start, so no
+    /// other number links over it, until erasing it succeeds.
+    archive_erase_pending: bool,
     /// The language of the words the worker itself shows the person: file
     /// dialog titles and failure texts. The interface's, sent at start and
     /// whenever the setting changes.
@@ -4252,6 +4264,19 @@ impl Worker {
     }
 
     async fn start_bot(&mut self) {
+        // No number links over what an unlinked one left in the archive: it
+        // would inherit its messages, contacts and chats. Each start (Try
+        // again, a reconnect, the next run) tries the erasure once more.
+        if self.archive_erase_pending && !self.erase_archive() {
+            self.set_status(LinkStatus::Failed(
+                crate::i18n::gettext(
+                    self.locale,
+                    "The unlinked account's messages could not be erased from this computer. Remove this account to delete them",
+                )
+                .into_owned(),
+            ));
+            return;
+        }
         let path = self.dirs.session_db();
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -5927,6 +5952,51 @@ impl Worker {
         self.emit(self.me_event());
     }
 
+    /// Erases the archive for the next number to link, and says whether that
+    /// is on the disk. A failure leaves a mark beside the archive
+    /// (`AccountDirs::archive_erase_pending`), so no number links over the
+    /// old data until a later try succeeds, in this run or the next.
+    fn erase_archive(&mut self) -> bool {
+        // Inside an open batch the clear would commit only with it.
+        let erased = if self.archive.in_batch() {
+            Err("the archive is inside a batch of writes".to_owned())
+        } else {
+            self.archive.clear().map_err(|error| error.to_string())
+        };
+        let mark = self.dirs.archive_erase_pending();
+        let done = match erased {
+            Ok(()) => match std::fs::remove_file(&mark) {
+                Ok(()) => true,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+                // Erased, but a mark left behind would erase the next
+                // number's archive at the next start: no link until it goes.
+                Err(error) => {
+                    log::warn!("could not remove the archive's erase mark: {error}");
+                    false
+                }
+            },
+            Err(error) => {
+                // The clear rolled back: the previous number's messages are
+                // still on this computer.
+                log::warn!("could not clear the archive: {error}");
+                if let Err(error) = fastframe_file::write(&mark, b"") {
+                    log::warn!("could not mark the archive as still to erase: {error}");
+                }
+                false
+            }
+        };
+        self.archive_erase_pending = !done;
+        done
+    }
+
+    /// Takes up, at start, an erasure an earlier run could not finish.
+    fn resume_archive_erase(&mut self) {
+        if self.dirs.archive_erase_pending().exists() {
+            self.archive_erase_pending = true;
+            self.erase_archive();
+        }
+    }
+
     async fn on_logged_out(&mut self) {
         self.stop_chat_export().await;
         self.contact_generation = self.contact_generation.wrapping_add(1);
@@ -5944,18 +6014,19 @@ impl Worker {
         self.sticker_retried.clear();
         self.sticker_arrivals = 0;
         self.stop_bot().await;
-        if let Err(error) = self.archive.clear() {
-            // The batch rolled back: the previous number's messages are still
-            // on this computer, and the person who unlinked must know.
-            log::warn!("could not clear the archive: {error}");
-            self.emit(Event::Error(
-                crate::i18n::gettext(
-                    self.locale,
-                    "The unlinked account's messages could not be erased from this computer. Remove this account to delete them",
-                )
-                .into_owned(),
-            ));
+        // A logout heard among the protocol's events comes inside their batch
+        // (`runtime_events`), where the erasure would commit only with the
+        // batch, once the next number had begun to link, and a failed commit
+        // would bring the old data back under it. The writes before the
+        // logout commit now, on their own.
+        if self.archive.in_batch() {
+            self.close_batch(true);
+            self.batch_closed_early = true;
         }
+        // Before the session goes: should the erasure fail, the mark it
+        // leaves keeps the next link off the old data, in this run and the
+        // next. The person learns of it as the bot refuses to start below.
+        self.erase_archive();
         self.lid_to_pn.clear();
         self.contacts.clear();
         self.group_info_requested.clear();
@@ -7697,7 +7768,7 @@ impl Worker {
     }
 
     fn close_batch(&mut self, batched: bool) {
-        if !batched {
+        if !batched || std::mem::take(&mut self.batch_closed_early) {
             return;
         }
         let drops = std::mem::take(
@@ -22474,9 +22545,11 @@ mod tests {
              BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
         );
         worker.on_logged_out().await;
+        // Said as the reason the next link does not start.
         assert!(events.try_iter().any(|event| matches!(
             event,
-            Event::Error(text) if text.starts_with("The unlinked account's messages")
+            Event::Link(LinkStatus::Failed(text))
+                if text.starts_with("The unlinked account's messages")
         )));
         assert!(
             worker
@@ -25098,6 +25171,8 @@ mod receipt_tests {
         let worker = Worker {
             cache_drops_after_commit: Default::default(),
             batch_commit_failed: false,
+            batch_closed_early: false,
+            archive_erase_pending: false,
             locale: crate::i18n::Locale::default(),
             privacy_ready: true,
             privacy_confirmed: true,
@@ -32680,6 +32755,80 @@ mod missing_attachment_tests {
             "told again after a commit"
         );
         assert!(!worker.archive.in_batch_for_test(), "nothing is left open");
+    }
+
+    /// A logout heard among the protocol's events arrives inside their batch.
+    /// The erasure is on the disk before the next number starts to link, so
+    /// a commit of that batch failing afterwards cannot bring the old
+    /// number's data back under it; and closing the batch then is no error.
+    #[tokio::test]
+    async fn a_logout_inside_a_batch_erases_the_archive_before_linking_again() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        worker.archive.set_meta("me_name", "Fixture").unwrap();
+        let batched = worker.open_batch();
+        assert!(batched);
+        worker.on_logged_out().await;
+        assert!(
+            !worker.archive.in_batch_for_test(),
+            "erased inside a batch that has yet to commit"
+        );
+        assert_eq!(worker.archive.meta("me_name").unwrap(), None);
+        assert!(!worker.archive_erase_pending);
+        assert!(worker.client.is_some(), "the next number may link");
+        events.try_iter().for_each(drop);
+        worker.close_batch(batched);
+        assert!(
+            !events
+                .try_iter()
+                .any(|event| matches!(event, Event::Error(_))),
+            "the batch the logout committed is not closed again"
+        );
+        // The next batch opens and commits as before.
+        let batched = worker.open_batch();
+        assert!(batched);
+        worker.archive.set_meta("me_name", "Next").unwrap();
+        worker.close_batch(batched);
+        assert!(!worker.archive.in_batch_for_test());
+        assert_eq!(
+            worker.archive.meta("me_name").unwrap().as_deref(),
+            Some("Next")
+        );
+    }
+
+    /// An archive that would not erase keeps the next number off it: the bot
+    /// does not start, a reconnect (Try again) does not start it either, and
+    /// the mark left beside the archive has the next run try the erasure
+    /// again before anything reads it.
+    #[tokio::test]
+    async fn a_failed_erasure_keeps_the_next_number_from_linking_over_the_archive() {
+        let (mut worker, _events, _, _) = receipt_tests::worker();
+        worker.archive.set_meta("me_name", "Fixture").unwrap();
+        worker.archive.execute_for_tests(
+            "CREATE TRIGGER refuse_erase BEFORE DELETE ON meta
+             BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
+        );
+        worker.on_logged_out().await;
+        assert!(worker.client.is_none(), "linked over the old data");
+        assert!(matches!(worker.status, LinkStatus::Failed(_)));
+        assert!(worker.dirs.archive_erase_pending().exists());
+        assert_eq!(
+            worker.archive.meta("me_name").unwrap().as_deref(),
+            Some("Fixture"),
+            "the clear rolled back whole"
+        );
+        worker.handle_command(Command::Reconnect).await;
+        assert!(worker.client.is_none(), "a reconnect linked over it");
+
+        // The next run, as a worker starts: it finds the mark, and erases.
+        worker.archive_erase_pending = false;
+        worker
+            .archive
+            .execute_for_tests("DROP TRIGGER refuse_erase");
+        worker.resume_archive_erase();
+        assert!(!worker.archive_erase_pending);
+        assert!(!worker.dirs.archive_erase_pending().exists());
+        assert_eq!(worker.archive.meta("me_name").unwrap(), None);
+        let _ = std::fs::remove_dir_all(&worker.dirs.state);
     }
 
     #[test]

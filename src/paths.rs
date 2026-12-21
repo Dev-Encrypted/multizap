@@ -326,6 +326,13 @@ impl AccountDirs {
         self.state.join("archive.db")
     }
 
+    /// Present while the archive may still hold the data of a number that
+    /// was unlinked: its erasure failed, and no other number links over it
+    /// until a later try succeeds.
+    pub fn archive_erase_pending(&self) -> PathBuf {
+        self.state.join("archive-erase-pending")
+    }
+
     pub fn settings_file(&self) -> PathBuf {
         self.state.join("settings.json")
     }
