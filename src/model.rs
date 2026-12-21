@@ -3132,6 +3132,11 @@ pub enum Dialog {
     },
     /// Manages the local labels.
     Labels,
+    /// Confirms deleting a label, which every chat wearing it loses.
+    ConfirmDeleteLabel {
+        id: String,
+        name: String,
+    },
     /// Confirms deleting a chat, which cannot be undone.
     ConfirmDeleteChat(ChatId),
     /// Confirms clearing a chat's messages, which cannot be undone.

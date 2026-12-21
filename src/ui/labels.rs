@@ -303,7 +303,7 @@ pub fn manager(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         return;
     }
     let mut save: Option<(String, String, String)> = None;
-    let mut delete: Option<String> = None;
+    let mut delete: Option<(String, String)> = None;
     for (label, count) in wearing {
         let rect = ui
             .allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover())
@@ -433,7 +433,7 @@ pub fn manager(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
             },
         );
         if trash.clicked() {
-            delete = Some(label.id.clone());
+            delete = Some((label.id.clone(), label.name.clone()));
         }
         trash.on_hover_text(remove.as_ref());
     }
@@ -444,8 +444,11 @@ pub fn manager(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
             color_hex,
         });
     }
-    if let Some(id) = delete {
-        app.actions.push(Action::DeleteLabel(id));
+    // Deleting takes the label off every chat and cannot be undone, so it
+    // asks first, as the other destructive actions do.
+    if let Some((id, name)) = delete {
+        app.actions
+            .push(Action::ShowDialog(Dialog::ConfirmDeleteLabel { id, name }));
     }
 }
 
@@ -607,6 +610,48 @@ mod tests {
         assert!(
             drawn(&ctx, chip_id("label-1")),
             "each label gets its own chip"
+        );
+    }
+
+    /// Draws the manager once, as the labels dialog does.
+    fn draw_manager(app: &mut App, ctx: &egui::Context, events: Vec<egui::Event>) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(480.0, 400.0))),
+            events,
+            ..Default::default()
+        };
+        let palette = app.palette;
+        let mut output = ctx.run_ui(input, |ui| {
+            manager(app, ui, &palette);
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn the_trash_asks_before_a_label_is_deleted() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _events) =
+            App::headless(AppDirs::under(directory.path()), Settings::default());
+        app.labels = vec![label("label-1", "Work")];
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        draw_manager(&mut app, &ctx, Vec::new());
+        let rect = ctx
+            .read_response(super::super::pane_id(("label-delete", "label-1")))
+            .expect("the trash button is drawn")
+            .rect;
+        draw_manager(&mut app, &ctx, click(rect.center()));
+        assert!(
+            app.actions
+                .contains(&Action::ShowDialog(Dialog::ConfirmDeleteLabel {
+                    id: "label-1".into(),
+                    name: "Work".into(),
+                })),
+            "a click opens the confirmation"
+        );
+        assert!(
+            !app.actions.contains(&Action::DeleteLabel("label-1".into())),
+            "nothing is deleted before the person confirms"
         );
     }
 
