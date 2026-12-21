@@ -2029,6 +2029,10 @@ struct FileSendOptions {
 
 /// A reaction of ours WhatsApp has not answered yet (`Worker::react`).
 struct ReactionInFlight {
+    /// The first attempt this stands for. An older one's answer, still on
+    /// its way when a newer one went out and settled the message, says
+    /// nothing any more.
+    since: u64,
     /// The newest attempt for its message.
     generation: u64,
     /// Our reaction as WhatsApp last knew it, empty for none.
@@ -2049,6 +2053,7 @@ impl ReactionInFlight {
     /// The first attempt for a message, while WhatsApp knows `known`.
     fn new(generation: u64, known: String) -> Self {
         Self {
+            since: generation,
             generation,
             known,
             known_from: 0,
@@ -14742,6 +14747,9 @@ impl Worker {
         let Some(flight) = self.reactions_in_flight.get_mut(&key) else {
             return;
         };
+        if generation < flight.since {
+            return;
+        }
         flight.unanswered = flight.unanswered.saturating_sub(1);
         if error.is_none() && generation > flight.known_from {
             flight.known = emoji.clone();
@@ -25013,6 +25021,19 @@ mod receipt_tests {
         settle(&mut worker, first, "😂", Some("socket closed"));
         assert_eq!(shown(&worker).as_deref(), Some("👍"));
         assert_eq!(refused(), 1, "an older attempt's refusal is not said");
+        assert!(worker.reactions_in_flight.is_empty());
+
+        // The newer one goes out and settles the message with the older one
+        // still unanswered. That late answer counts for nothing in the next
+        // attempt, whose refusal puts back the one that went out last.
+        let late = attempt(&mut worker, "🎉");
+        let settled = attempt(&mut worker, "🙏");
+        settle(&mut worker, settled, "🙏", None);
+        let next = attempt(&mut worker, "👏");
+        settle(&mut worker, late, "🎉", None);
+        settle(&mut worker, next, "👏", Some("socket closed"));
+        assert_eq!(refused(), 1);
+        assert_eq!(shown(&worker).as_deref(), Some("🙏"));
         assert!(worker.reactions_in_flight.is_empty());
     }
 
