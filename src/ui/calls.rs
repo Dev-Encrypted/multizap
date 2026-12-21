@@ -340,6 +340,11 @@ pub fn row_id(chat: &str, message: &str) -> egui::Id {
     super::pane_id(("call-row", chat, message))
 }
 
+/// Stable id of the part of a history row that holds its call-back button.
+fn call_back_id(chat: &str, message: &str) -> egui::Id {
+    super::pane_id(("call-back", chat, message))
+}
+
 /// One history row, as WhatsApp draws it: the person, a count when calls
 /// fold together, the way the newest went and what it was, when, and a
 /// button to call back the same way. A click opens the chat beside the
@@ -406,8 +411,14 @@ fn history_row(app: &mut App, ui: &mut egui::Ui, row: &[Message], actions: &mut 
         == crate::model::ChatKind::Group
         && crate::calls::group_calls_enabled();
     if !link && (!entry.group || group_chat) {
+        // The button's id is its row's call, not the next automatic one:
+        // `show_rows` counts one automatic id per row scrolled past, and each
+        // row takes more, so a press held while the list scrolled lost its
+        // button, or found the id on another row's button and called someone
+        // else.
         let mut child = ui.new_child(
             egui::UiBuilder::new()
+                .scope_id(call_back_id(&message.chat, &message.id))
                 .max_rect(button_rect)
                 .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
         );
@@ -1253,6 +1264,100 @@ mod tests {
         }
         frame(&mut app, &ctx, vec![]);
         assert!(laid_out(&ctx, crate::archive::CALL_LOG_LIMIT - 1));
+    }
+
+    /// A call-back button pressed, held while the history scrolls under the
+    /// pointer, and released calls the person whose button was pressed.
+    /// `show_rows` counts one automatic id per row scrolled past while each
+    /// row takes more, so a button with an automatic id changed id as the
+    /// list scrolled: the release called no one, or whoever's button had
+    /// taken the id meanwhile (achado 3 da revisão dos commits de
+    /// desempenho).
+    #[test]
+    fn a_press_held_while_the_history_scrolls_calls_the_row_pressed() {
+        let person = |n: usize| format!("49170000{n:05}@s.whatsapp.net");
+        // The eighth row is pressed; scrolled up to seven rows, it stays in
+        // view, and so do the rows after it.
+        const PRESSED: usize = 7;
+        for rows in 1..=PRESSED {
+            let (_root, mut app, ctx) = calls_app();
+            app.call_log = (0..40)
+                .map(|n| {
+                    call(
+                        &person(n),
+                        &format!("call-{n}"),
+                        false,
+                        10_000 - n as i64,
+                        CallStatus::Answered,
+                    )
+                })
+                .collect();
+            // Two milliseconds a frame, so the press stays a click however
+            // many frames the scroll takes.
+            let mut time = 0.0;
+            let mut step = |app: &mut App, events: Vec<egui::Event>| {
+                time += 0.002;
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            vec2(400.0, 600.0),
+                        )),
+                        time: Some(time),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| list(app, ui),
+                );
+                output.textures_delta.clear();
+            };
+            step(&mut app, vec![]);
+            let row = |ctx: &egui::Context| {
+                ctx.read_response(row_id(&person(PRESSED), &format!("call-{PRESSED}")))
+                    .map(|response| response.rect)
+            };
+            let pressed = row(&ctx).expect("the eighth row is drawn");
+            let button = pressed.right_center() - vec2(30.0, 0.0);
+            let press = |pressed| egui::Event::PointerButton {
+                pos: button,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            step(
+                &mut app,
+                vec![egui::Event::PointerMoved(button), press(true)],
+            );
+            let wanted = pressed.top() - rows as f32 * theme::ROW_HEIGHT;
+            for _ in 0..200 {
+                if row(&ctx).is_some_and(|rect| rect.top() <= wanted + 0.5) {
+                    break;
+                }
+                step(
+                    &mut app,
+                    vec![egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: vec2(0.0, -4.0),
+                        modifiers: egui::Modifiers::NONE,
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Unknown,
+                    }],
+                );
+            }
+            let top = row(&ctx).expect("the row pressed is still drawn").top();
+            assert!(top < wanted + 4.0, "scrolled {rows} rows: at {top}");
+            step(&mut app, vec![press(false)]);
+            step(&mut app, vec![]);
+            let called: Vec<&String> = app
+                .actions
+                .iter()
+                .filter_map(|action| match action {
+                    Action::StartCall(chat) | Action::StartVideoCall(chat) => Some(chat),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(called, [&person(PRESSED)], "scrolled {rows} rows");
+        }
     }
 
     fn group_entry(chat: &str, id: &str, count: Option<u32>) -> Message {
