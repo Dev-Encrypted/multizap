@@ -15,7 +15,7 @@
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::ai::{AiError, AiProvider, AiReply, AiRequest, AiTask, Completion, Runner, transcript};
 use crate::backend::{Command, DraftStored};
@@ -264,7 +264,11 @@ impl App {
             }
             AiAction::UseReply => self.use_ai_reply(ctx),
             AiAction::SaveKey => {
-                let key = Zeroizing::new(std::mem::take(&mut *self.ai.key_draft).trim().to_owned());
+                // Copied out, then wiped where it was typed: taking the
+                // string out of its `Zeroizing` would free its buffer
+                // unwiped.
+                let key = Zeroizing::new(self.ai.key_draft.trim().to_owned());
+                self.ai.key_draft.zeroize();
                 // The field's own copy, kept for its undo, goes with it.
                 ctx.data_mut(|data| {
                     data.remove::<egui::text_edit::TextEditState>(crate::ui::ai::key_field_id());
@@ -1208,6 +1212,29 @@ mod tests {
         app.poll_ai();
         assert!(app.toasts.is_empty());
         assert!(app.backend.take_demo_commands().is_empty());
+    }
+
+    /// The key typed is wiped in the very buffer it was typed in: taken out
+    /// of its `Zeroizing`, that buffer would go back to the allocator with
+    /// the key still in it.
+    #[test]
+    fn saving_a_key_wipes_the_buffer_it_was_typed_in() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = app(root.path());
+        app.settings.ai = crate::ai::AiSettings::default();
+        let mut typed = String::with_capacity(64);
+        typed.push_str(" sk-test-key ");
+        *app.ai.key_draft = typed;
+        let buffer = (app.ai.key_draft.as_ptr(), app.ai.key_draft.capacity());
+        let ctx = egui::Context::default();
+        app.apply(Action::Ai(AiAction::SaveKey), &ctx);
+        assert!(app.ai.key_busy(), "the key went to the keyring");
+        assert!(app.ai.key_draft.is_empty());
+        assert_eq!(
+            (app.ai.key_draft.as_ptr(), app.ai.key_draft.capacity()),
+            buffer,
+            "still held, and so wiped, by its `Zeroizing`"
+        );
     }
 
     /// A chat allowed for one provider asks again before its messages go
