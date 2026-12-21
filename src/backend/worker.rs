@@ -2002,16 +2002,39 @@ struct FileSendOptions {
     view_once: bool,
 }
 
-/// Text cleared to send: its destination, the quote already resolved (the
-/// wire context and the copy the bubble shows), its mentions, and a preview.
 /// A reaction of ours WhatsApp has not answered yet (`Worker::react`).
 struct ReactionInFlight {
     /// The newest attempt for its message.
     generation: u64,
     /// Our reaction as WhatsApp last knew it, empty for none.
     known: String,
+    /// The attempt `known` came from, 0 for what was there before any.
+    /// Answers may come in any order; the latest attempt that went out is
+    /// what WhatsApp holds.
+    known_from: u64,
+    /// Attempts not answered yet, the newest included.
+    unanswered: usize,
+    /// The newest attempt's emoji, once WhatsApp refused it while older
+    /// ones were still unanswered: what to take back is known only once
+    /// they are.
+    refused: Option<String>,
 }
 
+impl ReactionInFlight {
+    /// The first attempt for a message, while WhatsApp knows `known`.
+    fn new(generation: u64, known: String) -> Self {
+        Self {
+            generation,
+            known,
+            known_from: 0,
+            unanswered: 1,
+            refused: None,
+        }
+    }
+}
+
+/// Text cleared to send: its destination, the quote already resolved (the
+/// wire context and the copy the bubble shows), its mentions, and a preview.
 struct DispatchedText {
     chat: ChatId,
     jid: Jid,
@@ -14451,20 +14474,13 @@ impl Worker {
             return;
         };
         let me = self.me();
-        self.reaction_sequence += 1;
-        let generation = self.reaction_sequence;
-        // While an earlier attempt is unanswered, WhatsApp still knows the
-        // reaction from before it.
         let known = target
             .reactions
             .iter()
             .find(|reaction| reaction.sender == me)
             .map(|reaction| reaction.emoji.clone())
             .unwrap_or_default();
-        self.reactions_in_flight
-            .entry((chat.clone(), id.clone()))
-            .and_modify(|flight| flight.generation = generation)
-            .or_insert(ReactionInFlight { generation, known });
+        let generation = self.begin_reaction(&chat, &id, known);
         if let Ok(Some(updated)) = self.archive.set_reaction(&chat, &id, &me, true, &emoji) {
             self.emit(Event::MessageUpdated(Box::new(updated)));
         }
@@ -14493,9 +14509,30 @@ impl Worker {
         });
     }
 
-    /// Settles a reaction attempt. A refusal of the newest one puts back the
-    /// reaction WhatsApp knows, unless ours changed meanwhile on another
-    /// device; an older attempt that went out becomes what WhatsApp knows.
+    /// Numbers a reaction attempt about to be sent, the newest for its
+    /// message. `known` is our reaction on it now, which is what WhatsApp
+    /// knows unless an earlier attempt is still unanswered.
+    fn begin_reaction(&mut self, chat: &str, id: &str, known: String) -> u64 {
+        self.reaction_sequence += 1;
+        let generation = self.reaction_sequence;
+        self.reactions_in_flight
+            .entry((chat.to_owned(), id.to_owned()))
+            .and_modify(|flight| {
+                flight.generation = generation;
+                flight.unanswered += 1;
+                // A refusal waiting on older answers is superseded: this
+                // attempt's own answer settles the bubble now.
+                flight.refused = None;
+            })
+            .or_insert_with(|| ReactionInFlight::new(generation, known));
+        generation
+    }
+
+    /// Settles a reaction attempt. Each one that went out may be what
+    /// WhatsApp holds: the latest of them is. A refusal of the newest one
+    /// puts that back, unless ours changed meanwhile on another device; with
+    /// older attempts still unanswered it waits for them, as one may yet go
+    /// out after the newer one's refusal came.
     fn reaction_sent(
         &mut self,
         chat: ChatId,
@@ -14508,19 +14545,38 @@ impl Worker {
         let Some(flight) = self.reactions_in_flight.get_mut(&key) else {
             return;
         };
-        if flight.generation != generation {
+        flight.unanswered = flight.unanswered.saturating_sub(1);
+        if error.is_none() && generation > flight.known_from {
+            flight.known = emoji.clone();
+            flight.known_from = generation;
+        }
+        let newest = generation == flight.generation;
+        if newest {
             if error.is_none() {
-                flight.known = emoji;
+                // The newest went out: it is what WhatsApp holds, whatever
+                // the older ones answer.
+                self.reactions_in_flight.remove(&key);
+                return;
             }
+            flight.refused = Some(emoji);
+        }
+        let settled = flight.unanswered == 0;
+        if let Some(error) = error.filter(|_| newest) {
+            log::warn!("could not send a reaction");
+            self.emit(Event::Error(
+                crate::i18n::gettext(self.locale, "Could not send the reaction: {error}")
+                    .replace("{error}", &failure_text(self.locale, &error)),
+            ));
+        }
+        if !settled {
             return;
         }
         let Some(flight) = self.reactions_in_flight.remove(&key) else {
             return;
         };
-        let Some(error) = error else {
+        let Some(refused) = flight.refused else {
             return;
         };
-        log::warn!("could not send a reaction");
         let (chat, id) = key;
         let me = self.me();
         let shown = self
@@ -14536,17 +14592,13 @@ impl Worker {
             })
             .map(|reaction| reaction.emoji)
             .unwrap_or_default();
-        if shown == emoji
+        if shown == refused
             && let Ok(Some(updated)) =
                 self.archive
                     .set_reaction(&chat, &id, &me, true, &flight.known)
         {
             self.emit(Event::MessageUpdated(Box::new(updated)));
         }
-        self.emit(Event::Error(
-            crate::i18n::gettext(self.locale, "Could not send the reaction: {error}")
-                .replace("{error}", &failure_text(self.locale, &error)),
-        ));
     }
 
     /// Pins or unpins one message for everyone in the chat, for seven days.
@@ -24639,12 +24691,9 @@ mod receipt_tests {
 
         let key = (PEER.to_owned(), "m".to_owned());
         let attempt = |worker: &mut Worker, generation, known: &str, emoji: &str| {
-            worker.reactions_in_flight.insert(
-                key.clone(),
-                ReactionInFlight {
-                    generation,
-                    known: known.to_owned(),
-                },
+            assert_eq!(
+                worker.begin_reaction(&key.0, &key.1, known.to_owned()),
+                generation
             );
             worker
                 .archive
@@ -24697,6 +24746,75 @@ mod receipt_tests {
         // A refusal for an attempt nobody waits for any more does nothing.
         settle(&mut worker, 5, "👏", Some("socket closed"));
         assert_eq!(shown(&worker).as_deref(), Some("👏"));
+    }
+
+    /// The newer of two reactions refused before the older one is answered
+    /// takes nothing back yet: the older one may still go out, and then it
+    /// is what WhatsApp holds. Only once both are answered does the bubble
+    /// settle, on the latest attempt that went out, or on what came before
+    /// both when neither did.
+    #[test]
+    fn a_refusal_answered_before_an_older_attempt_waits_for_it() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        worker.store_message(own_message("m", 1), None, None);
+        let me = worker.me();
+        let shown = |worker: &Worker| {
+            worker
+                .archive
+                .message(PEER, "m")
+                .unwrap()
+                .unwrap()
+                .reactions
+                .into_iter()
+                .find(|reaction| reaction.sender == me)
+                .map(|reaction| reaction.emoji)
+        };
+        let attempt = |worker: &mut Worker, emoji: &str| {
+            let known = shown(worker).unwrap_or_default();
+            let generation = worker.begin_reaction(PEER, "m", known);
+            worker
+                .archive
+                .set_reaction(PEER, "m", &worker.me(), true, emoji)
+                .unwrap();
+            generation
+        };
+        let settle = |worker: &mut Worker, generation, emoji: &str, error: Option<&str>| {
+            worker.reaction_sent(
+                PEER.into(),
+                "m".into(),
+                generation,
+                emoji.into(),
+                error.map(str::to_owned),
+            );
+        };
+        let refused = || {
+            events
+                .try_iter()
+                .filter(|event| matches!(event, Event::Error(_)))
+                .count()
+        };
+
+        let thumbs = attempt(&mut worker, "👍");
+        let heart = attempt(&mut worker, "❤️");
+        settle(&mut worker, heart, "❤️", Some("socket closed"));
+        assert_eq!(refused(), 1, "the refusal is said at once");
+        assert_eq!(
+            shown(&worker).as_deref(),
+            Some("❤️"),
+            "nothing is known yet"
+        );
+        settle(&mut worker, thumbs, "👍", None);
+        assert_eq!(shown(&worker).as_deref(), Some("👍"), "what WhatsApp holds");
+        assert!(worker.reactions_in_flight.is_empty());
+
+        // Neither goes out: back to what was there before both.
+        let first = attempt(&mut worker, "😂");
+        let second = attempt(&mut worker, "😮");
+        settle(&mut worker, second, "😮", Some("socket closed"));
+        settle(&mut worker, first, "😂", Some("socket closed"));
+        assert_eq!(shown(&worker).as_deref(), Some("👍"));
+        assert_eq!(refused(), 1, "an older attempt's refusal is not said");
+        assert!(worker.reactions_in_flight.is_empty());
     }
 
     /// A message of ours still going out, or one that failed, is neither
