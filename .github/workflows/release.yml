@@ -9,16 +9,13 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # Baked into the binary by settings.rs; releases built without the
-  # secret simply ship keyless and the picker asks for one.
-  MULTIZAP_GIPHY_KEY: ${{ secrets.MULTIZAP_GIPHY_KEY }}
 
 jobs:
   release-source:
     name: tag is on main
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - name: Require the release commit on main
@@ -82,7 +79,7 @@ jobs:
             ca-certificates curl git build-essential pkg-config \
             libxkbcommon-dev libwayland-dev libgl1-mesa-dev libasound2-dev \
             libpipewire-0.3-dev clang libclang-dev cmake perl
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check release version
         shell: bash
         run: |
@@ -96,7 +93,12 @@ jobs:
       - run: rustup target add ${{ matrix.target }}
       # No compiler cache: published binaries never build from outputs
       # restored from an Actions cache.
+      # The GIPHY key is baked into the binary by settings.rs; releases built
+      # without the secret simply ship keyless and the picker asks for one. It
+      # is set on the build steps alone, so no other step or action sees it.
       - run: cargo build --locked --release --target ${{ matrix.target }}
+        env:
+          MULTIZAP_GIPHY_KEY: ${{ secrets.MULTIZAP_GIPHY_KEY }}
 
       # native-packages signs the Windows code (native-packages.yaml,
       # windows.signing) through the Azure CLI sign-in below, once the
@@ -175,7 +177,7 @@ jobs:
             dist/*.tar.gz
             dist/*.zip
             dist/*.msi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ matrix.target }}
           path: |
@@ -244,13 +246,15 @@ jobs:
             echo "::error title=Incomplete Apple credentials::$count of 6 APPLE_* secrets are set. Missing:$missing. Set all six or none."
             exit 1
           fi
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       # No compiler cache, as in the build job above.
       - name: Build both architectures
+        env:
+          MULTIZAP_GIPHY_KEY: ${{ secrets.MULTIZAP_GIPHY_KEY }}
         run: |
           cargo build --locked --release --target aarch64-apple-darwin
           cargo build --locked --release --target x86_64-apple-darwin
@@ -306,7 +310,7 @@ jobs:
         uses: crmne/native-packages/.github/actions/attest@76cc4b13f7d7cb02bfe69d520b90623bfe9c1f51 # v0.16.1
         with:
           subject-path: dist/*.dmg
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: macos-universal
           path: dist/*.dmg
@@ -327,8 +331,8 @@ jobs:
       image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
       options: --privileged
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: x86_64-unknown-linux-gnu
           path: dist
@@ -346,7 +350,7 @@ jobs:
         uses: crmne/native-packages/.github/actions/attest@76cc4b13f7d7cb02bfe69d520b90623bfe9c1f51 # v0.16.1
         with:
           subject-path: "*.flatpak"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: flatpak
           path: "*.flatpak"

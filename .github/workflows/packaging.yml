@@ -83,11 +83,16 @@ jobs:
     # credentials), which only its `PUBLISH_HOSTED` step reads; MultiZap has no
     # such repositories and does not pass them (PACKAGING.md, "Package
     # repositories").
+    #
+    # They reach the shared workflow only when this run publishes, the same
+    # condition as `publish` above: a push, a pull request or a dry run
+    # (workflow_dispatch without publish) hands it empty values, so third-party
+    # steps never see a destination's key they will not use.
     secrets:
-      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
-      AUR_KNOWN_HOSTS: ${{ secrets.AUR_KNOWN_HOSTS }}
-      HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
-      HOMEBREW_TAP_SSH_KEY: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
+      AUR_SSH_KEY: ${{ inputs.publish == true && inputs.version != '' && secrets.AUR_SSH_KEY || '' }}
+      AUR_KNOWN_HOSTS: ${{ inputs.publish == true && inputs.version != '' && secrets.AUR_KNOWN_HOSTS || '' }}
+      HOMEBREW_TAP_GITHUB_TOKEN: ${{ inputs.publish == true && inputs.version != '' && secrets.HOMEBREW_TAP_GITHUB_TOKEN || '' }}
+      HOMEBREW_TAP_SSH_KEY: ${{ inputs.publish == true && inputs.version != '' && secrets.HOMEBREW_TAP_SSH_KEY || '' }}
 
   # The Windows package, installed for real with stand-in program files: an
   # Inno Setup install as 0.20.1 and earlier made, the MSI taking it over, an
@@ -98,7 +103,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ruby/setup-ruby@7f797815d8adceb1c412e7abefdd1ab4abc47a5f # v1.335.0
         with:
           ruby-version: '4.0'
@@ -144,8 +149,8 @@ jobs:
         # Debian 12 is always among them.
         image: [debian:12-slim, ubuntu:24.04, debian:13-slim, fedora:41, fedora:latest, opensuse/leap:16.0]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: native-packages
           path: dist/native-packages
@@ -173,7 +178,7 @@ jobs:
             target: linux-arm64
             arch: aarch64
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: native-packages
           path: dist/native-packages
@@ -194,6 +199,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install a source build into a prefix with spaces and a percent
         run: bash packaging/test-install-user.sh

@@ -112,6 +112,36 @@ winit = { version = "0.30", registry = "mirror" }
         found = sources.problems({"Cargo.toml": manifest})
         self.assertEqual(len(found), 3)
 
+    def test_a_path_dependency_fails_but_a_target_path_does_not(self):
+        manifest = """
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "tool"
+path = "src/main.rs"
+
+[dependencies]
+serde = "1"
+local = { path = "../local" }
+
+[dev-dependencies.other]
+path = "../other"
+
+[target.'cfg(windows)'.build-dependencies]
+winlocal = { path = "../winlocal", version = "1" }
+
+[workspace.dependencies]
+shared = { path = "crates/shared" }
+"""
+        found = sources.problems({"Cargo.toml": manifest})
+        self.assertEqual(len(found), 4)
+        self.assertTrue(all("local path" in message for _path, message in found))
+        clean = '[lib]\npath = "src/lib.rs"\n\n[dependencies]\nserde = "1"\n'
+        self.assertEqual(sources.problems({"Cargo.toml": clean}), [])
+        found = sources.problems({".cargo/config.toml": 'paths = ["../vendored"]\n'})
+        self.assertEqual(flagged(found), [".cargo/config.toml"])
+
     def test_other_registries_and_source_replacement_fail(self):
         lock = LOCK.format(source="registry+https://example.com/index")
         config = '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "https://example.com/index"\n'

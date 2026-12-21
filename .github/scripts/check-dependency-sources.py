@@ -58,6 +58,23 @@ def replacements(data):
         yield "replace", crate, spec
 
 
+def path_dependencies(data):
+    """Yields (table, crate) for every dependency that names a local `path`.
+
+    A `[lib]` or `[[bin]]` entry's own `path` is not a dependency and is not
+    looked at: only the dependency tables are.
+    """
+    kinds = ("dependencies", "dev-dependencies", "build-dependencies")
+    tables = [(kind, data.get(kind)) for kind in kinds]
+    tables.append(("workspace.dependencies", data.get("workspace", {}).get("dependencies")))
+    for target, entry in data.get("target", {}).items():
+        tables.extend((f"target.{target}.{kind}", entry.get(kind)) for kind in kinds)
+    for table, entries in tables:
+        for crate, spec in (entries or {}).items():
+            if isinstance(spec, dict) and "path" in spec:
+                yield table, crate
+
+
 def problems(files):
     """Returns (path, message) for every disallowed source in {path: TOML text}."""
     found = []
@@ -72,6 +89,10 @@ def problems(files):
         for table, url in git_urls(data):
             if not allowed_git_source(url):
                 found.append((path, f"{table} points at {url}"))
+        for table, crate in path_dependencies(data):
+            found.append((path, f"[{table}] {crate} comes from a local path; dependencies come from crates.io or an approved repository"))
+        if "paths" in data:
+            found.append((path, "`paths` overrides crates with local directories"))
         for section, crate, spec in replacements(data):
             if not (isinstance(spec, dict) and "git" in spec):
                 found.append((path, f"[{section}] {crate} must name an approved git repository; see CONTRIBUTING.md"))

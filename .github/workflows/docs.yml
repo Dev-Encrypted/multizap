@@ -10,10 +10,9 @@ on:
   workflow_call:
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+# Nothing by default: the one job below is given what the shared workflow's
+# build and deploy steps use, and no more.
+permissions: {}
 
 concurrency:
   group: pages
@@ -24,4 +23,8 @@ jobs:
   # no analytics: docs/_includes/jekyll_vitepress/head_end.html only adds the
   # home page's stylesheet.
   docs:
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     uses: crmne/jekyll-vitepress-theme/.github/workflows/publish-docs.yml@feddc0ca15f21432737daad2b58a55d2f7af3f8c # v1
