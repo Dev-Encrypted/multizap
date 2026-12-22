@@ -81,11 +81,6 @@ MultiZap does not currently support:
   videos, documents, and templates without readable text
   also need another client.
 
-In **0.19.0**, **Delete for me** for individual messages affects only the local
-copy. Syncing these deletions with the phone and other linked devices is now
-implemented on main, but has not yet been released. See
-[deletion behavior]({{ '/using-multizap/#writing' | relative_url }}).
-
 When reporting [an issue](https://github.com/Dev-Encrypted/multizap/issues), include
 what happened, what you expected, and when it happened. This helps match the
 problem to the log in the state directory.

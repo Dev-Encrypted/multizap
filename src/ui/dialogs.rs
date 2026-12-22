@@ -76,7 +76,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     420.0_f32.min((ui.ctx().content_rect().width() - 64.0).max(180.0))
                 }
                 Dialog::Labels => 460.0,
-                Dialog::ConfirmDeleteLabel { .. } => 380.0,
+                Dialog::ConfirmDeleteLabel { .. } | Dialog::ConfirmQuit { .. } => 380.0,
                 Dialog::AddGroupMembers(_) => 420.0,
                 Dialog::NewCommunity => {
                     420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
@@ -146,6 +146,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::Forward { messages, .. } => forward(app, ui, &messages),
                 Dialog::JoinGroup => join_group(app, ui),
                 Dialog::ConfirmStartOver => confirm_start_over(app, ui),
+                Dialog::ConfirmQuit { update } => confirm_quit(app, ui, update),
                 Dialog::ConfirmReplaceTheme(filename) => confirm_replace_theme(app, ui, filename),
                 Dialog::ConfirmDeleteTheme(filename) => confirm_delete_theme(app, ui, filename),
                 Dialog::StickerPack => sticker_pack(app, ui),
@@ -1371,6 +1372,56 @@ fn confirm_delete_label(app: &mut App, ui: &mut egui::Ui, id: String, name: &str
         )],
         &crate::i18n::gettext(locale, "Delete"),
         [Action::DeleteLabel(id)],
+    );
+}
+
+/// Says what quitting now would cut short or lose. The person asked to quit
+/// and only sends still going out held it, so once they are through, MultiZap
+/// quits by itself; should one fail, it stays, with the notice that says so.
+fn confirm_quit(app: &mut App, ui: &mut egui::Ui, update: bool) {
+    let locale = app.locale;
+    let unsent = app.unsent_work();
+    let (quit, button) = if update {
+        (Action::InstallUpdateNow, "Restart to update")
+    } else {
+        (Action::QuitNow, "Quit")
+    };
+    if unsent == crate::app::UnsentWork::default() {
+        if !app.failed_since_asked {
+            app.actions.push(quit);
+        }
+        app.actions.push(Action::CloseDialog);
+        return;
+    }
+    let mut body = Vec::new();
+    if unsent.sending {
+        body.push(crate::i18n::gettext(
+            locale,
+            "Messages are still being sent, and may not go out if you quit now.",
+        ));
+        // Nothing else wakes the window for every send that ends.
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(200));
+    }
+    if unsent.waiting {
+        body.push(crate::i18n::gettext(
+            locale,
+            "Attachments and voice messages you have not sent yet will be lost. Text is kept as a draft.",
+        ));
+    } else {
+        body.push(crate::i18n::gettext(
+            locale,
+            "MultiZap quits by itself once they are sent.",
+        ));
+    }
+    let body: Vec<&str> = body.iter().map(|text| text.as_ref()).collect();
+    confirm_destructive(
+        app,
+        ui,
+        &crate::i18n::gettext(locale, "Quit MultiZap?"),
+        &body,
+        &crate::i18n::gettext(locale, button),
+        [quit],
     );
 }
 

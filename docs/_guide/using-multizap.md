@@ -103,6 +103,10 @@ going out, or reads **Not sent**, cannot be edited or deleted for everyone,
 since WhatsApp may not have it. A reaction WhatsApp refuses is taken back.
 A message still going out when MultiZap quit reads **Not sent** when it starts
 again, and moves on to delivered or read if a receipt shows it did arrive.
+Click **Not sent · Try again** beside its time, or choose **Try again** in its
+menu, to send it once more. It goes out as the same message, so a person who
+did get it the first time sees no second copy. MultiZap never tries again by
+itself. A message that failed on your phone is tried again there.
 
 **Development builds** also show when your message was delivered and read when
 you click its time or ticks, as on WhatsApp.
@@ -132,10 +136,7 @@ Double-click beside a message, or on its edge, to reply to it. A double-click
 on its text still selects the word.
 
 Deleting a message asks which copies to remove. **Delete for everyone**
-revokes it through WhatsApp. In **0.19.0**, **Delete for me** removes only this
-computer's copy, and individual deletions do not sync to or from your phone.
-
-**Development builds** now sync **Delete for me** with your phone and linked
+revokes it through WhatsApp. **Delete for me** syncs with your phone and linked
 devices; other people keep their copy. This needs a connection, and the local
 copy disappears only after WhatsApp accepts the deletion. Phone deletions sync
 here too, and history replay cannot restore deleted messages. Interrupted
@@ -1111,8 +1112,8 @@ are not listed.
 
 **Development builds** also show a group's description in the panel. You can
 select and copy its text, and a long description shows its first six lines
-and **Read more** for the rest. To change the
-description, use your phone.
+and **Read more** for the rest. To change it, use the pencil beside it, which
+shows when WhatsApp lets you edit the group's info.
 
 ## Links
 
@@ -1318,9 +1319,18 @@ tray menu, or **Quit** in the Dock icon's menu on macOS, or on Linux **Quit Mult
 launcher's right-click menu (KDE Plasma's task manager and application menu,
 GNOME's Dash). `Ctrl+Q` (`Command+Q` on macOS) also quits. Adding Alt does
 not quit, so `Ctrl+Alt+Q` / `AltGr+Q` stays available for typing `@` on
-keyboard layouts that use it. On every platform, `multizap quit` in a terminal or a script quits
-the running copy the same way, and does nothing when none runs. A copy from
-before this command is left running, and the command says so and fails.
+keyboard layouts that use it. On every platform, `multizap quit` in a terminal
+or a script quits the running copy without asking anything, and does nothing
+when none runs. A copy from before this command is left running, and the
+command says so and fails.
+
+If something is still being sent, or attachments or a voice message wait to be
+sent, quitting asks first, in whichever account that is; so does closing the
+window where that quits, and restarting to update. Choose **Cancel** to go
+back. If only sends hold it up, MultiZap quits by itself once they are
+through, and stays open if one fails. Text you typed is kept as a draft either
+way. Nothing is asked while the app lock is on.
+
 With several numbers linked, a notification's title also names the number it
 came to. The tray icon shows how many chats are unread, up to 9+. It is white on a dark
 panel and black on a light one: on Windows it follows the taskbar, and on Linux

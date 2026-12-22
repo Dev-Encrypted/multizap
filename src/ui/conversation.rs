@@ -7342,7 +7342,7 @@ fn footer_width(
     let not_sent = if not_sent(message) {
         ui.painter()
             .layout_no_wrap(
-                crate::i18n::gettext(locale, "Not sent").into_owned(),
+                not_sent_label(locale, message.can_retry()),
                 theme::medium(11.0),
                 Color32::WHITE,
             )
@@ -7434,18 +7434,34 @@ fn footer_over_picture(
     let time =
         ui.painter()
             .layout_no_wrap(crate::util::clock(message.timestamp), font, Color32::WHITE);
-    let failed = not_sent(message).then(|| {
-        ui.painter().layout_no_wrap(
-            crate::i18n::gettext(view.locale, "Not sent").into_owned(),
-            theme::medium(11.0),
-            Color32::WHITE,
-        )
-    });
     let tick_width = if message.from_me { 19.0 } else { 0.0 };
     let marks =
         if starred { FOOTER_MARK_SLOT } else { 0.0 } + if pinned { FOOTER_MARK_SLOT } else { 0.0 };
+    let failed = not_sent(message).then(|| {
+        let label = |retry| {
+            ui.painter().layout_no_wrap(
+                not_sent_label(view.locale, retry),
+                theme::medium(11.0),
+                Color32::WHITE,
+            )
+        };
+        // A small picture may have room for the state alone.
+        let room =
+            picture.width() - 2.0 * OVER_PICTURE_INSET.x - time.size().x - 6.0 - tick_width - marks;
+        // Without its words the mark takes no click: "Try again" stays in
+        // the message's menu.
+        let retry = offers_retry(view.chat, message);
+        let full = label(retry);
+        if full.size().x <= room {
+            (full, retry)
+        } else {
+            (label(false), false)
+        }
+    });
     let width = time.size().x
-        + failed.as_ref().map_or(0.0, |galley| galley.size().x + 6.0)
+        + failed
+            .as_ref()
+            .map_or(0.0, |(galley, _)| galley.size().x + 6.0)
         + tick_width
         + marks;
     let row = Rect::from_min_max(
@@ -7481,25 +7497,19 @@ fn footer_over_picture(
     let status =
         Rect::from_x_y_ranges(x..=row.right(), row.center().y - 7.5..=row.center().y + 7.5);
     status_opens_info(ui, view, message, status, actions);
-    if let Some(failed) = failed {
+    if let Some((failed, retry)) = failed {
         x -= failed.size().x + 6.0;
         let label = Rect::from_min_size(
             pos2(x, row.center().y - failed.size().y / 2.0),
             failed.size(),
         );
         ui.painter().galley(label.min, failed, Color32::WHITE);
-        let status = Rect::from_min_max(label.min, pos2(row.right(), label.max.y));
-        let response = ui.interact(
-            status,
-            ui.scope_id().with(("not-sent", &message.id)),
-            Sense::hover(),
-        );
-        let hint = crate::i18n::gettext(
-            view.locale,
-            "This message could not be sent, and MultiZap will not retry it. Send it again yourself.",
-        );
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, hint.as_ref()));
-        response.on_hover_text(hint);
+        let area = if retry {
+            label
+        } else {
+            Rect::from_min_max(label.min, pos2(row.right(), label.max.y))
+        };
+        not_sent_mark(ui, view, message, area, retry, actions);
     }
     if pinned {
         x -= FOOTER_MARK_SLOT;
@@ -7588,6 +7598,77 @@ fn not_sent(message: &Message) -> bool {
     message.from_me && message.status == Delivery::Failed
 }
 
+/// Whether the message offers "Try again": it can be sent again, and its
+/// chat still takes it.
+fn offers_retry(chat: &Chat, message: &Message) -> bool {
+    message.can_retry()
+        && if matches!(message.content, Content::Text { .. }) {
+            chat.can_write()
+        } else {
+            chat.can_send()
+        }
+}
+
+/// What stands beside the time of a message that did not go out.
+fn not_sent_label(locale: crate::i18n::Locale, retry: bool) -> String {
+    let not_sent = crate::i18n::gettext(locale, "Not sent");
+    if retry {
+        format!("{not_sent} · {}", crate::i18n::gettext(locale, "Try again"))
+    } else {
+        not_sent.into_owned()
+    }
+}
+
+/// Makes the "Not sent" drawn over `area` send the message again on a click,
+/// or, for one that cannot be, explain itself on hover and to screen
+/// readers, taking no clicks from the bubble.
+fn not_sent_mark(
+    ui: &mut egui::Ui,
+    view: &View<'_>,
+    message: &Message,
+    area: Rect,
+    retry: bool,
+    actions: &mut Vec<Action>,
+) {
+    let id = ui.scope_id().with(("not-sent", &message.id));
+    if retry {
+        let hint = crate::i18n::gettext(
+            view.locale,
+            "This message was not sent. Click to try again.",
+        );
+        let response = ui.interact(area.expand(2.0), id, Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &hint));
+        let response = response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(&*hint);
+        if response.clicked() {
+            actions.push(retry_action(message));
+        }
+        return;
+    }
+    let response = ui.interact(area, id, Sense::hover());
+    let hint = if offers_retry(view.chat, message) {
+        // Too small a picture for the words: its menu has "Try again".
+        crate::i18n::gettext(view.locale, "Not sent")
+    } else if message.can_retry() {
+        crate::i18n::gettext(view.locale, "This conversation is read-only in MultiZap")
+    } else {
+        crate::i18n::gettext(
+            view.locale,
+            "This message could not be sent, and MultiZap will not retry it. Send it again yourself.",
+        )
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, hint.as_ref()));
+    response.on_hover_text(hint);
+}
+
+fn retry_action(message: &Message) -> Action {
+    Action::RetrySend {
+        chat: message.chat.clone(),
+        message: message.id.clone(),
+    }
+}
+
 /// Paints the time and ticks at the bubble's right edge without widening it.
 fn footer(
     ui: &mut egui::Ui,
@@ -7617,7 +7698,7 @@ fn footer(
     // to read, and the red icon beside it already carries the alarm.
     let failed = not_sent(message).then(|| {
         ui.painter().layout_no_wrap(
-            crate::i18n::gettext(view.locale, "Not sent").into_owned(),
+            not_sent_label(view.locale, offers_retry(view.chat, message)),
             theme::medium(11.0),
             palette.text,
         )
@@ -7687,20 +7768,14 @@ fn footer(
             failed.size(),
         );
         ui.painter().galley(label.min, failed, palette.text);
-        // Explain on hover and to screen readers; hovering takes no clicks
-        // from the bubble.
-        let status = Rect::from_min_max(label.min, pos2(rect.right(), label.max.y));
-        let response = ui.interact(
-            status,
-            ui.scope_id().with(("not-sent", &message.id)),
-            Sense::hover(),
-        );
-        let hint = crate::i18n::gettext(
-            view.locale,
-            "This message could not be sent, and MultiZap will not retry it. Send it again yourself.",
-        );
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, hint.as_ref()));
-        response.on_hover_text(hint);
+        let retry = offers_retry(view.chat, message);
+        // The time beside it is not the button.
+        let area = if retry {
+            label
+        } else {
+            Rect::from_min_max(label.min, pos2(rect.right(), label.max.y))
+        };
+        not_sent_mark(ui, view, message, area, retry, actions);
     }
     if starred {
         x -= FOOTER_MARK_SLOT;
@@ -8026,6 +8101,7 @@ pub(crate) fn menu_width(
 fn message_menu_labels(locale: crate::i18n::Locale) -> Vec<String> {
     use crate::i18n::gettext;
     [
+        gettext(locale, "Try again"),
         gettext(locale, "Reply"),
         gettext(locale, "Reply privately"),
         gettext(locale, "Star"),
@@ -8359,6 +8435,15 @@ fn context_menu(
         first.get_or_insert(response.id);
         response.clicked()
     };
+    if offers_retry(view.chat, message)
+        && item(
+            ui,
+            Icon::Refresh,
+            &crate::i18n::gettext(view.locale, "Try again"),
+        )
+    {
+        actions.push(retry_action(message));
+    }
     if can_reply(&message.content)
         && item(ui, Icon::Reply, &crate::i18n::gettext(view.locale, "Reply"))
     {
@@ -15081,6 +15166,15 @@ END:VCARD"
                 false,
                 false,
             ));
+            // One sent from here also offers to try again.
+            message.id = "3EB0AAAAAAAAAAAAAAAAAA".into();
+            widths.push(footer_width(
+                ui,
+                crate::i18n::Locale::default(),
+                &message,
+                false,
+                false,
+            ));
             // Only our own messages can fail to send.
             message.from_me = false;
             widths.push(
@@ -15089,7 +15183,8 @@ END:VCARD"
         });
         output.textures_delta.clear();
         assert!(widths[1] > widths[0] + 30.0, "{widths:?}");
-        assert_eq!(widths[2], widths[0]);
+        assert!(widths[2] > widths[1] + 30.0, "{widths:?}");
+        assert_eq!(widths[3], widths[0]);
     }
 
     #[test]
@@ -15642,14 +15737,20 @@ mod reaction_tests {
     }
 
     /// Rows whose menus between them show every entry a list row can: our
-    /// own fresh delivered text, starred and pinned, photos with and without
-    /// their file and one downloading, a video and a sticker.
+    /// own fresh delivered text, starred and pinned, one of ours that was not
+    /// sent, photos with and without their file and one downloading, a video
+    /// and a sticker.
     fn menu_fixtures(file: &Path) -> Vec<MenuRow> {
         use MediaState::{Downloading, Idle};
         let mut own = with_reactions(Vec::new());
         own.from_me = true;
         own.timestamp = crate::util::now();
         own.status = Delivery::Delivered;
+        let unsent = crate::model::Message {
+            id: "3EB0FA11ED".into(),
+            status: Delivery::Failed,
+            ..own.clone()
+        };
         let path = Some(file.to_path_buf());
         let media = |mime: &str, path: Option<PathBuf>, state| Media {
             mime: mime.into(),
@@ -15681,6 +15782,11 @@ mod reaction_tests {
                 message: own,
                 marks: Marks { starred: true },
                 pinned: true,
+            },
+            MenuRow {
+                message: unsent,
+                marks: Marks { starred: false },
+                pinned: false,
             },
             photo(path.clone(), Idle),
             photo(None, Idle),

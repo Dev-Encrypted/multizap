@@ -734,6 +734,18 @@ impl Message {
             && !(self.from_me && matches!(self.status, Delivery::Pending | Delivery::Failed))
     }
 
+    /// Whether this is a message of ours that did not go out and that this
+    /// computer can send again as it was stored. One the phone failed to send
+    /// is the phone's to retry: history brings its row, not always with what
+    /// sending it takes. A linked device's ids start with `3EB0`, a phone's
+    /// do not.
+    pub fn can_retry(&self) -> bool {
+        self.from_me
+            && self.status == Delivery::Failed
+            && self.id.starts_with("3EB0")
+            && !matches!(self.content, Content::Revoked)
+    }
+
     /// Whether this row counts among a chat's unread messages: one from
     /// someone else, and not a row MultiZap filed for itself (a call entry,
     /// a timer notice), which the archive never counts as unread.
@@ -3188,6 +3200,11 @@ pub enum Dialog {
     JoinGroup,
     /// Confirms setting aside an archive whose key is gone.
     ConfirmStartOver,
+    /// Quitting would cut short a send, or lose what was not sent yet;
+    /// `update` when it is to install the downloaded update.
+    ConfirmQuit {
+        update: bool,
+    },
     /// Confirms saving the theme editor's draft over another theme file of
     /// its name.
     ConfirmReplaceTheme(String),
@@ -3759,6 +3776,11 @@ pub enum Action {
         message: String,
     },
     CancelReply,
+    /// Sends a message of ours that reads "Not sent" again.
+    RetrySend {
+        chat: ChatId,
+        message: String,
+    },
     /// Stops sending the file with this upload id.
     CancelUpload(u64),
     /// Takes away the link preview above the composer, for its link only:
@@ -4127,7 +4149,11 @@ pub enum Action {
     ShowUpdate,
     CloseUpdate,
     DownloadUpdate,
+    /// Installs the downloaded update, which quits: it asks first as
+    /// `Quit` does.
     InstallUpdate,
+    /// Installs it without asking.
+    InstallUpdateNow,
     SetTheme(crate::settings::ThemeChoice),
     /// Draws the interface in the platform's font, the bundled Inter or a
     /// face of one's own.
@@ -4285,7 +4311,11 @@ pub enum Action {
     Reconnect,
     /// Sets aside an archive whose key is gone and links again.
     StartOverArchive,
+    /// Quits, asking first when that would cut short or lose something
+    /// unsent (`App::unsent_work`).
     Quit,
+    /// Quits without asking.
+    QuitNow,
     /// Shows the window, creating it when running headless.
     ShowWindow,
     /// Closes the window while keeping the app in the tray.

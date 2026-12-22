@@ -834,6 +834,8 @@ impl Shell {
             None => log::error!("the frame buffer did not match {width}x{height}"),
         }
         self.shot = None;
+        // The picture is taken: a screen with unsent work must not ask.
+        self.app.quit_requested = true;
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 }

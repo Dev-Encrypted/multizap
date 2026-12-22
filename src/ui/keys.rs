@@ -52,6 +52,11 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     if ctx.input_mut(take_quit) {
         app.actions.push(Action::Quit);
     }
+    // Whether to quit is asked over everything, so what lies under it does
+    // not take its keys.
+    if matches!(app.dialog, Some(Dialog::ConfirmQuit { .. })) {
+        return;
+    }
     if app.camera.is_some() {
         camera_keys(app, ctx);
         return;

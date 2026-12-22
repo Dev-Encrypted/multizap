@@ -49,7 +49,7 @@ use egui::{Align2, CornerRadius, Frame, Margin, Stroke, vec2};
 
 use crate::app::App;
 use crate::backend::LinkStatus;
-use crate::model::{Action, Page, SidebarDisplayMode, ToastKind};
+use crate::model::{Action, Dialog, Page, SidebarDisplayMode, ToastKind};
 use crate::theme::{self, Icon};
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
@@ -156,7 +156,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     focus::finish(ctx, main_navigation);
     update::show(app, ctx);
     picker::show(app, ctx);
-    dialogs::show(app, ctx);
+    // Whether to quit is asked over everything, so it is drawn last.
+    let quitting = matches!(app.dialog, Some(Dialog::ConfirmQuit { .. }));
+    if !quitting {
+        dialogs::show(app, ctx);
+    }
     image_preview::show(app, ctx);
     image_preview::show_sticker(app, ctx);
     call::show(app, ctx);
@@ -190,6 +194,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             viewfinder::show(app, ctx);
         }
     });
+    if quitting {
+        dialogs::show(app, ctx);
+    }
     overlay::finish(ctx);
     drop_target(app, ctx);
     toasts(app, ctx);

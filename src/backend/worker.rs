@@ -69,6 +69,7 @@ mod new_group;
 mod poll_history;
 mod polls;
 mod prefetch;
+mod retry_send;
 mod save_folder;
 #[cfg(test)]
 mod search_queue_bench;
@@ -1306,6 +1307,7 @@ fn waits_off_screen(event: &Event) -> bool {
 }
 
 /// Runs the protocol worker, receiving commands and waking the interface for emitted events.
+#[allow(clippy::too_many_arguments)] // The two ends of one thread's channels, passed once.
 pub async fn run(
     dirs: AccountDirs,
     locale: crate::i18n::Locale,
@@ -1314,6 +1316,7 @@ pub async fn run(
     mut inbox: mpsc::UnboundedReceiver<Command>,
     waker: Waker,
     shown: Arc<std::sync::atomic::AtomicBool>,
+    sending: super::Sending,
 ) {
     // The interface's language, from before there is a worker to keep it: an
     // archive that will not open is reported in it too.
@@ -1583,6 +1586,7 @@ pub async fn run(
         older_ids_match: false,
         interactive_sending: HashMap::new(),
         awaiting_ack: HashMap::new(),
+        sending,
         send_turns: HashMap::new(),
         receipts_watch: None,
         receipts_pruned: Instant::now(),
@@ -2177,6 +2181,8 @@ struct Worker {
     /// whose first ack's server time replaces their local stamp, and direct
     /// disappearing-timer changes, which are written only once accepted.
     awaiting_ack: HashMap<String, AwaitingAck>,
+    /// What is going out now, which the window asks before quitting.
+    sending: super::Sending,
     /// Per chat, resolved when the attachment queued last has gone out.
     send_turns: HashMap<ChatId, oneshot::Receiver<()>>,
     /// The group message whose "Message info" is open.
@@ -2428,6 +2434,8 @@ type ForwardJob = (ChatId, Jid, wa::Message, Option<u32>);
 struct ForwardQueue<T> {
     remaining: VecDeque<(String, T)>,
     current: Option<String>,
+    /// Held for the whole batch, whose jobs go out one after another.
+    under_way: Option<super::SendUnderWay>,
 }
 
 enum ForwardStep<T> {
@@ -2445,6 +2453,7 @@ impl<T> ForwardQueue<T> {
         Self {
             remaining: VecDeque::new(),
             current: None,
+            under_way: None,
         }
     }
 
@@ -8820,6 +8829,7 @@ impl Worker {
             Command::React { chat, .. }
             | Command::VotePoll { chat, .. }
             | Command::EditText { chat, .. }
+            | Command::RetrySend { chat, .. }
             | Command::SendStickerPack { chat, .. }
             | Command::StickerMade {
                 chat: Some(chat), ..
@@ -8858,6 +8868,10 @@ impl Worker {
             return;
         }
         match command {
+            Command::UnderWay { command, under_way } => {
+                Box::pin(self.handle_command(*command)).await;
+                drop(under_way);
+            }
             Command::FetchBlocklist => self.fetch_blocklist(),
             Command::SetBlocked { chat, blocked } => self.set_blocked(chat, blocked),
             Command::BlocklistFetched { generation, result } => {
@@ -9002,6 +9016,7 @@ impl Worker {
                 messages,
                 to_chats,
             } => self.forward_to_chats(from_chat, messages, to_chats),
+            Command::RetrySend { chat, id } => self.retry_send(chat, id),
             Command::ForwardLimit {
                 from_chat,
                 messages,
@@ -11729,6 +11744,7 @@ impl Worker {
             quoting,
             unsent,
             unlinks,
+            under_way,
         } = returned;
         self.emit(Event::SendRefused {
             chat,
@@ -11737,6 +11753,8 @@ impl Worker {
             reason,
             unlinks,
         });
+        // Only once the window has been told.
+        drop(under_way);
     }
 
     /// What goes back to the app should an attachment asked for now not go
@@ -11746,6 +11764,7 @@ impl Worker {
             quoting,
             unsent,
             unlinks: self.unlinks,
+            under_way: self.sending.start(),
         }
     }
 
@@ -11856,6 +11875,7 @@ impl Worker {
         tokio::spawn(send_outgoing(
             client,
             self.commands.clone(),
+            self.sending.start(),
             chat,
             jid,
             id,
@@ -11979,6 +11999,7 @@ impl Worker {
         tokio::spawn(send_outgoing(
             client,
             self.commands.clone(),
+            self.sending.start(),
             chat,
             jid,
             id,
@@ -12063,6 +12084,7 @@ impl Worker {
             Some(queue) => queue.push(jobs),
             None => {
                 let mut queue = ForwardQueue::new();
+                queue.under_way = Some(self.sending.start());
                 let first = queue.push(jobs);
                 self.forward_queue = Some(queue);
                 first
@@ -12075,6 +12097,7 @@ impl Worker {
         tokio::spawn(send_outgoing(
             client,
             self.commands.clone(),
+            self.sending.start(),
             to_chat,
             jid,
             id,
@@ -12103,6 +12126,7 @@ impl Worker {
         tokio::spawn(send_outgoing(
             client,
             self.commands.clone(),
+            self.sending.start(),
             to_chat,
             jid,
             id,
@@ -14653,6 +14677,7 @@ impl Worker {
         tokio::spawn(send_outgoing(
             client,
             self.commands.clone(),
+            self.sending.start(),
             chat,
             jid,
             id,
@@ -15050,6 +15075,7 @@ fn apply_ephemeral_expiration(message: &mut wa::Message, expiration: Option<u32>
 async fn send_outgoing(
     client: Arc<Client>,
     commands: mpsc::UnboundedSender<Command>,
+    under_way: super::SendUnderWay,
     chat: ChatId,
     jid: Jid,
     id: String,
@@ -15110,10 +15136,14 @@ async fn send_outgoing(
     if let Some(done) = done {
         let _ = done.send(());
     }
-    let _ = commands.send(Command::Sent {
-        chat,
-        id,
-        error: result.err(),
+    // Under way until the worker has applied the answer.
+    let _ = commands.send(Command::UnderWay {
+        command: Box::new(Command::Sent {
+            chat,
+            id,
+            error: result.err(),
+        }),
+        under_way,
     });
 }
 
@@ -25340,6 +25370,7 @@ mod receipt_tests {
             older_ids_match: false,
             interactive_sending: HashMap::new(),
             awaiting_ack: HashMap::new(),
+            sending: Default::default(),
             send_turns: HashMap::new(),
             receipts_watch: None,
             receipts_pruned: Instant::now(),
@@ -32983,6 +33014,7 @@ mod send_order_tests {
             quoting: None,
             unsent: Unsent::Sticker,
             unlinks: 0,
+            under_way: super::super::Sending::default().start(),
         }
     }
 
@@ -33180,7 +33212,7 @@ mod send_order_tests {
 
     fn sends(commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>) -> usize {
         std::iter::from_fn(|| commands.try_recv().ok())
-            .filter(|command| matches!(command, Command::Sent { .. }))
+            .filter(Command::answers_a_send)
             .count()
     }
 

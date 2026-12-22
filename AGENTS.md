@@ -338,6 +338,19 @@ protocol. These notes are for coding agents and new contributors.
   another send. Recovery and callbacks remain bound to the originating account.
   This sync landed after 0.19.0; that release's local-only behavior was a missing
   integration, not a product exclusion. Whole-chat deletion and clearing sync too.
+- A message of ours that failed is sent again only by the person's click
+  (`Message::can_retry`, `Command::RetrySend`, `backend/worker/retry_send.rs`):
+  the stored protobuf under the same id, so whoever got it the first time sees
+  no copy, with the chat's current timer. `Archive::retry_unsent` moves it from
+  failed to pending in one statement, which settles a double click. Only ids
+  made here (`3EB0`) qualify; one the phone failed to send stays the phone's.
+- Quitting asks (`Dialog::ConfirmQuit`, `App::ask_before_quitting`) while
+  `App::unsent_work` finds something in any account: sends under way, which the
+  window and the worker count by holding a `backend::SendUnderWay` from the
+  click until `Command::Sent` is applied (`Command::UnderWay`), or attachments
+  and recordings only this run holds. An error told meanwhile
+  (`App::failed_since_asked`) calls the quit off. `Action::QuitNow` never asks: `multizap quit`, the
+  update helper and the dialog's own button. A new way of sending must hold a `SendUnderWay`.
 - Favorite chats sync with the phone through the `favorites` app-state action
   (RegularHigh), which carries the whole ordered list: `Event::FavoritesUpdate`
   replaces ours and `send_app_state_action(&schemas::FAVORITES, ..)` writes it.

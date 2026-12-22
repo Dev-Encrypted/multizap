@@ -307,6 +307,7 @@ impl Worker {
         tokio::spawn(send_outgoing(
             client,
             self.commands.clone(),
+            self.sending.start(),
             chat,
             jid,
             id,
@@ -716,7 +717,7 @@ mod tests {
             Event::Error(text) if text == "Not sent: MultiZap could not save the message on this computer.")));
         assert!(
             !std::iter::from_fn(|| commands.try_recv().ok())
-                .any(|command| matches!(command, super::super::super::Command::Sent { .. })),
+                .any(|command| command.answers_a_send()),
             "nothing went out"
         );
         assert_eq!(worker.archive.messages(PEER, None, 10).unwrap().len(), 1);

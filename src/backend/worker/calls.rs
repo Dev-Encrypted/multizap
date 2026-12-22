@@ -963,14 +963,14 @@ impl Worker {
             log::error!("[CALL] could not start the call: {error}");
             self.emit(Event::Error(
                 crate::i18n::gettext(self.locale, "The call could not be started: {error}")
-                    .replace("{error}", &format!("WhatsApp refused the call: {error}")),
+                    .replace("{error}", &error.to_string()),
             ));
         }
         if let Some(error) = not_answered {
             log::error!("[CALL] could not answer the call: {error}");
             self.emit(Event::Error(
                 crate::i18n::gettext(self.locale, "The call could not be answered: {error}")
-                    .replace("{error}", &format!("WhatsApp refused the answer: {error}")),
+                    .replace("{error}", &error.to_string()),
             ));
         }
         if let Some(generation) = hang_up {

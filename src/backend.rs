@@ -254,6 +254,13 @@ impl SearchTicket {
 
 #[derive(Debug)]
 pub enum Command {
+    /// A command that counts as a send going out until it has been applied
+    /// ([`Sending`]): one the window asked for, from the moment it did, and
+    /// the answer to one.
+    UnderWay {
+        command: Box<Command>,
+        under_way: SendUnderWay,
+    },
     FetchBlocklist,
     SetBlocked {
         chat: ChatId,
@@ -336,6 +343,12 @@ pub enum Command {
         from_chat: ChatId,
         messages: Vec<String>,
         to_chats: Vec<ChatId>,
+    },
+    /// Sends a message of ours that reads "Not sent" again, under its own
+    /// id, by the person's click.
+    RetrySend {
+        chat: ChatId,
+        id: String,
     },
     /// Asks how many chats these messages may be forwarded to at once,
     /// answered with [`Event::ForwardLimit`].
@@ -2304,6 +2317,60 @@ pub enum Refusal {
     Failed(String),
 }
 
+impl Command {
+    /// Whether this is the answer to a send, still counted as going out.
+    #[cfg(test)]
+    pub(crate) fn answers_a_send(&self) -> bool {
+        matches!(self, Self::UnderWay { command, .. } if matches!(**command, Self::Sent { .. }))
+    }
+
+    /// Whether the person asked with it for a message to go out.
+    fn sends(&self) -> bool {
+        matches!(
+            self,
+            Self::SendText { .. }
+                | Self::SendLocation { .. }
+                | Self::SendVoice { .. }
+                | Self::SendFiles { .. }
+                | Self::SendImage { .. }
+                | Self::SendSticker { .. }
+                | Self::SendStickerPack { .. }
+                | Self::SendGif { .. }
+                | Self::ReplyInteractive { .. }
+                | Self::Forward { .. }
+                | Self::RetrySend { .. }
+        )
+    }
+}
+
+/// Counts what an account's worker is sending, from when it takes a message
+/// on until WhatsApp answers, so quitting can say what would be cut short.
+#[derive(Clone, Debug, Default)]
+pub struct Sending(Arc<std::sync::atomic::AtomicUsize>);
+
+/// One send under way, for as long as it is held.
+#[derive(Debug)]
+pub struct SendUnderWay(Sending);
+
+impl Sending {
+    pub fn start(&self) -> SendUnderWay {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        SendUnderWay(self.clone())
+    }
+
+    /// Whether anything is going out. What a send announced before it ended
+    /// is seen by whoever sees it ended, hence the ordering.
+    pub fn busy(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Acquire) > 0
+    }
+}
+
+impl Drop for SendUnderWay {
+    fn drop(&mut self) {
+        self.0.0.fetch_sub(1, std::sync::atomic::Ordering::Release);
+    }
+}
+
 /// What an attachment gives back should it not go out once its upload has
 /// begun: the content as it was asked to go, its reply, and the worker's count
 /// of [`Command::Unlinked`] when it was asked, so that, as for any refusal,
@@ -2313,6 +2380,8 @@ pub struct Returned {
     pub quoting: Option<crate::model::ReplyTarget>,
     pub unsent: Unsent,
     pub unlinks: u64,
+    /// The attachment counts as going out while this is held.
+    pub under_way: SendUnderWay,
 }
 
 /// The content of a refused send.
@@ -2361,6 +2430,10 @@ pub struct Backend {
     /// Whether the window shows this account, which the worker reads to
     /// tell what must wake the window at once.
     shown: Arc<std::sync::atomic::AtomicBool>,
+    /// What the worker is sending now.
+    sending: Sending,
+    /// Whether it was sending when its events were last read.
+    was_sending: bool,
     #[cfg(any(test, feature = "demo"))]
     demo_commands: Option<std::sync::Mutex<Vec<Command>>>,
     #[cfg(any(test, feature = "demo"))]
@@ -2385,6 +2458,8 @@ impl Backend {
         let worker_commands = command_tx.clone();
         let shown = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let worker_shown = Arc::clone(&shown);
+        let sending = Sending::default();
+        let worker_sending = sending.clone();
         let (startup, started) = tokio::sync::oneshot::channel();
         // Whatever ends the worker, the window looks once more: one that
         // ended unasked says so (`Backend::poll`).
@@ -2402,6 +2477,7 @@ impl Backend {
                             command_rx,
                             waker,
                             worker_shown,
+                            worker_sending,
                         )
                         .await;
                     }
@@ -2420,6 +2496,8 @@ impl Backend {
             stopping: false,
             gone: false,
             shown,
+            sending,
+            was_sending: false,
             #[cfg(any(test, feature = "demo"))]
             demo_commands: None,
             #[cfg(any(test, feature = "demo"))]
@@ -2443,6 +2521,8 @@ impl Backend {
                 stopping: false,
                 gone: false,
                 shown: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                sending: Sending::default(),
+                was_sending: false,
                 #[cfg(any(test, feature = "demo"))]
                 demo_commands: None,
                 #[cfg(any(test, feature = "demo"))]
@@ -2501,6 +2581,31 @@ impl Backend {
             .store(shown, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// The count of what this account's worker is sending.
+    pub fn sending(&self) -> &Sending {
+        &self.sending
+    }
+
+    /// Whether anything is going out, as far as the events read so far tell:
+    /// a send that ended since may have given its content back, or failed,
+    /// in an event the window has yet to read.
+    pub fn is_sending(&self) -> bool {
+        self.was_sending || self.sending.busy()
+    }
+
+    /// `command` as the worker gets it: a send counts from here, so one
+    /// still in the worker's queue is not missed.
+    fn counted(&self, command: Command) -> Command {
+        if self.thread.is_some() && command.sends() {
+            Command::UnderWay {
+                command: Box::new(command),
+                under_way: self.sending.start(),
+            }
+        } else {
+            command
+        }
+    }
+
     /// What [`Self::set_on_screen`] last said.
     #[cfg(test)]
     pub(crate) fn on_screen(&self) -> bool {
@@ -2515,7 +2620,7 @@ impl Backend {
             self.send(command);
             return false;
         }
-        self.commands.send(command).is_ok()
+        self.commands.send(self.counted(command)).is_ok()
     }
 
     /// Queue runtime work, or handle local preview work in an offline demo.
@@ -2553,7 +2658,7 @@ impl Backend {
             }
             return;
         }
-        let _ = self.commands.send(command);
+        let _ = self.commands.send(self.counted(command));
     }
 
     /// Wake an offline demo when its local preview worker finishes.
@@ -2592,6 +2697,8 @@ impl Backend {
     /// asked to stop has ended (its start called off because an update could
     /// not be confirmed, or a failure), [`Event::Stopped`] follows them, once.
     pub fn poll(&mut self) -> Vec<Event> {
+        // Before the events: see `is_sending`.
+        self.was_sending = self.sending.busy();
         let mut events: Vec<Event> = self.events.try_iter().collect();
         if !self.gone
             && !self.stopping

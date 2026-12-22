@@ -3321,6 +3321,31 @@ impl Archive {
         Ok(changed > 0)
     }
 
+    /// Marks a message of ours that failed as going out again, as `raw`, at
+    /// `now`, with its chat's activity following as for any message sent now. False when
+    /// it is not failed, or no longer: a second click, or a receipt that
+    /// showed it had arrived.
+    pub fn retry_unsent(&self, chat: &str, id: &str, raw: &[u8], now: i64) -> Result<bool> {
+        let transaction = Batch::begin(&self.connection)?;
+        let changed = transaction.execute(
+            "UPDATE messages SET status = ?3, raw = ?5
+             WHERE chat = ?1 AND id = ?2 AND from_me = 1 AND status = ?4",
+            params![
+                chat,
+                id,
+                status_rank(Delivery::Pending),
+                status_rank(Delivery::Failed),
+                raw
+            ],
+        )?;
+        if changed == 0 {
+            return Ok(false);
+        }
+        self.restamp_sent(chat, id, now)?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
     /// Fails our messages still pending, returning how many there were. Run
     /// as the archive opens, before this run sends anything, a pending row is
     /// a send an earlier run left unfinished (it quit, or stopped, before
@@ -6979,6 +7004,39 @@ pub(crate) mod tests {
         let read = archive.message(chat, "m").unwrap().unwrap();
         assert_eq!(read.status, Delivery::Read);
         assert_eq!((read.delivered_at, read.read_at), (Some(200), Some(300)));
+    }
+
+    /// A message tried again is pending once more, and sent now, as its chat
+    /// is; one no longer failed is left as it is.
+    #[test]
+    fn only_a_failed_message_goes_out_again() {
+        let archive = Archive::in_memory().unwrap();
+        let chat = "1@s.whatsapp.net";
+        archive.ensure_chat(chat, "Fixture").unwrap();
+        for (id, status, from_me) in [
+            ("failed", Delivery::Failed, true),
+            ("sent", Delivery::Sent, true),
+            ("theirs", Delivery::Failed, false),
+        ] {
+            let mut row = message(chat, id, 100, from_me);
+            row.status = status;
+            archive.insert_message(&row, Some(b"raw")).unwrap();
+        }
+        assert!(archive.retry_unsent(chat, "failed", b"again", 500).unwrap());
+        let row = archive.message(chat, "failed").unwrap().unwrap();
+        assert_eq!((row.status, row.timestamp), (Delivery::Pending, 500));
+        assert_eq!(archive.raw(chat, "failed").unwrap().unwrap(), b"again");
+        assert_eq!(archive.chat(chat).unwrap().unwrap().last_activity, 500);
+        for id in ["failed", "sent", "theirs", "missing"] {
+            assert!(
+                !archive.retry_unsent(chat, id, b"late", 900).unwrap(),
+                "{id}"
+            );
+        }
+        assert_eq!(
+            archive.message(chat, "failed").unwrap().unwrap().timestamp,
+            500
+        );
     }
 
     /// A receipt for a later send is no proof that a still-pending send went out.

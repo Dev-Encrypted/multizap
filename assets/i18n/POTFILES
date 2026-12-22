@@ -70,3 +70,4 @@ src/app/ai.rs
 src/ui/ai.rs
 src/backend/worker/leave_group.rs
 src/app/removal.rs
+src/backend/worker/retry_send.rs

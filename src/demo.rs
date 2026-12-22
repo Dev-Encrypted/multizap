@@ -3792,7 +3792,14 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     })
                 {
                     message.status = crate::model::Delivery::Failed;
+                    // An id as this computer makes them, so it can try again.
+                    message.id = "3EB0FA11ED00000000FA11".into();
                 }
+            }
+            // Quitting with a message still going out and a file waiting.
+            "quit" => {
+                app.stage(crate::app::Pending::File("Fixture.pdf".into()));
+                app.dialog = Some(Dialog::ConfirmQuit { update: false });
             }
             "info" | "info-media" | "info-docs" | "info-links" => {
                 let view = match part {
@@ -11459,6 +11466,7 @@ mod tests {
             "quick-colors,theme=Prisma.json",
             "shortcuts",
             "about",
+            "quit",
             "failed",
             "info",
             "info-media",
@@ -26176,10 +26184,94 @@ mod tests {
             .filter(|(_, node)| {
                 node.label()
                     .or_else(|| node.value())
-                    .is_some_and(|label| label.starts_with("This message could not be sent"))
+                    .is_some_and(|label| label.starts_with("This message was not sent"))
             })
             .count();
         assert_eq!(hints, 1, "exactly the failed message carries the hint");
+    }
+
+    /// A click on "Not sent · Try again" asks the worker to send that message
+    /// again, once, and nothing else.
+    #[test]
+    fn a_click_on_a_failed_message_sends_it_again() {
+        let mut app = app();
+        apply_flags(&mut app, Some("failed"));
+        app.backend.record_demo_commands();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        let nodes = accessible_nodes(&mut app, &ctx, Vec::new());
+        let (_, role, at) = nodes
+            .iter()
+            .find(|(label, _, _)| label.starts_with("This message was not sent"))
+            .expect("the failed message offers to try again");
+        assert_eq!(*role, egui::accesskit::Role::Button);
+        let press = |pressed| egui::Event::PointerButton {
+            pos: *at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = app.backend.take_demo_commands();
+        accessible_nodes(
+            &mut app,
+            &ctx,
+            vec![egui::Event::PointerMoved(*at), press(true)],
+        );
+        accessible_nodes(&mut app, &ctx, vec![press(false)]);
+        let retried: Vec<_> = app
+            .backend
+            .take_demo_commands()
+            .into_iter()
+            .filter(|command| matches!(command, crate::backend::Command::RetrySend { .. }))
+            .collect();
+        assert!(
+            matches!(
+                retried.as_slice(),
+                [crate::backend::Command::RetrySend { chat, id }]
+                    if chat == SAMPLES[0].id && id == "3EB0FA11ED00000000FA11"
+            ),
+            "{retried:?}"
+        );
+    }
+
+    /// The person asked to quit already, so once the last send is through
+    /// MultiZap quits without a second question.
+    #[test]
+    fn the_quit_question_answers_itself_once_everything_is_sent() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        let going = app.backend.sending().start();
+        app.actions.push(crate::model::Action::Quit);
+        render(&mut app, &ctx);
+        assert!(!app.quit_requested);
+        assert!(app.dialog.is_some());
+        drop(going);
+        render(&mut app, &ctx);
+        assert!(app.quit_requested);
+        assert!(app.dialog.is_none());
+    }
+
+    /// A send that failed while the question was up keeps MultiZap open, so
+    /// the person sees it and can try again.
+    #[test]
+    fn a_send_that_fails_calls_the_quit_off() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        let going = app.backend.sending().start();
+        app.actions.push(crate::model::Action::Quit);
+        render(&mut app, &ctx);
+        assert!(app.dialog.is_some());
+        app.failed_since_asked = true;
+        drop(going);
+        render(&mut app, &ctx);
+        assert!(app.dialog.is_none());
+        assert!(!app.quit_requested);
     }
 
     /// Every control the line under the header draws is reachable without a

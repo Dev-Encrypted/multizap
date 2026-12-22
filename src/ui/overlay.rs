@@ -97,8 +97,11 @@ fn handed_back_id() -> Id {
 }
 
 fn current(app: &App) -> Option<Overlay> {
-    // The cropper covers everything, and takes the keys first.
-    if app.picture_edit.is_some() {
+    // Whether to quit is asked over everything.
+    if let Some(dialog @ Dialog::ConfirmQuit { .. }) = &app.dialog {
+        Some(Overlay::Dialog(dialog.clone()))
+    // The cropper covers everything else, and takes the keys first.
+    } else if app.picture_edit.is_some() {
         Some(Overlay::Editor)
     } else if app.image_preview.is_some() {
         Some(Overlay::Viewer)

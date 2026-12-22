@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: MultiZap\n"
 "Report-Msgid-Bugs-To: https://github.com/Dev-Encrypted/multizap/issues/new?"
 "template=translation.yml\n"
-"POT-Creation-Date: 2026-12-15 22:45+0000\n"
+"POT-Creation-Date: 2026-12-22 00:48+0000\n"
 "PO-Revision-Date: 2026-10-30 02:00+0300\n"
 "Last-Translator: Barış Berke Çetin <brsberkectn@gmail.com>\n"
 "Language-Team: Turkish\n"
@@ -62,16 +62,16 @@ msgstr "Geri Al"
 msgid "Redo"
 msgstr "Yinele"
 
-#: src/macos.rs:101 src/ui/conversation.rs:2149
+#: src/macos.rs:101 src/ui/conversation.rs:2145
 msgid "Cut"
 msgstr "Kes"
 
-#: src/macos.rs:102 src/ui/conversation.rs:2150 src/ui/assistants.rs:154
+#: src/macos.rs:102 src/ui/conversation.rs:2146 src/ui/assistants.rs:154
 #: src/ui/ai.rs:119
 msgid "Copy"
 msgstr "Kopyala"
 
-#: src/macos.rs:105 src/ui/conversation.rs:2152
+#: src/macos.rs:105 src/ui/conversation.rs:2148
 msgid "Paste"
 msgstr "Yapıştır"
 
@@ -189,7 +189,7 @@ msgstr "Okunmamış"
 msgid "Private"
 msgstr "Bireysel"
 
-#: src/model.rs:237 src/ui/picker.rs:1408
+#: src/model.rs:237 src/ui/picker.rs:1418
 msgid "Favorites"
 msgstr "Favoriler"
 
@@ -205,170 +205,170 @@ msgstr "Kanallar"
 msgid "Missed"
 msgstr "Cevapsız"
 
-#: src/model.rs:1235
+#: src/model.rs:1247
 msgid "Enter a question of up to 255 characters."
 msgstr "En fazla 255 karakterlik bir soru girin."
 
-#: src/model.rs:1238
+#: src/model.rs:1250
 msgid "Add 2–12 answers, each with 1–100 characters."
 msgstr "Her biri 1–100 karakter olan 2–12 yanıt ekleyin."
 
-#: src/model.rs:1240
+#: src/model.rs:1252
 msgid "Each answer must be different."
 msgstr "Her yanıt farklı olmalıdır."
 
-#: src/model.rs:1946 src/ui/conversation.rs:2653 src/ui/conversation.rs:10124
+#: src/model.rs:1958 src/ui/conversation.rs:2649 src/ui/conversation.rs:10225
 #: src/ui/image_preview.rs:1126 src/ui/info.rs:1751 src/a11y.rs:199
 msgid "Photo"
 msgstr "Fotoğraf"
 
-#: src/model.rs:1947 src/ui/conversation.rs:10126 src/ui/conversation.rs:11819
+#: src/model.rs:1959 src/ui/conversation.rs:10227 src/ui/conversation.rs:11920
 #: src/ui/image_preview.rs:1124 src/ui/info.rs:1749 src/a11y.rs:211
 msgid "Video"
 msgstr "Video"
 
-#: src/model.rs:1948 src/ui/picker.rs:143 src/a11y.rs:207
+#: src/model.rs:1960 src/ui/picker.rs:143 src/a11y.rs:207
 msgid "GIF"
 msgstr "GIF"
 
-#: src/model.rs:1949 src/a11y.rs:209
+#: src/model.rs:1961 src/a11y.rs:209
 msgid "Video message"
 msgstr "Görüntülü mesaj"
 
-#: src/model.rs:1950 src/app.rs:13438 src/a11y.rs:221
+#: src/model.rs:1962 src/app.rs:14456 src/a11y.rs:221
 msgid "Voice message"
 msgstr "Sesli mesaj"
 
-#: src/model.rs:1951 src/ui/conversation.rs:12854 src/backend/worker.rs:8895
-#: src/backend/worker.rs:9155 src/a11y.rs:223
+#: src/model.rs:1963 src/ui/conversation.rs:12972 src/backend/worker.rs:9496
+#: src/backend/worker.rs:9756 src/a11y.rs:223
 msgid "Audio"
 msgstr "Ses"
 
-#: src/model.rs:1952 src/a11y.rs:228
+#: src/model.rs:1964 src/a11y.rs:228
 msgid "Document"
 msgstr "Belge"
 
-#: src/model.rs:1953 src/a11y.rs:232
+#: src/model.rs:1965 src/a11y.rs:232
 msgid "Sticker"
 msgstr "Çıkartma"
 
-#: src/model.rs:1954 src/ui/dialogs.rs:1490 src/a11y.rs:234
+#: src/model.rs:1966 src/ui/dialogs.rs:1560 src/a11y.rs:234
 msgid "Sticker pack"
 msgstr "Çıkartma paketi"
 
-#: src/model.rs:1955 src/ui/conversation.rs:9409 src/a11y.rs:239
+#: src/model.rs:1967 src/ui/conversation.rs:9510 src/a11y.rs:239
 msgid "Location"
 msgstr "Konum"
 
-#: src/model.rs:1956 src/ui/conversation.rs:9456 src/ui/conversation.rs:9678
+#: src/model.rs:1968 src/ui/conversation.rs:9557 src/ui/conversation.rs:9779
 #: src/a11y.rs:243 src/a11y.rs:275
 msgid "Live location"
 msgstr "Canlı konum"
 
-#: src/model.rs:1957 src/ui/conversation.rs:9454 src/a11y.rs:262
+#: src/model.rs:1969 src/ui/conversation.rs:9555 src/a11y.rs:262
 msgid "Live location ended"
 msgstr "Canlı konum sona erdi"
 
-#: src/model.rs:1958 src/a11y.rs:245
+#: src/model.rs:1970 src/a11y.rs:245
 msgid "Contact"
 msgstr "Kişi"
 
-#: src/model.rs:1959
+#: src/model.rs:1971
 msgid "Poll"
 msgstr "Anket"
 
-#: src/model.rs:1960 src/ui/conversation.rs:8918 src/ui/conversation.rs:9655
+#: src/model.rs:1972 src/ui/conversation.rs:9016 src/ui/conversation.rs:9756
 #: src/a11y.rs:267 src/a11y.rs:695
 msgid "This message was deleted"
 msgstr "Bu mesaj silindi"
 
-#: src/model.rs:1961 src/model.rs:5205 src/model.rs:5217
+#: src/model.rs:1973 src/model.rs:5283 src/model.rs:5295
 msgid "Unsupported message"
 msgstr "Desteklenmeyen mesaj"
 
-#: src/model.rs:1962 src/a11y.rs:279
+#: src/model.rs:1974 src/a11y.rs:279
 msgid "View once photo"
 msgstr "Tek seferlik fotoğraf"
 
-#: src/model.rs:1963 src/a11y.rs:280
+#: src/model.rs:1975 src/a11y.rs:280
 msgid "View once video"
 msgstr "Tek seferlik video"
 
-#: src/model.rs:1964 src/a11y.rs:281
+#: src/model.rs:1976 src/a11y.rs:281
 msgid "View once voice message"
 msgstr "Tek seferlik sesli mesaj"
 
-#: src/model.rs:1965 src/a11y.rs:282
+#: src/model.rs:1977 src/a11y.rs:282
 msgid "View once audio"
 msgstr "Tek seferlik ses"
 
-#: src/model.rs:1966 src/a11y.rs:287
+#: src/model.rs:1978 src/a11y.rs:287
 msgid "View once message"
 msgstr "Tek seferlik mesaj"
 
-#: src/model.rs:1967 src/a11y.rs:288
+#: src/model.rs:1979 src/a11y.rs:288
 msgid "Message on your phone"
 msgstr "Telefonunuzdaki mesaj"
 
-#: src/model.rs:1968 src/ui/calls.rs:100
+#: src/model.rs:1980 src/ui/calls.rs:100
 msgid "Missed voice call"
 msgstr "Cevapsız sesli arama"
 
-#: src/model.rs:1969 src/ui/calls.rs:101
+#: src/model.rs:1981 src/ui/calls.rs:101
 msgid "Missed video call"
 msgstr "Cevapsız görüntülü arama"
 
-#: src/model.rs:1970 src/ui/conversation.rs:768 src/ui/conversation.rs:910
-#: src/ui/conversation.rs:5874 src/ui/dialogs.rs:2154 src/ui/calls.rs:104
-#: src/ui/calls.rs:390
+#: src/model.rs:1982 src/ui/conversation.rs:768 src/ui/conversation.rs:910
+#: src/ui/conversation.rs:5875 src/ui/dialogs.rs:2238 src/ui/calls.rs:104
+#: src/ui/calls.rs:428
 msgid "Voice call"
 msgstr "Sesli arama"
 
-#: src/model.rs:1971 src/ui/conversation.rs:769 src/ui/conversation.rs:938
-#: src/ui/conversation.rs:5891 src/ui/dialogs.rs:2155 src/ui/calls.rs:105
-#: src/ui/calls.rs:388
+#: src/model.rs:1983 src/ui/conversation.rs:769 src/ui/conversation.rs:938
+#: src/ui/conversation.rs:5892 src/ui/dialogs.rs:2239 src/ui/calls.rs:105
+#: src/ui/calls.rs:426
 msgid "Video call"
 msgstr "Görüntülü arama"
 
-#: src/model.rs:1981 src/util.rs:417 src/ui/info.rs:597 src/a11y.rs:265
+#: src/model.rs:1993 src/util.rs:417 src/ui/info.rs:597 src/a11y.rs:265
 msgid "Disappearing messages"
 msgstr "Süreli mesajlar"
 
-#: src/model.rs:1989
+#: src/model.rs:2001
 msgctxt "unsupported message"
 msgid "group invite"
 msgstr "grup daveti"
 
-#: src/model.rs:1990
+#: src/model.rs:2002
 msgctxt "unsupported message"
 msgid "event"
 msgstr "etkinlik"
 
-#: src/model.rs:1991
+#: src/model.rs:2003
 msgctxt "unsupported message"
 msgid "product"
 msgstr "ürün"
 
-#: src/model.rs:1992
+#: src/model.rs:2004
 msgctxt "unsupported message"
 msgid "payment"
 msgstr "ödeme"
 
-#: src/model.rs:1993
+#: src/model.rs:2005
 msgctxt "unsupported message"
 msgid "call"
 msgstr "arama"
 
-#: src/model.rs:1994
+#: src/model.rs:2006
 msgctxt "unsupported message"
 msgid "message"
 msgstr "mesaj"
 
-#: src/model.rs:1997
+#: src/model.rs:2009
 msgid "Waiting for this message. Open WhatsApp on your phone"
 msgstr "Bu mesaj bekleniyor. Telefonunuzda WhatsApp'ı açın"
 
-#: src/model.rs:1999
+#: src/model.rs:2011
 msgid "edited message"
 msgstr "düzenlenmiş mesaj"
 
@@ -612,40 +612,40 @@ msgstr "Tüm hesaplar"
 msgid "Back to chats"
 msgstr "Sohbetlere dön"
 
-#: src/ui/chats.rs:235 src/ui/chats.rs:686 src/app.rs:4672
+#: src/ui/chats.rs:235 src/ui/chats.rs:686 src/app.rs:5022
 msgid "Starred"
 msgstr "Yıldızlı"
 
 #: src/ui/chats.rs:260 src/ui/chats.rs:711 src/ui/chats.rs:1463
-#: src/ui/chats.rs:2675 src/ui/dialogs.rs:379
+#: src/ui/chats.rs:2704 src/ui/dialogs.rs:382
 msgid "Locked chats"
 msgstr "Kilitli sohbetler"
 
-#: src/ui/chats.rs:262 src/ui/chats.rs:713 src/ui/settings.rs:1615
-#: src/ui/settings.rs:1746 src/ui/rail.rs:512
+#: src/ui/chats.rs:262 src/ui/chats.rs:713 src/ui/settings.rs:1616
+#: src/ui/settings.rs:1747 src/ui/rail.rs:512
 msgid "Archived"
 msgstr "Arşivlenmiş"
 
-#: src/ui/chats.rs:311 src/ui/chats.rs:3081 src/ui/settings.rs:1610
-#: src/ui/settings.rs:1695 src/ui/settings.rs:1741 src/ui/keys.rs:1303
+#: src/ui/chats.rs:311 src/ui/chats.rs:3110 src/ui/settings.rs:1611
+#: src/ui/settings.rs:1696 src/ui/settings.rs:1742 src/ui/keys.rs:1314
 #: src/ui/rail.rs:468
 msgid "Calls"
 msgstr "Aramalar"
 
-#: src/ui/chats.rs:312 src/ui/settings.rs:1611 src/ui/settings.rs:1696
-#: src/ui/settings.rs:1742 src/ui/updates.rs:340 src/ui/keys.rs:1304
+#: src/ui/chats.rs:312 src/ui/settings.rs:1612 src/ui/settings.rs:1697
+#: src/ui/settings.rs:1743 src/ui/updates.rs:347 src/ui/keys.rs:1315
 #: src/ui/rail.rs:476
 msgid "Updates"
 msgstr "Güncellemeler"
 
-#: src/ui/chats.rs:313 src/ui/settings.rs:1612 src/ui/settings.rs:1697
-#: src/ui/settings.rs:1743 src/ui/keys.rs:1305 src/ui/rail.rs:490
+#: src/ui/chats.rs:313 src/ui/settings.rs:1613 src/ui/settings.rs:1698
+#: src/ui/settings.rs:1744 src/ui/keys.rs:1316 src/ui/rail.rs:490
 #: src/ui/communities.rs:684
 msgid "Communities"
 msgstr "Topluluklar"
 
-#: src/ui/chats.rs:314 src/ui/chats.rs:1662 src/ui/settings.rs:367
-#: src/ui/settings.rs:1694 src/ui/keys.rs:1302 src/ui/rail.rs:460
+#: src/ui/chats.rs:314 src/ui/chats.rs:1674 src/ui/settings.rs:367
+#: src/ui/settings.rs:1695 src/ui/keys.rs:1313 src/ui/rail.rs:460
 #: src/ui/assistants.rs:396
 msgid "Chats"
 msgstr "Sohbetler"
@@ -670,11 +670,11 @@ msgstr "Ad veya numara ara"
 msgid "Search"
 msgstr "Ara"
 
-#: src/ui/chats.rs:479 src/ui/dialogs.rs:516
+#: src/ui/chats.rs:479 src/ui/dialogs.rs:519
 msgid "New chat"
 msgstr "Yeni sohbet"
 
-#: src/ui/chats.rs:521 src/ui/updates.rs:1148
+#: src/ui/chats.rs:521 src/ui/updates.rs:1155
 msgid "New status"
 msgstr "Yeni durum"
 
@@ -770,162 +770,167 @@ msgstr "Kilitli sohbet yok"
 msgid "Lock a chat from its context menu to hide it here."
 msgstr "Bir sohbeti burada gizlemek için bağlam menüsünden kilitleyin."
 
-#: src/ui/chats.rs:1649
+#: src/ui/chats.rs:1652 src/ui/chats.rs:1744 src/ui/picker.rs:1204
+msgid "Searching…"
+msgstr "Aranıyor…"
+
+#: src/ui/chats.rs:1660
 msgid "No results"
 msgstr "Sonuç yok"
 
-#: src/ui/chats.rs:1650
+#: src/ui/chats.rs:1661
 msgid "Try another name, number, or message text."
 msgstr "Başka bir ad, numara veya mesaj metni deneyin."
 
-#: src/ui/chats.rs:1715 src/ui/settings.rs:1198 src/ui/settings.rs:4028
+#: src/ui/chats.rs:1727 src/ui/chats.rs:1733 src/ui/settings.rs:1198
+#: src/ui/settings.rs:4029
 msgid "Messages"
 msgstr "Mesajlar"
 
-#: src/ui/chats.rs:1722
+#: src/ui/chats.rs:1751
 msgid "Contacts"
 msgstr "Kişiler"
 
-#: src/ui/chats.rs:1807 src/ui/conversation.rs:2750 src/ui/conversation.rs:4252
-#: src/ui/conversation.rs:4389 src/ui/conversation.rs:4446
-#: src/ui/conversation.rs:5390 src/ui/conversation.rs:6870
-#: src/ui/conversation.rs:7018 src/ui/conversation.rs:7773 src/ui/call.rs:1123
-#: src/app/calls.rs:141 src/app.rs:3492 src/app.rs:3507 src/app.rs:3563
-#: src/app.rs:3582 src/app.rs:3731 src/app.rs:3820 src/app.rs:9244
-#: src/app.rs:33521 src/ui/image_preview.rs:303 src/ui/image_preview.rs:314
-#: src/ui/accounts.rs:37 src/app/mcp.rs:2056 src/app/mcp.rs:2202
-#: src/app/mcp.rs:2245 src/app/mcp.rs:2293 src/ai/mod.rs:430
-#: src/ai/transcript.rs:71 src/ai/transcript.rs:484
+#: src/ui/chats.rs:1836 src/ui/conversation.rs:2746 src/ui/conversation.rs:4253
+#: src/ui/conversation.rs:4390 src/ui/conversation.rs:4447
+#: src/ui/conversation.rs:5391 src/ui/conversation.rs:6871
+#: src/ui/conversation.rs:7019 src/ui/conversation.rs:7857 src/ui/call.rs:1123
+#: src/app/calls.rs:141 src/app.rs:3831 src/app.rs:3846 src/app.rs:3902
+#: src/app.rs:3921 src/app.rs:4070 src/app.rs:4159 src/app.rs:9994
+#: src/app.rs:36674 src/ui/image_preview.rs:303 src/ui/image_preview.rs:314
+#: src/ui/accounts.rs:37 src/app/mcp.rs:2059 src/app/mcp.rs:2205
+#: src/app/mcp.rs:2248 src/app/mcp.rs:2296 src/ai/mod.rs:548
+#: src/ai/transcript.rs:71 src/ai/transcript.rs:494
 msgid "You"
 msgstr "Siz"
 
-#: src/ui/chats.rs:1873 src/ui/dialogs.rs:2551 src/ui/dialogs.rs:2560
+#: src/ui/chats.rs:1902 src/ui/dialogs.rs:2635 src/ui/dialogs.rs:2644
 msgid "Checking the number…"
 msgstr "Numara kontrol ediliyor…"
 
-#: src/ui/chats.rs:1875
+#: src/ui/chats.rs:1904
 msgid "Not in your contacts"
 msgstr "Kişilerinizde yok"
 
-#: src/ui/chats.rs:1900 src/app.rs:3581
+#: src/ui/chats.rs:1929 src/app.rs:3920
 msgid "Message yourself"
 msgstr "Kendinize mesaj gönderin"
 
-#: src/ui/chats.rs:2089 src/ui/conversation.rs:1061
+#: src/ui/chats.rs:2118 src/ui/conversation.rs:1061
 #, rust-format
 msgid "{name} is recording audio…"
 msgstr "{name} ses kaydediyor…"
 
-#: src/ui/chats.rs:2092 src/ui/conversation.rs:1069
+#: src/ui/chats.rs:2121 src/ui/conversation.rs:1069
 #, rust-format
 msgid "{name} is typing…"
 msgstr "{name} yazıyor…"
 
-#: src/ui/chats.rs:2095 src/ui/conversation.rs:1100
+#: src/ui/chats.rs:2124 src/ui/conversation.rs:1100
 msgid "recording audio…"
 msgstr "ses kaydediyor…"
 
-#: src/ui/chats.rs:2097 src/ui/conversation.rs:1102
+#: src/ui/chats.rs:2126 src/ui/conversation.rs:1102
 msgid "typing…"
 msgstr "yazıyor…"
 
-#: src/ui/chats.rs:2102
+#: src/ui/chats.rs:2131
 msgid "Draft:"
 msgstr "Taslak:"
 
-#: src/ui/chats.rs:2798
+#: src/ui/chats.rs:2827
 msgid "Mark as read"
 msgstr "Okundu olarak işaretle"
 
-#: src/ui/chats.rs:2807
+#: src/ui/chats.rs:2836
 msgid "Mark as unread"
 msgstr "Okunmadı olarak işaretle"
 
-#: src/ui/chats.rs:2813 src/ui/conversation.rs:754 src/ui/info.rs:900
+#: src/ui/chats.rs:2842 src/ui/conversation.rs:754 src/ui/info.rs:900
 msgid "Unpin"
 msgstr "Sabitlemeyi kaldır"
 
-#: src/ui/chats.rs:2815 src/ui/conversation.rs:756
+#: src/ui/chats.rs:2844 src/ui/conversation.rs:756
 msgid "Pin to top"
 msgstr "Başa sabitle"
 
-#: src/ui/chats.rs:2829 src/ui/picker.rs:1840
+#: src/ui/chats.rs:2858 src/ui/picker.rs:1850
 msgid "Remove from favorites"
 msgstr "Favorilerden kaldır"
 
-#: src/ui/chats.rs:2831 src/ui/conversation.rs:8034 src/ui/conversation.rs:8593
-#: src/ui/dialogs.rs:1664 src/ui/picker.rs:1841
+#: src/ui/chats.rs:2860 src/ui/conversation.rs:8119 src/ui/conversation.rs:8689
+#: src/ui/dialogs.rs:1734 src/ui/picker.rs:1851
 msgid "Add to favorites"
 msgstr "Favorilere ekle"
 
-#: src/ui/chats.rs:2839 src/ui/conversation.rs:759 src/ui/info.rs:910
+#: src/ui/chats.rs:2868 src/ui/conversation.rs:759 src/ui/info.rs:910
 msgid "Unarchive"
 msgstr "Arşivden çıkar"
 
-#: src/ui/chats.rs:2841 src/ui/conversation.rs:761 src/ui/info.rs:912
+#: src/ui/chats.rs:2870 src/ui/conversation.rs:761 src/ui/info.rs:912
 msgid "Archive"
 msgstr "Arşivle"
 
-#: src/ui/chats.rs:2849 src/ui/conversation.rs:727 src/ui/dialogs.rs:2280
+#: src/ui/chats.rs:2878 src/ui/conversation.rs:727 src/ui/dialogs.rs:2364
 #: src/ui/info.rs:812
 msgid "Leave channel"
 msgstr "Kanaldan ayrıl"
 
-#: src/ui/chats.rs:2851 src/ui/conversation.rs:729 src/ui/dialogs.rs:2282
+#: src/ui/chats.rs:2880 src/ui/conversation.rs:729 src/ui/dialogs.rs:2366
 #: src/ui/info.rs:814
 msgid "Leave group"
 msgstr "Gruptan ayrıl"
 
-#: src/ui/chats.rs:2866 src/ui/conversation.rs:12190 src/ui/call.rs:628
+#: src/ui/chats.rs:2895 src/ui/conversation.rs:12293 src/ui/call.rs:628
 #: src/ui/info.rs:883
 msgid "Unmute"
 msgstr "Sesi aç"
 
-#: src/ui/chats.rs:2877
+#: src/ui/chats.rs:2906
 msgid "Unlock chat"
 msgstr "Sohbet kilidini aç"
 
-#: src/ui/chats.rs:2879 src/ui/dialogs.rs:485
+#: src/ui/chats.rs:2908 src/ui/dialogs.rs:488
 msgid "Lock chat"
 msgstr "Sohbeti kilitle"
 
-#: src/ui/chats.rs:2901 src/ui/conversation.rs:765 src/ui/conversation.rs:10909
+#: src/ui/chats.rs:2930 src/ui/conversation.rs:765 src/ui/conversation.rs:11010
 #: src/ui/info.rs:875
 msgid "Copy number"
 msgstr "Numarayı kopyala"
 
-#: src/ui/chats.rs:2906 src/ui/conversation.rs:752
+#: src/ui/chats.rs:2935 src/ui/conversation.rs:752
 msgid "Info"
 msgstr "Bilgi"
 
-#: src/ui/chats.rs:2917 src/ui/chats.rs:3310 src/ui/conversation.rs:764
-#: src/ui/dialogs.rs:1374
+#: src/ui/chats.rs:2946 src/ui/chats.rs:3339 src/ui/conversation.rs:764
+#: src/ui/dialogs.rs:1444
 msgid "Clear chat"
 msgstr "Sohbeti temizle"
 
-#: src/ui/chats.rs:2928 src/ui/theme_editor.rs:828
+#: src/ui/chats.rs:2957 src/ui/theme_editor.rs:828
 msgid "Delete chat"
 msgstr "Sohbeti sil"
 
-#: src/ui/chats.rs:2947
+#: src/ui/chats.rs:2976
 msgid "unread"
 msgstr "okunmamış"
 
-#: src/ui/chats.rs:2952
+#: src/ui/chats.rs:2981
 #, rust-format
 msgid "{} unread message, mentioned you"
 msgid_plural "{} unread messages, mentioned you"
 msgstr[0] "{} okunmamış mesaj, sizden bahsedildi"
 msgstr[1] "{} okunmamış mesaj, sizden bahsedildi"
 
-#: src/ui/chats.rs:2958
+#: src/ui/chats.rs:2987
 #, rust-format
 msgid "{} unread message, mentioned everyone"
 msgid_plural "{} unread messages, mentioned everyone"
 msgstr[0] "{} okunmamış mesaj, herkesten bahsedildi"
 msgstr[1] "{} okunmamış mesaj, herkesten bahsedildi"
 
-#: src/ui/chats.rs:2965 src/ui/chats.rs:3111 src/ui/conversation.rs:4012
+#: src/ui/chats.rs:2994 src/ui/chats.rs:3140 src/ui/conversation.rs:4013
 #: src/notify.rs:20
 #, rust-format
 msgid "{} unread message"
@@ -933,53 +938,53 @@ msgid_plural "{} unread messages"
 msgstr[0] "{} okunmamış mesaj"
 msgstr[1] "{} okunmamış mesaj"
 
-#: src/ui/chats.rs:2976
+#: src/ui/chats.rs:3005
 msgid "Default"
 msgstr "Varsayılan"
 
-#: src/ui/chats.rs:2977
+#: src/ui/chats.rs:3006
 msgid "System sound"
 msgstr "Sistem sesi"
 
-#: src/ui/chats.rs:2978
+#: src/ui/chats.rs:3007
 msgid "No sound"
 msgstr "Ses yok"
 
-#: src/ui/chats.rs:2988 src/ui/settings.rs:3570
+#: src/ui/chats.rs:3017 src/ui/settings.rs:3571
 msgid "Custom"
 msgstr "Özel"
 
-#: src/ui/chats.rs:2993 src/ui/settings.rs:3603
+#: src/ui/chats.rs:3022 src/ui/settings.rs:3604
 msgid "Choose a file…"
 msgstr "Dosya seç…"
 
-#: src/ui/chats.rs:2994
+#: src/ui/chats.rs:3023
 msgid "Notification sound"
 msgstr "Bildirim sesi"
 
-#: src/ui/chats.rs:3021
+#: src/ui/chats.rs:3050
 msgid "8 hours"
 msgstr "8 saat"
 
-#: src/ui/chats.rs:3025
+#: src/ui/chats.rs:3054
 msgid "1 week"
 msgstr "1 hafta"
 
-#: src/ui/chats.rs:3028
+#: src/ui/chats.rs:3057
 msgid "Always"
 msgstr "Her zaman"
 
-#: src/ui/chats.rs:3030 src/ui/conversation.rs:12192 src/ui/call.rs:635
+#: src/ui/chats.rs:3059 src/ui/conversation.rs:12295 src/ui/call.rs:635
 #: src/ui/info.rs:889
 msgid "Mute"
 msgstr "Sessize al"
 
-#: src/ui/chats.rs:3045
+#: src/ui/chats.rs:3074
 #, rust-format
 msgid "Default ({})"
 msgstr "Varsayılan ({})"
 
-#: src/ui/chats.rs:3054
+#: src/ui/chats.rs:3083
 msgid "Voice message speed"
 msgstr "Sesli mesaj hızı"
 
@@ -1061,13 +1066,13 @@ msgstr "{names} ve {last} ses kaydediyor…"
 msgid "{names} and {last} are typing…"
 msgstr "{names} ve {last} yazıyor…"
 
-#: src/ui/conversation.rs:1109 src/app.rs:3536 src/ui/communities.rs:84
+#: src/ui/conversation.rs:1109 src/app.rs:3875 src/ui/communities.rs:84
 #: src/ui/communities.rs:512 src/ui/communities.rs:977
 msgid "Announcements"
 msgstr "Duyurular"
 
-#: src/ui/conversation.rs:1124 src/app.rs:3519 src/app.rs:12332
-#: src/app/mcp.rs:2230
+#: src/ui/conversation.rs:1124 src/app.rs:3858 src/app.rs:13135
+#: src/app/mcp.rs:2233
 msgid "Group"
 msgstr "Grup"
 
@@ -1096,66 +1101,66 @@ msgstr "Yalnızca {admins} mesaj gönderebilir"
 msgid "admins"
 msgstr "yöneticiler"
 
-#: src/ui/conversation.rs:1750
+#: src/ui/conversation.rs:1746
 msgid "Original group message unavailable"
 msgstr "Orijinal grup mesajı kullanılamıyor"
 
-#: src/ui/conversation.rs:1758 src/ui/conversation.rs:2778
+#: src/ui/conversation.rs:1754 src/ui/conversation.rs:2774
 msgid "Cancel reply (Esc)"
 msgstr "Yanıtı iptal et (Esc)"
 
-#: src/ui/conversation.rs:1904
+#: src/ui/conversation.rs:1900
 msgid "Attach"
 msgstr "Ekle"
 
-#: src/ui/conversation.rs:1920
+#: src/ui/conversation.rs:1916
 msgid "Emoji, GIFs, and stickers"
 msgstr "Emoji, GIF ve çıkartmalar"
 
-#: src/ui/conversation.rs:2014
+#: src/ui/conversation.rs:2010
 msgid "Type a message"
 msgstr "Bir mesaj yazın"
 
-#: src/ui/conversation.rs:2017
+#: src/ui/conversation.rs:2013
 msgid "Add a caption"
 msgstr "Açıklama ekleyin"
 
-#: src/ui/conversation.rs:2125 src/ui/conversation.rs:10908
-#: src/ui/dialogs.rs:2578 src/ui/info.rs:840
+#: src/ui/conversation.rs:2121 src/ui/conversation.rs:11009
+#: src/ui/dialogs.rs:2662 src/ui/info.rs:840
 msgid "Message"
 msgstr "Mesaj gönder"
 
-#: src/ui/conversation.rs:2151
+#: src/ui/conversation.rs:2147
 msgid "Select all"
 msgstr "Tümünü seç"
 
-#: src/ui/conversation.rs:2166
+#: src/ui/conversation.rs:2162
 msgid "Bold"
 msgstr "Kalın"
 
-#: src/ui/conversation.rs:2167
+#: src/ui/conversation.rs:2163
 msgid "Italic"
 msgstr "İtalik"
 
-#: src/ui/conversation.rs:2168
+#: src/ui/conversation.rs:2164
 msgid "Strikethrough"
 msgstr "Üstü çizili"
 
-#: src/ui/conversation.rs:2169
+#: src/ui/conversation.rs:2165
 msgid "Monospace"
 msgstr "Eş aralıklı"
 
-#: src/ui/conversation.rs:2294
+#: src/ui/conversation.rs:2290
 msgid "Record a voice message"
 msgstr "Sesli mesaj kaydet"
 
-#: src/ui/conversation.rs:2314 src/ui/conversation.rs:13016
-#: src/ui/dialogs.rs:1656 src/ui/locations.rs:87 src/ui/updates.rs:726
+#: src/ui/conversation.rs:2310 src/ui/conversation.rs:13134
+#: src/ui/dialogs.rs:1726 src/ui/locations.rs:87 src/ui/updates.rs:733
 #: src/ui/attachment_preview.rs:171
 msgid "Send"
 msgstr "Gönder"
 
-#: src/ui/conversation.rs:2356
+#: src/ui/conversation.rs:2352
 msgid ""
 "Enter sends · Shift+Enter for a new line · *bold* _italic_ ~strike~ · Ctrl+V "
 "pastes a picture"
@@ -1163,167 +1168,189 @@ msgstr ""
 "Enter gönderir · Yeni satır için Shift+Enter · *kalın* _italik_ ~üstü "
 "çizili~ · Ctrl+V görsel yapıştırır"
 
-#: src/ui/conversation.rs:2357
+#: src/ui/conversation.rs:2353
 msgid "Ctrl+Enter sends · *bold* _italic_ ~strike~ · Ctrl+V pastes a picture"
 msgstr ""
 "Ctrl+Enter gönderir · *kalın* _italik_ ~üstü çizili~ · Ctrl+V görsel "
 "yapıştırır"
 
-#: src/ui/conversation.rs:2358
+#: src/ui/conversation.rs:2354
 msgid "Enter sends · Shift+Enter for a new line · *bold* _italic_ ~strike~"
 msgstr ""
 "Enter gönderir · Yeni satır için Shift+Enter · *kalın* _italik_ ~üstü çizili~"
 
-#: src/ui/conversation.rs:2359
+#: src/ui/conversation.rs:2355
 msgid "Ctrl+Enter sends · *bold* _italic_ ~strike~"
 msgstr "Ctrl+Enter gönderir · *kalın* _italik_ ~üstü çizili~"
 
-#: src/ui/conversation.rs:2370
+#: src/ui/conversation.rs:2366
 msgid "Hide shortcut hints (bring them back from Keyboard shortcuts)"
 msgstr "Kısayol ipuçlarını gizle (Klavye kısayollarından tekrar açabilirsiniz)"
 
-#: src/ui/conversation.rs:2395
+#: src/ui/conversation.rs:2391
 #, rust-format
 msgid "All shortcuts ({})"
 msgstr "Tüm kısayollar ({})"
 
-#: src/ui/conversation.rs:2533
+#: src/ui/conversation.rs:2529
 msgid "Send files"
 msgstr "Dosya gönder"
 
-#: src/ui/conversation.rs:2538
+#: src/ui/conversation.rs:2534
 msgid "Take photo"
 msgstr "Fotoğraf çek"
 
-#: src/ui/conversation.rs:2544
+#: src/ui/conversation.rs:2540
 msgid "Send as document"
 msgstr "Belge olarak gönder"
 
-#: src/ui/conversation.rs:2548 src/ui/locations.rs:16
+#: src/ui/conversation.rs:2544 src/ui/locations.rs:16
 msgid "Send location"
 msgstr "Konum gönder"
 
-#: src/ui/conversation.rs:2553 src/ui/polls.rs:16
+#: src/ui/conversation.rs:2549 src/ui/polls.rs:16
 msgid "Create poll"
 msgstr "Anket oluştur"
 
-#: src/ui/conversation.rs:2615
+#: src/ui/conversation.rs:2611
 #, rust-format
 msgid "Voice message ({duration}) not sent"
 msgstr "Sesli mesaj ({duration}) gönderilemedi"
 
-#: src/ui/conversation.rs:2617
+#: src/ui/conversation.rs:2613
 msgid "Discard voice message"
 msgstr "Sesli mesajı iptal et"
 
-#: src/ui/conversation.rs:2649
+#: src/ui/conversation.rs:2645
 #, rust-format
 msgid "Cancel sending {name}"
 msgstr "{name} gönderimini iptal et"
 
-#: src/ui/conversation.rs:2657
+#: src/ui/conversation.rs:2653
 #, rust-format
 msgid "Sending {name}"
 msgstr "{name} gönderiliyor"
 
-#: src/ui/conversation.rs:2663
+#: src/ui/conversation.rs:2659
 #, rust-format
 msgid "{time} left"
 msgstr "{time} kaldı"
 
-#: src/ui/conversation.rs:2724
+#: src/ui/conversation.rs:2720
 msgid "Editing message"
 msgstr "Mesaj düzenleniyor"
 
-#: src/ui/conversation.rs:2735
+#: src/ui/conversation.rs:2731
 msgid "Stop editing (Esc)"
 msgstr "Düzenlemeyi bırak (Esc)"
 
-#: src/ui/conversation.rs:2765
+#: src/ui/conversation.rs:2761
 #, rust-format
 msgid "Replying to {who}"
 msgstr "Yanıtlanan: {who}"
 
-#: src/ui/conversation.rs:2804
+#: src/ui/conversation.rs:2800
 msgid "Loading preview…"
 msgstr "Önizleme yükleniyor…"
 
-#: src/ui/conversation.rs:2815
+#: src/ui/conversation.rs:2811
 msgid "Remove link preview"
 msgstr "Bağlantı önizlemesini kaldır"
 
-#: src/ui/conversation.rs:3204
+#: src/ui/conversation.rs:3200
 msgid "You pinned a message"
 msgstr "Bir mesajı sabitlediniz"
 
-#: src/ui/conversation.rs:3207
+#: src/ui/conversation.rs:3203
 msgid "A message was pinned"
 msgstr "Bir mesaj sabitlendi"
 
-#: src/ui/conversation.rs:3209
+#: src/ui/conversation.rs:3205
 #, rust-format
 msgid "{} pinned a message"
 msgstr "{} bir mesajı sabitledi"
 
-#: src/ui/conversation.rs:4268
+#: src/ui/conversation.rs:4269
 #, rust-format
 msgid "Select message from {sender}, {time}: {summary}"
 msgstr "{sender} tarafından {time} tarihinde gönderilen mesajı seç: {summary}"
 
-#: src/ui/conversation.rs:4923
+#: src/ui/conversation.rs:4924
 msgid "Newest message"
 msgstr "En yeni mesaj"
 
-#: src/ui/conversation.rs:4981
+#: src/ui/conversation.rs:4982
 msgid "Loading older messages from your phone…"
 msgstr "Eski mesajlar telefonunuzdan yükleniyor…"
 
-#: src/ui/conversation.rs:4992
+#: src/ui/conversation.rs:4993
 msgid "Loading messages from your phone…"
 msgstr "Mesajlar telefonunuzdan yükleniyor…"
 
-#: src/ui/conversation.rs:4998
+#: src/ui/conversation.rs:4999
 msgid "No messages here yet"
 msgstr "Henüz burada mesaj yok"
 
-#: src/ui/conversation.rs:5291 src/ui/image_preview.rs:472
+#: src/ui/conversation.rs:5292 src/ui/image_preview.rs:472
 msgid "React"
 msgstr "Tepki ver"
 
-#: src/ui/conversation.rs:5318 src/ui/conversation.rs:8020
-#: src/ui/conversation.rs:8353 src/ui/image_preview.rs:459
+#: src/ui/conversation.rs:5319 src/ui/conversation.rs:8105
+#: src/ui/conversation.rs:8448 src/ui/image_preview.rs:459
 msgid "Reply"
 msgstr "Yanıtla"
 
-#: src/ui/conversation.rs:5342 src/ui/conversation.rs:8026
-#: src/ui/conversation.rs:8409 src/ui/dialogs.rs:1006 src/ui/dialogs.rs:1025
+#: src/ui/conversation.rs:5343 src/ui/conversation.rs:8111
+#: src/ui/conversation.rs:8504 src/ui/dialogs.rs:1009 src/ui/dialogs.rs:1028
 #: src/ui/image_preview.rs:492
 msgid "Forward"
 msgstr "İlet"
 
-#: src/ui/conversation.rs:5841
+#: src/ui/conversation.rs:5842
 msgid "Group calls happen on the phone"
 msgstr "Grup aramaları telefonda yapılır"
 
-#: src/ui/conversation.rs:5977
+#: src/ui/conversation.rs:5978 src/ui/conversation.rs:12308
 #, rust-format
 msgid "Playback speed {label}"
 msgstr "Oynatma hızı {label}"
 
-#: src/ui/conversation.rs:7241 src/ui/conversation.rs:7258
+#: src/ui/conversation.rs:7242 src/ui/conversation.rs:7259
 msgid "Forwarded"
 msgstr "İletildi"
 
-#: src/ui/conversation.rs:7331 src/ui/conversation.rs:7601 src/a11y.rs:133
+#: src/ui/conversation.rs:7332 src/ui/conversation.rs:7691 src/a11y.rs:133
 msgid "edited"
 msgstr "düzenlendi"
 
-#: src/ui/conversation.rs:7344 src/ui/conversation.rs:7438
-#: src/ui/conversation.rs:7611
+#: src/ui/conversation.rs:7571 src/ui/conversation.rs:8127
+#: src/ui/conversation.rs:8775 src/ui/message_info.rs:18
+msgid "Message info"
+msgstr "Mesaj bilgisi"
+
+#: src/ui/conversation.rs:7614 src/ui/conversation.rs:7652
 msgid "Not sent"
 msgstr "Gönderilmedi"
 
-#: src/ui/conversation.rs:7498 src/ui/conversation.rs:7691
+#: src/ui/conversation.rs:7616 src/ui/conversation.rs:8104
+#: src/ui/conversation.rs:8442 src/ui/updates.rs:844 src/ui/updates.rs:910
+#: src/ui/info.rs:1569 src/ui/info.rs:2138 src/ui/login.rs:171
+#: src/ui/blocking.rs:133
+msgid "Try again"
+msgstr "Tekrar deneyin"
+
+#: src/ui/conversation.rs:7637
+msgid "This message was not sent. Click to try again."
+msgstr "Bu mesaj gönderilmedi. Tekrar denemek için tıklayın."
+
+#: src/ui/conversation.rs:7654 src/backend/worker.rs:8858
+#: src/backend/worker.rs:12196 src/backend/worker.rs:14653
+#: src/backend/worker/channel_publishing.rs:169
+#: src/backend/worker/retry_send.rs:35
+msgid "This conversation is read-only in MultiZap"
+msgstr "Bu sohbet MultiZap'te salt okunurdur"
+
+#: src/ui/conversation.rs:7658
 msgid ""
 "This message could not be sent, and MultiZap will not retry it. Send it "
 "again yourself."
@@ -1331,375 +1358,378 @@ msgstr ""
 "Bu mesaj gönderilemedi ve MultiZap tekrar denemeyecek. Mesajı kendiniz "
 "yeniden gönderin."
 
-#: src/ui/conversation.rs:7560 src/ui/conversation.rs:8042
-#: src/ui/conversation.rs:8679 src/ui/message_info.rs:18
-msgid "Message info"
-msgstr "Mesaj bilgisi"
-
-#: src/ui/conversation.rs:7859
+#: src/ui/conversation.rs:7943
 msgid "Remove reaction"
 msgstr "Tepkiyi kaldır"
 
-#: src/ui/conversation.rs:7940 src/ui/conversation.rs:8290
+#: src/ui/conversation.rs:8024 src/ui/conversation.rs:8376
 msgid "Remove your reaction"
 msgstr "Tepkiyi kaldır"
 
-#: src/ui/conversation.rs:7942
+#: src/ui/conversation.rs:8026
 #, rust-format
 msgid "React with {emoji}"
 msgstr "{emoji} ile tepki ver"
 
-#: src/ui/conversation.rs:8021 src/ui/conversation.rs:8370
+#: src/ui/conversation.rs:8106 src/ui/conversation.rs:8465
 msgid "Reply privately"
 msgstr "Özel olarak yanıtla"
 
-#: src/ui/conversation.rs:8022 src/ui/conversation.rs:8382
+#: src/ui/conversation.rs:8107 src/ui/conversation.rs:8477
 msgid "Star"
 msgstr "Yıldızla"
 
-#: src/ui/conversation.rs:8023 src/ui/conversation.rs:8380
+#: src/ui/conversation.rs:8108 src/ui/conversation.rs:8475
 msgid "Unstar"
 msgstr "Yıldızı kaldır"
 
-#: src/ui/conversation.rs:8024 src/ui/conversation.rs:8396
+#: src/ui/conversation.rs:8109 src/ui/conversation.rs:8491
 msgid "Pin message"
 msgstr "Mesajı sabitle"
 
-#: src/ui/conversation.rs:8025 src/ui/conversation.rs:8394
+#: src/ui/conversation.rs:8110 src/ui/conversation.rs:8489
 msgid "Unpin message"
 msgstr "Sabitlemeyi kaldır"
 
-#: src/ui/conversation.rs:8027 src/ui/conversation.rs:8421
+#: src/ui/conversation.rs:8112 src/ui/conversation.rs:8516
 msgid "Open in the viewer"
 msgstr "Görüntüleyicide aç"
 
-#: src/ui/conversation.rs:8028 src/ui/conversation.rs:8435
+#: src/ui/conversation.rs:8113 src/ui/conversation.rs:8530
 msgid "Select"
 msgstr "Seç"
 
-#: src/ui/conversation.rs:8029 src/ui/conversation.rs:8503
-#: src/ui/dialogs.rs:2129 src/ui/info.rs:2148
+#: src/ui/conversation.rs:8114 src/ui/conversation.rs:8598
+#: src/ui/dialogs.rs:2213 src/ui/info.rs:2148
 msgid "Copy link"
 msgstr "Bağlantıyı kopyala"
 
-#: src/ui/conversation.rs:8030 src/ui/conversation.rs:8513
+#: src/ui/conversation.rs:8115 src/ui/conversation.rs:8608
 msgid "Copy text"
 msgstr "Metni kopyala"
 
-#: src/ui/conversation.rs:8031 src/ui/conversation.rs:8548
+#: src/ui/conversation.rs:8116 src/ui/conversation.rs:8644
 msgid "Edit"
 msgstr "Düzenle"
 
-#: src/ui/conversation.rs:8032 src/ui/conversation.rs:8225
-#: src/ui/conversation.rs:8564 src/ui/conversation.rs:8948
-#: src/ui/conversation.rs:13112
+#: src/ui/conversation.rs:8117 src/ui/conversation.rs:8311
+#: src/ui/conversation.rs:8660 src/ui/conversation.rs:9049
+#: src/ui/conversation.rs:13230
 msgid "Delete for everyone"
 msgstr "Herkesten sil"
 
-#: src/ui/conversation.rs:8033 src/ui/conversation.rs:8230
-#: src/ui/conversation.rs:8573 src/ui/conversation.rs:13113
+#: src/ui/conversation.rs:8118 src/ui/conversation.rs:8316
+#: src/ui/conversation.rs:8669 src/ui/conversation.rs:13231
 msgid "Delete for me"
 msgstr "Benden sil"
 
-#: src/ui/conversation.rs:8035 src/ui/conversation.rs:8602
+#: src/ui/conversation.rs:8120 src/ui/conversation.rs:8698
 msgid "Open in system player"
 msgstr "Sistem oynatıcısında aç"
 
-#: src/ui/conversation.rs:8036 src/ui/conversation.rs:8604
-#: src/ui/picker.rs:1734
+#: src/ui/conversation.rs:8121 src/ui/conversation.rs:8700
+#: src/ui/picker.rs:1744
 msgid "Open file"
 msgstr "Dosya aç"
 
-#: src/ui/conversation.rs:8037 src/ui/conversation.rs:8614
+#: src/ui/conversation.rs:8122 src/ui/conversation.rs:8710
 #: src/ui/image_preview.rs:375 src/ui/image_preview.rs:706
 msgid "Copy image"
 msgstr "Görseli kopyala"
 
-#: src/ui/conversation.rs:8038 src/ui/conversation.rs:8623
+#: src/ui/conversation.rs:8123 src/ui/conversation.rs:8719
 #: src/ui/image_preview.rs:517 src/ui/image_preview.rs:707
 msgid "Save as…"
 msgstr "Farklı kaydet…"
 
-#: src/ui/conversation.rs:8039 src/ui/conversation.rs:8634
+#: src/ui/conversation.rs:8124 src/ui/conversation.rs:8730
 msgid "Show in folder"
 msgstr "Klasörde göster"
 
-#: src/ui/conversation.rs:8040 src/ui/conversation.rs:8650
-#: src/ui/conversation.rs:10085
+#: src/ui/conversation.rs:8125 src/ui/conversation.rs:8746
+#: src/ui/conversation.rs:10186
 msgid "Downloading…"
 msgstr "İndiriliyor…"
 
-#: src/ui/conversation.rs:8041 src/ui/conversation.rs:8652
-#: src/ui/conversation.rs:10136 src/ui/conversation.rs:12672
+#: src/ui/conversation.rs:8126 src/ui/conversation.rs:8748
+#: src/ui/conversation.rs:10237 src/ui/conversation.rs:12790
 #: src/ui/image_preview.rs:533 src/ui/image_preview.rs:875
 #: src/ui/image_preview.rs:883 src/ui/image_preview.rs:969
 msgid "Download"
 msgstr "İndir"
 
-#: src/ui/conversation.rs:8043 src/ui/conversation.rs:8691
+#: src/ui/conversation.rs:8128 src/ui/conversation.rs:8787
 msgid "Reload earlier messages"
 msgstr "Önceki mesajları yeniden yükle"
 
-#: src/ui/conversation.rs:8044 src/ui/conversation.rs:8704
+#: src/ui/conversation.rs:8129 src/ui/conversation.rs:8800
 msgid "Copy message ID"
 msgstr "Mesaj kimliğini kopyala"
 
-#: src/ui/conversation.rs:8307
+#: src/ui/conversation.rs:8393
 msgid "React with any emoji"
 msgstr "Herhangi bir emojiyle tepki ver"
 
-#: src/ui/conversation.rs:8465 src/ui/conversation.rs:8944
+#: src/ui/conversation.rs:8560 src/ui/conversation.rs:9045
 #, rust-format
 msgid "{option}, unavailable: {reason}"
 msgstr "{option}, kullanılamıyor: {reason}"
 
-#: src/ui/conversation.rs:8526
+#: src/ui/conversation.rs:8621
 msgid "Translate with AI"
 msgstr "Yapay zekâ ile çevir"
 
-#: src/ui/conversation.rs:8747
+#: src/ui/conversation.rs:8843
 #, rust-format
 msgid "Card {number}: {button}"
 msgstr "Kart {number}: {button}"
 
-#: src/ui/conversation.rs:8789
+#: src/ui/conversation.rs:8885
 msgid "Go to replied message"
 msgstr "Yanıtlanan mesaja git"
 
-#: src/ui/conversation.rs:8800
+#: src/ui/conversation.rs:8896
 #, rust-format
 msgid "Info about {name}"
 msgstr "{name} hakkında bilgi"
 
-#: src/ui/conversation.rs:8917
+#: src/ui/conversation.rs:9015
 msgid "Only messages you sent"
 msgstr "Yalnızca gönderdiğiniz mesajlar"
 
-#: src/ui/conversation.rs:8919
+#: src/ui/conversation.rs:9017 src/backend/worker.rs:13964
+msgid "This message hasn't been sent yet"
+msgstr "Bu mesaj henüz gönderilmedi"
+
+#: src/ui/conversation.rs:9018
 msgid "The time limit has passed"
 msgstr "Süre sınırı geçti"
 
-#: src/ui/conversation.rs:9259
+#: src/ui/conversation.rs:9360
 msgid "Interactive message"
 msgstr "Etkileşimli mesaj"
 
-#: src/ui/conversation.rs:9466
+#: src/ui/conversation.rs:9567
 #, rust-format
 msgid "Updated {time}"
 msgstr "Güncellendi: {time}"
 
-#: src/ui/conversation.rs:9481 src/ui/conversation.rs:9686
+#: src/ui/conversation.rs:9582 src/ui/conversation.rs:9787
 msgid "Open WhatsApp on your phone to follow it."
 msgstr "Takip etmek için telefonunuzda WhatsApp'ı açın."
 
-#: src/ui/conversation.rs:9533
+#: src/ui/conversation.rs:9634
 msgid "Chat"
 msgstr "Sohbet"
 
-#: src/ui/conversation.rs:9548
+#: src/ui/conversation.rs:9649
 msgid "Add"
 msgstr "Ekle"
 
-#: src/ui/conversation.rs:9584
+#: src/ui/conversation.rs:9685
 #, rust-format
 msgid "{} sticker"
 msgid_plural "{} stickers"
 msgstr[0] "{} çıkartma"
 msgstr[1] "{} çıkartma"
 
-#: src/ui/conversation.rs:9597
+#: src/ui/conversation.rs:9698
 msgid "View stickers"
 msgstr "Çıkartmaları görüntüle"
 
-#: src/ui/conversation.rs:9704
+#: src/ui/conversation.rs:9805
 msgid "View once photo. For your privacy, it opens only on your phone."
 msgstr ""
 "Bir kez görüntülenebilen fotoğraf. Gizliliğiniz için yalnızca telefonunuzda "
 "açılır."
 
-#: src/ui/conversation.rs:9708
+#: src/ui/conversation.rs:9809
 msgid "View once video. For your privacy, it opens only on your phone."
 msgstr ""
 "Bir kez görüntülenebilen video. Gizliliğiniz için yalnızca telefonunuzda "
 "açılır."
 
-#: src/ui/conversation.rs:9712
+#: src/ui/conversation.rs:9813
 msgid "View once voice message. For your privacy, it opens only on your phone."
 msgstr ""
 "Bir kez dinlenebilen sesli mesaj. Gizliliğiniz için yalnızca telefonunuzda "
 "açılır."
 
-#: src/ui/conversation.rs:9716
+#: src/ui/conversation.rs:9817
 msgid "View once audio. For your privacy, it opens only on your phone."
 msgstr ""
 "Bir kez dinlenebilen ses kaydı. Gizliliğiniz için yalnızca telefonunuzda "
 "açılır."
 
-#: src/ui/conversation.rs:9720
+#: src/ui/conversation.rs:9821
 msgid "View once message. For your privacy, it opens only on your phone."
 msgstr ""
 "Bir kez görüntülenebilen mesaj. Gizliliğiniz için yalnızca telefonunuzda "
 "açılır."
 
-#: src/ui/conversation.rs:9722
+#: src/ui/conversation.rs:9823
 msgid "This message can only be seen on your phone."
 msgstr "Bu mesaj yalnızca telefonunuzda görülebilir."
 
-#: src/ui/conversation.rs:9746
+#: src/ui/conversation.rs:9847
 #, rust-format
 msgid "Unsupported: {what}"
 msgstr "Desteklenmiyor: {what}"
 
-#: src/ui/conversation.rs:9942
+#: src/ui/conversation.rs:10043
 msgid "Previous card"
 msgstr "Önceki kart"
 
-#: src/ui/conversation.rs:9944
+#: src/ui/conversation.rs:10045
 msgid "Next card"
 msgstr "Sonraki kart"
 
-#: src/ui/conversation.rs:10067
+#: src/ui/conversation.rs:10168
 msgid "Save all…"
 msgstr "Tümünü kaydet…"
 
-#: src/ui/conversation.rs:10087
+#: src/ui/conversation.rs:10188
 msgid "Download all"
 msgstr "Tümünü indir"
 
-#: src/ui/conversation.rs:10129 src/ui/settings.rs:1515 src/notify.rs:606
+#: src/ui/conversation.rs:10230 src/ui/settings.rs:1516 src/notify.rs:625
 msgid "Open"
 msgstr "Aç"
 
-#: src/ui/conversation.rs:10131
+#: src/ui/conversation.rs:10232
 msgid "Downloading"
 msgstr "İndiriliyor"
 
-#: src/ui/conversation.rs:10134
+#: src/ui/conversation.rs:10235
 #, rust-format
 msgid "Failed: {error}"
 msgstr "Başarısız: {error}"
 
-#: src/ui/conversation.rs:10230 src/ui/conversation.rs:10411
+#: src/ui/conversation.rs:10331 src/ui/conversation.rs:10512
 #, rust-format
 msgid "{error} · Click to retry."
 msgstr "{error} · Tekrar denemek için tıklayın."
 
-#: src/ui/conversation.rs:10307
+#: src/ui/conversation.rs:10408
 msgid "Open card image"
 msgstr "Kart görselini aç"
 
-#: src/ui/conversation.rs:10309
+#: src/ui/conversation.rs:10410
 msgid "Retry card image download"
 msgstr "Kart görselini indirmeyi tekrar dene"
 
-#: src/ui/conversation.rs:10312
+#: src/ui/conversation.rs:10413
 msgid "Downloading card image"
 msgstr "Kart görseli indiriliyor"
 
-#: src/ui/conversation.rs:10314
+#: src/ui/conversation.rs:10415
 msgid "Download card image"
 msgstr "Kart görselini indir"
 
-#: src/ui/conversation.rs:10371 src/ui/conversation.rs:11500
+#: src/ui/conversation.rs:10472 src/ui/conversation.rs:11601
 msgid "Could not display this picture. Click to open it."
 msgstr "Bu resim gösterilemedi. Açmak için tıklayın."
 
-#: src/ui/conversation.rs:10389 src/ui/conversation.rs:11551
+#: src/ui/conversation.rs:10490 src/ui/conversation.rs:11652
 msgid "Download failed. Click to retry."
 msgstr "İndirme başarısız oldu. Tekrar denemek için tıklayın."
 
-#: src/ui/conversation.rs:10536 src/ui/dialogs.rs:252
+#: src/ui/conversation.rs:10637 src/ui/dialogs.rs:255
 msgid "Sending reply…"
 msgstr "Yanıt gönderiliyor…"
 
-#: src/ui/conversation.rs:10537 src/ui/dialogs.rs:254
+#: src/ui/conversation.rs:10638 src/ui/dialogs.rs:257
 msgid "Connect to WhatsApp to reply"
 msgstr "Yanıtlamak için WhatsApp'a bağlanın"
 
-#: src/ui/conversation.rs:10538
+#: src/ui/conversation.rs:10639
 msgid "This conversation is read-only"
 msgstr "Bu sohbet salt okunurdur"
 
-#: src/ui/conversation.rs:10539
+#: src/ui/conversation.rs:10640
 msgid "Reply options are for the recipient"
 msgstr "Yanıt seçenekleri alıcı içindir"
 
-#: src/ui/conversation.rs:10540
+#: src/ui/conversation.rs:10641
 msgid "Open this option in WhatsApp Web or on your phone"
 msgstr "Bu seçeneği WhatsApp Web'de veya telefonunuzda açın"
 
-#: src/ui/conversation.rs:10718
+#: src/ui/conversation.rs:10819
 #, rust-format
 msgid "Send reply: {label}"
 msgstr "Yanıt gönder: {label}"
 
-#: src/ui/conversation.rs:10722 src/ui/login.rs:331
+#: src/ui/conversation.rs:10823 src/ui/login.rs:335
 msgid "Copy code"
 msgstr "Kodu kopyala"
 
-#: src/ui/conversation.rs:10737
+#: src/ui/conversation.rs:10838
 msgid "More content in WhatsApp Web or on your phone"
 msgstr "Daha fazla içerik WhatsApp Web'de veya telefonunuzda"
 
-#: src/ui/conversation.rs:11013
+#: src/ui/conversation.rs:11114
 #, rust-format
 msgid "{} page"
 msgid_plural "{} pages"
 msgstr[0] "{} sayfa"
 msgstr[1] "{} sayfa"
 
-#: src/ui/conversation.rs:11185 src/ui/locations.rs:52
+#: src/ui/conversation.rs:11286 src/ui/locations.rs:52
 msgid "Open in a map"
 msgstr "Haritada aç"
 
-#: src/ui/conversation.rs:11747
+#: src/ui/conversation.rs:11848
 msgid "Stop the sticker's sound"
 msgstr "Çıkartma sesini durdur"
 
-#: src/ui/conversation.rs:11749
+#: src/ui/conversation.rs:11850
 msgid "Play the sticker's sound"
 msgstr "Çıkartma sesini oynat"
 
-#: src/ui/conversation.rs:12125 src/ui/conversation.rs:12688
+#: src/ui/conversation.rs:12226 src/ui/conversation.rs:12806
 #: src/ui/voice_bar.rs:48
 msgid "Pause"
 msgstr "Duraklat"
 
-#: src/ui/conversation.rs:12127 src/ui/conversation.rs:12690
-#: src/ui/settings.rs:3586 src/ui/voice_bar.rs:50
+#: src/ui/conversation.rs:12228 src/ui/conversation.rs:12808
+#: src/ui/settings.rs:3587 src/ui/voice_bar.rs:50
 msgid "Play"
 msgstr "Oynat"
 
-#: src/ui/conversation.rs:12157
+#: src/ui/conversation.rs:12259
 msgid "Back to the message (Esc)"
 msgstr "Mesaja geri dön (Esc)"
 
-#: src/ui/conversation.rs:12159
+#: src/ui/conversation.rs:12261
 msgid "Fill the window"
 msgstr "Pencereyi kapla"
 
-#: src/ui/conversation.rs:12524 src/ui/conversation.rs:12812
+#: src/ui/conversation.rs:12366
+msgid "Video position"
+msgstr "Video konumu"
+
+#: src/ui/conversation.rs:12642 src/ui/conversation.rs:12930
 #, rust-format
 msgid "{error}. Click to retry."
 msgstr "{error}. Tekrar denemek için tıklayın."
 
-#: src/ui/conversation.rs:12893
+#: src/ui/conversation.rs:13011
 msgid "Preparing playback speed"
 msgstr "Oynatma hızı hazırlanıyor"
 
-#: src/ui/conversation.rs:12897
+#: src/ui/conversation.rs:13015
 msgid "Playback speed. Right-click for every speed."
 msgstr "Oynatma hızı. Tüm hızlar için sağ tıklayın."
 
-#: src/ui/conversation.rs:12969 src/ui/theme_editor.rs:326
+#: src/ui/conversation.rs:13087 src/ui/theme_editor.rs:326
 msgid "Discard"
 msgstr "Sil"
 
-#: src/ui/conversation.rs:13057
+#: src/ui/conversation.rs:13175
 msgid "Cancel selection"
 msgstr "Seçimi iptal et"
 
-#: src/ui/conversation.rs:13066 src/ui/new_group.rs:101
+#: src/ui/conversation.rs:13184 src/ui/new_group.rs:101
 #: src/ui/new_community.rs:302
 #, rust-format
 msgid "{count} selected"
@@ -1707,48 +1737,48 @@ msgid_plural "{count} selected"
 msgstr[0] "{count} seçildi"
 msgstr[1] "{count} seçildi"
 
-#: src/ui/conversation.rs:13080
+#: src/ui/conversation.rs:13198
 msgid "Forward…"
 msgstr "İlet…"
 
-#: src/ui/conversation.rs:13096
+#: src/ui/conversation.rs:13214
 msgid "Delete…"
 msgstr "Sil…"
 
-#: src/ui/conversation.rs:15786
+#: src/ui/conversation.rs:15944
 msgid "View once"
 msgstr "Bir kez görüntüle"
 
-#: src/ui/conversation.rs:15815
+#: src/ui/conversation.rs:15973
 msgid "The recipient can open this photo only once, on their phone."
 msgstr "Alıcı bu fotoğrafı telefonunda yalnızca bir kez açabilir."
 
-#: src/ui/dialogs.rs:206
+#: src/ui/dialogs.rs:209
 msgid "Choose an option"
 msgstr "Bir seçenek belirleyin"
 
-#: src/ui/dialogs.rs:225 src/ui/dialogs.rs:1122 src/ui/dialogs.rs:1474
-#: src/ui/dialogs.rs:1526 src/ui/locations.rs:27 src/ui/updates.rs:383
+#: src/ui/dialogs.rs:228 src/ui/dialogs.rs:1125 src/ui/dialogs.rs:1544
+#: src/ui/dialogs.rs:1596 src/ui/locations.rs:27 src/ui/updates.rs:390
 #: src/ui/message_info.rs:29 src/ui/labels.rs:221 src/ui/info.rs:342
-#: src/ui/mod.rs:1324 src/ui/new_group.rs:59 src/ui/polls.rs:27
+#: src/ui/mod.rs:1374 src/ui/new_group.rs:59 src/ui/polls.rs:27
 #: src/ui/polls.rs:467 src/ui/blocking.rs:197 src/ui/new_community.rs:78
 #: src/ui/ai.rs:79 src/ui/ai.rs:188
 msgid "Close"
 msgstr "Kapat"
 
-#: src/ui/dialogs.rs:236
+#: src/ui/dialogs.rs:239
 msgid "This list is no longer available."
 msgstr "Bu liste artık mevcut değil."
 
-#: src/ui/dialogs.rs:250
+#: src/ui/dialogs.rs:253
 msgid "This list can no longer receive replies."
 msgstr "Bu liste artık yanıt kabul edemez."
 
-#: src/ui/dialogs.rs:377
+#: src/ui/dialogs.rs:380
 msgid "Set up locked chats"
 msgstr "Kilitli sohbetleri ayarla"
 
-#: src/ui/dialogs.rs:385
+#: src/ui/dialogs.rs:388
 msgid ""
 "Choose a local code to open the Locked tab. It is separate from your phone's "
 "code. This hides chats in MultiZap, it does not add another encryption layer."
@@ -1757,7 +1787,7 @@ msgstr ""
 "kodundan ayrıdır. Bu işlem sohbetleri MultiZap'te gizler, ek bir şifreleme "
 "katmanı eklemez."
 
-#: src/ui/dialogs.rs:390
+#: src/ui/dialogs.rs:393
 msgid ""
 "Enter your local MultiZap code. Leaving the Locked tab or closing the window "
 "locks it again."
@@ -1765,41 +1795,41 @@ msgstr ""
 "Yerel MultiZap kodunuzu girin. Kilitli sekmesinden çıkmak veya pencereyi "
 "kapatmak sekmenin yeniden kilitlenmesini sağlar."
 
-#: src/ui/dialogs.rs:401
+#: src/ui/dialogs.rs:404
 msgid "Local code"
 msgstr "Yerel kod"
 
-#: src/ui/dialogs.rs:413
+#: src/ui/dialogs.rs:416
 msgid "Confirm code"
 msgstr "Kodu onayla"
 
-#: src/ui/dialogs.rs:425
+#: src/ui/dialogs.rs:428
 msgid "That code did not match. Try again."
 msgstr "Kod eşleşmedi. Tekrar deneyin."
 
-#: src/ui/dialogs.rs:434
+#: src/ui/dialogs.rs:437
 msgid "Set code and open"
 msgstr "Kodu ayarla ve aç"
 
-#: src/ui/dialogs.rs:436
+#: src/ui/dialogs.rs:439
 msgid "Open locked chats"
 msgstr "Kilitli sohbetleri aç"
 
-#: src/ui/dialogs.rs:447 src/ui/dialogs.rs:499 src/ui/dialogs.rs:1455
-#: src/ui/dialogs.rs:1671 src/ui/dialogs.rs:1964 src/ui/dialogs.rs:1997
-#: src/ui/dialogs.rs:2195 src/ui/dialogs.rs:2244 src/ui/dialogs.rs:2310
-#: src/ui/dialogs.rs:2401 src/ui/dialogs.rs:2589 src/ui/locations.rs:82
-#: src/ui/settings.rs:1974 src/ui/settings.rs:3343 src/ui/lock.rs:142
-#: src/ui/accounts.rs:396 src/ui/info.rs:2654 src/ui/polls.rs:153
-#: src/ui/chat_export.rs:59 src/ui/ai.rs:67 src/ui/ai.rs:275
+#: src/ui/dialogs.rs:450 src/ui/dialogs.rs:502 src/ui/dialogs.rs:1525
+#: src/ui/dialogs.rs:1741 src/ui/dialogs.rs:2048 src/ui/dialogs.rs:2081
+#: src/ui/dialogs.rs:2279 src/ui/dialogs.rs:2328 src/ui/dialogs.rs:2394
+#: src/ui/dialogs.rs:2485 src/ui/dialogs.rs:2673 src/ui/locations.rs:82
+#: src/ui/settings.rs:1975 src/ui/settings.rs:3344 src/ui/lock.rs:139
+#: src/ui/accounts.rs:401 src/ui/info.rs:2654 src/ui/polls.rs:153
+#: src/ui/chat_export.rs:59 src/ui/ai.rs:67 src/ui/ai.rs:277
 msgid "Cancel"
 msgstr "İptal"
 
-#: src/ui/dialogs.rs:470
+#: src/ui/dialogs.rs:473
 msgid "Lock this chat?"
 msgstr "Bu sohbet kilitlensin mi?"
 
-#: src/ui/dialogs.rs:476
+#: src/ui/dialogs.rs:479
 msgid ""
 "This moves the chat to the Locked tab, hiding it from the normal chat list, "
 "search, unread badges, and notifications. The lock status also syncs to your "
@@ -1810,94 +1840,94 @@ msgstr ""
 "telefonunuzla da eşitlenir. Okumak için ayrı bir yerel MultiZap koduyla "
 "Kilitli sekmesini açın."
 
-#: src/ui/dialogs.rs:518 src/ui/new_group.rs:164
+#: src/ui/dialogs.rs:521 src/ui/new_group.rs:164
 msgid "Search contacts"
 msgstr "Kişilerde ara"
 
-#: src/ui/dialogs.rs:580 src/ui/new_group.rs:365
+#: src/ui/dialogs.rs:583 src/ui/new_group.rs:365
 msgid "New group"
 msgstr "Yeni grup"
 
-#: src/ui/dialogs.rs:584
+#: src/ui/dialogs.rs:587
 msgid "Add contact"
 msgstr "Kişi ekle"
 
-#: src/ui/dialogs.rs:597 src/ui/calls.rs:623 src/ui/info.rs:1304
+#: src/ui/dialogs.rs:600 src/ui/calls.rs:661 src/ui/info.rs:1304
 #: src/ui/new_group.rs:204
 msgid "No matching contacts"
 msgstr "Eşleşen kişi yok"
 
-#: src/ui/dialogs.rs:702
+#: src/ui/dialogs.rs:705
 msgid "Forward message"
 msgstr "Mesajı ilet"
 
-#: src/ui/dialogs.rs:706
+#: src/ui/dialogs.rs:709
 #, rust-format
 msgid "Forward {count} message"
 msgid_plural "Forward {count} messages"
 msgstr[0] "{count} mesajı ilet"
 msgstr[1] "{count} mesajı ilet"
 
-#: src/ui/dialogs.rs:740 src/ui/keys.rs:1286 src/ui/assistants.rs:422
+#: src/ui/dialogs.rs:743 src/ui/keys.rs:1297 src/ui/assistants.rs:422
 msgid "Search chats"
 msgstr "Sohbetlerde ara"
 
-#: src/ui/dialogs.rs:848
+#: src/ui/dialogs.rs:851
 msgid "No writable chats found"
 msgstr "Mesaj gönderilebilecek sohbet bulunamadı"
 
-#: src/ui/dialogs.rs:952
+#: src/ui/dialogs.rs:955
 msgid "Forward to these chats?"
 msgstr "Bu sohbetlere iletilsin mi?"
 
-#: src/ui/dialogs.rs:996 src/ui/info.rs:340 src/ui/info.rs:1240
+#: src/ui/dialogs.rs:999 src/ui/info.rs:340 src/ui/info.rs:1240
 #: src/ui/info.rs:1583 src/ui/info.rs:2231 src/ui/new_group.rs:37
 #: src/ui/new_group.rs:349 src/ui/new_community.rs:64
 #: src/ui/new_community.rs:321
 msgid "Back"
 msgstr "Geri"
 
-#: src/ui/dialogs.rs:1020
+#: src/ui/dialogs.rs:1023
 msgid "Review recipients"
 msgstr "Alıcıları gözden geçir"
 
-#: src/ui/dialogs.rs:1043
+#: src/ui/dialogs.rs:1046
 #, rust-format
 msgid "{count} recipient selected"
 msgid_plural "{count} recipients selected"
 msgstr[0] "{count} alıcı seçildi"
 msgstr[1] "{count} alıcı seçildi"
 
-#: src/ui/dialogs.rs:1067
+#: src/ui/dialogs.rs:1070
 msgid "Messages forwarded many times can be sent to one chat at a time"
 msgstr ""
 "Çok kez iletilen mesajlar tek seferde yalnızca bir sohbete gönderilebilir"
 
-#: src/ui/dialogs.rs:1075
+#: src/ui/dialogs.rs:1078
 #, rust-format
 msgid "You can forward to up to {count} chat"
 msgid_plural "You can forward to up to {count} chats"
 msgstr[0] "En fazla {count} sohbete iletebilirsiniz"
 msgstr[1] "En fazla {count} sohbete iletebilirsiniz"
 
-#: src/ui/dialogs.rs:1188 src/ui/settings.rs:1541 src/ui/settings.rs:3421
+#: src/ui/dialogs.rs:1191 src/ui/settings.rs:1542 src/ui/settings.rs:3422
 msgid "Keyboard shortcuts"
 msgstr "Klavye kısayolları"
 
-#: src/ui/dialogs.rs:1246
+#: src/ui/dialogs.rs:1249
 msgid "Show shortcut hints under the message box"
 msgstr "Mesaj kutusunun altında kısayol ipuçlarını göster"
 
-#: src/ui/dialogs.rs:1256 src/ui/settings.rs:373 src/ui/settings.rs:3432
+#: src/ui/dialogs.rs:1259 src/ui/settings.rs:373 src/ui/settings.rs:3433
 msgid "About"
 msgstr "Hakkımda"
 
-#: src/ui/dialogs.rs:1262
+#: src/ui/dialogs.rs:1265
 #, rust-format
 msgid "Version {version}"
 msgstr "Sürüm {version}"
 
-#: src/ui/dialogs.rs:1272
+#: src/ui/dialogs.rs:1275
 msgid ""
 "A native WhatsApp client built with Rust, egui, fastframe and whatsapp-rust. "
 "Messages are end-to-end encrypted on this device."
@@ -1905,7 +1935,7 @@ msgstr ""
 "Rust, egui, fastframe ve whatsapp-rust ile yapılmış yerel bir WhatsApp "
 "istemcisi. Mesajlar bu cihazda uçtan uca şifrelenir."
 
-#: src/ui/dialogs.rs:1281
+#: src/ui/dialogs.rs:1284
 msgid ""
 "This is an unofficial client. Using it may be against WhatsApp's terms of "
 "service and could get an account suspended."
@@ -1913,22 +1943,22 @@ msgstr ""
 "Bu resmi olmayan bir istemcidir. Kullanılması WhatsApp'ın hizmet koşullarına "
 "aykırı olabilir ve hesabın askıya alınmasına yol açabilir."
 
-#: src/ui/dialogs.rs:1290 src/ui/settings.rs:1542 src/ui/settings.rs:3443
+#: src/ui/dialogs.rs:1293 src/ui/settings.rs:1543 src/ui/settings.rs:3444
 msgid "Source code"
 msgstr "Kaynak kod"
 
-#: src/ui/dialogs.rs:1330
+#: src/ui/dialogs.rs:1333
 #, rust-format
 msgid "{count} selected message"
 msgid_plural "{count} selected messages"
 msgstr[0] "{count} mesaj seçildi"
 msgstr[1] "{count} mesaj seçildi"
 
-#: src/ui/dialogs.rs:1340 src/ui/dialogs.rs:1361
+#: src/ui/dialogs.rs:1343 src/ui/dialogs.rs:1431
 msgid "this chat"
 msgstr "bu sohbet"
 
-#: src/ui/dialogs.rs:1345
+#: src/ui/dialogs.rs:1348
 #, rust-format
 msgid ""
 "This deletes your chat with {name}, including all messages, on this computer "
@@ -1937,16 +1967,48 @@ msgstr ""
 "Bu işlem {name} ile sohbetinizi, tüm mesajlarıyla birlikte bu bilgisayarda "
 "ve telefonunuzda siler. Geri alınamaz."
 
-#: src/ui/dialogs.rs:1351
+#: src/ui/dialogs.rs:1354
 msgid "Delete chat?"
 msgstr "Sohbet silinsin mi?"
 
-#: src/ui/dialogs.rs:1353 src/ui/dialogs.rs:1765 src/ui/dialogs.rs:1825
-#: src/ui/ai.rs:427
+#: src/ui/dialogs.rs:1356 src/ui/dialogs.rs:1373 src/ui/dialogs.rs:1835
+#: src/ui/dialogs.rs:1895 src/ui/ai.rs:438
 msgid "Delete"
 msgstr "Sil"
 
-#: src/ui/dialogs.rs:1366
+#: src/ui/dialogs.rs:1368
+#, rust-format
+msgid "Delete label {name}?"
+msgstr "{name} etiketi silinsin mi?"
+
+#: src/ui/dialogs.rs:1371
+msgid ""
+"Every chat wearing it loses the label. The chats and their messages stay."
+msgstr ""
+"Bu etiketi taşıyan tüm sohbetler etiketi kaybeder. Sohbetler ve mesajları "
+"kalır."
+
+#: src/ui/dialogs.rs:1400
+msgid "Messages are still being sent, and may not go out if you quit now."
+msgstr "Mesajlar hâlâ gönderiliyor ve şimdi çıkarsanız gitmeyebilir."
+
+#: src/ui/dialogs.rs:1409
+msgid ""
+"Attachments and voice messages you have not sent yet will be lost. Text is "
+"kept as a draft."
+msgstr ""
+"Henüz göndermediğiniz ekler ve sesli mesajlar kaybolacak. Metin taslak "
+"olarak saklanır."
+
+#: src/ui/dialogs.rs:1414
+msgid "MultiZap quits by itself once they are sent."
+msgstr "Gönderildiklerinde MultiZap kendiliğinden kapanır."
+
+#: src/ui/dialogs.rs:1421
+msgid "Quit MultiZap?"
+msgstr "MultiZap'ten çıkılsın mı?"
+
+#: src/ui/dialogs.rs:1436
 #, rust-format
 msgid ""
 "This clears every message in your chat with {name}, including downloaded "
@@ -1957,19 +2019,19 @@ msgstr ""
 "bilgisayarda ve telefonunuzda temizler. Sohbetin kendisi kalır. Geri "
 "alınamaz."
 
-#: src/ui/dialogs.rs:1372
+#: src/ui/dialogs.rs:1442
 msgid "Clear chat?"
 msgstr "Sohbet temizlensin mi?"
 
-#: src/ui/dialogs.rs:1388 src/ui/dialogs.rs:1400
+#: src/ui/dialogs.rs:1458 src/ui/dialogs.rs:1470
 msgid "Group invite"
 msgstr "Grup daveti"
 
-#: src/ui/dialogs.rs:1392
+#: src/ui/dialogs.rs:1462
 msgid "Looking up the group…"
 msgstr "Grup aranıyor…"
 
-#: src/ui/dialogs.rs:1409 src/ui/info.rs:562 src/ui/communities.rs:29
+#: src/ui/dialogs.rs:1479 src/ui/info.rs:562 src/ui/communities.rs:29
 #: src/ui/new_community.rs:414
 #, rust-format
 msgid "{} member"
@@ -1977,55 +2039,55 @@ msgid_plural "{} members"
 msgstr[0] "{} üye"
 msgstr[1] "{} üye"
 
-#: src/ui/dialogs.rs:1427
+#: src/ui/dialogs.rs:1497
 msgid "An admin must approve your request before you join."
 msgstr "Katılmadan önce bir yöneticinin isteğinizi onaylaması gerekir."
 
-#: src/ui/dialogs.rs:1437
+#: src/ui/dialogs.rs:1507
 msgid "Open chat"
 msgstr "Sohbeti aç"
 
-#: src/ui/dialogs.rs:1438
+#: src/ui/dialogs.rs:1508
 msgid "Request to join"
 msgstr "Katılma isteği gönder"
 
-#: src/ui/dialogs.rs:1439
+#: src/ui/dialogs.rs:1509
 msgid "Join group"
 msgstr "Gruba katıl"
 
-#: src/ui/dialogs.rs:1442 src/ui/communities.rs:859
+#: src/ui/dialogs.rs:1512 src/ui/communities.rs:859
 msgid "Joining…"
 msgstr "Katılınıyor…"
 
-#: src/ui/dialogs.rs:1495
+#: src/ui/dialogs.rs:1565
 msgid "Downloading the pack…"
 msgstr "Paket indiriliyor…"
 
-#: src/ui/dialogs.rs:1519
+#: src/ui/dialogs.rs:1589
 msgid "Add to my stickers"
 msgstr "Çıkartmalarıma ekle"
 
-#: src/ui/dialogs.rs:1543 src/backend/worker.rs:9331
+#: src/ui/dialogs.rs:1613 src/backend/worker.rs:9932
 msgid "Make a sticker"
 msgstr "Çıkartma yap"
 
-#: src/ui/dialogs.rs:1607
+#: src/ui/dialogs.rs:1677
 msgid "Size"
 msgstr "Boyut"
 
-#: src/ui/dialogs.rs:1622
+#: src/ui/dialogs.rs:1692
 msgid "Keep the transparent background"
 msgstr "Saydam arka planı koru"
 
-#: src/ui/dialogs.rs:1639
+#: src/ui/dialogs.rs:1709
 msgid "Emojis that describe it, like 😂 or ❤️"
 msgstr "Bunu tanımlayan emojiler (ör. 😂 veya ❤️)"
 
-#: src/ui/dialogs.rs:1685
+#: src/ui/dialogs.rs:1755
 msgid "Start over?"
 msgstr "Baştan başlansın mı?"
 
-#: src/ui/dialogs.rs:1689
+#: src/ui/dialogs.rs:1759
 msgid ""
 "MultiZap keeps your unreadable archive as a separate file, creates a new "
 "one, and asks you to link again. Linking again brings back recent history "
@@ -2037,7 +2099,7 @@ msgstr ""
 "geçmiş telefonunuzdan geri gelir. Ardından telefonunuzda Bağlı cihazlar "
 "altındaki eski MultiZap kaydını kaldırın."
 
-#: src/ui/dialogs.rs:1693
+#: src/ui/dialogs.rs:1763
 msgid ""
 "If you can restore the original keyring instead, choose Cancel and Try "
 "again: nothing is lost that way."
@@ -2045,11 +2107,11 @@ msgstr ""
 "Bunun yerine özgün anahtarlığı geri yükleyebiliyorsanız İptal'i, ardından "
 "“Try again”i seçin: böylece hiçbir şey kaybolmaz."
 
-#: src/ui/dialogs.rs:1696
+#: src/ui/dialogs.rs:1766
 msgid "Start over"
 msgstr "Baştan başla"
 
-#: src/ui/dialogs.rs:1704
+#: src/ui/dialogs.rs:1774
 msgid ""
 "This removes the message from your phone and linked devices. Other people "
 "keep their copy. Connect to WhatsApp to delete it. This cannot be undone."
@@ -2058,7 +2120,7 @@ msgstr ""
 "kişiler kendi kopyalarını saklar. Silmek için WhatsApp'a bağlanın. Bu işlem "
 "geri alınamaz."
 
-#: src/ui/dialogs.rs:1705
+#: src/ui/dialogs.rs:1775
 msgid ""
 "Everyone in this chat will see \"This message was deleted\" instead. It "
 "cannot be undone."
@@ -2066,7 +2128,7 @@ msgstr ""
 "Bu sohbetteki herkes bunun yerine \"Bu mesaj silindi\" ifadesini görecek. Bu "
 "işlem geri alınamaz."
 
-#: src/ui/dialogs.rs:1706
+#: src/ui/dialogs.rs:1776
 msgid ""
 "This removes these messages from your phone and linked devices. Other people "
 "keep their copy. Connect to WhatsApp to delete them. This cannot be undone."
@@ -2075,7 +2137,7 @@ msgstr ""
 "kişiler kendi kopyalarını saklar. Mesajları silmek için WhatsApp’a bağlanın. "
 "Bu işlem geri alınamaz."
 
-#: src/ui/dialogs.rs:1707
+#: src/ui/dialogs.rs:1777
 #, rust-format
 msgid ""
 "Everyone in this chat will see \"This message was deleted\" in place of the "
@@ -2090,15 +2152,15 @@ msgstr[1] ""
 "Bu sohbetteki herkes seçilen mesajların yerine \"Bu mesaj silindi\" "
 "ifadesini görür. Bu işlem geri alınamaz."
 
-#: src/ui/dialogs.rs:1735
+#: src/ui/dialogs.rs:1805
 msgid "Delete for everyone?"
 msgstr "Herkesten silinsin mi?"
 
-#: src/ui/dialogs.rs:1737
+#: src/ui/dialogs.rs:1807
 msgid "Delete for me?"
 msgstr "Benden silinsin mi?"
 
-#: src/ui/dialogs.rs:1779
+#: src/ui/dialogs.rs:1849
 #, rust-format
 msgid ""
 "This deletes \"{name}\" and its stickers from this computer. To use it "
@@ -2107,21 +2169,21 @@ msgstr ""
 "Bu işlem “{name}” paketini ve çıkartmalarını bu bilgisayardan siler. Yeniden "
 "kullanmak için tekrar içe aktarın."
 
-#: src/ui/dialogs.rs:1785
+#: src/ui/dialogs.rs:1855
 msgid "Remove sticker pack?"
 msgstr "Çıkartma paketi kaldırılsın mı?"
 
-#: src/ui/dialogs.rs:1787 src/ui/dialogs.rs:1883 src/ui/dialogs.rs:2232
-#: src/ui/ai.rs:560
+#: src/ui/dialogs.rs:1857 src/ui/dialogs.rs:1951 src/ui/dialogs.rs:2316
+#: src/ui/ai.rs:595
 msgid "Remove"
 msgstr "Kaldır"
 
-#: src/ui/dialogs.rs:1800
+#: src/ui/dialogs.rs:1870
 #, rust-format
 msgid "Replace {name}?"
 msgstr "{name} değiştirilsin mi?"
 
-#: src/ui/dialogs.rs:1803
+#: src/ui/dialogs.rs:1873
 #, rust-format
 msgid ""
 "A theme called {name} is already in the themes folder. Saving replaces it."
@@ -2129,24 +2191,24 @@ msgstr ""
 "Temalar klasöründe {name} adlı bir tema zaten var. Kaydetmek onun yerine "
 "geçer."
 
-#: src/ui/dialogs.rs:1806
+#: src/ui/dialogs.rs:1876
 msgid "Replace"
 msgstr "Değiştir"
 
-#: src/ui/dialogs.rs:1820
+#: src/ui/dialogs.rs:1890
 #, rust-format
 msgid "Delete {name}?"
 msgstr "{name} silinsin mi?"
 
-#: src/ui/dialogs.rs:1823
+#: src/ui/dialogs.rs:1893
 msgid "The file is deleted from the themes folder."
 msgstr "Dosya temalar klasöründen silinir."
 
-#: src/ui/dialogs.rs:1835 src/ui/lock.rs:123
+#: src/ui/dialogs.rs:1905 src/ui/lock.rs:123
 msgid "Unlink this computer?"
 msgstr "Bu bilgisayarın bağlantısı kaldırılsın mı?"
 
-#: src/ui/dialogs.rs:1838
+#: src/ui/dialogs.rs:1908
 msgid ""
 "This removes the device from WhatsApp and deletes the chats stored here. You "
 "can link again with a new code."
@@ -2154,15 +2216,15 @@ msgstr ""
 "Bu işlem cihazı WhatsApp'tan kaldırır ve burada saklanan sohbetleri siler. "
 "Yeni bir kodla tekrar bağlayabilirsiniz."
 
-#: src/ui/dialogs.rs:1840 src/ui/lock.rs:139
+#: src/ui/dialogs.rs:1910 src/ui/lock.rs:136
 msgid "Unlink"
 msgstr "Bağlantıyı kaldır"
 
-#: src/ui/dialogs.rs:1856
+#: src/ui/dialogs.rs:1926
 msgid "Clear the media cache?"
 msgstr "Medya önbelleği temizlensin mi?"
 
-#: src/ui/dialogs.rs:1860
+#: src/ui/dialogs.rs:1930
 #, rust-format
 msgid ""
 "This deletes the photos, videos, stickers and files {account} downloaded to "
@@ -2173,47 +2235,48 @@ msgstr ""
 "videoları, çıkartmaları ve dosyaları siler. Mesajlar kalır; ekler, "
 "WhatsApp'ta durdukları sürece açtığınızda yeniden indirilir."
 
-#: src/ui/dialogs.rs:1865
+#: src/ui/dialogs.rs:1935
 msgid "Files in a download folder you chose are kept."
 msgstr "Seçtiğiniz bir indirme klasöründeki dosyalar korunur."
 
-#: src/ui/dialogs.rs:1868 src/ui/settings.rs:1108 src/ui/widgets.rs:1252
+#: src/ui/dialogs.rs:1938 src/ui/settings.rs:1108 src/ui/widgets.rs:1265
 msgid "Clear"
 msgstr "Temizle"
 
-#: src/ui/dialogs.rs:1878
+#: src/ui/dialogs.rs:1949
 msgid "Remove this account?"
 msgstr "Bu hesap kaldırılsın mı?"
 
-#: src/ui/dialogs.rs:1881
+#: src/ui/dialogs.rs:1967
+#, rust-format
 msgid ""
-"This unlinks the number on this computer and deletes its local chats. Other "
+"This unlinks {account} on this computer and deletes its local chats. Other "
 "accounts stay."
 msgstr ""
-"Bu işlem numaranın bu bilgisayardaki bağlantısını kaldırır ve yerel "
-"sohbetlerini siler. Diğer hesaplar kalır."
+"Bu işlem {account} hesabının bu bilgisayardaki bağlantısını kaldırır ve "
+"yerel sohbetlerini siler. Diğer hesaplar kalır."
 
-#: src/ui/dialogs.rs:1909
+#: src/ui/dialogs.rs:1993
 msgid "Rename account"
 msgstr "Hesabı yeniden adlandır"
 
-#: src/ui/dialogs.rs:1914
+#: src/ui/dialogs.rs:1998
 msgid ""
 "Only this computer shows this name. Leave it empty to use the profile name."
 msgstr ""
 "Bu adı yalnızca bu bilgisayar gösterir. Profil adını kullanmak için boş "
 "bırakın."
 
-#: src/ui/dialogs.rs:1956 src/ui/settings.rs:3333 src/ui/theme_editor.rs:320
-#: src/ui/theme_editor.rs:810 src/ui/ai.rs:439
+#: src/ui/dialogs.rs:2040 src/ui/settings.rs:3334 src/ui/theme_editor.rs:320
+#: src/ui/theme_editor.rs:810 src/ui/ai.rs:455
 msgid "Save"
 msgstr "Kaydet"
 
-#: src/ui/dialogs.rs:2025
+#: src/ui/dialogs.rs:2109
 msgid "Reset the invite link?"
 msgstr "Davet bağlantısı sıfırlansın mı?"
 
-#: src/ui/dialogs.rs:2031
+#: src/ui/dialogs.rs:2115
 msgid ""
 "The current link will stop working, and nobody can join with it any more. A "
 "new link replaces it."
@@ -2221,36 +2284,36 @@ msgstr ""
 "Mevcut bağlantı çalışmayı durdurur ve artık hiç kimse bu bağlantıyla "
 "katılamaz. Yerine yeni bir bağlantı oluşturulur."
 
-#: src/ui/dialogs.rs:2040 src/ui/info.rs:2163
+#: src/ui/dialogs.rs:2124 src/ui/info.rs:2163
 msgid "Reset link"
 msgstr "Bağlantıyı sıfırla"
 
-#: src/ui/dialogs.rs:2053
+#: src/ui/dialogs.rs:2137
 msgid "Join the call?"
 msgstr "Aramaya katılınsın mı?"
 
-#: src/ui/dialogs.rs:2058
+#: src/ui/dialogs.rs:2142
 msgid ""
 "This link joins a video call. Your microphone and camera turn on as you join."
 msgstr ""
 "Bu bağlantı bir görüntülü aramaya katılır. Katıldığınızda mikrofonunuz ve "
 "kameranız açılır."
 
-#: src/ui/dialogs.rs:2063
+#: src/ui/dialogs.rs:2147
 msgid "This link joins a voice call. Your microphone turns on as you join."
 msgstr ""
 "Bu bağlantı bir sesli aramaya katılır. Katıldığınızda mikrofonunuz açılır."
 
-#: src/ui/dialogs.rs:2071 src/ui/communities.rs:861 src/ui/communities.rs:1043
+#: src/ui/dialogs.rs:2155 src/ui/communities.rs:861 src/ui/communities.rs:1043
 #: src/ui/communities.rs:1216
 msgid "Join"
 msgstr "Katıl"
 
-#: src/ui/dialogs.rs:2091 src/ui/calls.rs:653
+#: src/ui/dialogs.rs:2175 src/ui/calls.rs:691
 msgid "Create call link"
 msgstr "Arama bağlantısı oluştur"
 
-#: src/ui/dialogs.rs:2105
+#: src/ui/dialogs.rs:2189
 msgid ""
 "Anyone with this link can join the call. MultiZap does not keep it, so copy "
 "it before closing."
@@ -2258,11 +2321,11 @@ msgstr ""
 "Bu bağlantıya sahip herkes aramaya katılabilir. MultiZap bağlantıyı "
 "saklamaz, bu yüzden kapatmadan önce kopyalayın."
 
-#: src/ui/dialogs.rs:2123
+#: src/ui/dialogs.rs:2207
 msgid "Join call"
 msgstr "Aramaya katıl"
 
-#: src/ui/dialogs.rs:2144
+#: src/ui/dialogs.rs:2228
 msgid ""
 "Anyone with the link can join the call, on WhatsApp or in MultiZap. Choose "
 "the kind of call it starts."
@@ -2270,19 +2333,19 @@ msgstr ""
 "Bağlantıya sahip herkes aramaya WhatsApp'tan veya MultiZap'ten katılabilir. "
 "Başlatacağı arama türünü seçin."
 
-#: src/ui/dialogs.rs:2179
+#: src/ui/dialogs.rs:2263
 msgid "Creating link…"
 msgstr "Bağlantı oluşturuluyor…"
 
-#: src/ui/dialogs.rs:2185
+#: src/ui/dialogs.rs:2269
 msgid "Create link"
 msgstr "Bağlantı oluştur"
 
-#: src/ui/dialogs.rs:2215
+#: src/ui/dialogs.rs:2299
 msgid "Remove from the group?"
 msgstr "Gruptan çıkarılsın mı?"
 
-#: src/ui/dialogs.rs:2221
+#: src/ui/dialogs.rs:2305
 #, rust-format
 msgid ""
 "{name} will no longer receive messages from {group}. You can add them again "
@@ -2291,32 +2354,32 @@ msgstr ""
 "{name} artık {group} grubundan mesaj almayacak. Daha sonra tekrar "
 "ekleyebilirsiniz."
 
-#: src/ui/dialogs.rs:2264
+#: src/ui/dialogs.rs:2348
 msgid "Leave this channel?"
 msgstr "Bu kanaldan ayrılmak istiyor musunuz?"
 
-#: src/ui/dialogs.rs:2266
+#: src/ui/dialogs.rs:2350
 msgid "Leave this group?"
 msgstr "Bu gruptan ayrılmak istiyor musunuz?"
 
-#: src/ui/dialogs.rs:2273
+#: src/ui/dialogs.rs:2357
 msgid ""
 "You will not receive new messages. The local history stays on this computer."
 msgstr "Yeni mesaj almayacaksınız. Yerel geçmiş bu bilgisayarda kalır."
 
-#: src/ui/dialogs.rs:2293
+#: src/ui/dialogs.rs:2377
 msgid "Leave channel and archive"
 msgstr "Kanaldan ayrıl ve arşivle"
 
-#: src/ui/dialogs.rs:2295
+#: src/ui/dialogs.rs:2379
 msgid "Leave group and archive"
 msgstr "Gruptan ayrıl ve arşivle"
 
-#: src/ui/dialogs.rs:2326 src/ui/account_column.rs:158
+#: src/ui/dialogs.rs:2410 src/ui/account_column.rs:170
 msgid "Link with a phone number"
 msgstr "Telefon numarası ile bağla"
 
-#: src/ui/dialogs.rs:2332
+#: src/ui/dialogs.rs:2416
 msgid ""
 "Enter the WhatsApp phone number with its country code. Do not include a plus "
 "sign or leading zero. You will get a code to enter on the phone."
@@ -2324,19 +2387,19 @@ msgstr ""
 "WhatsApp telefon numaranızı ülke koduyla birlikte girin. Artı işareti veya "
 "baştaki sıfırı eklemeyin. Telefona girmeniz için bir kod alacaksınız."
 
-#: src/ui/dialogs.rs:2381
+#: src/ui/dialogs.rs:2465
 msgid "Enter the whole number, starting with the country code"
 msgstr "Ülke koduyla başlayarak tüm numarayı girin"
 
-#: src/ui/dialogs.rs:2388
+#: src/ui/dialogs.rs:2472
 msgid "Get a code"
 msgstr "Kod al"
 
-#: src/ui/dialogs.rs:2414
+#: src/ui/dialogs.rs:2498
 msgid "New contact"
 msgstr "Yeni kişi"
 
-#: src/ui/dialogs.rs:2419
+#: src/ui/dialogs.rs:2503
 msgid ""
 "Enter a phone number with its country code. Add a name to save the contact, "
 "or leave it blank to message the number without saving it. WhatsApp uses the "
@@ -2346,19 +2409,19 @@ msgstr ""
 "ad ekleyin veya kaydetmeden mesaj göndermek için boş bırakın. WhatsApp "
 "görünen ad olarak adı kullanır."
 
-#: src/ui/dialogs.rs:2478 src/ui/info.rs:514
+#: src/ui/dialogs.rs:2562 src/ui/info.rs:514
 msgid "First name"
 msgstr "Ad"
 
-#: src/ui/dialogs.rs:2479 src/ui/info.rs:515
+#: src/ui/dialogs.rs:2563 src/ui/info.rs:515
 msgid "Surname"
 msgstr "Soyad"
 
-#: src/ui/dialogs.rs:2541
+#: src/ui/dialogs.rs:2625
 msgid "Also save to your phone's contacts"
 msgstr "Telefonunuzdaki kişilere de kaydet"
 
-#: src/ui/dialogs.rs:2564
+#: src/ui/dialogs.rs:2648
 msgid ""
 "Enter a phone number with its country code, using only digits, spaces, "
 "hyphens and brackets"
@@ -2366,7 +2429,7 @@ msgstr ""
 "Yalnızca rakam, boşluk, tire ve parantez kullanarak ülke koduyla birlikte "
 "bir telefon numarası girin"
 
-#: src/ui/dialogs.rs:2570
+#: src/ui/dialogs.rs:2654
 msgid "Save contact"
 msgstr "Kişiyi kaydet"
 
@@ -2413,7 +2476,7 @@ msgstr "Ses ve görüntü"
 msgid "Privacy"
 msgstr "Gizlilik"
 
-#: src/ui/settings.rs:371 src/ui/settings.rs:2369
+#: src/ui/settings.rs:371 src/ui/settings.rs:2370
 msgid "System"
 msgstr "Sistem"
 
@@ -2421,7 +2484,7 @@ msgstr "Sistem"
 msgid "Files"
 msgstr "Dosyalar"
 
-#: src/ui/settings.rs:408 src/ui/keys.rs:1365
+#: src/ui/settings.rs:408 src/ui/keys.rs:1379
 msgid "Settings"
 msgstr "Ayarlar"
 
@@ -2438,7 +2501,7 @@ msgstr "“{query}” ile eşleşen ayar bulunamadı."
 msgid "Search settings"
 msgstr "Ayarlarda ara"
 
-#: src/ui/settings.rs:841 src/ui/settings.rs:3995
+#: src/ui/settings.rs:841 src/ui/settings.rs:3996
 msgid "Loading local themes…"
 msgstr "Yerel temalar yükleniyor…"
 
@@ -2489,19 +2552,19 @@ msgstr ""
 msgid "Follow system uses your Omarchy colours."
 msgstr "Sistemi takip et, Omarchy renklerinizi kullanır."
 
-#: src/ui/settings.rs:885 src/ui/settings.rs:888 src/ui/settings.rs:2054
+#: src/ui/settings.rs:885 src/ui/settings.rs:888 src/ui/settings.rs:2055
 msgid "Theme"
 msgstr "Tema"
 
-#: src/ui/settings.rs:889 src/ui/settings.rs:2070
+#: src/ui/settings.rs:889 src/ui/settings.rs:2071
 msgid "Customize…"
 msgstr "Özelleştir…"
 
-#: src/ui/settings.rs:890 src/ui/settings.rs:2081
+#: src/ui/settings.rs:890 src/ui/settings.rs:2082
 msgid "Open themes folder"
 msgstr "Temalar klasörünü aç"
 
-#: src/ui/settings.rs:891 src/ui/settings.rs:2092
+#: src/ui/settings.rs:891 src/ui/settings.rs:2093
 msgid "How to make a theme"
 msgstr "Nasıl tema oluşturulur"
 
@@ -2521,7 +2584,7 @@ msgstr "Arayüz"
 msgid "Language"
 msgstr "Dil"
 
-#: src/ui/settings.rs:923 src/ui/settings.rs:3462
+#: src/ui/settings.rs:923 src/ui/settings.rs:3463
 msgid "Custom title bar"
 msgstr "Özel başlık çubuğu"
 
@@ -2558,7 +2621,7 @@ msgstr "Onların mesajları"
 msgid "Wallpaper"
 msgstr "Sohbet duvar kâğıdı"
 
-#: src/ui/settings.rs:962 src/app.rs:4247 src/ui/image_preview.rs:292
+#: src/ui/settings.rs:962 src/app.rs:4588 src/ui/image_preview.rs:292
 msgid "Image"
 msgstr "Görsel"
 
@@ -2574,7 +2637,7 @@ msgstr ""
 "Sistem, masaüstünüzün arayüz yazı tipidir. Inter ise her bilgisayarda aynı "
 "görünür."
 
-#: src/ui/settings.rs:983 src/ui/settings.rs:2411
+#: src/ui/settings.rs:983 src/ui/settings.rs:2412
 msgid "Message text size"
 msgstr "Mesaj metni boyutu"
 
@@ -2693,7 +2756,7 @@ msgstr ""
 msgid "Sounds"
 msgstr "Sesler"
 
-#: src/ui/settings.rs:1166 src/ui/settings.rs:3939
+#: src/ui/settings.rs:1166 src/ui/settings.rs:3940
 msgid "Play sounds for group messages"
 msgstr "Grup mesajları için ses çal"
 
@@ -2778,7 +2841,7 @@ msgstr "Engellenen kişiler"
 msgid "Manage"
 msgstr "Yönet"
 
-#: src/ui/settings.rs:1284 src/ui/settings.rs:4032
+#: src/ui/settings.rs:1284 src/ui/settings.rs:4033
 msgid "This computer"
 msgstr "Bu bilgisayar"
 
@@ -2859,124 +2922,124 @@ msgstr ""
 msgid "Proxy"
 msgstr "Vekil sunucu (Proxy)"
 
-#: src/ui/settings.rs:1408
+#: src/ui/settings.rs:1409
 msgid "GIPHY API key"
 msgstr "GIPHY API anahtarı"
 
-#: src/ui/settings.rs:1412
+#: src/ui/settings.rs:1413
 msgid "For GIF search. Replaces the key this build includes."
 msgstr "GIF araması içindir. Bu sürümdeki yerleşik anahtarın yerine geçer."
 
-#: src/ui/settings.rs:1417
+#: src/ui/settings.rs:1418
 msgid "For GIF search. Get a free key at developers.giphy.com."
 msgstr ""
 "GIF araması içindir. developers.giphy.com adresinden ücretsiz bir anahtar "
 "alabilirsiniz."
 
-#: src/ui/settings.rs:1436 src/ui/settings.rs:3251
+#: src/ui/settings.rs:1437 src/ui/settings.rs:3252
 msgid "Your name"
 msgstr "Adınız"
 
-#: src/ui/settings.rs:1438 src/ui/settings.rs:3259
+#: src/ui/settings.rs:1439 src/ui/settings.rs:3260
 msgctxt "profile"
 msgid "About"
 msgstr "Hakkımda"
 
-#: src/ui/settings.rs:1441 src/ui/settings.rs:3228
+#: src/ui/settings.rs:1442 src/ui/settings.rs:3229
 msgid "Change profile picture"
 msgstr "Profil fotoğrafını değiştir"
 
-#: src/ui/settings.rs:1442 src/ui/settings.rs:3177 src/ui/settings.rs:4013
+#: src/ui/settings.rs:1443 src/ui/settings.rs:3178 src/ui/settings.rs:4014
 msgid "Unlink this computer"
 msgstr "Bu bilgisayarın bağlantısını kaldır"
 
-#: src/ui/settings.rs:1443 src/ui/settings.rs:3184 src/ui/accounts.rs:188
-#: src/ui/account_column.rs:749
+#: src/ui/settings.rs:1444 src/ui/settings.rs:3185 src/ui/accounts.rs:188
+#: src/ui/account_column.rs:777
 msgid "Add account"
 msgstr "Hesap ekle"
 
-#: src/ui/settings.rs:1444 src/ui/settings.rs:3171 src/ui/accounts.rs:400
+#: src/ui/settings.rs:1445 src/ui/settings.rs:3172 src/ui/accounts.rs:405
 msgid "Remove this account"
 msgstr "Bu hesabı kaldır"
 
-#: src/ui/settings.rs:1452
+#: src/ui/settings.rs:1453
 msgid "Open folder"
 msgstr "Klasörü aç"
 
-#: src/ui/settings.rs:1454
+#: src/ui/settings.rs:1455
 msgid "Message archive"
 msgstr "Mesaj arşivi"
 
-#: src/ui/settings.rs:1472
+#: src/ui/settings.rs:1473
 msgid "Downloads"
 msgstr "İndirilenler"
 
-#: src/ui/settings.rs:1485
+#: src/ui/settings.rs:1486
 msgid "Change…"
 msgstr "Değiştir…"
 
-#: src/ui/settings.rs:1497
+#: src/ui/settings.rs:1498
 msgid "Use default"
 msgstr "Varsayılanı kullan"
 
-#: src/ui/settings.rs:1508
+#: src/ui/settings.rs:1509
 msgid "Log"
 msgstr "Günlük (Log)"
 
-#: src/ui/settings.rs:1527 src/ui/settings.rs:2996
+#: src/ui/settings.rs:1528 src/ui/settings.rs:2997
 msgid "Storage used"
 msgstr "Kullanılan alan"
 
-#: src/ui/settings.rs:1528
+#: src/ui/settings.rs:1529
 msgid "Media cache"
 msgstr "Medya önbelleği"
 
-#: src/ui/settings.rs:1529 src/ui/settings.rs:3050 src/backend/worker.rs:8933
-#: src/backend/worker.rs:8978 src/backend/worker.rs:9066
-#: src/backend/worker/new_group.rs:30 src/backend/worker/statuses.rs:651
+#: src/ui/settings.rs:1530 src/ui/settings.rs:3051 src/backend/worker.rs:9534
+#: src/backend/worker.rs:9579 src/backend/worker.rs:9667
+#: src/backend/worker/new_group.rs:30 src/backend/worker/statuses.rs:705
 msgid "Images"
 msgstr "Görseller"
 
-#: src/ui/settings.rs:1530 src/ui/settings.rs:3056
+#: src/ui/settings.rs:1531 src/ui/settings.rs:3057
 msgid "Videos and GIFs"
 msgstr "Videolar ve GIF'ler"
 
-#: src/ui/settings.rs:1531 src/ui/settings.rs:3062 src/ui/picker.rs:144
+#: src/ui/settings.rs:1532 src/ui/settings.rs:3063 src/ui/picker.rs:144
 msgid "Stickers"
 msgstr "Çıkartmalar"
 
-#: src/ui/settings.rs:1532 src/ui/settings.rs:3068
+#: src/ui/settings.rs:1533 src/ui/settings.rs:3069
 msgid "Other"
 msgstr "Diğer"
 
-#: src/ui/settings.rs:1533 src/ui/settings.rs:3002
+#: src/ui/settings.rs:1534 src/ui/settings.rs:3003
 msgid "Clear…"
 msgstr "Temizle…"
 
-#: src/ui/settings.rs:1569
+#: src/ui/settings.rs:1570
 msgid "Account column"
 msgstr "Hesap sütunu"
 
-#: src/ui/settings.rs:1572
+#: src/ui/settings.rs:1573
 msgid ""
 "How your numbers stand at the window's left while two or more are linked."
 msgstr ""
 "İki veya daha fazla numara bağlıyken numaralarınızın pencerenin solunda "
 "nasıl durduğu."
 
-#: src/ui/settings.rs:1577
+#: src/ui/settings.rs:1578
 msgid "Open on"
 msgstr "Açılış sayfası"
 
-#: src/ui/settings.rs:1580
+#: src/ui/settings.rs:1581
 msgid "The page every account opens on when MultiZap starts."
 msgstr "MultiZap başladığında her hesabın açıldığı sayfa."
 
-#: src/ui/settings.rs:1586 src/ui/settings.rs:1609
+#: src/ui/settings.rs:1587 src/ui/settings.rs:1610
 msgid "Navigation rail"
 msgstr "Gezinme çubuğu"
 
-#: src/ui/settings.rs:1589
+#: src/ui/settings.rs:1590
 msgid ""
 "Choose the pages the rail shows and their order. Hidden pages keep their "
 "keyboard shortcuts."
@@ -2984,31 +3047,31 @@ msgstr ""
 "Çubuğun gösterdiği sayfaları ve sıralarını seçin. Gizli sayfalar klavye "
 "kısayollarını korur."
 
-#: src/ui/settings.rs:1593
+#: src/ui/settings.rs:1594
 msgid "Restore defaults"
 msgstr "Varsayılanlara dön"
 
-#: src/ui/settings.rs:1613 src/ui/settings.rs:1744 src/ui/rail.rs:500
+#: src/ui/settings.rs:1614 src/ui/settings.rs:1745 src/ui/rail.rs:500
 msgid "Unread in every account"
 msgstr "Tüm hesaplarda okunmamış"
 
-#: src/ui/settings.rs:1614 src/ui/settings.rs:1745 src/ui/rail.rs:505
+#: src/ui/settings.rs:1615 src/ui/settings.rs:1746 src/ui/rail.rs:505
 msgid "Starred messages"
 msgstr "Yıldızlı mesajlar"
 
-#: src/ui/settings.rs:1621
+#: src/ui/settings.rs:1622
 msgid "Chat list density"
 msgstr "Sohbet listesi yoğunluğu"
 
-#: src/ui/settings.rs:1622
+#: src/ui/settings.rs:1623
 msgid "How tall each chat's row is in the list."
 msgstr "Listedeki her sohbet satırının yüksekliği."
 
-#: src/ui/settings.rs:1626
+#: src/ui/settings.rs:1627
 msgid "Message previews"
 msgstr "Mesaj önizlemeleri"
 
-#: src/ui/settings.rs:1629
+#: src/ui/settings.rs:1630
 msgid ""
 "Show each chat's last message under its name. Typing and drafts show either "
 "way."
@@ -3016,61 +3079,61 @@ msgstr ""
 "Her sohbetin son mesajını adının altında göster. Yazıyor bilgisi ve "
 "taslaklar her durumda görünür."
 
-#: src/ui/settings.rs:1671
+#: src/ui/settings.rs:1672
 msgid "Full"
 msgstr "Tam"
 
-#: src/ui/settings.rs:1672
+#: src/ui/settings.rs:1673
 msgid "Pictures only"
 msgstr "Yalnızca resimler"
 
-#: src/ui/settings.rs:1673
+#: src/ui/settings.rs:1674
 msgid "Hidden"
 msgstr "Gizli"
 
-#: src/ui/settings.rs:1698
+#: src/ui/settings.rs:1699
 msgid "Last used page"
 msgstr "Son kullanılan sayfa"
 
-#: src/ui/settings.rs:1719
+#: src/ui/settings.rs:1720
 msgid "Compact"
 msgstr "Kompakt"
 
-#: src/ui/settings.rs:1720
+#: src/ui/settings.rs:1721
 msgid "Normal"
 msgstr "Normal"
 
-#: src/ui/settings.rs:1721
+#: src/ui/settings.rs:1722
 msgid "Spacious"
 msgstr "Ferah"
 
-#: src/ui/settings.rs:1759
+#: src/ui/settings.rs:1760
 msgid "Top of the rail"
 msgstr "Çubuğun üstü"
 
-#: src/ui/settings.rs:1760
+#: src/ui/settings.rs:1761
 msgid "Bottom of the rail"
 msgstr "Çubuğun altı"
 
-#: src/ui/settings.rs:1775
+#: src/ui/settings.rs:1776
 msgid "The rail is the way to your archived chats, so it stays."
 msgstr "Arşivlenmiş sohbetlerinize çubuktan gidilir, bu yüzden bu kalır."
 
-#: src/ui/settings.rs:1788
+#: src/ui/settings.rs:1789
 #, rust-format
 msgid "Move {name} down"
 msgstr "{name} öğesini aşağı taşı"
 
-#: src/ui/settings.rs:1790
+#: src/ui/settings.rs:1791
 #, rust-format
 msgid "Move {name} up"
 msgstr "{name} öğesini yukarı taşı"
 
-#: src/ui/settings.rs:1826 src/ui/settings.rs:1853 src/ui/settings.rs:4034
+#: src/ui/settings.rs:1827 src/ui/settings.rs:1854 src/ui/settings.rs:4035
 msgid "App lock"
 msgstr "Uygulama kilidi"
 
-#: src/ui/settings.rs:1829
+#: src/ui/settings.rs:1830
 msgid ""
 "Asks for a password at start and after a while unused. It keeps people using "
 "this computer out of your chats and encrypts nothing more. A forgotten "
@@ -3081,23 +3144,23 @@ msgstr ""
 "şifreleme yapmaz. Parolanın unutulması bağlantının kaldırılması anlamına "
 "gelir."
 
-#: src/ui/settings.rs:1836
+#: src/ui/settings.rs:1837
 msgid "Turn off…"
 msgstr "Kapat…"
 
-#: src/ui/settings.rs:1837
+#: src/ui/settings.rs:1838
 msgid "Change password…"
 msgstr "Parolayı değiştir…"
 
-#: src/ui/settings.rs:1840
+#: src/ui/settings.rs:1841
 msgid "Set password…"
 msgstr "Parola belirle…"
 
-#: src/ui/settings.rs:1854 src/ui/settings.rs:1861
+#: src/ui/settings.rs:1855 src/ui/settings.rs:1862
 msgid "Lock after"
 msgstr "Kilitlenme süresi"
 
-#: src/ui/settings.rs:1864
+#: src/ui/settings.rs:1865
 msgid ""
 "Time without using MultiZap, also counted while it is in the tray. "
 "Ctrl+Shift+L locks it at once."
@@ -3105,167 +3168,167 @@ msgstr ""
 "MultiZap kullanılmadan geçen süre (sistem tepsisindeyken de sayılır). "
 "Ctrl+Shift+L anında kilitler."
 
-#: src/ui/settings.rs:1906
+#: src/ui/settings.rs:1907
 msgid "Set an app lock password"
 msgstr "Uygulama kilidi parolası belirleyin"
 
-#: src/ui/settings.rs:1907
+#: src/ui/settings.rs:1908
 msgid "Change the app lock password"
 msgstr "Uygulama kilidi parolasını değiştirin"
 
-#: src/ui/settings.rs:1908
+#: src/ui/settings.rs:1909
 msgid "Turn off the app lock"
 msgstr "Uygulama kilidini kapatın"
 
-#: src/ui/settings.rs:1918
+#: src/ui/settings.rs:1919
 msgid "Current password"
 msgstr "Mevcut parola"
 
-#: src/ui/settings.rs:1925
+#: src/ui/settings.rs:1926
 #, rust-format
 msgid "New password, at least {count} characters"
 msgstr "Yeni parola, en az {count} karakter"
 
-#: src/ui/settings.rs:1930
+#: src/ui/settings.rs:1931
 msgid "Type the new password again"
 msgstr "Yeni parolayı tekrar girin"
 
-#: src/ui/settings.rs:1954
+#: src/ui/settings.rs:1955
 #, rust-format
 msgid "The password needs at least {count} characters."
 msgstr "Parola en az {count} karakter olmalıdır."
 
-#: src/ui/settings.rs:1956
+#: src/ui/settings.rs:1957
 msgid "The two new passwords are different."
 msgstr "Girdiğiniz yeni parolalar birbiriyle eşleşmiyor."
 
-#: src/ui/settings.rs:1957 src/ui/lock.rs:85
+#: src/ui/settings.rs:1958 src/ui/lock.rs:85
 msgid "Wrong password. Try again."
 msgstr "Yanlış parola. Tekrar deneyin."
 
-#: src/ui/settings.rs:1964
+#: src/ui/settings.rs:1965
 msgid "Turn on"
 msgstr "Aç"
 
-#: src/ui/settings.rs:1965
+#: src/ui/settings.rs:1966
 msgid "Change password"
 msgstr "Parolayı değiştir"
 
-#: src/ui/settings.rs:1966
+#: src/ui/settings.rs:1967
 msgid "Turn off"
 msgstr "Kapat"
 
-#: src/ui/settings.rs:2254
+#: src/ui/settings.rs:2255
 msgid "Custom…"
 msgstr "Özel…"
 
-#: src/ui/settings.rs:2255
+#: src/ui/settings.rs:2256
 msgid "Theme's own"
 msgstr "Temanınki"
 
-#: src/ui/settings.rs:2370
+#: src/ui/settings.rs:2371
 msgid "Installed font…"
 msgstr "Yüklü yazı tipi…"
 
-#: src/ui/settings.rs:2371
+#: src/ui/settings.rs:2372
 msgid "Font file…"
 msgstr "Yazı tipi dosyası…"
 
-#: src/ui/settings.rs:2457 src/ui/image_editor.rs:174
+#: src/ui/settings.rs:2458 src/ui/image_editor.rs:174
 msgid "Reset"
 msgstr "Sıfırla"
 
-#: src/ui/settings.rs:2473
+#: src/ui/settings.rs:2474
 msgid "Installed fonts"
 msgstr "Yüklü yazı tipleri"
 
-#: src/ui/settings.rs:2482
+#: src/ui/settings.rs:2483
 msgid "Search fonts"
 msgstr "Yazı tiplerinde ara"
 
-#: src/ui/settings.rs:2493
+#: src/ui/settings.rs:2494
 msgid "Reading the installed fonts…"
 msgstr "Yüklü yazı tipleri okunuyor…"
 
-#: src/ui/settings.rs:2509
+#: src/ui/settings.rs:2510
 msgid "No fonts match."
 msgstr "Eşleşen yazı tipi yok."
 
-#: src/ui/settings.rs:2542 src/ui/settings.rs:2551
+#: src/ui/settings.rs:2543 src/ui/settings.rs:2552
 msgid "Auto"
 msgstr "Otomatik"
 
-#: src/ui/settings.rs:2606 src/ui/assistants.rs:32 src/ui/theme_editor.rs:111
+#: src/ui/settings.rs:2607 src/ui/assistants.rs:32 src/ui/theme_editor.rs:111
 msgid "Back to settings"
 msgstr "Ayarlara dön"
 
-#: src/ui/settings.rs:2614
+#: src/ui/settings.rs:2615
 msgid "Set chat wallpaper"
 msgstr "Sohbet duvar kâğıdını ayarla"
 
-#: src/ui/settings.rs:2641
+#: src/ui/settings.rs:2642
 msgid "Add doodles"
 msgstr "Çizimleri ekle"
 
-#: src/ui/settings.rs:2645
+#: src/ui/settings.rs:2646
 msgid "Show the default doodles over the selected colour."
 msgstr "Seçilen rengin üzerine varsayılan WhatsApp çizimlerini yerleştirir."
 
-#: src/ui/settings.rs:2704
+#: src/ui/settings.rs:2705
 msgid "Wallpaper preview"
 msgstr "Duvar kâğıdı önizlemesi"
 
-#: src/ui/settings.rs:2731
+#: src/ui/settings.rs:2732
 msgid "Choose image…"
 msgstr "Görsel seç…"
 
-#: src/ui/settings.rs:2732
+#: src/ui/settings.rs:2733
 msgid "Remove image"
 msgstr "Görseli kaldır"
 
-#: src/ui/settings.rs:2773 src/ui/settings.rs:2778 src/ui/settings.rs:2920
+#: src/ui/settings.rs:2774 src/ui/settings.rs:2779 src/ui/settings.rs:2921
 msgid "Custom colour"
 msgstr "Özel renk"
 
-#: src/ui/settings.rs:2796
+#: src/ui/settings.rs:2797
 msgid "Gradients"
 msgstr "Renk geçişleri"
 
-#: src/ui/settings.rs:2804
+#: src/ui/settings.rs:2805
 #, rust-format
 msgid "Gradient {number}"
 msgstr "Renk geçişi {number}"
 
-#: src/ui/settings.rs:2815
+#: src/ui/settings.rs:2816
 msgid "Custom gradient"
 msgstr "Özel renk geçişi"
 
-#: src/ui/settings.rs:2824
+#: src/ui/settings.rs:2825
 msgid "Gradient start"
 msgstr "Geçiş başlangıcı"
 
-#: src/ui/settings.rs:2825
+#: src/ui/settings.rs:2826
 msgid "Gradient end"
 msgstr "Geçiş sonu"
 
-#: src/ui/settings.rs:2855
+#: src/ui/settings.rs:2856
 msgid "Vertical"
 msgstr "Dikey"
 
-#: src/ui/settings.rs:2859
+#: src/ui/settings.rs:2860
 msgid "Diagonal"
 msgstr "Çapraz"
 
-#: src/ui/settings.rs:2918
+#: src/ui/settings.rs:2919
 msgctxt "wallpaper colour"
 msgid "Theme"
 msgstr "Tema"
 
-#: src/ui/settings.rs:2921
+#: src/ui/settings.rs:2922
 msgid "Gradient"
 msgstr "Renk geçişi"
 
-#: src/ui/settings.rs:3031
+#: src/ui/settings.rs:3032
 #, rust-format
 msgid ""
 "Photos, videos, stickers and files {account} downloaded to this computer. "
@@ -3276,56 +3339,56 @@ msgstr ""
 "çıkartmalar ve dosyalar. Temizlemek mesajlarınızı korur; ekler açtığınızda "
 "yeniden indirilir."
 
-#: src/ui/settings.rs:3267
+#: src/ui/settings.rs:3268
 msgid "Linked device"
 msgstr "Bağlı cihaz"
 
-#: src/ui/settings.rs:3283
+#: src/ui/settings.rs:3284
 msgid "Edit your name and About"
 msgstr "Adınızı ve Hakkımda bilgisini düzenleyin"
 
-#: src/ui/settings.rs:3400
+#: src/ui/settings.rs:3401
 msgid "A native WhatsApp client built with Rust, egui, and whatsapp-rust."
 msgstr ""
 "Rust, egui ve whatsapp-rust ile geliştirilmiş yerel bir WhatsApp istemcisi."
 
-#: src/ui/settings.rs:3411
+#: src/ui/settings.rs:3412
 #, rust-format
 msgid "Update to {version}"
 msgstr "{version} sürümüne güncelle"
 
-#: src/ui/settings.rs:3542
+#: src/ui/settings.rs:3543
 msgid "Mention sound"
 msgstr "Bahsedilme sesi"
 
-#: src/ui/settings.rs:3543
+#: src/ui/settings.rs:3544
 msgid "When a group mentions you or replies to you."
 msgstr "Bir grupta sizden bahsedildiğinde veya size yanıt verildiğinde çalar."
 
-#: src/ui/settings.rs:3546
+#: src/ui/settings.rs:3547
 msgid "Message sound"
 msgstr "Mesaj sesi"
 
-#: src/ui/settings.rs:3563
+#: src/ui/settings.rs:3564
 msgid "Pidgin alert"
 msgstr "Pidgin uyarısı"
 
-#: src/ui/settings.rs:3564 src/ui/settings.rs:3726 src/ui/call.rs:746
+#: src/ui/settings.rs:3565 src/ui/settings.rs:3727 src/ui/call.rs:746
 #: src/ui/call.rs:762
 msgid "System default"
 msgstr "Sistem varsayılanı"
 
 #. Translators: no notification sound.
-#: src/ui/settings.rs:3566
+#: src/ui/settings.rs:3567
 msgctxt "sound"
 msgid "None"
 msgstr "Yok"
 
-#: src/ui/settings.rs:3716
+#: src/ui/settings.rs:3717
 msgid "not connected"
 msgstr "bağlı değil"
 
-#: src/ui/settings.rs:3724 src/ui/call.rs:752
+#: src/ui/settings.rs:3725 src/ui/call.rs:752
 msgid "First camera"
 msgstr "İlk kamera"
 
@@ -3361,11 +3424,11 @@ msgstr "Renk"
 msgid "My status"
 msgstr "Durumum"
 
-#: src/ui/updates.rs:169
+#: src/ui/updates.rs:182
 msgid "No updates"
 msgstr "Güncelleme yok"
 
-#: src/ui/updates.rs:172
+#: src/ui/updates.rs:185
 msgid ""
 "Status updates from your contacts, and the ones you post, appear here for 24 "
 "hours."
@@ -3373,107 +3436,102 @@ msgstr ""
 "Kişilerinizin durum güncellemeleri ve sizin paylaştıklarınız burada 24 saat "
 "boyunca görünür."
 
-#: src/ui/updates.rs:177 src/ui/calls.rs:213 src/ui/message_info.rs:94
+#: src/ui/updates.rs:190 src/ui/calls.rs:225 src/ui/message_info.rs:94
 msgid "Loading…"
 msgstr "Yükleniyor…"
 
-#: src/ui/updates.rs:178
+#: src/ui/updates.rs:191
 msgid "Reading this account's status updates."
 msgstr "Bu hesabın durum güncellemeleri okunuyor."
 
-#: src/ui/updates.rs:206
+#: src/ui/updates.rs:213
 #, rust-format
 msgid "{count} update"
 msgid_plural "{count} updates"
 msgstr[0] "{count} güncelleme"
 msgstr[1] "{count} güncelleme"
 
-#: src/ui/updates.rs:212
+#: src/ui/updates.rs:219
 #, rust-format
 msgid "{count} new"
 msgid_plural "{count} new"
 msgstr[0] "{count} yeni"
 msgstr[1] "{count} yeni"
 
-#: src/ui/updates.rs:343
+#: src/ui/updates.rs:350
 msgid "Click a person to see their status. Updates disappear after 24 hours."
 msgstr ""
 "Durumunu görmek için bir kişiye tıklayın. Güncellemeler 24 saat sonra "
 "kaybolur."
 
-#: src/ui/updates.rs:560
+#: src/ui/updates.rs:567
 msgid "Previous"
 msgstr "Önceki"
 
-#: src/ui/updates.rs:570 src/ui/new_group.rs:113 src/ui/new_community.rs:118
+#: src/ui/updates.rs:577 src/ui/new_group.rs:113 src/ui/new_community.rs:118
 msgid "Next"
 msgstr "İleri"
 
-#: src/ui/updates.rs:617
+#: src/ui/updates.rs:624
 msgid "No views yet"
 msgstr "Henüz görüntüleme yok"
 
-#: src/ui/updates.rs:618
+#: src/ui/updates.rs:625
 #, rust-format
 msgid "{count} view"
 msgid_plural "{count} views"
 msgstr[0] "{count} görüntüleme"
 msgstr[1] "{count} görüntüleme"
 
-#: src/ui/updates.rs:635
+#: src/ui/updates.rs:642
 msgid ""
 "Your read receipts are off, so WhatsApp does not say who viewed your status."
 msgstr ""
 "Okundu bilginiz kapalı, bu yüzden WhatsApp durumunuzu kimin gördüğünü "
 "göstermiyor."
 
-#: src/ui/updates.rs:732
+#: src/ui/updates.rs:739
 #, rust-format
 msgid "Reply to {name}"
 msgstr "{name} adlı kişiyi yanıtla"
 
-#: src/ui/updates.rs:835
+#: src/ui/updates.rs:842
 msgid "Downloading the picture…"
 msgstr "Resim indiriliyor…"
 
-#: src/ui/updates.rs:836
+#: src/ui/updates.rs:843
 msgid "Could not download the picture"
 msgstr "Resim indirilemedi"
 
-#: src/ui/updates.rs:837 src/ui/updates.rs:903 src/ui/info.rs:1569
-#: src/ui/info.rs:2138 src/ui/login.rs:167 src/ui/blocking.rs:133
-msgid "Try again"
-msgstr "Tekrar deneyin"
-
-#: src/ui/updates.rs:901
+#: src/ui/updates.rs:908
 msgid "Downloading the video…"
 msgstr "Video indiriliyor…"
 
-#: src/ui/updates.rs:902
+#: src/ui/updates.rs:909
 msgid "Could not download the video"
 msgstr "Video indirilemedi"
 
-#: src/ui/updates.rs:1087 src/ui/image_preview.rs:967
+#: src/ui/updates.rs:1094 src/ui/image_preview.rs:967
 msgid "Play or pause the video"
 msgstr "Videoyu oynat veya duraklat"
 
-#: src/ui/updates.rs:1176
+#: src/ui/updates.rs:1183
 msgid "Remove the picture"
 msgstr "Resmi kaldır"
 
-#: src/ui/updates.rs:1191 src/ui/updates.rs:1246
+#: src/ui/updates.rs:1198 src/ui/updates.rs:1253
 msgid "Post"
 msgstr "Paylaş"
 
-#: src/ui/updates.rs:1204
+#: src/ui/updates.rs:1211
 msgid "Caption"
 msgstr "Açıklama"
 
-#: src/ui/updates.rs:1218
+#: src/ui/updates.rs:1225
 msgid "Type a status"
 msgstr "Bir durum yazın"
 
-#: src/ui/updates.rs:1261
+#: src/ui/updates.rs:1268
 msgid "Add a picture"
 msgstr "Resim ekle"
 
@@ -3510,7 +3568,7 @@ msgid "Full screen"
 msgstr "Tam ekran"
 
 #: src/ui/call.rs:482 src/ui/call.rs:488 src/ui/call.rs:493
-#: src/ui/account_column.rs:150
+#: src/ui/account_column.rs:162
 msgid "Connecting…"
 msgstr "Bağlanıyor…"
 
@@ -3539,7 +3597,7 @@ msgid "Busy"
 msgstr "Meşgul"
 
 #: src/ui/call.rs:509 src/ui/call.rs:514 src/ui/calls.rs:124
-#: src/ui/account_column.rs:162
+#: src/ui/account_column.rs:174
 msgid "Could not connect"
 msgstr "Bağlanılamadı"
 
@@ -3547,8 +3605,8 @@ msgstr "Bağlanılamadı"
 msgid "No answer"
 msgstr "Yanıt yok"
 
-#: src/ui/call.rs:512 src/ui/calls.rs:126 src/app.rs:6014
-#: src/ui/account_column.rs:160
+#: src/ui/call.rs:512 src/ui/calls.rs:126 src/app.rs:6416
+#: src/ui/account_column.rs:172
 msgid "Connection lost"
 msgstr "Bağlantı koptu"
 
@@ -3665,91 +3723,91 @@ msgstr "Sesli grup araması"
 msgid "Group video call"
 msgstr "Görüntülü grup araması"
 
-#: src/ui/calls.rs:175 src/app/calls.rs:118
+#: src/ui/calls.rs:187 src/app/calls.rs:118
 msgid "Call link"
 msgstr "Arama bağlantısı"
 
-#: src/ui/calls.rs:205
+#: src/ui/calls.rs:217
 msgid "No calls yet"
 msgstr "Henüz arama yok"
 
-#: src/ui/calls.rs:208
+#: src/ui/calls.rs:220
 msgid ""
 "Calls from your phone's call log and the ones you make here appear here."
 msgstr ""
 "Telefonunuzun arama kaydındaki aramalar ve burada yaptıklarınız burada "
 "görünür."
 
-#: src/ui/calls.rs:214
+#: src/ui/calls.rs:226
 msgid "Reading this account's calls."
 msgstr "Bu hesabın aramaları okunuyor."
 
-#: src/ui/calls.rs:238
+#: src/ui/calls.rs:252
 msgid "No missed calls"
 msgstr "Cevapsız arama yok"
 
-#: src/ui/calls.rs:239
+#: src/ui/calls.rs:253
 msgid "Choose All to see every call."
 msgstr "Tüm aramaları görmek için Tümü'nü seçin."
 
-#: src/ui/calls.rs:261
+#: src/ui/calls.rs:273
 msgid "No matching calls"
 msgstr "Eşleşen arama yok"
 
-#: src/ui/calls.rs:548
+#: src/ui/calls.rs:586
 #, rust-format
 msgid "{} participant"
 msgid_plural "{} participants"
 msgstr[0] "{} katılımcı"
 msgstr[1] "{} katılımcı"
 
-#: src/ui/calls.rs:611
+#: src/ui/calls.rs:649
 msgid "Frequently contacted"
 msgstr "Sık iletişim kurulanlar"
 
-#: src/ui/calls.rs:629
+#: src/ui/calls.rs:667
 msgid "All contacts"
 msgstr "Tüm kişiler"
 
-#: src/ui/calls.rs:746
+#: src/ui/calls.rs:784
 #, rust-format
 msgid "Video call {name}"
 msgstr "{name} ile görüntülü arama"
 
-#: src/ui/calls.rs:760
+#: src/ui/calls.rs:798
 #, rust-format
 msgid "Voice call {name}"
 msgstr "{name} ile sesli arama"
 
-#: src/ui/calls.rs:790
+#: src/ui/calls.rs:828
 msgid "Start call"
 msgstr "Arama başlat"
 
-#: src/ui/calls.rs:813
+#: src/ui/calls.rs:851
 msgid ""
 "Call one person by voice or video, or choose a call in the list to see it."
 msgstr ""
 "Bir kişiyi sesli veya görüntülü arayın ya da görmek için listeden bir arama "
 "seçin."
 
-#: src/app/calls.rs:122 src/app.rs:13435 src/ui/blocking.rs:67
+#: src/app/calls.rs:122 src/app.rs:14453 src/ui/blocking.rs:67
 #: src/ui/assistants.rs:601
 msgid "Locked chat"
 msgstr "Kilitli sohbet"
 
-#: src/app/calls.rs:391 src/blocking.rs:34
+#: src/app/calls.rs:393 src/blocking.rs:34
 msgid "Unblock this contact to call them."
 msgstr "Aramak için bu kişinin engelini kaldırın."
 
-#: src/app/calls.rs:419 src/app/calls.rs:739
+#: src/app/calls.rs:421 src/app/calls.rs:751
 msgid "Hang up the current call first"
 msgstr "Önce mevcut aramayı sonlandırın"
 
-#: src/app/calls.rs:562 src/app/calls.rs:631
+#: src/app/calls.rs:564 src/app/calls.rs:633
 msgid "Incoming call"
 msgstr "Gelen arama"
 
-#: src/app/calls.rs:673
+#: src/app/calls.rs:675
 #, rust-format
 msgid ""
 "{caller} is calling {group}. MultiZap can't join group calls yet: answer on "
@@ -3758,7 +3816,7 @@ msgstr ""
 "{caller}, {group} grubunu arıyor. MultiZap henüz grup aramalarına "
 "katılamıyor: telefonunuzdan yanıtlayın."
 
-#: src/app/calls.rs:681
+#: src/app/calls.rs:683
 #, rust-format
 msgid ""
 "{caller} is calling you and others. MultiZap can't join group calls yet: "
@@ -3768,12 +3826,12 @@ msgstr ""
 "katılamıyor: telefonunuzdan yanıtlayın."
 
 #. Translators: {name} is replaced by the author's name, shown as a link.
-#: src/ui/widgets.rs:1283
+#: src/ui/widgets.rs:1296
 #, rust-format
 msgid "Built with love by {name}"
 msgstr "{name} tarafından sevgiyle geliştirildi"
 
-#: src/ui/widgets.rs:1913 src/ui/widgets.rs:2934
+#: src/ui/widgets.rs:1926 src/ui/widgets.rs:2960
 #, rust-format
 msgid "{} unread chat"
 msgid_plural "{} unread chats"
@@ -3839,110 +3897,110 @@ msgstr[1] "{} kaldı"
 msgid "No one yet"
 msgstr "Henüz kimse yok"
 
-#: src/app.rs:30 src/backend/worker.rs:365
+#: src/app.rs:30 src/backend/worker.rs:374
 msgid "No longer available on WhatsApp's servers"
 msgstr "Artık WhatsApp sunucularında yok"
 
-#: src/app.rs:939
+#: src/app.rs:1071
 msgid "Could not check the number. Please try again."
 msgstr "Numara kontrol edilemedi. Lütfen tekrar deneyin."
 
-#: src/app.rs:943
+#: src/app.rs:1075
 msgid "This number is not on WhatsApp"
 msgstr "Bu numara WhatsApp'ta kayıtlı değil"
 
-#: src/app.rs:946 src/backend/worker.rs:2591 src/backend/worker.rs:2897
-#: src/backend/worker.rs:3024 src/backend/worker.rs:4494
-#: src/backend/worker.rs:8216 src/backend/worker.rs:11378
-#: src/backend/worker.rs:11384 src/backend/worker.rs:11848
-#: src/backend/worker.rs:12167 src/backend/worker.rs:12811
-#: src/backend/worker.rs:13188 src/backend/worker.rs:13821
-#: src/backend/worker.rs:13850 src/backend/worker.rs:13909
-#: src/backend/worker.rs:20387 src/backend/worker/interactive/replies.rs:242
-#: src/backend/worker/polls.rs:409 src/backend/worker/polls.rs:442
-#: src/backend/worker/polls.rs:471 src/backend/worker/statuses.rs:360
-#: src/backend/worker/stickers.rs:1254
+#: src/app.rs:1078 src/backend/worker.rs:2872 src/backend/worker.rs:3257
+#: src/backend/worker.rs:3384 src/backend/worker.rs:4885
+#: src/backend/worker.rs:8786 src/backend/worker.rs:12063
+#: src/backend/worker.rs:12069 src/backend/worker.rs:12547
+#: src/backend/worker.rs:12885 src/backend/worker.rs:13571
+#: src/backend/worker.rs:13976 src/backend/worker.rs:14698
+#: src/backend/worker.rs:14870 src/backend/worker.rs:21464
+#: src/backend/worker/interactive/replies.rs:242
+#: src/backend/worker/polls.rs:418 src/backend/worker/polls.rs:451
+#: src/backend/worker/polls.rs:480 src/backend/worker/statuses.rs:413
+#: src/backend/worker/stickers.rs:1254 src/backend/worker/retry_send.rs:24
 msgid "Not connected to WhatsApp"
 msgstr "WhatsApp'a bağlı değil"
 
-#: src/app.rs:949 src/app.rs:11035
+#: src/app.rs:1081 src/app.rs:11807
 msgid "Enter a valid international phone number"
 msgstr "Geçerli bir uluslararası telefon numarası girin"
 
-#: src/app.rs:1278 src/app.rs:2650 src/app.rs:24202
+#: src/app.rs:1471 src/app.rs:2956 src/app.rs:26569
 msgid "Show or hide MultiZap"
 msgstr "MultiZap'i göster veya gizle"
 
-#: src/app.rs:1279 src/app.rs:2652 src/app.rs:24206
+#: src/app.rs:1472 src/app.rs:2958 src/app.rs:26573
 msgid "Lock MultiZap"
 msgstr "MultiZap'i kilitle"
 
-#: src/app.rs:1281 src/app.rs:2653 src/app.rs:24212 src/ui/keys.rs:1383
+#: src/app.rs:1474 src/app.rs:2959 src/app.rs:26579 src/ui/keys.rs:1397
 msgid "Quit"
 msgstr "Çık"
 
-#: src/app.rs:2286 src/app.rs:2297
+#: src/app.rs:2525
+msgid "Not available during a call"
+msgstr "Arama sırasında kullanılamaz"
+
+#: src/app.rs:2566 src/app.rs:2577
 #, rust-format
 msgid "Could not add an account: {error}"
 msgstr "Hesap eklenemedi: {error}"
 
-#: src/app.rs:2398
-msgid "Could not delete the removed account's files"
-msgstr "Kaldırılan hesabın dosyaları silinemedi"
-
-#: src/app.rs:3273 src/app.rs:9097
+#: src/app.rs:3612 src/app.rs:9847
 msgid "This status is no longer available."
 msgstr "Bu durum artık kullanılamıyor."
 
-#: src/app.rs:3462
+#: src/app.rs:3801
 #, rust-format
 msgid "A label named “{name}” already exists."
 msgstr "“{name}” adında bir etiket zaten var."
 
-#: src/app.rs:3562 src/app/mcp.rs:2242
+#: src/app.rs:3901 src/app/mcp.rs:2245
 #, rust-format
 msgid "{name} (You)"
 msgstr "{name} (Siz)"
 
-#: src/app.rs:3630
+#: src/app.rs:3969
 msgid "AI assistant"
 msgstr "Yapay zekâ asistanı"
 
-#: src/app.rs:3632 src/app.rs:3708 src/app.rs:3783 src/app/mcp.rs:2214
+#: src/app.rs:3971 src/app.rs:4047 src/app.rs:4122 src/app/mcp.rs:2217
 #: src/ai/transcript.rs:82
 msgid "Unknown"
 msgstr "Bilinmiyor"
 
-#: src/app.rs:4409
+#: src/app.rs:4755
 msgid "Media cache cleared"
 msgstr "Medya önbelleği temizlendi"
 
-#: src/app.rs:4553
+#: src/app.rs:4903
 msgid "Not sent: this status is no longer available on this computer."
 msgstr "Gönderilmedi: bu durum artık bu bilgisayarda yok."
 
-#: src/app.rs:4597
+#: src/app.rs:4947
 #, rust-format
 msgid "Could not refresh communities: {error}"
 msgstr "Topluluklar yenilenemedi: {error}"
 
-#: src/app.rs:4613
+#: src/app.rs:4963
 msgid "Joined community group."
 msgstr "Topluluk grubuna katıldınız."
 
-#: src/app.rs:4674
+#: src/app.rs:5024
 msgid "Star removed"
 msgstr "Yıldız kaldırıldı"
 
-#: src/app.rs:4710
+#: src/app.rs:5060
 msgid "Pinned for 7 days"
 msgstr "7 günlüğüne sabitlendi"
 
-#: src/app.rs:4712
+#: src/app.rs:5062
 msgid "Pin removed"
 msgstr "Sabitleme kaldırıldı"
 
-#: src/app.rs:5027
+#: src/app.rs:5411
 #, rust-format
 msgid ""
 "Saved {path}. Messages: {messages}; attachments: {files}; unavailable: "
@@ -3951,45 +4009,45 @@ msgstr ""
 "{path} kaydedildi. Mesajlar: {messages}; ekler: {files}; kullanılamayan: "
 "{missing}."
 
-#: src/app.rs:5404
+#: src/app.rs:5788
 msgid "History loaded"
 msgstr "Geçmiş yüklendi"
 
-#: src/app.rs:5409
+#: src/app.rs:5793
 msgid "Loading chat history"
 msgstr "Sohbet geçmişi yükleniyor"
 
-#: src/app.rs:5511
+#: src/app.rs:5899
 msgid "Could not use this image"
 msgstr "Bu görsel kullanılamadı"
 
-#: src/app.rs:5522
+#: src/app.rs:5910
 msgid "Could not use this font"
 msgstr "Bu yazı tipi kullanılamadı"
 
-#: src/app.rs:5560
+#: src/app.rs:5948
 msgid "Request sent. An admin must approve it before you join."
 msgstr ""
 "İstek gönderildi. Katılmanız için bir yöneticinin onaylaması gerekiyor."
 
-#: src/app.rs:5581
+#: src/app.rs:5969
 msgid "Could not use this picture."
 msgstr "Bu resim kullanılamadı."
 
-#: src/app.rs:5792
+#: src/app.rs:6180
 #, rust-format
 msgid "MultiZap {} is available"
 msgstr "MultiZap {} kullanıma sunuldu"
 
-#: src/app.rs:5849 src/app.rs:12493 src/backend/worker.rs:9238
+#: src/app.rs:6239 src/app.rs:13292 src/backend/worker.rs:9839
 msgid "This file is no longer on this computer. Download it again."
 msgstr "Bu dosya artık bu bilgisayarda değil. Yeniden indirin."
 
-#: src/app.rs:5853 src/app.rs:10887
+#: src/app.rs:6243 src/app.rs:11659 src/backend/worker.rs:14855
 msgid "This chat already has three pinned messages"
 msgstr "Bu sohbette zaten üç sabitlenmiş mesaj var"
 
-#: src/app.rs:5858
+#: src/app.rs:6248
 msgid ""
 "WhatsApp hasn't turned on group calls from a computer for your account yet. "
 "Ask someone in the group to call it, and answer here."
@@ -3997,68 +4055,74 @@ msgstr ""
 "WhatsApp, hesabınız için bilgisayardan grup aramalarını henüz açmadı. "
 "Gruptan birinin aramasını isteyin ve buradan yanıtlayın."
 
-#: src/app.rs:5863 src/app.rs:9780
+#: src/app.rs:6253 src/app.rs:10534
 msgid "MultiZap can't join group calls yet: open the link on your phone."
 msgstr ""
 "MultiZap henüz grup aramalarına katılamıyor: bağlantıyı telefonunuzda açın."
 
-#: src/app.rs:5869
+#: src/app.rs:6259
 msgid "Connect to WhatsApp to change disappearing messages."
 msgstr "Süreli mesajları değiştirmek için WhatsApp'a bağlanın."
 
-#: src/app.rs:5875
+#: src/app.rs:6265
 msgid "Could not change disappearing messages."
 msgstr "Süreli mesajlar değiştirilemedi."
 
-#: src/app.rs:5880
+#: src/app.rs:6270
 msgid "Only admins can change disappearing messages."
 msgstr "Süreli mesajları yalnızca yöneticiler değiştirebilir."
 
-#: src/app.rs:5917
+#: src/app.rs:6308
+msgid ""
+"MultiZap stopped working for this account. Quit MultiZap and open it again."
+msgstr ""
+"MultiZap bu hesap için çalışmayı durdurdu. MultiZap'ten çıkıp yeniden açın."
+
+#: src/app.rs:6319
 msgid "Connect to WhatsApp to archive this chat"
 msgstr "Bu sohbeti arşivlemek için WhatsApp'a bağlanın"
 
-#: src/app.rs:5921
+#: src/app.rs:6323
 msgid "Connect to WhatsApp to unarchive this chat"
 msgstr "Bu sohbeti arşivden çıkarmak için WhatsApp'a bağlanın"
 
-#: src/app.rs:5924
+#: src/app.rs:6326
 msgid "Could not read this chat. Try again"
 msgstr "Bu sohbet okunamadı. Tekrar deneyin"
 
-#: src/app.rs:5928
+#: src/app.rs:6330
 msgid "Could not confirm archiving on WhatsApp. Try again"
 msgstr "Arşivleme WhatsApp'ta onaylanamadı. Tekrar deneyin"
 
-#: src/app.rs:5932
+#: src/app.rs:6334
 msgid "Could not confirm unarchiving on WhatsApp. Try again"
 msgstr "Arşivden çıkarma WhatsApp'ta onaylanamadı. Tekrar deneyin"
 
-#: src/app.rs:5936
+#: src/app.rs:6338
 msgid "WhatsApp updated this chat, but MultiZap could not save the change"
 msgstr "WhatsApp bu sohbeti güncelledi, ancak MultiZap değişikliği kaydedemedi"
 
-#: src/app.rs:6024
+#: src/app.rs:6426
 msgid "Connecting"
 msgstr "Bağlanıyor"
 
-#: src/app.rs:6042
+#: src/app.rs:6444
 msgid "Back online"
 msgstr "Yeniden çevrim içi"
 
-#: src/app.rs:6155
+#: src/app.rs:6571
 msgid "This device was unlinked from your phone"
 msgstr "Bu cihazın telefonunuzla bağlantısı kaldırıldı"
 
-#: src/app.rs:6870 src/app.rs:8942 src/blocking.rs:31
+#: src/app.rs:7357 src/app.rs:9687 src/blocking.rs:31
 msgid "Unblock this contact to send messages."
 msgstr "Mesaj göndermek için bu kişinin engelini kaldırın."
 
-#: src/app.rs:6874
+#: src/app.rs:7361
 msgid "Not sent: MultiZap is not connected to WhatsApp."
 msgstr "Gönderilmedi: MultiZap WhatsApp'a bağlı değil."
 
-#: src/app.rs:6878
+#: src/app.rs:7365
 msgid ""
 "Not sent: the message you’re replying to isn’t available on this computer. "
 "Cancel the reply to send without a quote."
@@ -4066,190 +4130,205 @@ msgstr ""
 "Gönderilmedi: Yanıtladığınız mesaj bu bilgisayarda mevcut değil. Alıntısız "
 "göndermek için yanıtı iptal edin."
 
-#: src/app.rs:6882 src/app.rs:7979
+#: src/app.rs:7369 src/app.rs:8646
 msgid "Not sent: view-once mode is available for one photo at a time."
 msgstr ""
 "Gönderilmedi: tek seferlik görüntüleme aynı anda yalnızca bir fotoğraf için "
 "kullanılabilir."
 
-#: src/app.rs:7925 src/app.rs:8082
+#: src/app.rs:8591 src/app.rs:8749 src/app.rs:10953
 msgid "Open a chat first"
 msgstr "Önce bir sohbet açın"
 
-#: src/app.rs:8092
+#: src/app.rs:8759
 #, rust-format
 msgid "Sending {} file…"
 msgid_plural "Sending {} files…"
 msgstr[0] "{} dosya gönderiliyor…"
 msgstr[1] "{} dosya gönderiliyor…"
 
-#: src/app.rs:8370
+#: src/app.rs:9099
 #, rust-format
 msgid "The font {family} could not be loaded, so MultiZap uses Inter."
 msgstr "{family} yazı tipi yüklenemedi, bu yüzden MultiZap Inter kullanıyor."
 
-#: src/app.rs:8454 src/app.rs:11671
+#: src/app.rs:9183 src/app.rs:12457
 msgid "My theme"
 msgstr "Temam"
 
-#: src/app.rs:8553
+#: src/app.rs:9282
 msgid "Theme saved"
 msgstr "Tema kaydedildi"
 
-#: src/app.rs:8558
+#: src/app.rs:9287
 msgid "Theme deleted"
 msgstr "Tema silindi"
 
-#: src/app.rs:8566
+#: src/app.rs:9295
 #, rust-format
 msgid "A theme called {name} is already in the themes folder."
 msgstr "Temalar klasöründe {name} adlı bir tema zaten var."
 
-#: src/app.rs:8574
+#: src/app.rs:9303
 #, rust-format
 msgid "Could not save the theme: {error}"
 msgstr "Tema kaydedilemedi: {error}"
 
-#: src/app.rs:8576
+#: src/app.rs:9305
 #, rust-format
 msgid "Could not delete the theme: {error}"
 msgstr "Tema silinemedi: {error}"
 
-#: src/app.rs:9403
+#: src/app.rs:10154
 msgid "History is already being requested for this chat"
 msgstr "Bu sohbetin geçmişi zaten isteniyor"
 
-#: src/app.rs:9415
+#: src/app.rs:10166
 msgid "Requesting earlier messages from your phone"
 msgstr "Önceki mesajlar telefonunuzdan isteniyor"
 
-#: src/app.rs:9468 src/backend/worker.rs:141 src/backend/worker.rs:20322
+#: src/app.rs:10219 src/backend/worker.rs:150 src/backend/worker.rs:21399
 msgid "This attachment is larger than the 64 MiB automatic download limit"
 msgstr "Bu ek, 64 MiB otomatik indirme sınırından büyük"
 
-#: src/app.rs:9519
+#: src/app.rs:10270
 msgid "MultiZap could not display this file"
 msgstr "MultiZap bu dosyayı gösteremedi"
 
-#: src/app.rs:9769
+#: src/app.rs:10516
+#, rust-format
+msgid "Could not open the folder: {error}"
+msgstr "Klasör açılamadı: {error}"
+
+#: src/app.rs:10523
 msgid "The folder is unavailable"
 msgstr "Klasör kullanılamıyor"
 
-#: src/app.rs:9795
+#: src/app.rs:10549
 msgid "This link type cannot be opened from MultiZap"
 msgstr "Bu bağlantı türü MultiZap'ten açılamaz"
 
-#: src/app.rs:9820
+#: src/app.rs:10574
 msgid "Call link copied"
 msgstr "Arama bağlantısı kopyalandı"
 
-#: src/app.rs:9826
+#: src/app.rs:10580
 msgid "Copied"
 msgstr "Kopyalandı"
 
-#: src/app.rs:9983
+#: src/app.rs:10737
 msgid "A selected chat is no longer writable"
 msgstr "Seçilen sohbetlerden birine artık mesaj gönderilemiyor"
 
-#: src/app.rs:10419
+#: src/app.rs:11179
 msgid "A voice message is being recorded in another chat"
 msgstr "Başka bir sohbette sesli mesaj kaydediliyor"
 
-#: src/app.rs:10623 src/backend/worker.rs:9397
+#: src/app.rs:11395 src/backend/worker.rs:9998
 msgid "Added to favorites"
 msgstr "Favorilere eklendi"
 
-#: src/app.rs:10700
+#: src/app.rs:11472
 msgid "Sending the sticker pack…"
 msgstr "Çıkartma paketi gönderiliyor…"
 
-#: src/app.rs:10765
+#: src/app.rs:11537
 msgid "Sending GIF…"
 msgstr "GIF gönderiliyor…"
 
-#: src/app.rs:11256 src/ui/labels.rs:244
+#: src/app.rs:12028 src/ui/labels.rs:244
 #, rust-format
 msgid "You have {limit} labels, the most MultiZap keeps."
 msgstr ""
 "MultiZap'in tutabileceği maksimum sınır olan {limit} etikete ulaştınız."
 
-#: src/app.rs:11440
+#: src/app.rs:12212
 msgid "No chat open"
 msgstr "Açık sohbet yok"
 
-#: src/app.rs:11468
+#: src/app.rs:12240
 msgid "Loading the replied message"
 msgstr "Yanıtlanan mesaj yükleniyor"
 
-#: src/app.rs:11684
+#: src/app.rs:12470
 msgid "Theme copied as JSON"
 msgstr "Tema JSON olarak kopyalandı"
 
-#: src/app.rs:11841
+#: src/app.rs:12627
 msgid "Invite link copied"
 msgstr "Davet bağlantısı kopyalandı"
 
-#: src/app.rs:11985
+#: src/app.rs:12773
 msgid "Enter the phone number with its country code, using digits only"
 msgstr ""
 "Telefon numarasını ülke koduyla birlikte, yalnızca rakam kullanarak girin"
 
 #. Translators: an announcement from an account that is not on screen:
 #. the account's name, then what it announced.
-#: src/app.rs:12178
+#: src/app.rs:12981
 #, rust-format
 msgid "{}: {}"
 msgstr "{}: {}"
 
-#: src/app.rs:12341
+#: src/app.rs:13144
 msgid "The community was created, but its description could not be saved."
 msgstr "Topluluk oluşturuldu, ancak açıklaması kaydedilemedi."
 
-#: src/app.rs:12391
+#: src/app.rs:13194
 msgid "The old link no longer works. Here is a new one."
 msgstr "Eski bağlantı artık çalışmıyor. İşte yeni bağlantı."
 
-#: src/app.rs:12433
+#: src/app.rs:13236
 #, rust-format
 msgid "{count} person added to the group"
 msgid_plural "{count} people added to the group"
 msgstr[0] "{count} kişi gruba eklendi"
 msgstr[1] "{count} kişi gruba eklendi"
 
-#: src/app.rs:12535
+#: src/app.rs:13328
+#, rust-format
+msgid "Could not open the attachment: {error}"
+msgstr "Ek açılamadı: {error}"
+
+#: src/app.rs:13337
 msgid "For safety, open this file yourself from its folder"
 msgstr "Güvenliğiniz için bu dosyayı klasöründen kendiniz açın"
 
-#: src/app.rs:12768
+#: src/app.rs:13769
 msgid "Allow MultiZap in System Settings, under Login Items."
 msgstr "MultiZap'e Sistem Ayarları'nda, Giriş Öğeleri altında izin verin."
 
-#: src/app.rs:12777
+#: src/app.rs:13778
 #, rust-format
 msgid "Could not change the login item: {error}"
 msgstr "Giriş öğesi değiştirilemedi: {error}"
 
-#: src/app.rs:12920
+#: src/app.rs:13921
 msgid "App lock password saved"
 msgstr "Uygulama kilidi parolası kaydedildi"
 
-#: src/app.rs:12928
+#: src/app.rs:13929
 msgid "App lock turned off"
 msgstr "Uygulama kilidi kapatıldı"
 
-#: src/app.rs:13098
+#: src/app.rs:14099
 msgid "This video opens in your system player"
 msgstr "Bu video sistem oynatıcınızda açılır"
 
-#: src/app.rs:13684 src/app.rs:13744
+#: src/app.rs:14739 src/app.rs:14799
 msgid "Replied message not found"
 msgstr "Yanıtlanan mesaj bulunamadı"
 
-#: src/app.rs:14582
+#: src/app.rs:14930
+#, rust-format
+msgid "Could not record: {error}"
+msgstr "Kayıt yapılamadı: {error}"
+
+#: src/app.rs:15766
 msgid "Copied image"
 msgstr "Görsel kopyalandı"
 
-#: src/app.rs:14585 src/app.rs:14590
+#: src/app.rs:15769 src/app.rs:15774
 msgid "Failed to copy image"
 msgstr "Görsel kopyalanamadı"
 
@@ -4367,7 +4446,7 @@ msgstr "Bu etiketi sil. İçindeki sohbetlerin mesajları korunur."
 msgid "Emoji"
 msgstr "Emoji"
 
-#: src/ui/picker.rs:203 src/ui/picker.rs:1407
+#: src/ui/picker.rs:203 src/ui/picker.rs:1417
 msgid "Recent"
 msgstr "Son kullanılanlar"
 
@@ -4423,55 +4502,51 @@ msgstr "Mesaja tepki ver"
 msgid "Close reactions"
 msgstr "Tepkileri kapat"
 
-#: src/ui/picker.rs:729
+#: src/ui/picker.rs:739
 msgid "Search emoji"
 msgstr "Emoji ara"
 
-#: src/ui/picker.rs:1170
+#: src/ui/picker.rs:1180
 msgid "Search GIFs via GIPHY"
 msgstr "GIPHY üzerinden GIF ara"
 
-#: src/ui/picker.rs:1194
-msgid "Searching…"
-msgstr "Aranıyor…"
-
-#: src/ui/picker.rs:1281 src/ui/mod.rs:880
+#: src/ui/picker.rs:1291 src/ui/mod.rs:930
 msgid "Retry"
 msgstr "Tekrar dene"
 
-#: src/ui/picker.rs:1283
+#: src/ui/picker.rs:1293
 msgid "Load more"
 msgstr "Daha fazla yükle"
 
-#: src/ui/picker.rs:1294
+#: src/ui/picker.rs:1304
 msgid "Search for a GIF or browse trending results."
 msgstr "Bir GIF arayın veya popüler sonuçlara göz atın."
 
-#: src/ui/picker.rs:1409
+#: src/ui/picker.rs:1419
 msgid "Received"
 msgstr "Alınanlar"
 
-#: src/ui/picker.rs:1410
+#: src/ui/picker.rs:1420
 msgid "Add stickers"
 msgstr "Çıkartma ekle"
 
-#: src/ui/picker.rs:1446
+#: src/ui/picker.rs:1456
 msgid "Search by emoji, word, or pack"
 msgstr "Emojiye, kelimeye veya pakete göre ara"
 
-#: src/ui/picker.rs:1485
+#: src/ui/picker.rs:1495
 msgid "No stickers match your search."
 msgstr "Aramanızla eşleşen çıkartma bulunamadı."
 
-#: src/ui/picker.rs:1499
+#: src/ui/picker.rs:1509
 msgid "Loading your stickers…"
 msgstr "Çıkartmalarınız yükleniyor…"
 
-#: src/ui/picker.rs:1501
+#: src/ui/picker.rs:1511
 msgid "Stickers you send appear here."
 msgstr "Gönderdiğiniz çıkartmalar burada görünür."
 
-#: src/ui/picker.rs:1510
+#: src/ui/picker.rs:1520
 msgid ""
 "Right-click any sticker to add it to your favorites. They stay in sync with "
 "your phone."
@@ -4479,40 +4554,40 @@ msgstr ""
 "Favorilerinize eklemek için herhangi bir çıkartmaya sağ tıklayın. "
 "Telefonunuzla senkronize kalırlar."
 
-#: src/ui/picker.rs:1516
+#: src/ui/picker.rs:1526
 msgid "Stickers people send you appear here."
 msgstr "Başkalarının size gönderdiği çıkartmalar burada görünür."
 
-#: src/ui/picker.rs:1531
+#: src/ui/picker.rs:1541
 msgid "Remove this pack"
 msgstr "Bu paketi kaldır"
 
-#: src/ui/picker.rs:1545
+#: src/ui/picker.rs:1555
 msgid "Send this pack to the chat"
 msgstr "Bu paketi sohbete gönder"
 
-#: src/ui/picker.rs:1559
+#: src/ui/picker.rs:1569
 msgid "Nothing here yet. Right-click any sticker to add it to this pack."
 msgstr ""
 "Henüz burada bir şey yok. Bu pakete eklemek için herhangi bir çıkartmaya sağ "
 "tıklayın."
 
-#: src/ui/picker.rs:1636
+#: src/ui/picker.rs:1646
 msgid "Import a pack"
 msgstr "Paket içe aktar"
 
-#: src/ui/picker.rs:1644
+#: src/ui/picker.rs:1654
 msgid ""
 "Paste a signal.art link from signalstickers.org, or open a .wastickers file."
 msgstr ""
 "signalstickers.org sitesinden bir signal.art bağlantısı yapıştırın veya "
 "bir .wastickers dosyası açın."
 
-#: src/ui/picker.rs:1654
+#: src/ui/picker.rs:1664
 msgid "Make your own"
 msgstr "Kendinizinkini yapın"
 
-#: src/ui/picker.rs:1662
+#: src/ui/picker.rs:1672
 msgid ""
 "Start a pack, then right-click any sticker to add it. Or turn a picture into "
 "a sticker."
@@ -4520,35 +4595,35 @@ msgstr ""
 "Bir paket başlatın, ardından eklemek için herhangi bir çıkartmaya sağ "
 "tıklayın. Veya bir fotoğrafı çıkartmaya dönüştürün."
 
-#: src/ui/picker.rs:1674
+#: src/ui/picker.rs:1684
 msgid "Make a sticker from a picture…"
 msgstr "Fotoğraftan çıkartma yap…"
 
-#: src/ui/picker.rs:1689
+#: src/ui/picker.rs:1699
 msgid "Create pack"
 msgstr "Paket oluştur"
 
-#: src/ui/picker.rs:1700
+#: src/ui/picker.rs:1710
 msgid "New pack…"
 msgstr "Yeni paket…"
 
-#: src/ui/picker.rs:1733
+#: src/ui/picker.rs:1743
 msgid "Find packs"
 msgstr "Paket bul"
 
-#: src/ui/picker.rs:1749
+#: src/ui/picker.rs:1759
 msgid "Paste a signal.art link"
 msgstr "signal.art bağlantısı yapıştır"
 
-#: src/ui/picker.rs:1777
+#: src/ui/picker.rs:1787
 msgid "Browse signalstickers.org"
 msgstr "signalstickers.org'a göz at"
 
-#: src/ui/picker.rs:1793
+#: src/ui/picker.rs:1803
 msgid "Importing the pack…"
 msgstr "Paket içe aktarılıyor…"
 
-#: src/ui/picker.rs:1842
+#: src/ui/picker.rs:1852
 msgid "Remove from recents"
 msgstr "Son kullanılanlardan kaldır"
 
@@ -4592,39 +4667,39 @@ msgstr "Sonraki ay"
 msgid "Previous month"
 msgstr "Önceki ay"
 
-#: src/ui/keys.rs:1288
+#: src/ui/keys.rs:1299
 msgid "Search the open chat or the settings"
 msgstr "Açık sohbette veya ayarlarda ara"
 
-#: src/ui/keys.rs:1292
+#: src/ui/keys.rs:1303
 msgid "Walk the open chat's search results and jump to one"
 msgstr "Açık sohbetin arama sonuçlarında gezin ve birine atlayın"
 
-#: src/ui/keys.rs:1294
+#: src/ui/keys.rs:1305
 msgid "Focus the message input"
 msgstr "Mesaj kutusuna odaklan"
 
-#: src/ui/keys.rs:1295
+#: src/ui/keys.rs:1306
 msgid "Previous / next chat"
 msgstr "Önceki / sonraki sohbet"
 
-#: src/ui/keys.rs:1297
+#: src/ui/keys.rs:1308
 msgid "Previous / next chat, as in WhatsApp"
 msgstr "Önceki / sonraki sohbet, WhatsApp'taki gibi"
 
-#: src/ui/keys.rs:1300
+#: src/ui/keys.rs:1311
 msgid "Open a chat by its position in the chat list"
 msgstr "Sohbet listesindeki sırasına göre bir sohbet aç"
 
-#: src/ui/keys.rs:1308
+#: src/ui/keys.rs:1319
 msgid "Edit the previous message (when the input is empty)"
 msgstr "Önceki mesajı düzenle (mesaj kutusu boşken)"
 
-#: src/ui/keys.rs:1310
+#: src/ui/keys.rs:1321
 msgid "Send (Shift+Enter for a new line)"
 msgstr "Gönder (yeni satır için Shift+Enter)"
 
-#: src/ui/keys.rs:1314
+#: src/ui/keys.rs:1325
 msgid ""
 "Dismiss the current action, close the chat, or return from search, Calls, "
 "Starred or Archived"
@@ -4632,107 +4707,111 @@ msgstr ""
 "Geçerli işlemi iptal et, sohbeti kapat veya aramadan, Aramalar, Yıldızlı ya "
 "da Arşivlenmiş sayfasından dön"
 
-#: src/ui/keys.rs:1317
+#: src/ui/keys.rs:1328
 msgid "New chat or message yourself"
 msgstr "Yeni sohbet veya kendinize mesaj"
 
-#: src/ui/keys.rs:1319
+#: src/ui/keys.rs:1330
 msgid "Archive or unarchive the open chat"
 msgstr "Açık sohbeti arşivle veya arşivden çıkar"
 
-#: src/ui/keys.rs:1321
+#: src/ui/keys.rs:1332
 msgid "Switch to the next linked number"
 msgstr "Sonraki bağlı numaraya geç"
 
-#: src/ui/keys.rs:1323
+#: src/ui/keys.rs:1334
+msgid "Move the keyboard to the other side, side by side"
+msgstr "Yan yana görünümde klavyeyi diğer tarafa taşı"
+
+#: src/ui/keys.rs:1337
 msgid "Paste text, or stage a picture from the clipboard"
 msgstr "Metin yapıştır veya panodaki resmi gönderime hazırla"
 
-#: src/ui/keys.rs:1325
+#: src/ui/keys.rs:1339
 msgid "Copy the selected messages"
 msgstr "Seçili mesajları kopyala"
 
-#: src/ui/keys.rs:1326
+#: src/ui/keys.rs:1340
 msgid "Collapse or expand the chat list"
 msgstr "Sohbet listesini daralt veya genişlet"
 
-#: src/ui/keys.rs:1329
+#: src/ui/keys.rs:1343
 msgid "Jump to the newest message (when the input is empty)"
 msgstr "En yeni mesaja atla (mesaj kutusu boşken)"
 
-#: src/ui/keys.rs:1331
+#: src/ui/keys.rs:1345
 msgid "Go to the message list"
 msgstr "Mesaj listesine git"
 
-#: src/ui/keys.rs:1333
+#: src/ui/keys.rs:1347
 msgid "Move through messages (in the message list)"
 msgstr "Mesajlar arasında gezin (mesaj listesinde)"
 
-#: src/ui/keys.rs:1336
+#: src/ui/keys.rs:1350
 msgid "Message menu (in the message list)"
 msgstr "Mesaj menüsü (mesaj listesinde)"
 
-#: src/ui/keys.rs:1339
+#: src/ui/keys.rs:1353
 msgid "Reply to the message (in the message list)"
 msgstr "Mesajı yanıtla (mesaj listesinde)"
 
-#: src/ui/keys.rs:1342
+#: src/ui/keys.rs:1356
 msgid "React to the message (in the message list)"
 msgstr "Mesaja tepki ver (mesaj listesinde)"
 
-#: src/ui/keys.rs:1345
+#: src/ui/keys.rs:1359
 msgid "Copy the message (in the message list)"
 msgstr "Mesajı kopyala (mesaj listesinde)"
 
-#: src/ui/keys.rs:1348
+#: src/ui/keys.rs:1362
 msgid "Forward the message (in the message list)"
 msgstr "Mesajı ilet (mesaj listesinde)"
 
-#: src/ui/keys.rs:1351
+#: src/ui/keys.rs:1365
 msgid "Delete the message for me (in the message list)"
 msgstr "Mesajı benden sil (mesaj listesinde)"
 
-#: src/ui/keys.rs:1355
+#: src/ui/keys.rs:1369
 msgid "Delete the message for everyone (in the message list)"
 msgstr "Mesajı herkesten sil (mesaj listesinde)"
 
-#: src/ui/keys.rs:1358
+#: src/ui/keys.rs:1372
 msgid "Go to the replied message (in the message list)"
 msgstr "Yanıtlanan mesaja git (mesaj listesinde)"
 
-#: src/ui/keys.rs:1360
+#: src/ui/keys.rs:1374
 msgid "Scroll the open chat by a page"
 msgstr "Açık sohbeti bir sayfa kaydır"
 
-#: src/ui/keys.rs:1363
+#: src/ui/keys.rs:1377
 msgid "Top / bottom of the open chat (when the input is empty)"
 msgstr "Açık sohbetin başı / sonu (mesaj kutusu boşken)"
 
-#: src/ui/keys.rs:1366
+#: src/ui/keys.rs:1380
 msgid "Zoom in / out"
 msgstr "Yakınlaştır / uzaklaştır"
 
-#: src/ui/keys.rs:1367
+#: src/ui/keys.rs:1381
 msgid "Reset zoom"
 msgstr "Yakınlaştırmayı sıfırla"
 
-#: src/ui/keys.rs:1369
+#: src/ui/keys.rs:1383
 msgid "Previous / next item in the media viewer"
 msgstr "Medya görüntüleyicide önceki / sonraki öğe"
 
-#: src/ui/keys.rs:1372
+#: src/ui/keys.rs:1386
 msgid "Keyboard shortcuts (? when not typing)"
 msgstr "Klavye kısayolları (yazmıyorken ?)"
 
-#: src/ui/keys.rs:1375
+#: src/ui/keys.rs:1389
 msgid "Lock MultiZap (with an app lock password)"
 msgstr "MultiZap'i kilitle (uygulama kilidi parolasıyla)"
 
-#: src/ui/keys.rs:1378
+#: src/ui/keys.rs:1392
 msgid "Silence the ring of an incoming call"
 msgstr "Gelen aramanın zil sesini sustur"
 
-#: src/ui/keys.rs:1381
+#: src/ui/keys.rs:1395
 msgid "Close the window (MultiZap remains in the tray)"
 msgstr "Pencereyi kapat (MultiZap sistem tepsisinde kalır)"
 
@@ -4902,7 +4981,7 @@ msgstr "Kilidi aç"
 msgid "Forgot password? Unlink this computer"
 msgstr "Parolayı mı unuttunuz? Bu bilgisayarın bağlantısını kaldırın"
 
-#: src/ui/lock.rs:131
+#: src/ui/lock.rs:154
 msgid ""
 "Without the password, the only way back in is to unlink. This removes the "
 "device from WhatsApp, deletes the chats stored here, and turns the app lock "
@@ -4912,19 +4991,40 @@ msgstr ""
 "işlem cihazı WhatsApp'tan kaldırır, burada saklanan sohbetleri siler ve "
 "uygulama kilidini kapatır. Yeni bir kodla tekrar bağlayabilirsiniz."
 
+#: src/ui/lock.rs:160
+#, rust-format
+msgid ""
+"Without the password, the only way back in is to unlink. This unlinks the "
+"{count} account on this computer from WhatsApp, deletes their chats stored "
+"here, and turns the app lock off. You can link them again with new codes."
+msgid_plural ""
+"Without the password, the only way back in is to unlink. This unlinks all "
+"{count} accounts on this computer from WhatsApp, deletes their chats stored "
+"here, and turns the app lock off. You can link them again with new codes."
+msgstr[0] ""
+"Parola olmadan tekrar giriş yapmanın tek yolu bağlantıyı kaldırmaktır. Bu "
+"işlem bu bilgisayardaki {count} hesabın WhatsApp bağlantısını kaldırır, "
+"burada saklanan sohbetlerini siler ve uygulama kilidini kapatır. Yeni bir "
+"kodla tekrar bağlayabilirsiniz."
+msgstr[1] ""
+"Parola olmadan tekrar giriş yapmanın tek yolu bağlantıyı kaldırmaktır. Bu "
+"işlem bu bilgisayardaki {count} hesabın tümünün WhatsApp bağlantısını "
+"kaldırır, burada saklanan sohbetlerini siler ve uygulama kilidini kapatır. "
+"Yeni kodlarla tekrar bağlayabilirsiniz."
+
 #. Translators: the body of a notification that hides who wrote and
 #. what: a message has arrived.
-#: src/notify.rs:504
+#: src/notify.rs:523
 msgctxt "notification"
 msgid "New message"
 msgstr "Yeni mesaj"
 
-#: src/notify.rs:521
+#: src/notify.rs:540
 #, rust-format
 msgid "{sender}: {summary}"
 msgstr "{sender}: {summary}"
 
-#: src/notify.rs:529
+#: src/notify.rs:548
 #, rust-format
 msgid "{chat_name} · {account}"
 msgstr "{chat_name} · {account}"
@@ -4961,7 +5061,7 @@ msgstr "Bireysel sohbetler"
 msgid "Direct messages and groups"
 msgstr "Bireysel sohbetler ve gruplar"
 
-#: src/main.rs:597
+#: src/main.rs:605
 msgid ""
 "MultiZap could not start because the graphics driver does not offer OpenGL "
 "2.1 or newer, which MultiZap needs to draw its window.\n"
@@ -4977,11 +5077,11 @@ msgstr ""
 "yükleyin. Microsoft Temel Görüntü Bağdaştırıcısı, bazı sanal makineler ve "
 "bazı uzak masaüstü oturumları kullanılabilir bir OpenGL sunmaz."
 
-#: src/main.rs:601
+#: src/main.rs:609
 msgid "MultiZap could not start."
 msgstr "MultiZap başlatılamadı."
 
-#: src/main.rs:608
+#: src/main.rs:616
 #, rust-format
 msgid ""
 "{summary}\n"
@@ -4996,140 +5096,140 @@ msgstr ""
 "\n"
 "Günlükte daha fazla bilgi olabilir: {log}"
 
-#: src/account.rs:979 src/app/mcp.rs:2483
+#: src/account.rs:1196 src/app/mcp.rs:2486
 #, rust-format
 msgid "Account {id}"
 msgstr "Hesap {id}"
 
-#: src/backend/worker.rs:154
+#: src/backend/worker.rs:163
 msgid "Could not encode the sticker"
 msgstr "Çıkartma kodlanamadı"
 
-#: src/backend/worker.rs:157
+#: src/backend/worker.rs:166
 msgid "This picture could not be read"
 msgstr "Bu resim okunamadı"
 
-#: src/backend/worker.rs:159 src/backend/worker.rs:20401
+#: src/backend/worker.rs:168 src/backend/worker.rs:21478
 msgid "A pack needs a name"
 msgstr "Paketin bir adı olmalı"
 
-#: src/backend/worker.rs:161
+#: src/backend/worker.rs:170
 msgid "Missing pack_id. Copy the full signal.art link"
 msgstr "pack_id eksik. signal.art bağlantısının tamamını kopyalayın"
 
-#: src/backend/worker.rs:165
+#: src/backend/worker.rs:174
 msgid "Missing or invalid pack_key. Copy the full signal.art link"
 msgstr ""
 "pack_key eksik veya geçersiz. signal.art bağlantısının tamamını kopyalayın"
 
-#: src/backend/worker.rs:168
+#: src/backend/worker.rs:177
 msgid "The sticker data is incomplete"
 msgstr "Çıkartma verileri eksik"
 
-#: src/backend/worker.rs:171
+#: src/backend/worker.rs:180
 msgid "Could not derive the sticker key"
 msgstr "Çıkartma anahtarı türetilemedi"
 
-#: src/backend/worker.rs:174
+#: src/backend/worker.rs:183
 msgid "The key does not match this pack"
 msgstr "Anahtar bu paketle eşleşmiyor"
 
-#: src/backend/worker.rs:177
+#: src/backend/worker.rs:186
 msgid "Could not decrypt the sticker pack"
 msgstr "Çıkartma paketinin şifresi çözülemedi"
 
-#: src/backend/worker.rs:180
+#: src/backend/worker.rs:189
 msgid "The sticker manifest is incomplete"
 msgstr "Çıkartma bildirimi eksik"
 
-#: src/backend/worker.rs:183
+#: src/backend/worker.rs:192
 msgid "The sticker manifest contains an invalid number"
 msgstr "Çıkartma bildirimi geçersiz bir sayı içeriyor"
 
-#: src/backend/worker.rs:186
+#: src/backend/worker.rs:195
 msgid "The sticker manifest contains an unknown field"
 msgstr "Çıkartma bildirimi bilinmeyen bir alan içeriyor"
 
-#: src/backend/worker.rs:189
+#: src/backend/worker.rs:198
 msgid "This pack contains no stickers"
 msgstr "Bu pakette hiç çıkartma yok"
 
-#: src/backend/worker.rs:192
+#: src/backend/worker.rs:201
 msgid "No stickers could be read from this pack"
 msgstr "Bu paketteki çıkartmaların hiçbiri okunamadı"
 
-#: src/backend/worker.rs:195
+#: src/backend/worker.rs:204
 msgid "Too many sticker packs have this name"
 msgstr "Bu ada sahip çok fazla çıkartma paketi var"
 
-#: src/backend/worker.rs:200 src/backend/worker.rs:20158
+#: src/backend/worker.rs:209 src/backend/worker.rs:21234
 #, rust-format
 msgid "This picture could not be read: {error}"
 msgstr "Bu resim okunamadı: {error}"
 
-#: src/backend/worker.rs:204
+#: src/backend/worker.rs:213
 #, rust-format
 msgid "Could not write the picture: {error}"
 msgstr "Resim yazılamadı: {error}"
 
-#: src/backend/worker.rs:208 src/backend/worker.rs:20405
+#: src/backend/worker.rs:217 src/backend/worker.rs:21482
 #, rust-format
 msgid "Could not open the file: {error}"
 msgstr "Dosya açılamadı: {error}"
 
-#: src/backend/worker.rs:212
+#: src/backend/worker.rs:221
 #, rust-format
 msgid "This file is not a sticker archive: {error}"
 msgstr "Bu dosya bir çıkartma arşivi değil: {error}"
 
-#: src/backend/worker.rs:216
+#: src/backend/worker.rs:225
 #, rust-format
 msgid "This is not a sticker pack: {error}"
 msgstr "Bu bir çıkartma paketi değil: {error}"
 
-#: src/backend/worker.rs:220
+#: src/backend/worker.rs:229
 #, rust-format
 msgid "Could not write the sticker pack: {error}"
 msgstr "Çıkartma paketi yazılamadı: {error}"
 
-#: src/backend/worker.rs:224
+#: src/backend/worker.rs:233
 #, rust-format
 msgid "Could not create the pack folder: {error}"
 msgstr "Paket klasörü oluşturulamadı: {error}"
 
-#: src/backend/worker.rs:230
+#: src/backend/worker.rs:239
 #, rust-format
 msgid "Could not read the Signal certificate: {error}"
 msgstr "Signal sertifikası okunamadı: {error}"
 
-#: src/backend/worker.rs:235
+#: src/backend/worker.rs:244
 #, rust-format
 msgid "signal.art request failed: {error}"
 msgstr "signal.art isteği başarısız oldu: {error}"
 
-#: src/backend/worker.rs:241
+#: src/backend/worker.rs:250
 #, rust-format
 msgid "Could not read the signal.art response: {error}"
 msgstr "signal.art yanıtı okunamadı: {error}"
 
-#: src/backend/worker.rs:262
+#: src/backend/worker.rs:271
 msgid "Archive has no parent directory"
 msgstr "Arşivin üst klasörü yok"
 
-#: src/backend/worker.rs:266 src/backend/worker.rs:20417
+#: src/backend/worker.rs:275 src/backend/worker.rs:21494
 msgid "The OS keyring could not open MultiZap's archive key"
 msgstr "İşletim sistemi anahtarlığı MultiZap'in arşiv anahtarını açamadı"
 
-#: src/backend/worker.rs:270 src/backend/worker.rs:20420
+#: src/backend/worker.rs:279 src/backend/worker.rs:21497
 msgid "Unlock your OS keyring and restart MultiZap"
 msgstr ""
 "İşletim sistemi anahtarlığınızın kilidini açın ve MultiZap'i yeniden başlatın"
 
-#: src/backend/worker.rs:274
+#: src/backend/worker.rs:283
 msgid "The archive key in the OS keyring is invalid"
 msgstr "İşletim sistemi anahtarlığındaki arşiv anahtarı geçersiz"
 
-#: src/backend/worker.rs:279
+#: src/backend/worker.rs:288
 msgid ""
 "The archive is encrypted but its OS keyring key is missing. Restore the "
 "original keyring; the archive has not been changed"
@@ -5137,7 +5237,7 @@ msgstr ""
 "Arşiv şifreli, ancak işletim sistemi anahtarlığındaki anahtarı eksik. Özgün "
 "anahtarlığı geri yükleyin; arşiv değiştirilmedi"
 
-#: src/backend/worker.rs:285
+#: src/backend/worker.rs:294
 msgid ""
 "Windows Credential Manager is full. Remove entries you no longer need in "
 "Credential Manager and try again"
@@ -5145,147 +5245,155 @@ msgstr ""
 "Windows Kimlik Bilgileri Yöneticisi dolu. Kimlik Bilgileri Yöneticisi'nde "
 "artık gerekmeyen girdileri kaldırıp tekrar deneyin"
 
-#: src/backend/worker.rs:290
+#: src/backend/worker.rs:299
 msgid "Could not generate an archive key"
 msgstr "Arşiv anahtarı oluşturulamadı"
 
-#: src/backend/worker.rs:294
+#: src/backend/worker.rs:303
 msgid "Could not save the archive key in the OS keyring"
 msgstr "Arşiv anahtarı işletim sistemi anahtarlığına kaydedilemedi"
 
-#: src/backend/worker.rs:298
+#: src/backend/worker.rs:307
 msgid "Could not verify the saved archive key"
 msgstr "Kaydedilen arşiv anahtarı doğrulanamadı"
 
-#: src/backend/worker.rs:302
+#: src/backend/worker.rs:311
 msgid "The OS keyring did not retain the archive key"
 msgstr "İşletim sistemi anahtarlığı arşiv anahtarını saklamadı"
 
-#: src/backend/worker.rs:306
+#: src/backend/worker.rs:315
 msgid "This build does not support encrypted archives"
 msgstr "Bu derleme şifreli arşivleri desteklemiyor"
 
-#: src/backend/worker.rs:310
+#: src/backend/worker.rs:319
 msgid "The archive could not be unlocked with its OS keyring key"
 msgstr "Arşivin kilidi, işletim sistemi anahtarlığındaki anahtarıyla açılamadı"
 
-#: src/backend/worker.rs:314
+#: src/backend/worker.rs:323
 msgid "Close other programs using the archive before migrating it"
 msgstr "Arşivi taşımadan önce onu kullanan diğer programları kapatın"
 
-#: src/backend/worker.rs:317
+#: src/backend/worker.rs:326
 msgid "Archive path is not UTF-8"
 msgstr "Arşiv yolu UTF-8 değil"
 
-#: src/backend/worker.rs:321
+#: src/backend/worker.rs:330
 msgid "The encrypted archive failed its integrity check"
 msgstr "Şifreli arşiv bütünlük denetiminden geçemedi"
 
-#: src/backend/worker.rs:325
+#: src/backend/worker.rs:334
 msgid "Could not replace the archive with its encrypted copy"
 msgstr "Arşiv, şifreli kopyasıyla değiştirilemedi"
 
-#: src/backend/worker.rs:329
+#: src/backend/worker.rs:338
 msgid "Could not verify the copied archive key"
 msgstr "Kopyalanan arşiv anahtarı doğrulanamadı"
 
-#: src/backend/worker.rs:333
+#: src/backend/worker.rs:342
 msgid "The OS keyring did not retain the copied archive key"
 msgstr "İşletim sistemi anahtarlığı kopyalanan arşiv anahtarını saklamadı"
 
-#: src/backend/worker.rs:351 src/backend/worker.rs:20316
+#: src/backend/worker.rs:360 src/backend/worker.rs:21393
 msgid "Download timed out"
 msgstr "İndirme zaman aşımına uğradı"
 
-#: src/backend/worker.rs:353
+#: src/backend/worker.rs:362
 msgid "This attachment is no longer in the archive"
 msgstr "Bu ek artık arşivde değil"
 
-#: src/backend/worker.rs:358
+#: src/backend/worker.rs:367
 msgid ""
 "Could not record the downloaded file in the archive. The file has been kept"
 msgstr "İndirilen dosya arşive kaydedilemedi. Dosya korundu"
 
-#: src/backend/worker.rs:362
+#: src/backend/worker.rs:371
 msgid "Could not create a unique attachment staging file"
 msgstr "Ek için benzersiz bir geçici dosya oluşturulamadı"
 
-#: src/backend/worker.rs:369
+#: src/backend/worker.rs:378
 msgid "Still fetching from your phone. Try again in a moment"
 msgstr "Telefonunuzdan hâlâ alınıyor. Birazdan tekrar deneyin"
 
-#: src/backend/worker.rs:371
+#: src/backend/worker.rs:380
 msgid "Upload cancelled"
 msgstr "Yükleme iptal edildi"
 
-#: src/backend/worker.rs:373
+#: src/backend/worker.rs:382
 msgid "The application is shutting down"
 msgstr "Uygulama kapatılıyor"
 
-#: src/backend/worker.rs:376
+#: src/backend/worker.rs:385
 msgid "Could not save the group message recipients"
 msgstr "Grup mesajının alıcıları kaydedilemedi"
 
-#: src/backend/worker.rs:379
+#: src/backend/worker.rs:388
 msgid "Clipboard image data is invalid"
 msgstr "Panodaki görsel verisi geçersiz"
 
-#: src/backend/worker.rs:382
+#: src/backend/worker.rs:391
 msgid "View once is only available for photos"
 msgstr "Tek seferlik görüntüleme yalnızca fotoğraflar için kullanılabilir"
 
-#: src/backend/worker.rs:385
+#: src/backend/worker.rs:394
 msgid "Could not attach the reply context"
 msgstr "Yanıt bağlamı eklenemedi"
 
-#: src/backend/worker.rs:1255
+#: src/backend/worker.rs:1339
 msgid "Archive unlock worker failed"
 msgstr "Arşiv kilidini açma işlemi başarısız oldu"
 
-#: src/backend/worker.rs:1277
+#: src/backend/worker.rs:1361
 #, rust-format
 msgid "Could not set the old archive aside: {error}"
 msgstr "Eski arşiv bir kenara alınamadı: {error}"
 
-#: src/backend/worker.rs:1768
+#: src/backend/worker.rs:1909
 msgid "This link was reset or you are not allowed to join."
 msgstr "Bu bağlantı sıfırlandı veya katılmanıza izin verilmiyor."
 
-#: src/backend/worker.rs:1773
+#: src/backend/worker.rs:1914
 msgid "This invite link is invalid or has been reset."
 msgstr "Bu davet bağlantısı geçersiz veya sıfırlanmış."
 
-#: src/backend/worker.rs:1775
+#: src/backend/worker.rs:1916
 msgid "This invite link has expired."
 msgstr "Bu davet bağlantısının süresi doldu."
 
-#: src/backend/worker.rs:1777
+#: src/backend/worker.rs:1918
 msgid "You are already in this group."
 msgstr "Zaten bu gruptasınız."
 
-#: src/backend/worker.rs:1779
+#: src/backend/worker.rs:1920
 msgid "This group is full."
 msgstr "Bu grup dolu."
 
-#: src/backend/worker.rs:1783
+#: src/backend/worker.rs:1924
 msgid "WhatsApp could not open this invite link. Try again later."
 msgstr "WhatsApp bu davet bağlantısını açamadı. Daha sonra tekrar deneyin."
 
-#: src/backend/worker.rs:2605
+#: src/backend/worker.rs:2886
 msgid "This message is not on this computer"
 msgstr "Bu mesaj bu bilgisayarda değil"
 
-#: src/backend/worker.rs:3921
+#: src/backend/worker.rs:4298
+msgid ""
+"The unlinked account's messages could not be erased from this computer. "
+"Remove this account to delete them"
+msgstr ""
+"Bağlantısı kaldırılan hesabın mesajları bu bilgisayardan silinemedi. Silmek "
+"için bu hesabı kaldırın"
+
+#: src/backend/worker.rs:4312
 #, rust-format
 msgid "Could not open the device store: {error}"
 msgstr "Cihaz deposu açılamadı: {error}"
 
-#: src/backend/worker.rs:3972
+#: src/backend/worker.rs:4363
 #, rust-format
 msgid "Could not start WhatsApp: {error}"
 msgstr "WhatsApp başlatılamadı: {error}"
 
-#: src/backend/worker.rs:4207
+#: src/backend/worker.rs:4598
 msgid ""
 "Couldn't confirm which chats are locked on your phone yet. Chats locked "
 "there may appear until they sync."
@@ -5293,396 +5401,396 @@ msgstr ""
 "Telefonunuzda hangi sohbetlerin kilitli olduğu henüz doğrulanamadı. Orada "
 "kilitlenen sohbetler eşitlenene kadar görünebilir."
 
-#: src/backend/worker.rs:4313
+#: src/backend/worker.rs:4704
 msgid "Could not refresh deleted messages"
 msgstr "Silinen mesajlar yenilenemedi"
 
-#: src/backend/worker.rs:4946
+#: src/backend/worker.rs:5337
 #, rust-format
 msgid "Could not link by phone number: {}"
 msgstr "Telefon numarasıyla bağlanılamadı: {}"
 
-#: src/backend/worker.rs:5106
+#: src/backend/worker.rs:5497
 #, rust-format
 msgid "WhatsApp connection failed ({:?}){detail}"
 msgstr "WhatsApp bağlantısı başarısız oldu ({:?}){detail}"
 
-#: src/backend/worker.rs:5119
+#: src/backend/worker.rs:5510
 msgid "Another WhatsApp Web session replaced this one"
 msgstr "Başka bir WhatsApp Web oturumu bu oturumun yerini aldı"
 
-#: src/backend/worker.rs:5128
+#: src/backend/worker.rs:5519
 #, rust-format
 msgid "WhatsApp has temporarily blocked this account ({:?})"
 msgstr "WhatsApp bu hesabı geçici olarak engelledi ({:?})"
 
-#: src/backend/worker.rs:5137
+#: src/backend/worker.rs:5528
 msgid "WhatsApp rejected this version of MultiZap. Update the app"
 msgstr "WhatsApp, MultiZap'in bu sürümünü reddetti. Uygulamayı güncelleyin"
 
-#: src/backend/worker.rs:5513
+#: src/backend/worker.rs:5904
 msgid "Connect to WhatsApp to change your profile."
 msgstr "Profilinizi değiştirmek için WhatsApp'a bağlanın."
 
-#: src/backend/worker.rs:5536
+#: src/backend/worker.rs:5927
 #, rust-format
 msgid "Could not change your name: {error}"
 msgstr "Adınız değiştirilemedi: {error}"
 
-#: src/backend/worker.rs:5548
+#: src/backend/worker.rs:5939
 #, rust-format
 msgid "Could not change your About: {error}"
 msgstr "Hakkımda bilginiz değiştirilemedi: {error}"
 
-#: src/backend/worker.rs:7248
+#: src/backend/worker.rs:7746
 #, rust-format
 msgid "Could not read part of the chat history: {error}"
 msgstr "Sohbet geçmişinin bir kısmı okunamadı: {error}"
 
-#: src/backend/worker.rs:7965
+#: src/backend/worker.rs:7819
+msgid ""
+"Recent messages could not be saved on this computer. Check that the disk has "
+"free space"
+msgstr ""
+"Son mesajlar bu bilgisayara kaydedilemedi. Diskte boş alan olup olmadığını "
+"kontrol edin"
+
+#: src/backend/worker.rs:8535
 msgid "Your phone did not send older messages. Check that it is online"
 msgstr "Telefonunuz eski mesajları göndermedi. Çevrim içi olduğundan emin olun"
 
-#: src/backend/worker.rs:8027
+#: src/backend/worker.rs:8597
 msgid "This message is no longer in the archive"
 msgstr "Bu mesaj artık arşivde değil"
 
-#: src/backend/worker.rs:8102
+#: src/backend/worker.rs:8672
 #, rust-format
 msgid "Could not request older messages from your phone: {error}"
 msgstr "Eski mesajlar telefonunuzdan istenemedi: {error}"
 
-#: src/backend/worker.rs:8287 src/backend/worker.rs:11506
-#: src/backend/worker/channel_publishing.rs:169
-msgid "This conversation is read-only in MultiZap"
-msgstr "Bu sohbet MultiZap'te salt okunurdur"
-
-#: src/backend/worker.rs:8735
+#: src/backend/worker.rs:9318
 msgid "Could not confirm the deletion. It will be retried after reconnecting"
 msgstr ""
 "Silme işlemi doğrulanamadı. Yeniden bağlandıktan sonra tekrar denenecek"
 
-#: src/backend/worker.rs:8747
+#: src/backend/worker.rs:9334
 msgid "Send to WhatsApp"
 msgstr "WhatsApp'a gönder"
 
-#: src/backend/worker.rs:8893 src/backend/worker.rs:9153
+#: src/backend/worker.rs:9494 src/backend/worker.rs:9754
 msgid "Choose a notification sound"
 msgstr "Bir bildirim sesi seçin"
 
-#: src/backend/worker.rs:8914
+#: src/backend/worker.rs:9515
 msgid "Choose a folder for downloads"
 msgstr "İndirmeler için bir klasör seçin"
 
-#: src/backend/worker.rs:8931
+#: src/backend/worker.rs:9532
 msgid "Choose a wallpaper image"
 msgstr "Bir duvar kâğıdı görseli seçin"
 
-#: src/backend/worker.rs:8953
+#: src/backend/worker.rs:9554
 msgid "Choose a font file"
 msgstr "Bir yazı tipi dosyası seçin"
 
-#: src/backend/worker.rs:8955
+#: src/backend/worker.rs:9556
 msgid "Fonts"
 msgstr "Yazı tipleri"
 
-#: src/backend/worker.rs:8976
+#: src/backend/worker.rs:9577
 msgid "Choose a profile picture"
 msgstr "Bir profil fotoğrafı seçin"
 
-#: src/backend/worker.rs:8991 src/backend/worker.rs:9082
+#: src/backend/worker.rs:9592 src/backend/worker.rs:9683
 #, rust-format
 msgid "Could not use this picture: {error}"
 msgstr "Bu resim kullanılamadı: {error}"
 
-#: src/backend/worker.rs:9004
+#: src/backend/worker.rs:9605
 msgid "Connect to WhatsApp to change your profile picture."
 msgstr "Profil fotoğrafınızı değiştirmek için WhatsApp'a bağlanın."
 
-#: src/backend/worker.rs:9027
+#: src/backend/worker.rs:9628
 #, rust-format
 msgid "Could not change your profile picture: {error}"
 msgstr "Profil fotoğrafınız değiştirilemedi: {error}"
 
-#: src/backend/worker.rs:9064 src/backend/worker/new_group.rs:28
+#: src/backend/worker.rs:9665 src/backend/worker/new_group.rs:28
 msgid "Choose a group photo"
 msgstr "Bir grup fotoğrafı seçin"
 
-#: src/backend/worker.rs:9176
+#: src/backend/worker.rs:9777
 msgid "Save attachment"
 msgstr "Eki kaydet"
 
-#: src/backend/worker.rs:9190
+#: src/backend/worker.rs:9791
 #, rust-format
 msgid "Saved {}"
 msgstr "{} kaydedildi"
 
-#: src/backend/worker.rs:9203
+#: src/backend/worker.rs:9804
 #, rust-format
 msgid "Could not save the attachment: {error}"
 msgstr "Ek kaydedilemedi: {error}"
 
-#: src/backend/worker.rs:9268
+#: src/backend/worker.rs:9869
 msgid "Save album"
 msgstr "Albümü kaydet"
 
-#: src/backend/worker.rs:9285
+#: src/backend/worker.rs:9886
 #, rust-format
 msgid "Saved {saved} album attachments"
 msgstr "Albümdeki {saved} ek kaydedildi"
 
-#: src/backend/worker.rs:9293
+#: src/backend/worker.rs:9894
 #, rust-format
 msgid "{saved} saved; {failed} could not be saved: {names}"
 msgstr "{saved} kaydedildi; {failed} kaydedilemedi: {names}"
 
-#: src/backend/worker.rs:9333
+#: src/backend/worker.rs:9934
 msgid "Pictures"
 msgstr "Resimler"
 
-#: src/backend/worker.rs:9401
+#: src/backend/worker.rs:10002
 #, rust-format
 msgid "Could not make the sticker: {error}"
 msgstr "Çıkartma yapılamadı: {error}"
 
-#: src/backend/worker.rs:9460
+#: src/backend/worker.rs:10061
 msgid "Add a sticker pack"
 msgstr "Çıkartma paketi ekle"
 
-#: src/backend/worker.rs:9462
+#: src/backend/worker.rs:10063
 msgid "Sticker packs"
 msgstr "Çıkartma paketleri"
 
-#: src/backend/worker.rs:9494
+#: src/backend/worker.rs:10095
 #, rust-format
 msgid "Could not save contact: {error}"
 msgstr "Kişi kaydedilemedi: {error}"
 
-#: src/backend/worker.rs:9517
+#: src/backend/worker.rs:10118
 #, rust-format
 msgid "Added {name} to contacts"
 msgstr "{name} kişilere eklendi"
 
-#: src/backend/worker.rs:9616 src/backend/worker/stickers.rs:1239
+#: src/backend/worker.rs:10217 src/backend/worker/stickers.rs:1239
 #, rust-format
 msgid "Added sticker pack \"{name}\""
 msgstr "\"{name}\" çıkartma paketi eklendi"
 
-#: src/backend/worker.rs:9622 src/backend/worker/stickers.rs:1244
+#: src/backend/worker.rs:10223 src/backend/worker/stickers.rs:1244
 #, rust-format
 msgid "Could not add sticker pack: {error}"
 msgstr "Çıkartma paketi eklenemedi: {error}"
 
-#: src/backend/worker.rs:9704
+#: src/backend/worker.rs:10305
 msgid "Could not update privacy settings."
 msgstr "Gizlilik ayarları güncellenemedi."
 
-#: src/backend/worker.rs:9717 src/backend/worker.rs:9751
-#: src/backend/worker/calls.rs:267 src/backend/worker/calls.rs:342
-#: src/backend/worker/calls.rs:425 src/calls.rs:1734
+#: src/backend/worker.rs:10318 src/backend/worker.rs:10352
+#: src/backend/worker/calls.rs:379 src/backend/worker/calls.rs:453
+#: src/backend/worker/calls.rs:535 src/backend/worker/calls.rs:653
+#: src/calls.rs:1898
 msgid "MultiZap is not connected to WhatsApp"
 msgstr "MultiZap, WhatsApp'a bağlı değil"
 
-#: src/backend/worker.rs:9885
+#: src/backend/worker.rs:10486
 #, rust-format
 msgid "Could not create the pack: {error}"
 msgstr "Paket oluşturulamadı: {error}"
 
-#: src/backend/worker.rs:9969
+#: src/backend/worker.rs:10586
 msgid "Connect to WhatsApp to delete this chat"
 msgstr "Bu sohbeti silmek için WhatsApp'a bağlanın"
 
-#: src/backend/worker.rs:10007
-msgid "The phone did not delete this chat. Try again when connected"
-msgstr "Telefon bu sohbeti silmedi. Bağlandığınızda tekrar deneyin"
-
-#: src/backend/worker.rs:10020
-msgid "Connect to WhatsApp to clear this chat"
-msgstr "Bu sohbeti temizlemek için WhatsApp'a bağlanın"
-
-#: src/backend/worker.rs:10034
+#: src/backend/worker.rs:10602 src/backend/worker.rs:10667
 msgid "Could not read this chat's messages. Try again"
 msgstr "Bu sohbetin mesajları okunamadı. Tekrar deneyin"
 
-#: src/backend/worker.rs:10072
+#: src/backend/worker.rs:10638
+msgid "The phone did not delete this chat. Try again when connected"
+msgstr "Telefon bu sohbeti silmedi. Bağlandığınızda tekrar deneyin"
+
+#: src/backend/worker.rs:10651
+msgid "Connect to WhatsApp to clear this chat"
+msgstr "Bu sohbeti temizlemek için WhatsApp'a bağlanın"
+
+#: src/backend/worker.rs:10705
 msgid "The phone cleared this chat, but MultiZap could not clear it here"
 msgstr "Telefon bu sohbeti temizledi, ancak MultiZap burada temizleyemedi"
 
-#: src/backend/worker.rs:10082
+#: src/backend/worker.rs:10715
 msgid "The phone did not clear this chat. Try again when connected"
 msgstr "Telefon bu sohbeti temizlemedi. Bağlandığınızda tekrar deneyin"
 
-#: src/backend/worker.rs:10262 src/backend/worker.rs:20126
+#: src/backend/worker.rs:10895 src/backend/worker.rs:21202
 msgid "Not connected to WhatsApp yet"
 msgstr "Henüz WhatsApp'a bağlı değil"
 
-#: src/backend/worker.rs:10294
+#: src/backend/worker.rs:10927
 #, rust-format
 msgid "Could not link by phone number: {error}"
 msgstr "Telefon numarasıyla bağlanılamadı: {error}"
 
-#: src/backend/worker.rs:10400
+#: src/backend/worker.rs:11056
 #, rust-format
 msgid "Message not sent: {error}"
 msgstr "Mesaj gönderilemedi: {error}"
 
-#: src/backend/worker.rs:10676
+#: src/backend/worker.rs:11352
 #, rust-format
 msgid "A group name can have at most {} characters."
 msgstr "Grup adı en fazla {} karakter olabilir."
 
-#: src/backend/worker.rs:10685
+#: src/backend/worker.rs:11361
 msgid "Connect to WhatsApp to change the group's name."
 msgstr "Grup adını değiştirmek için WhatsApp'a bağlanın."
 
-#: src/backend/worker.rs:10735
+#: src/backend/worker.rs:11411
 #, rust-format
 msgid "A group description can have at most {} characters."
 msgstr "Grup açıklaması en fazla {} karakter olabilir."
 
-#: src/backend/worker.rs:10749
+#: src/backend/worker.rs:11425
 msgid "Connect to WhatsApp to change the group's description."
 msgstr "Grup açıklamasını değiştirmek için WhatsApp'a bağlanın."
 
-#: src/backend/worker.rs:10787
+#: src/backend/worker.rs:11463
 msgid "Connect to WhatsApp to change the group's photo."
 msgstr "Grup fotoğrafını değiştirmek için WhatsApp'a bağlanın."
 
-#: src/backend/worker.rs:10882
+#: src/backend/worker.rs:11558
 msgid "Could not rename the group."
 msgstr "Grup yeniden adlandırılamadı."
 
-#: src/backend/worker.rs:10886
+#: src/backend/worker.rs:11562
 msgid "Could not change the group's description."
 msgstr "Grup açıklaması değiştirilemedi."
 
-#: src/backend/worker.rs:10890
+#: src/backend/worker.rs:11566
 msgid "Could not change the group's photo."
 msgstr "Grup fotoğrafı değiştirilemedi."
 
-#: src/backend/worker.rs:10894
+#: src/backend/worker.rs:11570
 msgid "Could not remove the group's photo."
 msgstr "Grup fotoğrafı kaldırılamadı."
 
-#: src/backend/worker.rs:10924 src/backend/worker.rs:10951
-msgid "Could not leave the channel."
-msgstr "Kanaldan ayrılınamadı."
+#: src/backend/worker.rs:11782
+msgid "Not sent: MultiZap could not save the message on this computer."
+msgstr "Gönderilmedi: MultiZap mesajı bu bilgisayara kaydedemedi."
 
-#: src/backend/worker.rs:10926 src/backend/worker.rs:10953
-msgid "Could not leave the group."
-msgstr "Gruptan ayrılınamadı."
-
-#: src/backend/worker.rs:11357
+#: src/backend/worker.rs:12042
 msgid "Messages forwarded many times can be forwarded to only one chat"
 msgstr "Çok kez iletilen mesajlar yalnızca bir sohbete iletilebilir"
 
-#: src/backend/worker.rs:11363
+#: src/backend/worker.rs:12048
 #, rust-format
 msgid "Messages can be forwarded to up to {limit} chats at once"
 msgstr "Mesajlar bir seferde en fazla {limit} sohbete iletilebilir"
 
-#: src/backend/worker.rs:11556
+#: src/backend/worker.rs:12246
 msgid ""
 "Not connected to WhatsApp: the rest of the forwarded messages were not sent"
 msgstr "WhatsApp'a bağlı değil: iletilen mesajların kalanı gönderilmedi"
 
-#: src/backend/worker.rs:11572 src/backend/worker.rs:12773
-#: src/backend/worker.rs:13925
+#: src/backend/worker.rs:12262 src/backend/worker.rs:13529
+#: src/backend/worker.rs:14886
 msgid "This message is not stored on this computer"
 msgstr "Bu mesaj bu bilgisayarda saklanmıyor"
 
-#: src/backend/worker.rs:11587
+#: src/backend/worker.rs:12277
 msgid "This message cannot be forwarded"
 msgstr "Bu mesaj iletilemez"
 
-#: src/backend/worker.rs:11595
+#: src/backend/worker.rs:12285
 msgid "The original message data is not available to forward"
 msgstr "Özgün mesaj verisi iletmek için kullanılamıyor"
 
-#: src/backend/worker.rs:11603
+#: src/backend/worker.rs:12293
 msgid "The original message data could not be read"
 msgstr "Özgün mesaj verisi okunamadı"
 
-#: src/backend/worker.rs:11859
+#: src/backend/worker.rs:12558
 msgid "Attachment download keys are missing"
 msgstr "Ekin indirme anahtarları eksik"
 
-#: src/backend/worker.rs:11879
+#: src/backend/worker.rs:12578
 msgid "This card has no downloadable image"
 msgstr "Bu kartta indirilebilir bir görsel yok"
 
-#: src/backend/worker.rs:11931
+#: src/backend/worker.rs:12630
 msgid "This message has no downloadable file"
 msgstr "Bu mesajda indirilebilir bir dosya yok"
 
-#: src/backend/worker.rs:12168
+#: src/backend/worker.rs:12886
 msgid "The clip has not arrived"
 msgstr "Klip henüz gelmedi"
 
-#: src/backend/worker.rs:12692 src/backend/worker.rs:12708
+#: src/backend/worker.rs:13435 src/backend/worker.rs:13458
 #, rust-format
 msgid "Could not search: {error}"
 msgstr "Arama yapılamadı: {error}"
 
-#: src/backend/worker.rs:12740 src/backend/worker.rs:12799
+#: src/backend/worker.rs:13496 src/backend/worker.rs:13555
 #, rust-format
 msgid "Could not read the chat: {error}"
 msgstr "Sohbet okunamadı: {error}"
 
-#: src/backend/worker.rs:12821
+#: src/backend/worker.rs:13581
 msgid "Could not prepare the message edit"
 msgstr "Mesaj düzenlemesi hazırlanamadı"
 
-#: src/backend/worker.rs:12852
+#: src/backend/worker.rs:13612
 #, rust-format
 msgid "Could not send the edit: {error}"
 msgstr "Düzenleme gönderilemedi: {error}"
 
-#: src/backend/worker.rs:12953
+#: src/backend/worker.rs:13718
 msgid "Could not read the message's deletion state"
 msgstr "Mesajın silinme durumu okunamadı"
 
-#: src/backend/worker.rs:12962
+#: src/backend/worker.rs:13727
 msgid "Connect to WhatsApp to delete this message"
 msgstr "Bu mesajı silmek için WhatsApp'a bağlanın"
 
-#: src/backend/worker.rs:12972
+#: src/backend/worker.rs:13737
 msgid "Could not clear the pending deletion"
 msgstr "Bekleyen silme işlemi temizlenemedi"
 
-#: src/backend/worker.rs:12980
+#: src/backend/worker.rs:13745
 msgid "Could not read the message to delete"
 msgstr "Silinecek mesaj okunamadı"
 
-#: src/backend/worker.rs:12989
+#: src/backend/worker.rs:13754
 msgid "Could not identify the message to delete"
 msgstr "Silinecek mesaj belirlenemedi"
 
-#: src/backend/worker.rs:13002
+#: src/backend/worker.rs:13767
 msgid "Could not identify the account for this deletion"
 msgstr "Bu silme işlemi için hesap belirlenemedi"
 
-#: src/backend/worker.rs:13014
+#: src/backend/worker.rs:13779
 msgid "Could not save the pending deletion"
 msgstr "Bekleyen silme işlemi kaydedilemedi"
 
-#: src/backend/worker.rs:13065
+#: src/backend/worker.rs:13830
 msgid "Could not recover pending deletions"
 msgstr "Bekleyen silme işlemleri kurtarılamadı"
 
-#: src/backend/worker.rs:13083
+#: src/backend/worker.rs:13848
 msgid "Could not recover confirmed deletions"
 msgstr "Onaylanan silme işlemleri kurtarılamadı"
 
-#: src/backend/worker.rs:13121
+#: src/backend/worker.rs:13886
 msgid "Could not identify the account for the confirmed deletion"
 msgstr "Onaylanan silme işlemi için hesap belirlenemedi"
 
-#: src/backend/worker.rs:13135
+#: src/backend/worker.rs:13900
 msgid "Could not save the confirmed deletion for local recovery"
 msgstr "Onaylanan silme işlemi yerel kurtarma için kaydedilemedi"
 
-#: src/backend/worker.rs:13179
+#: src/backend/worker.rs:13944
 msgid ""
 "WhatsApp accepted the deletion, but MultiZap could not remove its copy. "
 "Local cleanup is saved for restart or reconnect"
@@ -5691,88 +5799,94 @@ msgstr ""
 "kaldıramadı. Yerel temizlik, yeniden başlatma veya yeniden bağlanma için "
 "kaydedildi"
 
-#: src/backend/worker.rs:13207
+#: src/backend/worker.rs:13995
 #, rust-format
 msgid "Could not delete the message for everyone: {error}"
 msgstr "Mesaj herkesten silinemedi: {error}"
 
-#: src/backend/worker.rs:13443
+#: src/backend/worker.rs:14238
 #, rust-format
 msgid "Could not send the file: {error}"
 msgstr "Dosya gönderilemedi: {error}"
 
-#: src/backend/worker.rs:13556
+#: src/backend/worker.rs:14355
 #, rust-format
 msgid "Could not send the picture: {error}"
 msgstr "Resim gönderilemedi: {error}"
 
-#: src/backend/worker.rs:13623
+#: src/backend/worker.rs:14426
 #, rust-format
 msgid "Could not send the voice message: {error}"
 msgstr "Sesli mesaj gönderilemedi: {error}"
 
-#: src/backend/worker.rs:13726
+#: src/backend/worker.rs:14531
 #, rust-format
 msgid "Could not send the sticker: {error}"
 msgstr "Çıkartma gönderilemedi: {error}"
 
-#: src/backend/worker.rs:13792
+#: src/backend/worker.rs:14605
 #, rust-format
 msgid "Could not send the GIF: {error}"
 msgstr "GIF gönderilemedi: {error}"
 
-#: src/backend/worker.rs:13827
+#: src/backend/worker.rs:14658
 msgid "Could not encode the attachment"
 msgstr "Ek kodlanamadı"
 
-#: src/backend/worker.rs:15439
+#: src/backend/worker.rs:14799
+#, rust-format
+msgid "Could not send the reaction: {error}"
+msgstr "Tepki gönderilemedi: {error}"
+
+#: src/backend/worker.rs:16408
 msgid "Only admins can change this group's name and photo."
 msgstr "Bu grubun adını ve fotoğrafını yalnızca yöneticiler değiştirebilir."
 
-#: src/backend/worker.rs:16031
+#: src/backend/worker.rs:17000
 msgid "GIF search needs a GIPHY API key."
 msgstr "GIF araması için bir GIPHY API anahtarı gerekir."
 
-#: src/backend/worker.rs:16054 src/backend/worker.rs:16068
+#: src/backend/worker.rs:17023 src/backend/worker.rs:17037
 #, rust-format
 msgid "GIPHY request failed: {error}"
 msgstr "GIPHY isteği başarısız oldu: {error}"
 
-#: src/backend/worker.rs:16061
+#: src/backend/worker.rs:17030
 #, rust-format
 msgid "GIPHY rejected the API key (error {code})."
 msgstr "GIPHY, API anahtarını reddetti (hata {code})."
 
-#: src/backend/worker.rs:16075
+#: src/backend/worker.rs:17044
 #, rust-format
 msgid "Invalid GIPHY response: {error}"
 msgstr "Geçersiz GIPHY yanıtı: {error}"
 
-#: src/backend/worker.rs:16085
+#: src/backend/worker.rs:17054
 #, rust-format
 msgid "GIPHY: {message}"
 msgstr "GIPHY: {message}"
 
-#: src/backend/worker/calls.rs:259
+#: src/backend/worker/calls.rs:371
 msgid "Calls are one to one only"
 msgstr "Aramalar yalnızca bire birdir"
 
-#: src/backend/worker/calls.rs:312 src/backend/worker/calls.rs:387
+#: src/backend/worker/calls.rs:423 src/backend/worker/calls.rs:497
+#: src/backend/worker/calls.rs:965
 #, rust-format
 msgid "The call could not be started: {error}"
 msgstr "Arama başlatılamadı: {error}"
 
-#: src/backend/worker/calls.rs:460 src/backend/worker/calls.rs:751
+#: src/backend/worker/calls.rs:566 src/backend/worker/calls.rs:955
 #, rust-format
 msgid "The call link could not be joined: {error}"
 msgstr "Bağlantıdaki aramaya katılınamadı: {error}"
 
-#: src/backend/worker/calls.rs:555
+#: src/backend/worker/calls.rs:707 src/backend/worker/calls.rs:972
 #, rust-format
 msgid "The call could not be answered: {error}"
 msgstr "Arama yanıtlanamadı: {error}"
 
-#: src/backend/worker/calls.rs:1599
+#: src/backend/worker/calls.rs:1941
 #, rust-format
 msgid "The call could not be started: {detail}"
 msgstr "Arama başlatılamadı: {detail}"
@@ -5857,57 +5971,57 @@ msgstr ""
 "Bu seçenek MultiZap'te kullanılamıyor. Mesajı WhatsApp Web'de veya "
 "telefonunuzda açın."
 
-#: src/backend/worker/polls.rs:418
+#: src/backend/worker/polls.rs:427
 msgid "Polls cannot be sent to this chat."
 msgstr "Bu sohbete anket gönderilemez."
 
-#: src/backend/worker/polls.rs:423
+#: src/backend/worker/polls.rs:432
 msgid "Poll creation in disappearing-message chats is not supported yet."
 msgstr ""
 "Süreli mesajların açık olduğu sohbetlerde anket oluşturma henüz "
 "desteklenmiyor."
 
-#: src/backend/worker/polls.rs:458
+#: src/backend/worker/polls.rs:467
 msgid "Could not load the group recipients"
 msgstr "Grup alıcıları yüklenemedi"
 
-#: src/backend/worker/polls.rs:484
+#: src/backend/worker/polls.rs:493
 msgid "Could not send the poll. Please try again."
 msgstr "Anket gönderilemedi. Lütfen tekrar deneyin."
 
-#: src/backend/worker/polls.rs:525
+#: src/backend/worker/polls.rs:534
 msgid "The account changed while the poll was being sent."
 msgstr "Anket gönderilirken hesap değişti."
 
-#: src/backend/worker/polls.rs:569
+#: src/backend/worker/polls.rs:578
 msgid "The poll was sent, but its voting key could not be saved."
 msgstr "Anket gönderildi, ancak oylama anahtarı kaydedilemedi."
 
-#: src/backend/worker/polls.rs:625
+#: src/backend/worker/polls.rs:634
 msgid "This poll is not ready for voting. Reconnect and try again."
 msgstr "Bu anket oylamaya hazır değil. Yeniden bağlanıp tekrar deneyin."
 
-#: src/backend/worker/polls.rs:643
+#: src/backend/worker/polls.rs:652
 msgid "Could not send your vote. Please try again."
 msgstr "Oyunuz gönderilemedi. Lütfen tekrar deneyin."
 
-#: src/backend/worker/polls.rs:702
+#: src/backend/worker/polls.rs:711
 msgid "Your vote was sent, but could not be saved locally."
 msgstr "Oyunuz gönderildi, ancak yerel olarak kaydedilemedi."
 
-#: src/backend/worker/statuses.rs:292
+#: src/backend/worker/statuses.rs:345
 msgid "Your status audience has not reached this device yet"
 msgstr "Durum hedef kitleniz henüz bu cihaza ulaşmadı"
 
-#: src/backend/worker/statuses.rs:297
+#: src/backend/worker/statuses.rs:350
 msgid "No contacts to share the status with"
 msgstr "Durumun paylaşılacağı kişi yok"
 
-#: src/backend/worker/statuses.rs:337
+#: src/backend/worker/statuses.rs:390
 msgid "Your status audience names someone this device does not know yet"
 msgstr "Durum hedef kitleniz bu cihazın henüz tanımadığı birini içeriyor"
 
-#: src/backend/worker/statuses.rs:648
+#: src/backend/worker/statuses.rs:702
 msgid "Choose a picture for your status"
 msgstr "Durumunuz için bir resim seçin"
 
@@ -5941,7 +6055,7 @@ msgstr "Bu çıkartma paketini açmak için WhatsApp'a bağlanın"
 msgid "Could not download the sticker pack: {error}"
 msgstr "Çıkartma paketi indirilemedi: {error}"
 
-#: src/backend/worker/stickers.rs:1295
+#: src/backend/worker/stickers.rs:1299
 #, rust-format
 msgid "Could not send the sticker pack: {error}"
 msgstr "Çıkartma paketi gönderilemedi: {error}"
@@ -5963,24 +6077,26 @@ msgstr "Bağlı değil"
 msgid "Show accounts"
 msgstr "Hesapları göster"
 
-#: src/ui/accounts.rs:226 src/ui/accounts.rs:344 src/ui/account_column.rs:718
+#: src/ui/accounts.rs:226 src/ui/accounts.rs:344 src/ui/account_column.rs:746
 msgid "Mute notifications"
 msgstr "Bildirimleri sessize al"
 
-#: src/ui/accounts.rs:342 src/ui/account_column.rs:716
+#: src/ui/accounts.rs:342 src/ui/account_column.rs:744
 msgid "Unmute notifications"
 msgstr "Bildirimlerin sesini aç"
 
-#: src/ui/accounts.rs:358 src/ui/account_column.rs:810
+#: src/ui/accounts.rs:360 src/ui/account_column.rs:840
 #, rust-format
-msgid "{count} unread chats"
-msgstr "{count} okunmamış sohbet"
+msgid "{count} unread chat"
+msgid_plural "{count} unread chats"
+msgstr[0] "{count} okunmamış sohbet"
+msgstr[1] "{count} okunmamış sohbet"
 
-#: src/ui/accounts.rs:364 src/ui/account_column.rs:815
+#: src/ui/accounts.rs:369 src/ui/account_column.rs:849
 msgid "notifications muted"
 msgstr "bildirimler sessizde"
 
-#: src/ui/accounts.rs:398
+#: src/ui/accounts.rs:403
 msgid "Use another account"
 msgstr "Başka bir hesap kullan"
 
@@ -6016,7 +6132,7 @@ msgstr "Grup adını düzenle"
 msgid "Save name (Enter)"
 msgstr "Adı kaydet (Enter)"
 
-#: src/ui/info.rs:554 src/ui/info.rs:691 src/ui/info.rs:2287 src/ui/ai.rs:466
+#: src/ui/info.rs:554 src/ui/info.rs:691 src/ui/info.rs:2287 src/ui/ai.rs:487
 msgid "Saving…"
 msgstr "Kaydediliyor…"
 
@@ -6209,7 +6325,7 @@ msgstr "İptal (Escape)"
 msgid "A native WhatsApp client."
 msgstr "Yerel bir WhatsApp istemcisi."
 
-#: src/ui/login.rs:123 src/ui/mod.rs:813
+#: src/ui/login.rs:123 src/ui/mod.rs:862
 msgid "Connecting to WhatsApp…"
 msgstr "WhatsApp'a bağlanılıyor…"
 
@@ -6226,55 +6342,55 @@ msgstr ""
 msgid "Requesting a new code…"
 msgstr "Yeni kod isteniyor…"
 
-#: src/ui/login.rs:178
+#: src/ui/login.rs:182
 msgid "Start over…"
 msgstr "Baştan başla…"
 
-#: src/ui/login.rs:196
+#: src/ui/login.rs:200
 #, rust-format
 msgid "Requesting a code for +{phone}…"
 msgstr "+{phone} için kod isteniyor…"
 
-#: src/ui/login.rs:205
+#: src/ui/login.rs:209
 msgid "Waiting for a code from WhatsApp…"
 msgstr "WhatsApp'tan kod bekleniyor…"
 
-#: src/ui/login.rs:216
+#: src/ui/login.rs:220
 msgid "Unofficial client. Using it may be against WhatsApp's terms of service."
 msgstr ""
 "Resmi olmayan istemci. Kullanılması WhatsApp'ın hizmet koşullarına aykırı "
 "olabilir."
 
-#: src/ui/login.rs:259
+#: src/ui/login.rs:263
 msgid "Link this computer"
 msgstr "Bu bilgisayarı bağla"
 
-#: src/ui/login.rs:273 src/ui/login.rs:317
+#: src/ui/login.rs:277 src/ui/login.rs:321
 msgid "Open WhatsApp on your phone"
 msgstr "Telefonunuzda WhatsApp'ı açın"
 
-#: src/ui/login.rs:274 src/ui/login.rs:318
+#: src/ui/login.rs:278 src/ui/login.rs:322
 msgid "Tap Menu or Settings, then Linked devices"
 msgstr "Menü veya Ayarlar'a, ardından Bağlı cihazlar'a dokunun"
 
-#: src/ui/login.rs:275
+#: src/ui/login.rs:279
 msgid "Tap Link a device and point the phone at this code"
 msgstr "Cihaz bağla'ya dokunun ve telefonu bu koda doğrultun"
 
-#: src/ui/login.rs:280
+#: src/ui/login.rs:284
 msgid "Link with phone number instead"
 msgstr "Bunun yerine telefon numarasıyla bağla"
 
-#: src/ui/login.rs:295
+#: src/ui/login.rs:299
 msgid "Enter this code on your phone"
 msgstr "Bu kodu telefonunuza girin"
 
-#: src/ui/login.rs:300
+#: src/ui/login.rs:304
 #, rust-format
 msgid "for +{phone}"
 msgstr "+{phone} için"
 
-#: src/ui/login.rs:321
+#: src/ui/login.rs:325
 msgid "Tap Link a device, then Link with phone number instead"
 msgstr ""
 "Cihaz bağla'ya, ardından Bunun yerine telefon numarasıyla bağla'ya dokunun"
@@ -6295,55 +6411,55 @@ msgstr "Ayarları kapat (Ctrl+,)"
 msgid "Settings (Ctrl+,)"
 msgstr "Ayarlar (Ctrl+,)"
 
-#: src/ui/mod.rs:769
+#: src/ui/mod.rs:818
 #, rust-format
 msgid "Drop to send to {name}"
 msgstr "{name} kişisine göndermek için bırakın"
 
-#: src/ui/mod.rs:790
+#: src/ui/mod.rs:839
 #, rust-format
 msgid "Loading chat history… {percent}%"
 msgstr "Sohbet geçmişi yükleniyor… {percent}%"
 
-#: src/ui/mod.rs:793
+#: src/ui/mod.rs:842
 msgid "Loading chat history…"
 msgstr "Sohbet geçmişi yükleniyor…"
 
-#: src/ui/mod.rs:803
+#: src/ui/mod.rs:852
 #, rust-format
 msgid "MultiZap {version} is available"
 msgstr "MultiZap {version} sürümü mevcut"
 
-#: src/ui/mod.rs:820
+#: src/ui/mod.rs:869
 #, rust-format
 msgid "Offline ({reason}). Reconnecting…"
 msgstr "Çevrimdışı ({reason}). Yeniden bağlanılıyor…"
 
-#: src/ui/mod.rs:835 src/ui/account_column.rs:161
+#: src/ui/mod.rs:885 src/ui/account_column.rs:173
 msgid "Not linked to a phone"
 msgstr "Bir telefona bağlı değil"
 
-#: src/ui/mod.rs:869
+#: src/ui/mod.rs:919
 msgid "Update"
 msgstr "Güncelle"
 
-#: src/ui/mod.rs:995
+#: src/ui/mod.rs:1045
 msgid "Dismiss"
 msgstr "Kapat"
 
-#: src/ui/mod.rs:1010
+#: src/ui/mod.rs:1060
 msgid "Copy this message"
 msgstr "Bu mesajı kopyala"
 
-#: src/ui/mod.rs:1321
+#: src/ui/mod.rs:1371
 msgid "Minimize"
 msgstr "Simge durumuna küçült"
 
-#: src/ui/mod.rs:1322
+#: src/ui/mod.rs:1372
 msgid "Maximize"
 msgstr "Ekranı kapla"
 
-#: src/ui/mod.rs:1323
+#: src/ui/mod.rs:1373
 msgid "Restore"
 msgstr "Önceki boyuta getir"
 
@@ -6782,12 +6898,12 @@ msgstr "Ekleri iptal et"
 msgid "Edit picture"
 msgstr "Resmi düzenle"
 
-#: src/ui/beside.rs:135 src/ui/account_column.rs:551
-#: src/ui/account_column.rs:728
+#: src/ui/beside.rs:136 src/ui/account_column.rs:563
+#: src/ui/account_column.rs:756
 msgid "Close side by side"
 msgstr "Yan yana görünümü kapat"
 
-#: src/ui/beside.rs:146
+#: src/ui/beside.rs:147
 msgid "Swap sides"
 msgstr "Tarafları değiştir"
 
@@ -6971,7 +7087,7 @@ msgstr "Kapat (Esc)"
 msgid "Take photo (Enter)"
 msgstr "Fotoğraf çek (Enter)"
 
-#: src/calls.rs:1735
+#: src/calls.rs:1899
 msgid "The call link could not be created."
 msgstr "Arama bağlantısı oluşturulamadı."
 
@@ -7057,35 +7173,35 @@ msgstr ""
 msgid "The channel did not accept your post."
 msgstr "Kanal gönderinizi kabul etmedi."
 
-#: src/ui/account_column.rs:148
+#: src/ui/account_column.rs:160
 msgid "Connected"
 msgstr "Bağlı"
 
-#: src/ui/account_column.rs:157
+#: src/ui/account_column.rs:169
 msgid "Scan the code to link"
 msgstr "Bağlamak için kodu tarayın"
 
-#: src/ui/account_column.rs:329
+#: src/ui/account_column.rs:341
 msgid "Accounts"
 msgstr "Hesaplar"
 
-#: src/ui/account_column.rs:417
+#: src/ui/account_column.rs:429
 msgid "Hide accounts"
 msgstr "Hesapları gizle"
 
-#: src/ui/account_column.rs:432
+#: src/ui/account_column.rs:444
 msgid "Show names"
 msgstr "Adları göster"
 
-#: src/ui/account_column.rs:438
+#: src/ui/account_column.rs:450
 msgid "Show pictures only"
 msgstr "Yalnızca resimleri göster"
 
-#: src/ui/account_column.rs:553 src/ui/account_column.rs:731
+#: src/ui/account_column.rs:565 src/ui/account_column.rs:759
 msgid "Open side by side"
 msgstr "Yan yana aç"
 
-#: src/ui/account_column.rs:739
+#: src/ui/account_column.rs:767
 msgid "Rename…"
 msgstr "Yeniden adlandır…"
 
@@ -7302,12 +7418,12 @@ msgstr "Günlüğü temizle"
 msgid "Nothing yet."
 msgstr "Henüz bir şey yok."
 
-#: src/app/mcp.rs:1512 src/app/mcp.rs:1556
+#: src/app/mcp.rs:1515
 #, rust-format
 msgid "Draft written by {client}"
 msgstr "Taslak {client} tarafından yazıldı"
 
-#: src/app/mcp.rs:2218 src/ai/transcript.rs:87 src/ai/transcript.rs:487
+#: src/app/mcp.rs:2221 src/ai/transcript.rs:87 src/ai/transcript.rs:497
 #, rust-format
 msgid "Unnamed contact {label}"
 msgstr "Adsız kişi {label}"
@@ -7594,34 +7710,34 @@ msgstr "Harika görünüyor."
 msgid "OpenAI-compatible"
 msgstr "OpenAI uyumlu"
 
-#: src/ai/mod.rs:220
+#: src/ai/mod.rs:329
 msgid "Summary"
 msgstr "Özet"
 
-#: src/ai/mod.rs:221
+#: src/ai/mod.rs:330
 msgid "Suggested reply"
 msgstr "Önerilen yanıt"
 
-#: src/ai/mod.rs:222
+#: src/ai/mod.rs:331
 msgid "Pending questions"
 msgstr "Bekleyen sorular"
 
-#: src/ai/mod.rs:223
+#: src/ai/mod.rs:332
 msgid "Translation"
 msgstr "Çeviri"
 
-#: src/ai/mod.rs:344
+#: src/ai/mod.rs:456
 msgid "Write the name of the model to use in Settings > AI assistants."
 msgstr ""
 "Kullanılacak modelin adını Ayarlar > Yapay zekâ asistanları bölümüne yazın."
 
-#: src/ai/mod.rs:349
+#: src/ai/mod.rs:461
 msgid ""
 "The model's name can only have letters, digits, dots, hyphens and "
 "underscores."
 msgstr "Modelin adı yalnızca harf, rakam, nokta, tire ve alt çizgi içerebilir."
 
-#: src/ai/mod.rs:354
+#: src/ai/mod.rs:466
 msgid ""
 "The provider's address must start with https://, or with http:// for a "
 "server on this computer."
@@ -7629,71 +7745,81 @@ msgstr ""
 "Sağlayıcının adresi https:// ile başlamalıdır; bu bilgisayardaki bir sunucu "
 "için http:// da olabilir."
 
-#: src/ai/mod.rs:360
+#: src/ai/mod.rs:472
 #, rust-format
 msgid "There is no key for {provider}. Save one in Settings > AI assistants."
 msgstr ""
 "{provider} için anahtar yok. Ayarlar > Yapay zekâ asistanları bölümünden bir "
 "anahtar kaydedin."
 
-#: src/ai/mod.rs:364
+#: src/ai/mod.rs:476
 #, rust-format
 msgid "MultiZap could not read the key from the OS keyring: {error}"
 msgstr "MultiZap anahtarı işletim sistemi anahtarlığından okuyamadı: {error}"
 
-#: src/ai/mod.rs:368
+#: src/ai/mod.rs:480
 msgid "This chat has no messages MultiZap can send yet."
 msgstr "Bu sohbette MultiZap'in gönderebileceği mesaj henüz yok."
 
-#: src/ai/mod.rs:372
+#: src/ai/mod.rs:484
 #, rust-format
 msgid "{provider} refused the key. Check it in Settings > AI assistants."
 msgstr ""
 "{provider} anahtarı reddetti. Ayarlar > Yapay zekâ asistanları bölümünden "
 "kontrol edin."
 
-#: src/ai/mod.rs:377
+#: src/ai/mod.rs:488
+#, rust-format
+msgid ""
+"{provider} needs a key. The key saved is for another address, so it was not "
+"sent: save one for this address in Settings > AI assistants."
+msgstr ""
+"{provider} için bir anahtar gerekiyor. Kayıtlı anahtar başka bir adrese ait "
+"olduğu için gönderilmedi: Ayarlar > Yapay zekâ asistanları bölümünden bu "
+"adres için bir anahtar kaydedin."
+
+#: src/ai/mod.rs:494
 #, rust-format
 msgid "{provider} says the limit of your account was reached. Try again later."
 msgstr ""
 "{provider}, hesabınızın sınırına ulaşıldığını bildiriyor. Daha sonra tekrar "
 "deneyin."
 
-#: src/ai/mod.rs:384
+#: src/ai/mod.rs:501
 #, rust-format
 msgid "Could not reach {provider}: {error}"
 msgstr "{provider} sağlayıcısına ulaşılamadı: {error}"
 
-#: src/ai/mod.rs:386
+#: src/ai/mod.rs:503
 #, rust-format
 msgid "{provider} took too long to answer."
 msgstr "{provider} yanıt vermekte çok gecikti."
 
-#: src/ai/mod.rs:387
+#: src/ai/mod.rs:504
 #, rust-format
 msgid "{provider} declined this request."
 msgstr "{provider} bu isteği reddetti."
 
-#: src/ai/mod.rs:390
+#: src/ai/mod.rs:507
 #, rust-format
 msgid "MultiZap could not read the answer from {provider}."
 msgstr "MultiZap, {provider} sağlayıcısının yanıtını okuyamadı."
 
-#: src/ai/mod.rs:393
+#: src/ai/mod.rs:510
 #, rust-format
 msgid "{provider} answered with error {code}."
 msgstr "{provider} {code} hatasıyla yanıt verdi."
 
-#: src/ai/mod.rs:400
+#: src/ai/mod.rs:517
 msgid "Cancelled"
 msgstr "İptal edildi"
 
-#: src/ai/transcript.rs:264
+#: src/ai/transcript.rs:270
 #, rust-format
 msgid "(replying to {name}: {text})"
 msgstr "({name} mesajına yanıt: {text})"
 
-#: src/app/ai.rs:379
+#: src/app/ai.rs:408
 msgid ""
 "The built-in AI is off for this account. Turn it on in Settings > AI "
 "assistants."
@@ -7701,16 +7827,16 @@ msgstr ""
 "Yerleşik yapay zekâ bu hesap için kapalı. Ayarlar > Yapay zekâ asistanları "
 "bölümünden açın."
 
-#: src/app/ai.rs:389
+#: src/app/ai.rs:418
 msgid "The built-in AI never reads a locked chat."
 msgstr "Yerleşik yapay zekâ kilitli bir sohbeti asla okumaz."
 
-#: src/app/ai.rs:601
+#: src/app/ai.rs:630
 msgid "Finish editing, recording or sending attachments in this chat first."
 msgstr ""
 "Önce bu sohbette düzenlemeyi, kaydı veya eklerin gönderilmesini bitirin."
 
-#: src/app/ai.rs:671
+#: src/app/ai.rs:715
 msgid ""
 "MultiZap could not save the suggested reply with its mark. It stays in the "
 "message box as your own draft."
@@ -7757,11 +7883,11 @@ msgstr "Mesaja git"
 msgid "This answer was cut short: it reached the provider's length limit."
 msgstr "Bu yanıt kesildi: sağlayıcının uzunluk sınırına ulaştı."
 
-#: src/ui/ai.rs:250
+#: src/ui/ai.rs:252
 msgid "Use AI in this chat?"
 msgstr "Bu sohbette yapay zekâ kullanılsın mı?"
 
-#: src/ui/ai.rs:255
+#: src/ui/ai.rs:257
 #, rust-format
 msgid ""
 "MultiZap will send the messages of {chat} that each request needs to "
@@ -7773,15 +7899,15 @@ msgstr ""
 "gönderecek. Siz isteyene kadar hiçbir şey gönderilmez ve WhatsApp'a hiçbir "
 "şey gönderilmez."
 
-#: src/ui/ai.rs:266
+#: src/ui/ai.rs:268
 msgid "Allow in this chat"
 msgstr "Bu sohbette izin ver"
 
-#: src/ui/ai.rs:286
+#: src/ui/ai.rs:288
 msgid "Built-in AI"
 msgstr "Yerleşik yapay zekâ"
 
-#: src/ui/ai.rs:291
+#: src/ui/ai.rs:293
 msgid ""
 "Summarize a chat, suggest a reply, list the questions waiting for you or "
 "translate a message, with a provider you choose and your own key. Only what "
@@ -7795,31 +7921,31 @@ msgstr ""
 "istediğinizde ve yalnızca izin verdiğiniz sohbetlerden. Yapay zekâ hiçbir "
 "şey göndermez: yanıtı siz okur ve kendiniz gönderirsiniz."
 
-#: src/ui/ai.rs:320
+#: src/ui/ai.rs:322
 msgid "Provider"
 msgstr "Sağlayıcı"
 
-#: src/ui/ai.rs:323
+#: src/ui/ai.rs:325
 msgid "Who answers. Each request goes to it over the internet."
 msgstr "Kimin yanıtladığı. Her istek internet üzerinden ona gider."
 
-#: src/ui/ai.rs:346
+#: src/ui/ai.rs:348
 msgid "Starts with Claude Opus 5.5."
 msgstr "Claude Opus 5.5 ile başlar."
 
-#: src/ui/ai.rs:347
+#: src/ui/ai.rs:349
 msgid "The name the server gives the model."
 msgstr "Sunucunun modele verdiği ad."
 
-#: src/ui/ai.rs:348
+#: src/ui/ai.rs:350
 msgid "The model's name, such as in Google AI Studio."
 msgstr "Modelin adı, Google AI Studio'daki gibi."
 
-#: src/ui/ai.rs:350
+#: src/ui/ai.rs:352
 msgid "Model"
 msgstr "Model"
 
-#: src/ui/ai.rs:366
+#: src/ui/ai.rs:368
 msgid ""
 "OpenAI, OpenRouter, Groq, or a server on this computer such as Ollama or LM "
 "Studio."
@@ -7827,61 +7953,78 @@ msgstr ""
 "OpenAI, OpenRouter, Groq veya Ollama ya da LM Studio gibi bu bilgisayardaki "
 "bir sunucu."
 
-#: src/ui/ai.rs:372
+#: src/ui/ai.rs:374
 msgid "Use https://, or http:// only for a server on this computer."
 msgstr "https:// kullanın; http:// yalnızca bu bilgisayardaki bir sunucu için."
 
-#: src/ui/ai.rs:375
+#: src/ui/ai.rs:377
 msgid "Address"
 msgstr "Adres"
 
-#: src/ui/ai.rs:411
+#: src/ui/ai.rs:413
 #, rust-format
 msgid "Deleting the key for {provider}…"
 msgstr "{provider} için anahtar siliniyor…"
 
-#: src/ui/ai.rs:414
+#: src/ui/ai.rs:416
 #, rust-format
 msgid "Saving the key for {provider}…"
 msgstr "{provider} için anahtar kaydediliyor…"
 
-#: src/ui/ai.rs:418
+#: src/ui/ai.rs:429
 msgid "API key"
 msgstr "API anahtarı"
 
-#: src/ui/ai.rs:444
+#: src/ui/ai.rs:463
 msgid "Paste the key"
 msgstr "Anahtarı yapıştırın"
 
-#: src/ui/ai.rs:467
+#: src/ui/ai.rs:488
 msgid "Deleting…"
 msgstr "Siliniyor…"
 
-#: src/ui/ai.rs:469
+#: src/ui/ai.rs:490
 #, rust-format
 msgid "The OS keyring said: {error}"
 msgstr "İşletim sistemi anahtarlığı şunu bildirdi: {error}"
 
-#: src/ui/ai.rs:471
+#: src/ui/ai.rs:495
+#, rust-format
+msgid ""
+"Saved for {address}, so it is not sent to this address. Delete it to save "
+"one for this address."
+msgstr ""
+"{address} için kaydedildiğinden bu adrese gönderilmez. Bu adres için bir "
+"anahtar kaydetmek üzere silin."
+
+#: src/ui/ai.rs:501
+msgid ""
+"Saved for another address, so it is not sent to this one. Delete it to save "
+"one for this address."
+msgstr ""
+"Başka bir adres için kaydedildiğinden bu adrese gönderilmez. Bu adres için "
+"bir anahtar kaydetmek üzere silin."
+
+#: src/ui/ai.rs:505
 msgid "Key saved in the OS keyring."
 msgstr "Anahtar işletim sistemi anahtarlığına kaydedildi."
 
-#: src/ui/ai.rs:474
+#: src/ui/ai.rs:508
 msgid ""
 "Optional: a server on this computer may need none. Kept in the OS keyring."
 msgstr ""
 "İsteğe bağlı: bu bilgisayardaki bir sunucu anahtar gerektirmeyebilir. "
 "İşletim sistemi anahtarlığında tutulur."
 
-#: src/ui/ai.rs:477
+#: src/ui/ai.rs:511
 msgid "Kept in the OS keyring, never in MultiZap's files."
 msgstr "İşletim sistemi anahtarlığında tutulur, MultiZap'in dosyalarında asla."
 
-#: src/ui/ai.rs:488
+#: src/ui/ai.rs:522
 msgid "Use AI in this account"
 msgstr "Bu hesapta yapay zekâ kullan"
 
-#: src/ui/ai.rs:491
+#: src/ui/ai.rs:525
 msgid ""
 "Offers the AI in this account's chat menus. Each chat asks before its first "
 "request."
@@ -7889,46 +8032,39 @@ msgstr ""
 "Yapay zekâyı bu hesabın sohbet menülerinde sunar. Her sohbet, ilk isteğinden "
 "önce sorar."
 
-#: src/ui/ai.rs:503
+#: src/ui/ai.rs:537
 msgid "Allow in every chat of this account"
 msgstr "Bu hesabın her sohbetinde izin ver"
 
-#: src/ui/ai.rs:506
+#: src/ui/ai.rs:540
 msgid "No question before a chat's first request. Locked chats are never read."
 msgstr ""
 "Bir sohbetin ilk isteğinden önce soru sorulmaz. Kilitli sohbetler asla "
 "okunmaz."
 
-#: src/ui/ai.rs:535
+#: src/ui/ai.rs:570
 msgid "None yet. A chat is added when you allow it from its menu."
 msgstr "Henüz yok. Bir sohbet, menüsünden izin verdiğinizde eklenir."
 
-#: src/ui/ai.rs:578
+#: src/ui/ai.rs:613
 #, rust-format
 msgid "{} chat allowed"
 msgid_plural "{} chats allowed"
 msgstr[0] "{} sohbete izin verildi"
 msgstr[1] "{} sohbete izin verildi"
 
-#~ msgid "AI assistants (MCP)"
-#~ msgstr "Yapay zekâ asistanları (MCP)"
+#: src/backend/worker/leave_group.rs:33 src/backend/worker/leave_group.rs:83
+msgid "Could not leave the channel."
+msgstr "Kanaldan ayrılınamadı."
 
-#~ msgid ""
-#~ "Let an AI client read the chats you choose and write drafts you send "
-#~ "yourself."
-#~ msgstr ""
-#~ "Bir yapay zekâ istemcisinin seçtiğiniz sohbetleri okumasına ve kendiniz "
-#~ "göndereceğiniz taslaklar yazmasına izin verin."
+#: src/backend/worker/leave_group.rs:35 src/backend/worker/leave_group.rs:85
+msgid "Could not leave the group."
+msgstr "Gruptan ayrılınamadı."
 
-#~ msgid "Devices"
-#~ msgstr "Cihazlar"
+#: src/app/removal.rs:126
+msgid "Could not delete the removed account's files"
+msgstr "Kaldırılan hesabın dosyaları silinemedi"
 
-#~ msgid "Show in chat"
-#~ msgstr "Sohbette göster"
-
-#, rust-format
-#~ msgid "Open the chat with {name}"
-#~ msgstr "{name} ile sohbeti aç"
-
-#~ msgid "Channel"
-#~ msgstr "Kanal"
+#: src/backend/worker/retry_send.rs:54
+msgid "This message can no longer be sent again. Write it again instead."
+msgstr "Bu mesaj artık yeniden gönderilemez. Bunun yerine yeniden yazın."

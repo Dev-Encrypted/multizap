@@ -806,6 +806,9 @@ pub struct App {
     pub settings_section: Option<crate::model::SettingsSection>,
     pub focus_settings_search: bool,
     pub quit_requested: bool,
+    /// Whether an account told of an error since quitting last asked, which
+    /// may be a send that did not go out: the person sees it before leaving.
+    pub(crate) failed_since_asked: bool,
     pub window_focused: bool,
     /// The live call, or the outcome of the one that just ended. One call at
     /// a time across every account: there is one microphone.
@@ -1008,6 +1011,15 @@ pub(crate) struct AttachmentDraft {
     pub(crate) pending: Vec<Staged>,
     pub(crate) view_once: bool,
     quoting: Option<crate::model::ReplyTarget>,
+}
+
+/// What quitting would cut short or lose.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct UnsentWork {
+    /// Something is going out and has no answer yet.
+    pub(crate) sending: bool,
+    /// Attachments or recordings wait to be sent, which only this run holds.
+    pub(crate) waiting: bool,
 }
 
 /// A send the worker refused, kept whole until its chat's composer can take
@@ -1341,6 +1353,8 @@ fn is_pane_action(action: &Action) -> bool {
             | Action::CancelAddAccount
             | Action::OpenUnreadIn { .. }
             | Action::OpenNotified { .. }
+            // Asked by the window's own pane, after what either sends.
+            | Action::Quit
     )
 }
 
@@ -1819,6 +1833,7 @@ impl App {
             settings_section: None,
             focus_settings_search: false,
             quit_requested: false,
+            failed_since_asked: false,
             window_focused: false,
             call: None,
             call_account: None,
@@ -3009,7 +3024,9 @@ impl App {
             match command {
                 ControlCommand::Show => self.actions.push(Action::ShowWindow),
                 ControlCommand::ReloadThemes => self.actions.push(Action::ReloadThemes),
-                ControlCommand::Quit => self.actions.push(Action::Quit),
+                // `multizap quit` waits for this copy to go and may come
+                // from a script, so nothing asks.
+                ControlCommand::Quit => self.actions.push(Action::QuitNow),
                 ControlCommand::Ping => {}
                 // For the window the launch's request is about to show.
                 ControlCommand::Activation(token) => self.window_activation.set(Some(token)),
@@ -4719,6 +4736,7 @@ impl App {
     fn apply_backend_event(&mut self, event: Event, live: bool) {
         // What the chat list's search results kept may no longer hold.
         self.search_choices = None;
+        self.failed_since_asked |= matches!(event, Event::Error(_) | Event::SendRefused { .. });
         match event {
             Event::StorageStats {
                 stats,
@@ -6183,7 +6201,9 @@ impl App {
                 };
             }
             Event::UpdateInstalling(result) => match result {
-                Ok(()) => self.actions.push(Action::Quit),
+                // The helper is waiting for this copy to go; what quitting
+                // loses was asked before it started.
+                Ok(()) => self.actions.push(Action::QuitNow),
                 Err(error) => self.update_download = crate::updates::DownloadState::Failed(error),
             },
             // A send queued before the account was unlinked belonged to the
@@ -8977,12 +8997,60 @@ impl App {
         // Close the window and continue headless when background mode is
         // enabled. Decided here rather than in `frame_ui`, which eframe skips
         // for a minimized window: closing one from the taskbar quit instead.
-        if ctx.input(|input| input.viewport().close_requested())
-            && !self.quit_requested
-            && self.keeps_running_on_close()
-        {
-            self.hide_intent = true;
+        if ctx.input(|input| input.viewport().close_requested()) && !self.quit_requested {
+            if self.keeps_running_on_close() {
+                self.hide_intent = true;
+            } else if !self.reopen
+                && !self.hide_intent
+                && self.ask_before_quitting(ctx, false)
+                // On Wayland, coming forward may take a new window: then
+                // this one goes, and the question shows in the next.
+                && !self.reopen
+            {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
         }
+    }
+
+    /// What quitting now would cut short or lose, over every account.
+    pub(crate) fn unsent_work(&self) -> UnsentWork {
+        UnsentWork {
+            sending: self.accounts.iter().any(|account| {
+                account.backend.is_sending()
+                    || account.poll_creating
+                    || account.status_posting.is_some()
+            }),
+            waiting: self.recording.is_some()
+                || self.accounts.iter().any(|account| {
+                    !account.pending.is_empty()
+                        || !account.unsent_voice.is_empty()
+                        || account
+                            .attachment_drafts
+                            .values()
+                            .any(|draft| !draft.pending.is_empty())
+                        || account
+                            .refused_sends
+                            .values()
+                            .flatten()
+                            .any(|refused| !refused.pending.is_empty())
+                }),
+        }
+    }
+
+    /// Asks before quitting when that would cut short or lose something,
+    /// bringing the window forward for it; false when there is nothing to
+    /// ask. Behind the app lock nothing is asked, as nothing of the chats
+    /// shows there.
+    fn ask_before_quitting(&mut self, ctx: &egui::Context, update: bool) -> bool {
+        if self.app_lock.is_locked() || self.unsent_work() == UnsentWork::default() {
+            return false;
+        }
+        self.failed_since_asked = false;
+        self.apply(Action::ShowDialog(Dialog::ConfirmQuit { update }), ctx);
+        if self.window_hidden || !self.has_focus {
+            self.apply(Action::ShowWindow, ctx);
+        }
+        true
     }
 
     pub fn load_custom_themes(&mut self) {
@@ -9590,6 +9658,7 @@ impl App {
             Action::SendText { chat, .. }
             | Action::SendLocation { chat, .. }
             | Action::ReplyInteractive { chat, .. }
+            | Action::RetrySend { chat, .. }
             | Action::CreatePoll { chat, .. }
             | Action::VotePoll { chat, .. }
             | Action::React { chat, .. } => Some(chat.as_str()),
@@ -10433,7 +10502,10 @@ impl App {
             Action::OpenFolder(path) => {
                 if path.is_dir() {
                     if let Err(error) = open::that_detached(&path) {
-                        self.toast_error(format!("Could not open the folder: {error}"));
+                        let failed =
+                            crate::i18n::gettext(self.locale, "Could not open the folder: {error}")
+                                .replace("{error}", &error.to_string());
+                        self.toast_error(failed);
                     }
                 } else {
                     self.toast_error(crate::i18n::gettext(
@@ -10868,7 +10940,7 @@ impl App {
             }
             Action::OpenCamera => {
                 if self.open_chat.is_none() {
-                    self.toast_error("Open a chat first");
+                    self.toast_error(crate::i18n::gettext(self.locale, "Open a chat first"));
                 } else if self.camera.is_none() {
                     self.composer_tools_open = false;
                     self.picker = None;
@@ -11132,6 +11204,9 @@ impl App {
                 if let Some(chat) = self.open_chat.clone() {
                     self.unsent_voice.take_first(&chat);
                 }
+            }
+            Action::RetrySend { chat, message } => {
+                self.backend.send(Command::RetrySend { chat, id: message });
             }
             Action::CancelUpload(id) => {
                 // Too late if the worker has committed the send: the strip
@@ -12235,6 +12310,11 @@ impl App {
             Action::CloseUpdate => self.show_update = false,
             Action::DownloadUpdate => self.download_update(),
             Action::InstallUpdate => {
+                if !self.ask_before_quitting(ctx, true) {
+                    self.apply(Action::InstallUpdateNow, ctx);
+                }
+            }
+            Action::InstallUpdateNow => {
                 if matches!(
                     self.update_download,
                     crate::updates::DownloadState::Ready(_)
@@ -12756,6 +12836,11 @@ impl App {
                 self.backend.send(Command::StartOverArchive);
             }
             Action::Quit => {
+                if !self.ask_before_quitting(ctx, false) {
+                    self.apply(Action::QuitNow, ctx);
+                }
+            }
+            Action::QuitNow => {
                 self.quit_requested = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
@@ -13229,7 +13314,10 @@ impl App {
             self.attachment_missing(path);
         } else if allowed && path.is_file() {
             if let Err(error) = open(&path) {
-                self.toast_error(format!("Could not open the attachment: {error}"));
+                let failed =
+                    crate::i18n::gettext(self.locale, "Could not open the attachment: {error}")
+                        .replace("{error}", &error.to_string());
+                self.toast_error(failed);
             } else {
                 self.video.hand_over(&path);
             }
@@ -14829,7 +14917,9 @@ impl App {
         // Microphone errors name only the device and its stream, never what
         // was said, so the log keeps them for bug reports (#382).
         log::warn!("recording failed: {error}");
-        self.toast_error(format!("Could not record: {error}"));
+        let failed = crate::i18n::gettext(self.locale, "Could not record: {error}")
+            .replace("{error}", error);
+        self.toast_error(failed);
     }
 
     /// Replace a macOS window when the selected theme needs a different surface.
@@ -16157,6 +16247,7 @@ fn allowed_while_locked(action: &Action) -> bool {
             | Action::HideWindow
             | Action::CloseWindow
             | Action::Quit
+            | Action::QuitNow
             | Action::ReloadThemes
             | Action::ZoomBy(_)
             | Action::SetZoom(_)
@@ -17785,6 +17876,126 @@ mod tests {
             assert_eq!(closed, should_quit);
             assert_eq!(app.quit_requested, should_quit);
         }
+    }
+
+    /// Quitting asks while something is going out or waits to be sent, in
+    /// any account, and only the answer quits.
+    #[test]
+    fn quitting_asks_while_something_is_unsent() {
+        let ctx = egui::Context::default();
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        let asked = |app: &App| matches!(app.dialog, Some(Dialog::ConfirmQuit { update: false }));
+
+        let going = app.accounts[1].backend.sending().start();
+        app.apply(Action::Quit, &ctx);
+        assert!(!app.quit_requested, "the other account is sending");
+        assert!(asked(&app));
+        assert_eq!(
+            app.unsent_work(),
+            UnsentWork {
+                sending: true,
+                waiting: false
+            }
+        );
+        app.apply(Action::CloseDialog, &ctx);
+        assert!(!app.quit_requested);
+        drop(going);
+        assert_eq!(app.unsent_work(), UnsentWork::default());
+
+        app.stage(Pending::File("Second.pdf".into()));
+        app.apply(Action::Quit, &ctx);
+        assert!(!app.quit_requested, "an attachment waits in the composer");
+        assert!(asked(&app));
+        app.apply(Action::QuitNow, &ctx);
+        assert!(app.quit_requested);
+    }
+
+    #[test]
+    fn quitting_with_nothing_unsent_does_not_ask() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.apply(Action::Quit, &ctx);
+        assert!(app.quit_requested);
+        assert!(app.dialog.is_none());
+    }
+
+    /// Behind the app lock the question would say something of the chats,
+    /// and nobody there can answer it.
+    #[test]
+    fn quitting_behind_the_lock_does_not_ask() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let _going = app.backend.sending().start();
+        app.app_lock = crate::app_lock::AppLock::new(true);
+        app.apply(Action::Quit, &ctx);
+        assert!(app.quit_requested);
+        assert!(app.dialog.is_none());
+    }
+
+    /// An error an account tells of after the question is remembered for it,
+    /// and one from before it is not.
+    #[test]
+    fn an_error_after_the_quit_question_is_remembered() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.apply_backend_event(Event::Error("socket closed".into()), true);
+        let _going = app.backend.sending().start();
+        app.apply(Action::Quit, &ctx);
+        assert!(matches!(app.dialog, Some(Dialog::ConfirmQuit { .. })));
+        assert!(!app.failed_since_asked);
+        app.apply_backend_event(Event::Error("socket closed".into()), true);
+        assert!(app.failed_since_asked);
+    }
+
+    /// Closing the window, where that quits, asks too and keeps the window;
+    /// where MultiZap keeps running nothing is lost, so nothing is asked.
+    #[test]
+    fn closing_the_window_asks_only_when_it_quits() {
+        for keeps_running in [false, true] {
+            let ctx = egui::Context::default();
+            let mut app = app();
+            app.settings.keep_running_in_background = keeps_running;
+            app.test_tray_shown = Some(keeps_running);
+            assert_eq!(app.keeps_running_on_close(), keeps_running);
+            let _going = app.backend.sending().start();
+            let mut input = egui::RawInput::default();
+            input
+                .viewports
+                .entry(egui::ViewportId::ROOT)
+                .or_default()
+                .events
+                .push(egui::ViewportEvent::Close);
+            let mut output = ctx.run_ui(input, |ui| app.window_logic(&ui.ctx().clone()));
+            let cancelled = output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::CancelClose);
+            output.textures_delta.clear();
+            assert_eq!(cancelled, !keeps_running);
+            assert_eq!(app.dialog.is_some(), !keeps_running);
+            assert_eq!(app.hide_intent, keeps_running);
+        }
+    }
+
+    /// The question about an update goes on to install it, not only to quit.
+    #[test]
+    fn installing_an_update_asks_while_something_is_unsent() {
+        use crate::updates::{DownloadState, Installation, Kind, Prepared};
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.update_download = DownloadState::Ready(Box::new(Prepared::sample(
+            Installation {
+                executable: PathBuf::from("/fixture/multizap"),
+                kind: Kind::Portable,
+            },
+            "99.0.0",
+        )));
+        let _going = app.backend.sending().start();
+        app.apply(Action::InstallUpdate, &ctx);
+        assert!(matches!(app.update_download, DownloadState::Ready(_)));
+        assert_eq!(app.dialog, Some(Dialog::ConfirmQuit { update: true }));
+        app.apply(Action::InstallUpdateNow, &ctx);
+        assert!(matches!(app.update_download, DownloadState::Installing));
     }
 
     #[test]
