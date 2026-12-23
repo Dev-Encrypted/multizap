@@ -1379,6 +1379,22 @@ fn quarter_turns(a: i32, b: i32, c: i32, d: i32) -> u8 {
     }
 }
 
+/// How many quarter turns clockwise a video track is to be shown at.
+fn track_turns(track: &mp4::Mp4Track) -> u8 {
+    let matrix = &track.trak.tkhd.matrix;
+    quarter_turns(matrix.a, matrix.b, matrix.c, matrix.d)
+}
+
+/// The size a video track plays at, once turned as it asks.
+pub(crate) fn upright_size(track: &mp4::Mp4Track) -> (u32, u32) {
+    let (width, height) = (u32::from(track.width()), u32::from(track.height()));
+    if track_turns(track) % 2 == 1 {
+        (height, width)
+    } else {
+        (width, height)
+    }
+}
+
 /// Size that fits `width` by `height` within `max_side` on its longest side.
 fn fitted(width: u32, height: u32, max_side: u32) -> (u32, u32) {
     let longest = width.max(height);
@@ -1402,7 +1418,55 @@ fn decode(
 ) -> Result<(), String> {
     let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let size = file.metadata().map_err(|error| error.to_string())?.len();
-    let mut mp4 = crate::mp4_file::open(std::io::BufReader::new(file), size)?;
+    decode_from(
+        std::io::BufReader::new(file),
+        size,
+        from,
+        side,
+        frames,
+        waker,
+    )
+}
+
+/// A single frame of an H.264 video, upright and no larger than `side` on
+/// its longest side: the one showing at `at`, or the first of a video that
+/// ends before. `open` hands over the file and its size, again for the
+/// second try.
+pub(crate) fn still<R: std::io::Read + std::io::Seek>(
+    open: impl Fn() -> Option<(R, u64)> + Sync,
+    at: Duration,
+    side: u32,
+) -> Option<ColorImage> {
+    [at, Duration::ZERO].into_iter().find_map(|at| {
+        let (frames, delivered) = std::sync::mpsc::sync_channel(1);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                // Moved in, so the wait below ends when this does.
+                let frames = frames;
+                crate::contain::contained(|| {
+                    let (reader, size) = open()?;
+                    decode_from(reader, size, at, side, &frames, &Waker::default()).ok()
+                })
+            });
+            // Letting go of the channel stops the decoder at its next frame.
+            delivered.into_iter().find_map(|delivery| match delivery {
+                Delivery::Frame(_, image) => Some(image),
+                _ => None,
+            })
+        })
+    })
+}
+
+/// [`decode`], for a video of `size` bytes read from `reader`.
+fn decode_from<R: std::io::Read + std::io::Seek>(
+    reader: R,
+    size: u64,
+    from: Duration,
+    side: u32,
+    frames: &SyncSender<Delivery>,
+    waker: &Waker,
+) -> Result<(), String> {
+    let mut mp4 = crate::mp4_file::open(reader, size)?;
     let (track_id, count, timeline, sps, pps, turns) = {
         let track = crate::mp4_file::track(&mp4, mp4::TrackType::Video)?;
         if track.media_type().ok() != Some(mp4::MediaType::H264) {
@@ -1420,10 +1484,7 @@ fn decode(
                 .picture_parameter_set()
                 .map_err(|error| error.to_string())?
                 .to_vec(),
-            {
-                let matrix = &track.trak.tkhd.matrix;
-                quarter_turns(matrix.a, matrix.b, matrix.c, matrix.d)
-            },
+            track_turns(track),
         )
     };
     if frames.send(Delivery::Length(mp4.duration())).is_err() {
@@ -1660,13 +1721,70 @@ fn rgb(y: i32, u: i32, v: i32) -> egui::Color32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const SAMPLE: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/video/sample.mp4"
     );
+
+    /// Has the MP4 in `bytes` ask for its picture a quarter turn clockwise,
+    /// as a phone held upright does.
+    pub(crate) fn turn_track(bytes: &mut [u8]) {
+        let headers: Vec<usize> = bytes
+            .windows(4)
+            .enumerate()
+            .filter(|(_, name)| *name == b"tkhd")
+            .map(|(at, _)| at)
+            .collect();
+        let mut turned = 0;
+        for at in headers {
+            // The name, version and flags, then times, id and length, 32 bits
+            // each in version 0; reserved room, the layer and the volume.
+            assert_eq!(bytes[at + 4], 0, "a version 0 track header");
+            let matrix = at + 44;
+            let width = matrix + 36;
+            if bytes[width..width + 4] == [0; 4] {
+                // A sound track has no size.
+                continue;
+            }
+            let quarter: [i32; 5] = [0, 0x1_0000, 0, -0x1_0000, 0];
+            for (index, value) in quarter.into_iter().enumerate() {
+                bytes[matrix + index * 4..][..4].copy_from_slice(&value.to_be_bytes());
+            }
+            turned += 1;
+        }
+        assert_eq!(turned, 1, "one picture track");
+    }
+
+    /// One frame comes back upright and in size, from a video too short for
+    /// the moment asked for as well, and none from what is no video.
+    #[test]
+    fn a_still_is_one_upright_frame_of_the_video() {
+        let bytes = std::fs::read(SAMPLE).unwrap();
+        let size = bytes.len() as u64;
+        let at = |bytes: &[u8], at: Duration| {
+            still(
+                || Some((std::io::Cursor::new(bytes.to_vec()), size)),
+                at,
+                160,
+            )
+        };
+        let second = at(&bytes, Duration::from_secs(1)).expect("a frame");
+        assert_eq!(second.resolution(), [160, 90]);
+        let first = at(&bytes, Duration::from_secs(3600)).expect("its first frame");
+        assert_eq!(first.resolution(), [160, 90]);
+        let mut turned = bytes.clone();
+        turn_track(&mut turned);
+        assert_eq!(
+            at(&turned, Duration::from_secs(1))
+                .expect("a frame")
+                .resolution(),
+            [90, 160]
+        );
+        assert!(at(&vec![0; bytes.len()], Duration::ZERO).is_none());
+    }
 
     fn collect(path: &Path, from: Duration) -> Vec<Delivery> {
         let (sender, receiver) = std::sync::mpsc::sync_channel(1024);

@@ -1020,10 +1020,11 @@ fn missing(
 /// speed and sound without overlapping.
 const CONTROLS_MIN_WIDTH: f32 = 240.0;
 
-/// Where a status clip's controls go: along the clip's foot, but at least
+/// Where a clip's controls go when it has the page, a status's as a staged
+/// video's: along the clip's foot, but at least
 /// [`CONTROLS_MIN_WIDTH`] wide (as far as the card allows), so a tall clip in
 /// a short window keeps its seek track and buttons apart.
-fn controls_area(picture: Rect, room: Rect) -> Rect {
+pub(super) fn controls_area(picture: Rect, room: Rect) -> Rect {
     let width = picture
         .width()
         .max(CONTROLS_MIN_WIDTH)

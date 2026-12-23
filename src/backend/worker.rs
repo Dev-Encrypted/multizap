@@ -10074,6 +10074,16 @@ impl Worker {
             Command::PicturePreviewReady { target, image } => {
                 self.emit(Event::PicturePreviewReady { target, image });
             }
+            Command::PrepareVideoPreview { target, path } => {
+                let commands = self.commands.clone();
+                tokio::task::spawn_blocking(move || {
+                    let preview = crate::outgoing_video::preview(&path).map(Box::new);
+                    let _ = commands.send(Command::VideoPreviewReady { target, preview });
+                });
+            }
+            Command::VideoPreviewReady { target, preview } => {
+                self.emit(Event::VideoPreviewReady { target, preview });
+            }
             Command::InspectPicture { target, path } => {
                 let commands = self.commands.clone();
                 tokio::task::spawn_blocking(move || {
@@ -14272,30 +14282,26 @@ impl Worker {
 
             tokio::spawn(async move {
                 let outcome = async {
-                    let bytes = tokio::fs::read(&path)
-                        .await
-                        .map_err(|error| format!("{}: {error}", path.display()))?;
-                    let mime = mime_guess2::from_path(&path)
-                        .first_or_octet_stream()
-                        .to_string();
-                    let file_name = path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned());
+                    // A conversion stops with the send, and with the worker:
+                    // quitting never leaves one running behind.
+                    let stopped = {
+                        let (gate, commands) = (uploading.gate.clone(), commands.clone());
+                        move || gate.is_cancelled() || commands.is_closed()
+                    };
+                    let PickedFile { bytes, mime, name } =
+                        picked_file(&path, documents, stopped).await?;
+                    if uploading.cancelled() {
+                        return Err(UPLOAD_CANCELLED.to_owned());
+                    }
                     let mut prepared = if documents {
-                        prepare_document(
-                            &client,
-                            bytes,
-                            &mime,
-                            file_name.as_deref(),
-                            Some(&uploading),
-                        )
-                        .await?
+                        prepare_document(&client, bytes, &mime, name.as_deref(), Some(&uploading))
+                            .await?
                     } else {
                         prepare_media(
                             &client,
                             bytes,
                             &mime,
-                            file_name.as_deref(),
+                            name.as_deref(),
                             false,
                             Some(&uploading),
                         )
@@ -16767,10 +16773,59 @@ fn whatsapp_audio_mime(mime: &str) -> Option<&'static str> {
 /// Whether an attached video goes as a video message. Phones play only MP4
 /// inline, and WhatsApp drops a video message in another container (a
 /// QuickTime `.mov`, WebM, MKV, AVI) without telling either side, so the
-/// recipient gets nothing (#553). Those go as documents and arrive as the
-/// original file; MultiZap does not transcode.
+/// recipient gets nothing (#553). [`picked_file`] makes those an MP4 where it
+/// can; the rest go as documents and arrive as the original file.
 fn whatsapp_video_mime(mime: &str) -> bool {
     mime == "video/mp4"
+}
+
+/// A picked file as it goes out.
+struct PickedFile {
+    bytes: Vec<u8>,
+    mime: String,
+    name: Option<String>,
+}
+
+/// Reads the file at `path`. A video phones would not play becomes an MP4
+/// first (`outgoing_video`), unless it goes as a document or `stopped` says
+/// to give up.
+async fn picked_file(
+    path: &Path,
+    document: bool,
+    stopped: impl Fn() -> bool + Send + 'static,
+) -> Result<PickedFile, String> {
+    let bytes = tokio::fs::read(path)
+        .await
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    let original = PickedFile {
+        bytes,
+        mime: mime_guess2::from_path(path)
+            .first_or_octet_stream()
+            .to_string(),
+        name,
+    };
+    if document || !crate::outgoing_video::is_video_file(path) {
+        return Ok(original);
+    }
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || {
+        match crate::outgoing_video::for_sending(&path, &original.bytes, &stopped) {
+            Some(bytes) => PickedFile {
+                bytes,
+                mime: "video/mp4".to_owned(),
+                name: path
+                    .with_extension("mp4")
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned()),
+            },
+            None => original,
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 /// Uploads a file and builds its message. Images are encoded as JPEG.
@@ -18903,10 +18958,41 @@ mod tests {
         };
         assert!(video("clip.mp4"));
         // WhatsApp drops these as video messages, so the recipient got
-        // nothing (#553); they go as documents instead.
+        // nothing (#553); what no MP4 could be made of goes as a document.
         for document in ["clip.mov", "clip.webm", "clip.mkv", "clip.avi", "clip.wmv"] {
             assert!(!video(document), "{document}");
         }
+    }
+
+    /// A QuickTime video goes out as an MP4, under a name that says so; the
+    /// same file sent as a document, and any other file, keeps its own bytes.
+    #[tokio::test]
+    async fn a_quicktime_video_goes_out_as_an_mp4_unless_it_is_a_document() {
+        let folder = tempfile::tempdir().unwrap();
+        let clip = folder.path().join("Birthday.MOV");
+        let bytes = include_bytes!("../../tests/fixtures/video/sample.mp4");
+        std::fs::write(&clip, bytes).unwrap();
+        let sent = picked_file(&clip, false, || false).await.unwrap();
+        assert_eq!(sent.mime, "video/mp4");
+        assert_eq!(sent.name.as_deref(), Some("Birthday.mp4"));
+        assert_ne!(sent.bytes, bytes);
+        assert!(crate::animation::poster(&sent.bytes).is_some());
+
+        let document = picked_file(&clip, true, || false).await.unwrap();
+        assert_eq!(document.mime, "video/quicktime");
+        assert_eq!(document.name.as_deref(), Some("Birthday.MOV"));
+        assert_eq!(document.bytes, bytes);
+
+        let notes = folder.path().join("notes.pdf");
+        std::fs::write(&notes, b"not a video").unwrap();
+        let notes = picked_file(&notes, false, || false).await.unwrap();
+        assert_eq!(notes.mime, "application/pdf");
+        assert_eq!(notes.bytes, b"not a video");
+        assert!(
+            picked_file(&folder.path().join("gone.mp4"), false, || false)
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

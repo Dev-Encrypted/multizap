@@ -4980,6 +4980,31 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.pending_view_once = part == "view-once";
                 app.composer = "One moment, just for you.".into();
             }
+            // A video waiting to be sent: as it is, playing in the review,
+            // and one that has to be converted first.
+            "staged-video" | "staged-video-playing" | "staged-video-convert" => {
+                let dir = app.dirs.media_cache_dir();
+                let clip = stock::save(&dir, "launch.mp4", stock::VIDEO);
+                let target = app.stage(crate::app::Pending::File(clip.clone()));
+                // Read here rather than on a thread, so a shot never races it.
+                let mut preview = crate::outgoing_video::preview(&clip).map(Box::new);
+                if part == "staged-video-convert"
+                    && let Some(preview) = &mut preview
+                {
+                    preview.route = crate::outgoing_video::Route::Converted;
+                    (preview.width, preview.height) = (1920, 1080);
+                }
+                app.staged_video_read(target, preview);
+                // Screenshots stay quiet.
+                app.video.silence();
+                if part == "staged-video-playing" {
+                    app.actions.push(crate::model::Action::PlayVideo {
+                        message: app.staged_video_key(target),
+                        path: clip,
+                    });
+                }
+                app.composer = "Lift-off!".into();
+            }
             "staged-large" => {
                 app.stage(crate::app::Pending::Picture {
                     width: 4096,
@@ -11661,6 +11686,10 @@ mod tests {
             "search",
             "forward-portuguese",
             "staged",
+            "staged-video",
+            "staged-video,light",
+            "staged-video-playing",
+            "staged-video-convert",
             "view-once-off",
             "view-once",
             "view-once,light",
@@ -16908,6 +16937,47 @@ mod tests {
         );
         assert!(app.pending.is_empty(), "Escape cancels the review too");
         assert_eq!(app.composer, "Another caption", "Escape keeps the draft");
+    }
+
+    /// A staged video shows its frame and what it will arrive as, plays in
+    /// the review, and stops once another attachment takes the stage or it is
+    /// taken away.
+    #[test]
+    fn attachment_review_shows_and_plays_a_staged_video() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("staged-video"));
+        let (photo, _) = sample_files(&app);
+        app.stage(crate::app::Pending::File(photo.clone()));
+        render(&mut app, &ctx);
+        let shapes = frame_sized(&mut app, &ctx, 780.0, Vec::new());
+        assert!(
+            picture_rect(&shapes).area() > 100_000.0,
+            "its frame fills the stage"
+        );
+        let labels = accessible_labels(&mut app, &ctx);
+        assert!(
+            labels
+                .iter()
+                .any(|label| label.starts_with("640 × 360 · 0:04 · ")),
+            "{labels:?}"
+        );
+
+        let key = app.staged_video_key(app.pending[0].id);
+        click_review_button(&mut app, &ctx, "Play or pause the video");
+        assert_eq!(app.video.message(), Some(key.as_str()));
+        assert!(app.video.is_active());
+        let name = photo.file_name().unwrap().to_string_lossy().into_owned();
+        click_review_button(&mut app, &ctx, &format!("Attachment 2: {name}"));
+        render(&mut app, &ctx);
+        assert!(!app.video.is_active(), "the photo has the stage now");
+        assert_eq!(app.video.message(), Some(key.as_str()), "where it was");
+        click_review_button(&mut app, &ctx, "Attachment 1: launch.mp4");
+        click_review_button(&mut app, &ctx, "Discard attachments");
+        render(&mut app, &ctx);
+        assert_eq!(app.video.message(), None);
     }
 
     #[test]

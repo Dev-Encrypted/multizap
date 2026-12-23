@@ -1111,9 +1111,103 @@ pub struct Staged {
     pub item: Pending,
     /// Bounded pixels retained so a replacement window can upload them again.
     pub preview: Option<std::sync::Arc<egui::ColorImage>>,
+    /// What is known of a video that goes as one; `None` for anything else.
+    pub video: Option<StagedVideo>,
+}
+
+/// How far a staged video was looked into.
+pub enum StagedVideo {
+    /// It is being read, off the interface thread.
+    Looking,
+    Found {
+        preview: Box<crate::outgoing_video::Preview>,
+        /// Its frame, once the window that draws it has uploaded it.
+        texture: Option<egui::TextureHandle>,
+    },
+    /// It could not be read: the review shows it as any other file.
+    Unreadable,
+}
+
+/// What the video player's clip is called while it is a staged video,
+/// before the attachment's account and identity. No message id has a space.
+const STAGED_VIDEO: &str = "staged video ";
+
+fn staged_video_key(account: &AccountId, id: AttachmentId) -> String {
+    format!("{STAGED_VIDEO}{} {id}", account.as_str())
 }
 
 impl App {
+    /// What the video player calls the staged video `id` of the account drawn
+    /// now, where a message's video goes by its message.
+    pub(crate) fn staged_video_key(&self, id: AttachmentId) -> String {
+        staged_video_key(&self.account().id, id)
+    }
+
+    /// Whether the player's clip `key` is a video staged in the composer of
+    /// the account drawn now.
+    pub(crate) fn stages_video(&self, key: &str) -> bool {
+        key.starts_with(STAGED_VIDEO)
+            && self
+                .pending
+                .iter()
+                .any(|staged| self.staged_video_key(staged.id) == key)
+    }
+
+    /// Whether the player holds a video staged in a composer on screen, the
+    /// window's own or the one beside.
+    fn staged_video_on_screen(&self) -> bool {
+        self.video.message().is_some_and(|key| {
+            key.starts_with(STAGED_VIDEO)
+                && self.accounts.iter().enumerate().any(|(index, account)| {
+                    self.on_screen(index)
+                        && account
+                            .pending
+                            .iter()
+                            .any(|staged| staged_video_key(&account.id, staged.id) == key)
+                })
+        })
+    }
+
+    /// The attachment `target` of the account drawn now, in its composer or
+    /// in a chat's draft. An account off screen has only drafts: its answers
+    /// never reach the composer on screen.
+    fn staged_mut(&mut self, target: AttachmentId) -> Option<&mut Staged> {
+        let hidden = self.events_hidden;
+        let account = &mut **self;
+        account
+            .pending
+            .iter_mut()
+            .filter(|_| !hidden)
+            .chain(
+                account
+                    .attachment_drafts
+                    .values_mut()
+                    .flat_map(|draft| &mut draft.pending),
+            )
+            .find(|staged| staged.id == target)
+    }
+
+    /// Files what was found of the staged video `target`, unless it has been
+    /// taken away meanwhile. A video is asked about once, so the first answer
+    /// stands.
+    pub(crate) fn staged_video_read(
+        &mut self,
+        target: AttachmentId,
+        preview: Option<Box<crate::outgoing_video::Preview>>,
+    ) {
+        if let Some(staged) = self.staged_mut(target)
+            && matches!(staged.video, Some(StagedVideo::Looking))
+        {
+            staged.video = Some(match preview {
+                Some(preview) => StagedVideo::Found {
+                    preview,
+                    texture: None,
+                },
+                None => StagedVideo::Unreadable,
+            });
+        }
+    }
+
     /// Stages an attachment and answers with the identity the backend names
     /// when it is done with it.
     pub fn stage(&mut self, item: Pending) -> AttachmentId {
@@ -1142,10 +1236,21 @@ impl App {
                 rgba: std::sync::Arc::clone(rgba),
             });
         }
+        let video = match &item {
+            Pending::File(path) if crate::outgoing_video::is_video_file(path) => {
+                self.backend.send(Command::PrepareVideoPreview {
+                    target: id,
+                    path: path.clone(),
+                });
+                Some(StagedVideo::Looking)
+            }
+            _ => None,
+        };
         Staged {
             id,
             item,
             preview: None,
+            video,
         }
     }
 
@@ -3285,6 +3390,9 @@ impl App {
             )
         }) {
             if let Pending::Picture { texture, .. } = &mut staged.item {
+                *texture = None;
+            }
+            if let Some(StagedVideo::Found { texture, .. }) = &mut staged.video {
                 *texture = None;
             }
         }
@@ -6080,30 +6188,16 @@ impl App {
             Event::PicturePreviewReady { target, image } => {
                 // A stable attachment id and this account's drafts prevent a late
                 // preview from landing on another file or account's composer.
-                let hidden = self.events_hidden;
-                let account = &mut **self;
-                let staged = if hidden {
-                    None
-                } else {
-                    account
-                        .pending
-                        .iter_mut()
-                        .find(|staged| staged.id == target)
-                };
-                let staged = staged.or_else(|| {
-                    account
-                        .attachment_drafts
-                        .values_mut()
-                        .flat_map(|draft| &mut draft.pending)
-                        .find(|staged| staged.id == target)
-                });
-                if let Some(staged) = staged
+                if let Some(staged) = self.staged_mut(target)
                     && matches!(staged.item, Pending::Picture { .. })
                 {
                     staged.preview = Some(std::sync::Arc::new(
                         image.unwrap_or_else(egui::ColorImage::example),
                     ));
                 }
+            }
+            Event::VideoPreviewReady { target, preview } => {
+                self.staged_video_read(target, preview);
             }
 
             Event::PictureInspected { target, result } => {
@@ -14114,9 +14208,13 @@ impl App {
         }
         let status_video =
             self.video_status.is_some() && self.video.message() == self.video_status.as_deref();
+        // A video staged in the composer plays in its review until it is sent,
+        // taken away, or its chat is left.
+        let staged_video = self.staged_video_on_screen();
         // The video may be playing in the pane beside, as its account.
         if self.video.message().is_some()
             && !status_video
+            && !staged_video
             && !self
                 .video_chat
                 .as_ref()
@@ -14141,11 +14239,11 @@ impl App {
                 account.viewer_media_state.clear();
             }
         }
-        // Larger frames while the viewer or a status card shows the clip,
-        // the bubble's size otherwise. Only a clip on the viewer plays while
-        // it is open.
+        // Larger frames while the viewer, a status card or the attachment
+        // review shows the clip, the bubble's size otherwise. Only a clip on
+        // the viewer plays while it is open.
         self.video
-            .set_expanded(self.image_preview.is_some() || status_video);
+            .set_expanded(self.image_preview.is_some() || status_video || staged_video);
         if let Some(crate::video::Notice::Unsupported(path)) = self.video.poll(ctx) {
             self.toast(crate::i18n::gettext(
                 self.locale,
@@ -14180,6 +14278,22 @@ impl App {
             self.video.toggle(&message, &path);
             self.video_status = Some(message);
             self.video_chat = None;
+            return;
+        }
+        if message.starts_with(STAGED_VIDEO) {
+            // Taken away between the click and now, there is nothing to play.
+            if self.stages_video(&message) {
+                self.player.stop();
+                self.voice_chat = None;
+                self.voice_wanted = None;
+                // A chat video still downloading would take the player.
+                self.video_wanted = None;
+                self.cancel_sticker_sound();
+                self.video.set_expanded(true);
+                self.video.toggle(&message, &path);
+                self.video_chat = None;
+                self.video_status = None;
+            }
             return;
         }
         let Some(chat) = self.open_chat.clone() else {
@@ -18227,6 +18341,134 @@ mod tests {
         );
     }
 
+    /// A picked video is looked at off the interface thread, and what is found
+    /// lands on that attachment alone; a video that goes as a document is not
+    /// looked at, since its bytes go as they are.
+    #[test]
+    fn a_staged_video_is_looked_at_and_the_answer_follows_it() {
+        let root = tempfile::tempdir().unwrap();
+        let (backend, mut commands, _) = Backend::recording_with_events();
+        let mut app = App::headless(AppDirs::under(root.path()), Settings::default()).0;
+        app.account_mut().backend = backend;
+        for item in [
+            Pending::Document("clip.mp4".into()),
+            Pending::File("notes.pdf".into()),
+        ] {
+            app.stage(item);
+        }
+        assert!(commands.try_recv().is_err(), "nothing to look at yet");
+        assert!(app.pending.iter().all(|staged| staged.video.is_none()));
+
+        let target = app.stage(Pending::File("clip.MOV".into()));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::PrepareVideoPreview { target: asked, path })
+                if asked == target && path == std::path::Path::new("clip.MOV")
+        ));
+        assert!(matches!(app.pending[2].video, Some(StagedVideo::Looking)));
+        let found = || {
+            Some(Box::new(crate::outgoing_video::Preview {
+                route: crate::outgoing_video::Route::Rewrapped,
+                picture: None,
+                width: 1280,
+                height: 720,
+                seconds: Some(4),
+                size: 9,
+            }))
+        };
+        app.apply_backend_event(
+            Event::VideoPreviewReady {
+                target,
+                preview: found(),
+            },
+            true,
+        );
+        assert!(matches!(
+            &app.pending[2].video,
+            Some(StagedVideo::Found { preview, .. }) if preview.is_hd()
+        ));
+        // Late, or for something that is no video, an answer changes nothing.
+        let document = app.pending[0].id;
+        for target in [document, target + 1] {
+            app.apply_backend_event(
+                Event::VideoPreviewReady {
+                    target,
+                    preview: found(),
+                },
+                true,
+            );
+        }
+        assert!(app.pending[0].video.is_none());
+        let other = app.stage(Pending::File("broken.mkv".into()));
+        app.apply_backend_event(
+            Event::VideoPreviewReady {
+                target: other,
+                preview: None,
+            },
+            true,
+        );
+        assert!(matches!(
+            app.pending[3].video,
+            Some(StagedVideo::Unreadable)
+        ));
+    }
+
+    /// A staged video plays in its review and stops with it: once it is taken
+    /// away, or its chat is left with it parked in the draft.
+    #[test]
+    fn a_staged_video_plays_until_it_leaves_the_review() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::headless(AppDirs::under(root.path()), Settings::default()).0;
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        app.account_mut().backend.set_offline(true);
+        let clip = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/video/sample.mp4"
+        ));
+        let chat = "1@s.whatsapp.net";
+        app.open_chat = Some(chat.into());
+        let target = app.stage(Pending::File(clip.clone()));
+        let key = app.staged_video_key(target);
+        let play = |app: &mut App| {
+            app.apply(
+                Action::PlayVideo {
+                    message: key.clone(),
+                    path: clip.clone(),
+                },
+                &egui::Context::default(),
+            );
+        };
+        play(&mut app);
+        app.tick_video(&ctx);
+        assert_eq!(app.video.message(), Some(key.as_str()));
+        assert!(app.video.is_active(), "it plays in the review");
+        assert!(!app.video_in(chat), "no message of the chat's plays");
+        play(&mut app);
+        app.tick_video(&ctx);
+        assert!(!app.video.is_active(), "a second click pauses it");
+        assert_eq!(app.video.message(), Some(key.as_str()));
+
+        app.apply(Action::RemovePending(0), &ctx);
+        app.tick_video(&ctx);
+        assert_eq!(app.video.message(), None, "taken away, it stops");
+        play(&mut app);
+        assert_eq!(app.video.message(), None, "and no longer starts");
+
+        let target = app.stage(Pending::File(clip.clone()));
+        let key = app.staged_video_key(target);
+        app.apply(
+            Action::PlayVideo {
+                message: key.clone(),
+                path: clip.clone(),
+            },
+            &ctx,
+        );
+        app.save_attachment_draft(chat);
+        app.tick_video(&ctx);
+        assert_eq!(app.video.message(), None, "a parked draft plays nothing");
+    }
+
     /// A hidden account can fill its parked draft, but cannot touch the window's composer.
     #[test]
     fn pasted_preview_completions_respect_hidden_account_drafts() {
@@ -18373,6 +18615,7 @@ mod tests {
                 texture: None,
             },
             preview: None,
+            video: None,
         }];
         assert_eq!(app.draft_preview(chat).as_deref(), Some("Image"));
         app.open_chat(chat.into());
@@ -31119,6 +31362,7 @@ mod tests {
             id: 1,
             item: Pending::File("a.png".into()),
             preview: None,
+            video: None,
         });
         rest_on(&mut app, "hi https://ex.com/a", 0.0);
         assert!(preview_fetches(&mut commands).is_empty());
@@ -31140,6 +31384,7 @@ mod tests {
             id: 1,
             item: Pending::File("a.png".into()),
             preview: None,
+            video: None,
         });
         app.watch_link_preview(1.0);
         app.watch_link_preview(1.6);

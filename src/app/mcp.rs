@@ -3909,6 +3909,7 @@ mod tests {
             id: 1,
             item: crate::app::Pending::Document("notes.txt".into()),
             preview: None,
+            video: None,
         });
         settle(&mut app, &ctx, false);
         // The composer's own Send gives way to the review's.

@@ -52,6 +52,7 @@ pub mod new_community;
 pub mod new_group;
 pub mod notify;
 pub mod opener;
+pub mod outgoing_video;
 pub mod paths;
 pub mod privacy;
 pub mod proxy;

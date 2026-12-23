@@ -1101,6 +1101,16 @@ pub enum Command {
         target: crate::app::AttachmentId,
         image: Option<egui::ColorImage>,
     },
+    /// Reads a staged video's frame, size, length and how it will go.
+    PrepareVideoPreview {
+        target: crate::app::AttachmentId,
+        path: PathBuf,
+    },
+    /// Internal: what a blocking worker found of a staged video.
+    VideoPreviewReady {
+        target: crate::app::AttachmentId,
+        preview: Option<Box<crate::outgoing_video::Preview>>,
+    },
     /// Reads a staged picture's size, so the cropper can open on it.
     InspectPicture {
         target: crate::app::AttachmentId,
@@ -1939,6 +1949,12 @@ pub enum Event {
         target: crate::app::AttachmentId,
         image: Option<egui::ColorImage>,
     },
+    /// What a staged video shows and how it will go; `None` for one that
+    /// could not be read.
+    VideoPreviewReady {
+        target: crate::app::AttachmentId,
+        preview: Option<Box<crate::outgoing_video::Preview>>,
+    },
     /// A staged picture's size, so the cropper can open on it.
     PictureInspected {
         target: crate::app::AttachmentId,
@@ -2350,6 +2366,34 @@ impl Command {
     }
 }
 
+/// The reading of a staged attachment that `command` asks for, which an
+/// offline demo does without a worker.
+#[cfg(any(test, feature = "demo"))]
+fn demo_preview(command: &Command) -> Option<Box<dyn FnOnce() -> Event + Send>> {
+    match command {
+        Command::PreparePicturePreview {
+            target,
+            width,
+            height,
+            rgba,
+        } => {
+            let (target, width, height, rgba) = (*target, *width, *height, Arc::clone(rgba));
+            Some(Box::new(move || Event::PicturePreviewReady {
+                target,
+                image: picture_edit::preview(width, height, &rgba),
+            }))
+        }
+        Command::PrepareVideoPreview { target, path } => {
+            let (target, path) = (*target, path.clone());
+            Some(Box::new(move || Event::VideoPreviewReady {
+                target,
+                preview: crate::outgoing_video::preview(&path).map(Box::new),
+            }))
+        }
+        _ => None,
+    }
+}
+
 /// Counts what an account's worker is sending, from when it takes a message
 /// on until WhatsApp answers, so quitting can say what would be cut short.
 #[derive(Clone, Debug, Default)]
@@ -2636,23 +2680,16 @@ impl Backend {
     pub fn send(&self, command: Command) {
         if self.offline && !matches!(command, Command::Shutdown) {
             #[cfg(any(test, feature = "demo"))]
-            if let Command::PreparePicturePreview {
-                target,
-                width,
-                height,
-                rgba,
-            } = &command
-                && let Some(events) = &self.demo_events
+            if let Some(events) = &self.demo_events
+                && let Some(preview) = demo_preview(&command)
             {
-                let (target, width, height, rgba) = (*target, *width, *height, Arc::clone(rgba));
                 let events = events.clone();
                 let waker = self.demo_waker.clone();
                 // Offline demos use the same command/event boundary, without a WhatsApp runtime.
                 std::thread::Builder::new()
-                    .name("demo-picture-preview".into())
+                    .name("demo-preview".into())
                     .spawn(move || {
-                        let image = picture_edit::preview(width, height, &rgba);
-                        let _ = events.send(Event::PicturePreviewReady { target, image });
+                        let _ = events.send(preview());
                         waker.wake();
                     })
                     .ok();

@@ -19,6 +19,8 @@ pub enum Stop {
     ReviewFile(usize),
     ReviewRemove(usize),
     ReviewAdd,
+    /// The staged video on the stage: plays or pauses it.
+    ReviewPlay,
     ReviewEdit,
     ReviewClose,
     PhoneLink(u32),

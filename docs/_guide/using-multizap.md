@@ -306,7 +306,8 @@ just as a held one does. Other text fields, such as search, paste only text,
 and nothing is staged while a menu, the picker, a recording, or a full-size
 video is open.
 Staged files open a review area below the chat header. The selected photo
-is shown large and fitted whole; other files show their name and size. A
+or video is shown large and fitted whole; other files show their name and
+size. A
 picture with a side past the largest texture the graphics card takes (4096
 pixels on some) is shown scaled down to that size, as it is in the chat and in
 the viewer; the file itself is sent unchanged. Click
@@ -338,11 +339,19 @@ instead. The files you select there go as documents with their own name and
 bytes, pictures included, and show as files in the review area until you send
 them.
 
-Videos go as playable video messages only when they are MP4. WhatsApp does
-not deliver a video message in another format, and MultiZap does not convert
-videos, so a QuickTime `.mov`, WebM, MKV, or AVI file goes as a document
-instead and arrives as the original file. Audio works the same way: MP3, M4A,
-AAC, AMR, and OGG go as audio messages, other formats as documents.
+A staged video shows a frame of itself in the review area. Click it to play it
+there, with the controls a video in a chat has, before you send it. Under it
+stand its resolution, length and size, with **HD** at 720p or more.
+
+MultiZap does not shrink videos: an MP4 goes as it is, at the resolution and
+quality it was made with. WhatsApp does not deliver a video message in another
+format, so a QuickTime `.mov` or an `.m4v` with H.264 video and AAC sound is put
+into an MP4 with the same picture and sound, untouched. Other videos (WebM,
+MKV, AVI, or HEVC from an iPhone) are converted on this computer while they are
+sent, at up to 1080p, if [ffmpeg](https://ffmpeg.org) is installed; the review
+area says so. Without it they go as documents and arrive as the original file.
+**Send as document** always sends a video's own bytes. Audio goes as an audio
+message when it is MP3, M4A, AAC, AMR, or OGG, and as a document otherwise.
 
 Staged attachments stay with their chat, along with their caption and reply,
 when you switch chats or accounts, and come back when you return. Unlike text

@@ -93,6 +93,11 @@ ours and members'), and `call-entries` files the sample calls in a chat.
 `--demo-page video` shows a video and round video messages,
 `--demo-page video-expanded` the video playing in the full-window viewer, and
 `video-playing` or `note-playing` starts one of them, silently.
+`--demo-page staged-video` shows a video waiting to be sent,
+`staged-video-playing` plays it in the review, and `staged-video-convert` shows
+one that is converted first. `contacts-send` opens the dialog that sends
+contacts, `contacts-shared` shows a message with several of them, and
+`contacts-shared-list` its list.
 Locked chats preview with `channel`, `locked`, `locked-open` (the code is
 `demo-code`), `locked-prompt`, `locked-setup`, and `keyring`; the app lock
 with `app-lock` (the password is `demo-password`), `app-lock-wrong`,

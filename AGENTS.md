@@ -822,6 +822,28 @@ protocol. These notes are for coding agents and new contributors.
   on a click (#1451). A rename lands only after WhatsApp accepts it, and bumps
   `subject_generation` so a metadata answer asked for earlier cannot restore
   the old subject. A refusal re-asks the metadata to relearn the rights.
+- A picked video's way out is decided in one place, `src/outgoing_video.rs`,
+  for the review that shows it (`preview`) and the send that follows
+  (`for_sending`, called by the worker's `picked_file`): an MP4 goes as it is; a
+  `.mov` or `.m4v` with 8-bit H.264 and AAC-LC (or no sound) is `rewrapped`,
+  which writes a new `ftyp` and `moov` in front of the untouched file, moves the
+  chunk offsets and blanks the old header, where the camera's place and model
+  are; anything else is `converted` by the computer's `ffmpeg` (one at a time,
+  1080p at most, stopped by the strip's cancel or the worker's end) and goes as
+  a document without it. `ffmpeg` and `ffprobe` start only through
+  `animation::tool`, always held to one demuxer by the file's extension and to
+  local files, so a playlist inside a renamed file opens nothing. What a file
+  says is only checked in-process, inside `contain::contained`. Never shrink an
+  MP4 on the way out. `Staged::video` holds what was found; the review plays it
+  through the shared `video::Player` under `App::staged_video_key`, no chat's
+  nor status's, and `tick_video` stops it once the attachment leaves the
+  composer on screen.
+- **Send contact** (`Dialog::SendContacts`) is New group's `Draft` made with
+  `Draft::sharing`, and `contact_card::ContactCard` writes each vCard: the name
+  the person has in MultiZap and the number, no other field. One goes as a
+  `contactMessage`, several as a `contactsArrayMessage`
+  (`worker::outgoing_contacts`). `Dialog::SharedContacts` lists every contact of
+  a received message.
 - New chat's **New group** turns the same dialog into steps
   (`new_group::Draft` on the `Account`: choosing with check boxes and chips,
   then naming with an optional photo picked and cropped as the group dialog's

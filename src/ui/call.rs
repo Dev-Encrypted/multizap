@@ -1270,7 +1270,7 @@ fn mirrored(uv: Rect) -> Rect {
 
 /// The part of a picture of `image` size that covers a tile of `tile` size:
 /// the middle of it, cut down on whichever side is too long.
-fn cover_uv(image: Vec2, tile: Vec2) -> Rect {
+pub(super) fn cover_uv(image: Vec2, tile: Vec2) -> Rect {
     if image.x <= 0.0 || image.y <= 0.0 || tile.x <= 0.0 || tile.y <= 0.0 {
         return WHOLE_PICTURE;
     }

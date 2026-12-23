@@ -1,9 +1,12 @@
 //! Review staged files before sending them, without leaving the chat's composer.
 
-use egui::{Align, Frame, Layout, Margin, Rect, Sense, Stroke, Vec2, vec2};
+use egui::{
+    Align, Color32, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, Vec2, pos2, vec2,
+};
 
-use crate::app::{App, Pending, Staged};
+use crate::app::{App, Pending, Staged, StagedVideo};
 use crate::model::Action;
+use crate::outgoing_video::{Preview, Route};
 use crate::theme::{self, Icon};
 
 use super::focus::{Stop, TabStop};
@@ -45,8 +48,27 @@ fn editable(item: &Pending) -> bool {
     }
 }
 
+/// Uploads a staged video's frame for this window, once it has one.
+fn video_frame(ui: &egui::Ui, staged: &mut Staged) -> Option<egui::TextureHandle> {
+    let Some(StagedVideo::Found { preview, texture }) = &mut staged.video else {
+        return None;
+    };
+    let picture = preview.picture.as_ref()?;
+    let handle = texture.get_or_insert_with(|| {
+        ui.ctx().load_texture(
+            format!("pending-video-{}", staged.id),
+            std::sync::Arc::clone(picture),
+            egui::TextureOptions::LINEAR,
+        )
+    });
+    Some(handle.clone())
+}
+
 /// Reuses one bounded preview texture for a pasted picture, in its tile and on the stage.
 fn image(ui: &egui::Ui, staged: &mut Staged) -> Option<egui::Image<'static>> {
+    if let Some(frame) = video_frame(ui, staged) {
+        return Some(egui::Image::from_texture(&frame));
+    }
     match &mut staged.item {
         Pending::Picture {
             width,
@@ -243,11 +265,27 @@ fn tile(
         return (false, false);
     }
     ui.painter().rect_filled(rect, 6.0, palette.surface_hover);
+    let area = rect.shrink(4.0);
     if let Some(image) = image(ui, item) {
-        image
-            .fit_to_exact_size(rect.size() - Vec2::splat(8.0))
-            .corner_radius(4.0)
-            .paint_at(ui, rect.shrink(4.0));
+        // The middle of it, in its own shape: a tall one is not squashed.
+        let uv = match image.load_for_size(ui.ctx(), area.size()) {
+            Ok(egui::load::TexturePoll::Ready { texture }) => {
+                super::call::cover_uv(texture.size, area.size())
+            }
+            _ => Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        };
+        image.uv(uv).corner_radius(4.0).paint_at(ui, area);
+        if item.video.is_some() {
+            let mark =
+                Rect::from_min_size(area.left_bottom() + vec2(3.0, -19.0), Vec2::splat(16.0));
+            ui.painter()
+                .circle_filled(mark.center(), 8.0, Color32::from_black_alpha(150));
+            theme::paint_icon(ui, Icon::Play, mark, 9.0, Color32::WHITE);
+        }
+    } else if matches!(item.video, Some(StagedVideo::Looking)) {
+        theme::paint_spinner(ui, rect, 18.0, palette.secondary);
+    } else if item.video.is_some() {
+        theme::paint_icon(ui, Icon::Play, rect, 22.0, palette.secondary);
     } else {
         theme::paint_icon(ui, Icon::FileText, rect, 24.0, palette.secondary);
     }
@@ -334,8 +372,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
     });
     let rect = ui.available_rect_before_wrap().shrink(20.0);
+    let clip = clip(ui, item);
+    leave_other_videos(app, target);
+    let Some(item) = app.pending.get_mut(selected) else {
+        return;
+    };
     if rect.is_positive() {
-        if let Some(image) = image(ui, item) {
+        if let Some(clip) = clip {
+            play_clip(app, ui, rect, target, &clip);
+        } else if let Some(image) = image(ui, item) {
             if let Ok(egui::load::TexturePoll::Ready { texture }) =
                 image.load_for_size(ui.ctx(), rect.size())
             {
@@ -376,6 +421,202 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// What the stage shows of a staged video, taken out of the attachment so the
+/// player can be drawn beside it.
+struct Clip {
+    path: std::path::PathBuf,
+    frame: Option<egui::TextureHandle>,
+    /// `None` while the file is being looked at.
+    found: Option<Preview>,
+}
+
+/// The staged video to show on the stage; `None` for anything else, and for a
+/// video that could not be read, which shows as a file.
+fn clip(ui: &egui::Ui, staged: &mut Staged) -> Option<Clip> {
+    let frame = video_frame(ui, staged);
+    let Pending::File(path) = &staged.item else {
+        return None;
+    };
+    let found = match staged.video.as_ref()? {
+        StagedVideo::Looking => None,
+        StagedVideo::Found { preview, .. } => Some((**preview).clone()),
+        StagedVideo::Unreadable => return None,
+    };
+    Some(Clip {
+        path: path.clone(),
+        frame,
+        found,
+    })
+}
+
+/// Pauses a staged video playing behind another attachment's preview.
+fn leave_other_videos(app: &mut App, shown: crate::app::AttachmentId) {
+    let shown = app.staged_video_key(shown);
+    let left = app
+        .video
+        .message()
+        .filter(|key| app.video.is_active() && *key != shown && app.stages_video(key))
+        .zip(app.video.path())
+        .map(|(key, path)| Action::PlayVideo {
+            message: key.to_owned(),
+            path: path.to_owned(),
+        });
+    app.actions.extend(left);
+}
+
+/// A staged video on the stage: its frame, played in place by a click with
+/// the chats' own player, and under it what the other side will get.
+fn play_clip(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    rect: Rect,
+    target: crate::app::AttachmentId,
+    clip: &Clip,
+) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let key = app.staged_video_key(target);
+    let Some(found) = &clip.found else {
+        theme::paint_spinner(ui, rect, 24.0, palette.secondary);
+        return;
+    };
+    let note = route_note(found.route, locale);
+    let words = if note.is_some() { 44.0 } else { 24.0 };
+    let room = rect.with_max_y((rect.bottom() - words).max(rect.top()));
+    let playing = app.video.status(&key);
+    // The player pauses a clip it is not told is on screen.
+    app.video.saw(&key);
+    let frame = playing
+        .as_ref()
+        .and_then(|playing| playing.frame.as_ref())
+        .or(clip.frame.as_ref());
+    let shape = frame
+        .map(egui::TextureHandle::resolution_vec2)
+        .or_else(|| {
+            (found.width > 0 && found.height > 0)
+                .then(|| vec2(found.width as f32, found.height as f32))
+        })
+        .unwrap_or(vec2(16.0, 9.0));
+    let scale = (room.width() / shape.x).min(room.height() / shape.y);
+    let area = Rect::from_center_size(room.center(), shape * scale);
+    match frame {
+        Some(frame) => {
+            ui.painter().image(
+                frame.id(),
+                area,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+        None => {
+            ui.painter().rect_filled(area, 8.0, palette.surface_hover);
+        }
+    }
+    let response = ui
+        .interact(
+            area,
+            ui.scope_id().with(("staged-video", target)),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .tab_stop(Stop::ReviewPlay);
+    let label = crate::i18n::gettext(locale, "Play or pause the video");
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label.as_ref())
+    });
+    theme::reveal_focus(&response);
+    if response.clicked() {
+        app.actions.push(Action::PlayVideo {
+            message: key.clone(),
+            path: clip.path.clone(),
+        });
+    }
+    let disc = Rect::from_center_size(area.center(), Vec2::splat(64.0));
+    match &playing {
+        Some(playing) => {
+            if playing.frame.is_none() {
+                theme::paint_spinner(ui, disc, 28.0, Color32::WHITE);
+            }
+            let mut actions = Vec::new();
+            super::conversation::video_controls(
+                ui,
+                &super::conversation::VideoControls {
+                    player: &app.video,
+                    locale,
+                    accent: palette.accent,
+                    expanded: false,
+                    window: false,
+                },
+                &key,
+                &clip.path,
+                super::updates::controls_area(area, room),
+                playing,
+                &mut actions,
+            );
+            app.actions.append(&mut actions);
+        }
+        None => {
+            ui.painter()
+                .circle_filled(disc.center(), 32.0, Color32::from_black_alpha(150));
+            theme::paint_icon(ui, Icon::Play, disc, 28.0, Color32::WHITE);
+        }
+    }
+    let mut foot = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.with_min_y(room.bottom() + 6.0))
+            .layout(Layout::top_down(Align::Center)),
+    );
+    foot.spacing_mut().item_spacing.y = 2.0;
+    foot.add(
+        egui::Label::new(
+            RichText::new(details(found))
+                .font(theme::tabular(fastframe_fonts::Weight::Regular, 13.0))
+                .color(palette.text),
+        )
+        .truncate(),
+    );
+    if let Some(note) = note {
+        foot.add(
+            egui::Label::new(RichText::new(note).size(12.5).color(palette.secondary)).truncate(),
+        );
+    }
+}
+
+/// The size, length and weight a staged video arrives with, such as
+/// "HD · 1280 × 720 · 0:12 · 8.1 MB". How heavy a converted one gets is known
+/// only once it is made.
+fn details(found: &Preview) -> String {
+    let mut parts = Vec::new();
+    if found.is_hd() {
+        parts.push("HD".to_owned());
+    }
+    if found.width > 0 && found.height > 0 {
+        parts.push(format!("{} × {}", found.width, found.height));
+    }
+    if let Some(seconds) = found.seconds {
+        parts.push(crate::util::duration(seconds));
+    }
+    if found.route != Route::Converted {
+        parts.push(crate::util::bytes(found.size));
+    }
+    parts.join(" · ")
+}
+
+/// What to know before sending, when the video does not go as it is.
+fn route_note(route: Route, locale: crate::i18n::Locale) -> Option<std::borrow::Cow<'static, str>> {
+    match route {
+        Route::Original | Route::Rewrapped => None,
+        Route::Converted => Some(crate::i18n::gettext(
+            locale,
+            "Converted to MP4 while sending, so it plays on every phone",
+        )),
+        Route::Document => Some(crate::i18n::gettext(
+            locale,
+            "Goes as a document: phones do not play this format in the chat",
+        )),
+    }
+}
+
 /// File inspection happens off the UI thread; only the selected file's answer is retained.
 #[derive(Clone)]
 struct FileSize {
@@ -408,4 +649,43 @@ fn file_size(ctx: &egui::Context, path: &std::path::Path) -> Option<u64> {
             ctx.request_repaint();
         });
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_staged_videos_line_says_what_arrives() {
+        let found = |route, width, height, seconds| Preview {
+            route,
+            picture: None,
+            width,
+            height,
+            seconds,
+            size: 8_500_000,
+        };
+        assert_eq!(
+            details(&found(Route::Original, 1280, 720, Some(12))),
+            "HD · 1280 × 720 · 0:12 · 8.1 MB"
+        );
+        assert_eq!(
+            details(&found(Route::Rewrapped, 480, 854, Some(75))),
+            "480 × 854 · 1:15 · 8.1 MB"
+        );
+        assert_eq!(
+            details(&found(Route::Converted, 1920, 1080, Some(12))),
+            "HD · 1920 × 1080 · 0:12",
+            "how heavy it gets is not known yet"
+        );
+        assert_eq!(
+            details(&found(Route::Document, 0, 0, None)),
+            "8.1 MB",
+            "nothing is made up about a video that could not be measured"
+        );
+        let english = crate::i18n::Locale::English;
+        assert!(route_note(Route::Original, english).is_none());
+        assert!(route_note(Route::Converted, english).is_some());
+        assert!(route_note(Route::Document, english).is_some());
+    }
 }

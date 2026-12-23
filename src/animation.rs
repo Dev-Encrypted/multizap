@@ -438,11 +438,26 @@ pub fn can_play_video() -> bool {
     true
 }
 
-/// Whether `ffmpeg` is available for other MP4 codecs.
-fn ffmpeg_present() -> bool {
+/// `ffmpeg` or `ffprobe`, about to run without the console window Windows
+/// opens for a program started from a windowed one.
+pub(crate) fn tool(name: &str) -> Command {
+    let command = Command::new(name);
+    #[cfg(windows)]
+    let command = {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut command = command;
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
+    };
+    command
+}
+
+/// Whether `ffmpeg` is available for other codecs and containers.
+pub(crate) fn ffmpeg_present() -> bool {
     static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *KNOWN.get_or_init(|| {
-        Command::new("ffmpeg")
+        tool("ffmpeg")
             .arg("-version")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -716,6 +731,8 @@ pub(crate) struct Poster {
     /// A frame about a second in (openings are often black), scaled down.
     /// `None` when the codec is not one decoded in-process.
     pub picture: Option<image::RgbImage>,
+    /// The size it plays at. A phone films lying down and says how to turn
+    /// it: this is the turned size, as the picture is the turned one.
     pub width: u32,
     pub height: u32,
     pub seconds: u32,
@@ -732,24 +749,22 @@ fn read_poster(bytes: &[u8]) -> Option<Poster> {
     let size = bytes.len() as u64;
     let mp4 = crate::mp4_file::open(std::io::Cursor::new(bytes), size).ok()?;
     let track = crate::mp4_file::track(&mp4, mp4::TrackType::Video).ok()?;
-    let (width, height) = (u32::from(track.width()), u32::from(track.height()));
+    let (width, height) = crate::video::upright_size(track);
     let seconds = mp4.duration().as_secs_f64().round() as u32;
-    // A second in, within what a sixty-frame clip costs to decode.
-    let frames = (track.frame_rate().round() as usize).clamp(1, 60);
-    let picture = decode_mp4_from(std::io::Cursor::new(bytes), size, frames)
-        .and_then(|decoded| decoded.frames.into_iter().last())
-        .and_then(|(frame, _)| {
-            let [frame_width, frame_height] = frame.resolution();
-            let rgb = frame
-                .pixels()
-                .iter()
-                .flat_map(|pixel| {
-                    let [r, g, b, _] = pixel.to_srgba_unmultiplied();
-                    [r, g, b]
-                })
-                .collect();
-            image::RgbImage::from_raw(frame_width as u32, frame_height as u32, rgb)
-        });
+    let picture = crate::video::still(
+        || Some((std::io::Cursor::new(bytes), size)),
+        Duration::from_secs(1),
+        MAX_WIDTH,
+    )
+    .and_then(|frame| {
+        let [frame_width, frame_height] = frame.resolution();
+        let rgb = frame
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r(), pixel.g(), pixel.b()])
+            .collect();
+        image::RgbImage::from_raw(frame_width as u32, frame_height as u32, rgb)
+    });
     (width > 0 && height > 0).then_some(Poster {
         picture,
         width,
@@ -887,7 +902,7 @@ fn decode_with_ffmpeg(path: &Path, limit: usize) -> Option<Decoded> {
     if !ffmpeg_present() {
         return None;
     }
-    let probe = Command::new("ffprobe")
+    let probe = tool("ffprobe")
         .args([
             "-v",
             "error",
@@ -912,7 +927,7 @@ fn decode_with_ffmpeg(path: &Path, limit: usize) -> Option<Decoded> {
     // Use even dimensions and preserve aspect ratio.
     let out_height = ((height as u64 * out_width as u64 / width as u64) as u32).max(2) & !1;
     let fps = 15u32;
-    let mut child = Command::new("ffmpeg")
+    let mut child = tool("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(path)
         .args([
@@ -1189,6 +1204,29 @@ mod tests {
         let last = picture.get_pixel(picture.width() - 4, picture.height() / 2);
         assert_ne!(first, last);
         assert!(super::poster(b"not a video").is_none());
+    }
+
+    /// A phone films lying down and says how to turn the picture: the
+    /// thumbnail and the size sent with it are the turned ones, or the video
+    /// would show squashed until it is downloaded.
+    #[test]
+    fn a_video_filmed_upright_has_an_upright_poster() {
+        let mut bytes = include_bytes!("../tests/fixtures/video/sample.mp4").to_vec();
+        let lying = poster(&bytes).expect("an MP4").picture.expect("a frame");
+        crate::video::tests::turn_track(&mut bytes);
+        let upright = poster(&bytes).expect("still an MP4");
+        assert_eq!((upright.width, upright.height), (180, 320));
+        let picture = upright.picture.expect("a frame");
+        assert_eq!(
+            picture.dimensions(),
+            (lying.height(), lying.width()),
+            "the picture is turned, not stretched"
+        );
+        // A quarter turn clockwise: what was at the left is at the top.
+        assert_eq!(
+            picture.get_pixel(picture.width() / 2, 4),
+            lying.get_pixel(4, lying.height() - 1 - picture.width() / 2)
+        );
     }
 
     /// Some encoders put the pixel aspect box before the decoder's
