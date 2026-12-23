@@ -24,6 +24,7 @@ pub mod calls;
 pub mod camera;
 #[cfg(target_os = "linux")]
 pub mod clipboard;
+pub mod contact_card;
 pub mod contain;
 #[cfg(any(test, feature = "demo"))]
 pub mod demo;

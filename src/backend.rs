@@ -330,6 +330,12 @@ pub enum Command {
         longitude: f64,
         quoting: Option<crate::model::ReplyTarget>,
     },
+    /// Sends contact cards in one message.
+    SendContacts {
+        chat: ChatId,
+        contacts: Vec<crate::contact_card::ContactCard>,
+        quoting: Option<crate::model::ReplyTarget>,
+    },
     ReplyInteractive {
         chat: ChatId,
         message: String,
@@ -2330,6 +2336,7 @@ impl Command {
             self,
             Self::SendText { .. }
                 | Self::SendLocation { .. }
+                | Self::SendContacts { .. }
                 | Self::SendVoice { .. }
                 | Self::SendFiles { .. }
                 | Self::SendImage { .. }
@@ -2394,6 +2401,8 @@ pub enum Unsent {
         latitude: f64,
         longitude: f64,
     },
+    /// The people picked, so the dialog can come back with them.
+    Contacts(Vec<crate::contact_card::ContactCard>),
     Voice(Vec<f32>),
     Files {
         paths: Vec<PathBuf>,

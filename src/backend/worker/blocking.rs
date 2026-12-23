@@ -143,6 +143,11 @@ impl Worker {
                     longitude,
                 },
             ),
+            Command::SendContacts {
+                chat,
+                contacts,
+                quoting,
+            } => (chat, quoting, Unsent::Contacts(contacts)),
             Command::SendFiles {
                 chat,
                 paths,
@@ -407,6 +412,18 @@ mod tests {
                 latitude: 1.25,
                 longitude: 2.5,
             },
+        ));
+        let contacts = vec![
+            crate::contact_card::ContactCard::new("15550101234@s.whatsapp.net", "Ada", None)
+                .unwrap(),
+        ];
+        sends.push((
+            Command::SendContacts {
+                chat: peer.into(),
+                contacts: contacts.clone(),
+                quoting: quoting.clone(),
+            },
+            Unsent::Contacts(contacts),
         ));
         for (command, expected) in sends {
             worker.handle_command(command).await;

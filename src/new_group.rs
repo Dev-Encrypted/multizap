@@ -7,7 +7,8 @@
 //!
 //! The same draft, made with [`Draft::adding`], is the group info panel's
 //! Add members dialog: only the choosing step, without the group's members,
-//! sent as `Command::AddGroupMembers`.
+//! sent as `Command::AddGroupMembers`. Made with [`Draft::sharing`], it is
+//! the composer's Send contacts dialog, whose people go out as contact cards.
 
 use std::path::PathBuf;
 
@@ -40,6 +41,9 @@ pub struct Draft {
     pub adding: Option<ChatId>,
     /// Who is already in that group, and so not offered.
     pub existing: Vec<ChatId>,
+    /// The chat the people picked are sent to as contacts, in the Send
+    /// contacts dialog.
+    pub sharing: Option<ChatId>,
 }
 
 /// What a step of the dialog leads to.
@@ -62,6 +66,24 @@ impl Draft {
         }
     }
 
+    /// The Send contacts dialog for `chat`, with `members` picked already
+    /// when a refused send comes back. The chat's own person is not offered:
+    /// they have their own number.
+    pub fn sharing(chat: ChatId, members: Vec<ChatId>) -> Self {
+        Self {
+            existing: vec![chat.clone()],
+            sharing: Some(chat),
+            members,
+            ..Self::default()
+        }
+    }
+
+    /// Whether choosing is all there is to the dialog: no plain list before
+    /// it, no naming after it.
+    pub fn only_choosing(&self) -> bool {
+        self.adding.is_some() || self.sharing.is_some()
+    }
+
     /// Whether `id` may be offered: anyone not already in the group.
     pub fn offers(&self, id: &str) -> bool {
         !self.existing.iter().any(|member| member == id)
@@ -69,14 +91,14 @@ impl Draft {
 
     /// Picks someone, or lets them go. Letting the last one go while
     /// choosing returns to the plain list, as unchecking everyone should;
-    /// the Add members dialog has no plain list and stays.
+    /// the Add members and Send contacts dialogs have no plain list and stay.
     pub fn toggle(&mut self, id: &str) -> Step {
         if self.creating || !self.offers(id) {
             return Step::Stay;
         }
         if let Some(index) = self.members.iter().position(|member| member == id) {
             self.members.remove(index);
-            if self.members.is_empty() && self.adding.is_none() {
+            if self.members.is_empty() && !self.only_choosing() {
                 return Step::Leave;
             }
         } else {
@@ -89,14 +111,20 @@ impl Draft {
         self.members.iter().any(|member| member == id)
     }
 
-    /// Next is offered once someone is picked. Adding has no next step.
+    /// Next is offered once someone is picked. Adding and sharing have no
+    /// next step.
     pub fn can_advance(&self) -> bool {
-        self.adding.is_none() && self.stage == Stage::Choosing && !self.members.is_empty()
+        !self.only_choosing() && self.stage == Stage::Choosing && !self.members.is_empty()
     }
 
     /// Whether Add is offered in the Add members dialog.
     pub fn can_add(&self) -> bool {
         self.adding.is_some() && !self.creating && !self.members.is_empty()
+    }
+
+    /// Whether Send is offered in the Send contacts dialog.
+    pub fn can_share(&self) -> bool {
+        self.sharing.is_some() && !self.members.is_empty()
     }
 
     pub fn advance(&mut self) {
@@ -111,7 +139,7 @@ impl Draft {
         if self.creating {
             return Step::Stay;
         }
-        if self.adding.is_some() {
+        if self.only_choosing() {
             return Step::Leave;
         }
         match self.stage {

@@ -962,7 +962,17 @@ person is not already in MultiZap's contacts, **Add** saves them, adding them to
 your phone's contacts if you chose that for the last contact you added. Under the
 name the card shows the WhatsApp number those buttons use, which is the one
 WhatsApp attached to the card even where the card writes another; a card with
-only a local number shows that number.
+only a local number shows that number. A message with several contacts names the
+first and counts the others: **View all** lists every one, each with its own
+**Chat** and **Add**.
+
+To send contacts, choose **Send contact** in the plus menu beside the message
+field. Tick one or more people (search by name or number) and click **Send**.
+The list holds your saved contacts and the people you have a chat with, without
+the person whose chat it is. Each card carries the name you know the person by
+and their number, nothing else. One person goes as a contact card and several as
+one message, as on the phone, and an open reply goes with them. If it cannot be
+sent, the dialog comes back with the same people ticked.
 
 Profile pictures are cached on this computer. Opening a chat asks WhatsApp
 for the chat's small picture again when the cached copy is more than 15

@@ -3241,6 +3241,14 @@ pub enum Dialog {
     CreatePoll(ChatId),
     /// Picks the spot to send, from coordinates or a map link.
     SendLocation(ChatId),
+    /// Picks the people to send to the chat as contact cards
+    /// (`new_group::Draft::sharing`).
+    SendContacts(ChatId),
+    /// Everyone on a message that shares several contacts.
+    SharedContacts {
+        chat: ChatId,
+        message: String,
+    },
     PollResults {
         chat: ChatId,
         message: String,
@@ -3629,6 +3637,12 @@ pub enum Action {
         latitude: f64,
         longitude: f64,
         /// Quoted message, in this chat or, for a private reply, in its group.
+        quoting: Option<ReplyTarget>,
+    },
+    /// Sends people as contact cards, in one message.
+    SendContacts {
+        chat: ChatId,
+        contacts: Vec<crate::contact_card::ContactCard>,
         quoting: Option<ReplyTarget>,
     },
     ReplyInteractive {

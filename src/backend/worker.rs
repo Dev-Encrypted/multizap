@@ -8870,6 +8870,7 @@ impl Worker {
             | Command::SendSticker { chat, .. }
             | Command::SendGif { chat, .. }
             | Command::SendLocation { chat, .. }
+            | Command::SendContacts { chat, .. }
             | Command::CreatePoll { chat, .. } => Some(chat),
             // A batch goes to every recipient or to none of them.
             Command::Forward { to_chats, .. } => to_chats
@@ -9053,6 +9054,11 @@ impl Worker {
                 longitude,
                 quoting,
             } => self.send_location(chat, latitude, longitude, quoting),
+            Command::SendContacts {
+                chat,
+                contacts,
+                quoting,
+            } => self.send_contacts(chat, contacts, quoting),
             Command::ReplyInteractive {
                 chat,
                 message,
@@ -11989,8 +11995,7 @@ impl Worker {
         }));
     }
 
-    /// Sends a spot as a location, keeping the row locally the way a phone
-    /// does, so the bubble shows before the phone acknowledges it.
+    /// Sends a spot as a location.
     fn send_location(
         &mut self,
         chat: ChatId,
@@ -11998,23 +12003,56 @@ impl Worker {
         longitude: f64,
         quoting: Option<crate::model::ReplyTarget>,
     ) {
-        let unsent = || Unsent::Location {
+        let unsent = Unsent::Location {
             latitude,
             longitude,
         };
+        self.send_composed(chat, quoting, unsent, |context| {
+            outgoing_location(latitude, longitude, context)
+        });
+    }
+
+    /// Sends people as contact cards, in one message.
+    fn send_contacts(
+        &mut self,
+        chat: ChatId,
+        contacts: Vec<crate::contact_card::ContactCard>,
+        quoting: Option<crate::model::ReplyTarget>,
+    ) {
+        let locale = self.locale;
+        let unsent = Unsent::Contacts(contacts.clone());
+        self.send_composed(chat, quoting, unsent, |context| {
+            outgoing_contacts(&contacts, locale, context)
+        });
+    }
+
+    /// Sends the message `compose` makes around the quote's context, keeping
+    /// the row locally the way a phone does, so the bubble shows before the
+    /// phone acknowledges it. `unsent` goes back to the window if it is
+    /// refused.
+    fn send_composed(
+        &mut self,
+        chat: ChatId,
+        quoting: Option<crate::model::ReplyTarget>,
+        unsent: Unsent,
+        compose: impl FnOnce(Option<wa::ContextInfo>) -> wa::Message,
+    ) {
         let (context, shown) = match self.quote_target(&chat, quoting.as_ref()) {
             Ok(Some((context, shown))) => (Some(context), Some(shown)),
             Ok(None) => (None, None),
             Err(reason) => {
-                self.refuse(chat, quoting, unsent(), reason);
+                self.refuse(chat, quoting, unsent, reason);
                 return;
             }
         };
         let (Some(client), Some(jid)) = (self.connected_client(), Self::jid_of(&chat)) else {
-            self.refuse(chat, quoting, unsent(), Refusal::Offline);
+            self.refuse(chat, quoting, unsent, Refusal::Offline);
             return;
         };
-        let mut message = outgoing_location(latitude, longitude, context);
+        let mut message = compose(context);
+        let Some(content) = classify(&message) else {
+            return;
+        };
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let id = client.generate_message_id().into_string();
         let row = Message {
@@ -12024,12 +12062,7 @@ impl Worker {
             sender_name: None,
             from_me: true,
             timestamp: crate::util::now(),
-            content: Content::Location {
-                latitude,
-                longitude,
-                name: None,
-                address: None,
-            },
+            content,
             status: Delivery::Pending,
             delivered_at: None,
             read_at: None,
@@ -12043,7 +12076,7 @@ impl Worker {
         };
         if self.store_message(row, Some(message.encode_to_vec()), None) != Filed::Stored {
             let reason = self.not_stored();
-            self.refuse(chat, quoting, unsent(), reason);
+            self.refuse(chat, quoting, unsent, reason);
             return;
         }
         tokio::spawn(send_outgoing(
@@ -15624,6 +15657,42 @@ fn silence_everyone(context: &mut wa::ContextInfo) {
     if base.set_context_info(inner) {
         *quoted = base;
     }
+}
+
+/// One contact travels as itself, several as WhatsApp's list of contacts,
+/// whose name is what a chat list says of it.
+fn outgoing_contacts(
+    contacts: &[crate::contact_card::ContactCard],
+    locale: crate::i18n::Locale,
+    context: Option<wa::ContextInfo>,
+) -> wa::Message {
+    let card = |contact: &crate::contact_card::ContactCard| {
+        let mut card = wa::message::ContactMessage::default();
+        card.display_name = Some(contact.name().to_owned());
+        card.vcard = Some(contact.vcard());
+        card
+    };
+    let mut message = wa::Message::default();
+    if let [contact] = contacts {
+        message.contact_message = MessageField::some(card(contact));
+    } else {
+        let mut list = wa::message::ContactsArrayMessage::default();
+        list.display_name = Some(
+            crate::i18n::ngettext(
+                locale,
+                "{count} contact",
+                "{count} contacts",
+                contacts.len() as u32,
+            )
+            .replace("{count}", &contacts.len().to_string()),
+        );
+        list.contacts = contacts.iter().map(card).collect();
+        message.contacts_array_message = MessageField::some(list);
+    }
+    if let Some(context) = context {
+        let _ = message.set_context_info(context);
+    }
+    message
 }
 
 /// A location message: the coordinates and nothing else, because a computer
@@ -22895,6 +22964,84 @@ mod tests {
         );
         let context = context_of(&message).expect("location context");
         assert_eq!(context.stanza_id.as_deref(), Some("quoted"));
+    }
+
+    fn shared_card(number: &str, name: &str) -> crate::contact_card::ContactCard {
+        crate::contact_card::ContactCard::new(&format!("{number}@s.whatsapp.net"), name, None)
+            .unwrap()
+    }
+
+    #[test]
+    fn one_contact_goes_as_a_card_and_several_as_a_list() {
+        let ada = shared_card("15550101234", "Ada Lovelace");
+        let grace = shared_card("15550105678", "Grace; Hopper");
+        let quote = || {
+            let mut context = wa::ContextInfo::default();
+            context.stanza_id = Some("quoted".to_owned());
+            Some(context)
+        };
+
+        let one = outgoing_contacts(
+            std::slice::from_ref(&ada),
+            crate::i18n::Locale::English,
+            quote(),
+        );
+        assert!(!one.contacts_array_message.is_set());
+        assert_eq!(
+            classify(&one),
+            Some(Content::Contact {
+                display_name: "Ada Lovelace".into(),
+                vcard: ada.vcard(),
+            })
+        );
+        assert_eq!(
+            context_of(&one).and_then(|context| context.stanza_id.as_deref()),
+            Some("quoted")
+        );
+
+        let two = outgoing_contacts(
+            &[ada.clone(), grace.clone()],
+            crate::i18n::Locale::English,
+            quote(),
+        );
+        assert!(!two.contact_message.is_set());
+        let list = two.contacts_array_message.as_option().unwrap();
+        assert_eq!(
+            list.contacts[1].display_name.as_deref(),
+            Some("Grace; Hopper")
+        );
+        assert_eq!(
+            classify(&two),
+            Some(Content::Contact {
+                display_name: "2 contacts".into(),
+                vcard: format!("{}\n{}", ada.vcard(), grace.vcard()),
+            })
+        );
+        assert_eq!(
+            context_of(&two).and_then(|context| context.stanza_id.as_deref()),
+            Some("quoted")
+        );
+    }
+
+    #[tokio::test]
+    async fn contacts_sent_while_offline_go_back_to_the_dialog() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        let contacts = vec![shared_card("15550101234", "Ada Lovelace")];
+        worker
+            .handle_command(Command::SendContacts {
+                chat: receipt_tests::PEER.into(),
+                contacts: contacts.clone(),
+                quoting: None,
+            })
+            .await;
+        assert!(matches!(
+            events.try_recv(),
+            Ok(Event::SendRefused {
+                unsent: Unsent::Contacts(back),
+                reason: Refusal::Offline,
+                ..
+            }) if back == contacts
+        ));
     }
 
     #[tokio::test]

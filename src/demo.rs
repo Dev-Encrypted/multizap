@@ -3770,6 +3770,59 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     multiple: false,
                 };
             }
+            // Send contacts, with two people picked.
+            "contacts-send" => {
+                if let Some(chat) = app.open_chat.clone() {
+                    app.new_chat_search.clear();
+                    app.new_group = Some(crate::new_group::Draft::sharing(
+                        chat.clone(),
+                        vec![SAMPLES[2].id.to_owned(), SAMPLES[3].id.to_owned()],
+                    ));
+                    app.dialog = Some(crate::model::Dialog::SendContacts(chat));
+                }
+            }
+            // A message that shares several contacts, and all of them listed.
+            "contacts-shared" | "contacts-shared-list" => {
+                app.typing.clear();
+                let chat = SAMPLES[0].id;
+                let vcard = [
+                    ("15550002222", "Jordan Rivera"),
+                    ("15550003333", "Mary Ann Evans"),
+                    ("15550004444", "Katherine Johnson"),
+                ]
+                .into_iter()
+                .filter_map(|(number, name)| {
+                    crate::contact_card::ContactCard::new(
+                        &format!("{number}@s.whatsapp.net"),
+                        name,
+                        None,
+                    )
+                })
+                .map(|card| card.vcard())
+                .collect::<Vec<_>>()
+                .join("\n");
+                app.conversations
+                    .entry(chat.into())
+                    .or_default()
+                    .messages
+                    .push(message(
+                        chat,
+                        "shared-contacts",
+                        false,
+                        crate::util::now(),
+                        Content::Contact {
+                            display_name: "3 contacts".into(),
+                            vcard,
+                        },
+                    ));
+                app.open_chat = Some(chat.into());
+                if part == "contacts-shared-list" {
+                    app.dialog = Some(crate::model::Dialog::SharedContacts {
+                        chat: chat.into(),
+                        message: "shared-contacts".into(),
+                    });
+                }
+            }
             // The location dialog, with a spot pasted in.
             "location" => {
                 app.dialog = app.open_chat.clone().map(Dialog::SendLocation);
@@ -11363,6 +11416,9 @@ mod tests {
             "interactive-media",
             "interactive-list",
             "interactive-list-dialog",
+            "contacts-send",
+            "contacts-shared",
+            "contacts-shared-list",
             "carousel",
             "carousel-pair",
             "poll-empty",
@@ -28965,8 +29021,8 @@ mod tests {
             (id, ctx.read_response(id).unwrap().rect.center())
         };
         // Row 0 sends files, row 1 takes a photo, row 2 documents, row 3
-        // sends a location, row 4 creates a poll.
-        for row in [0.0, 1.0, 2.0, 3.0, 4.0] {
+        // contacts, row 4 sends a location, row 5 creates a poll.
+        for row in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] {
             let mut app = app();
             app.settings.show_shortcut_hints = false;
             let chat = app.open_chat.clone().unwrap();
@@ -28986,7 +29042,7 @@ mod tests {
             );
             let item = egui::pos2(
                 menu.center().x,
-                menu.top() + menu.height() * (1.0 + 2.0 * row) / 10.0,
+                menu.top() + menu.height() * (1.0 + 2.0 * row) / 12.0,
             );
             click(&mut app, &ctx, item);
             assert!(
@@ -29013,6 +29069,10 @@ mod tests {
                 assert_eq!(picked, Some(true), "documents open the file picker");
                 assert_eq!(app.dialog, None);
             } else if row == 3.0 {
+                assert_eq!(picked, None);
+                assert_eq!(app.dialog, Some(crate::model::Dialog::SendContacts(chat)));
+                assert!(app.new_group.is_some(), "with a choice to make");
+            } else if row == 4.0 {
                 assert_eq!(picked, None);
                 assert_eq!(app.dialog, Some(crate::model::Dialog::SendLocation(chat)));
             } else {
@@ -29470,6 +29530,7 @@ mod tests {
             "new-chat-number",
             "new-group",
             "new-group-name",
+            "contacts-send",
             "location",
         ] {
             let mut app = app();

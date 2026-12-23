@@ -517,6 +517,11 @@ mod tests {
                 longitude: 0.0,
                 quoting: None,
             },
+            Command::SendContacts {
+                chat: CHANNEL.into(),
+                contacts: Vec::new(),
+                quoting: None,
+            },
             Command::EditText {
                 chat: CHANNEL.into(),
                 id: "post".into(),

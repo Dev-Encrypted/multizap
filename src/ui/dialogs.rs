@@ -40,7 +40,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ConfirmLeaveGroup(_) => 380.0,
                 Dialog::PairWithPhone => 380.0,
                 Dialog::NewContact => 380.0,
-                Dialog::NewChat | Dialog::AddGroupMembers(_) if app.new_group.is_some() => {
+                Dialog::NewChat | Dialog::AddGroupMembers(_) | Dialog::SendContacts(_)
+                    if app.new_group.is_some() =>
+                {
                     420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
                 }
                 Dialog::NewChat => 420.0,
@@ -77,7 +79,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Dialog::Labels => 460.0,
                 Dialog::ConfirmDeleteLabel { .. } | Dialog::ConfirmQuit { .. } => 380.0,
-                Dialog::AddGroupMembers(_) => 420.0,
+                Dialog::AddGroupMembers(_) | Dialog::SendContacts(_) => 420.0,
+                Dialog::SharedContacts { .. } => {
+                    420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
+                }
                 Dialog::NewCommunity => {
                     420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
                 }
@@ -154,12 +159,15 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::MessageInfo { chat, message } => {
                     super::message_info::show(app, ui, &chat, &message)
                 }
-                Dialog::AddGroupMembers(_) => {
+                Dialog::AddGroupMembers(_) | Dialog::SendContacts(_) => {
                     if app.new_group.is_some() {
                         super::new_group::show(app, ui);
                     } else {
                         app.actions.push(Action::CloseDialog);
                     }
+                }
+                Dialog::SharedContacts { chat, message } => {
+                    super::shared_contacts::show(app, ui, &chat, &message)
                 }
                 Dialog::ConfirmResetInviteLink(chat) => confirm_reset_invite_link(app, ui, &chat),
                 Dialog::ConfirmRemoveMember { chat, member } => {

@@ -3476,6 +3476,8 @@ impl App {
             Some(
                 Dialog::CreatePoll(chat)
                     | Dialog::SendLocation(chat)
+                    | Dialog::SendContacts(chat)
+                    | Dialog::SharedContacts { chat, .. }
                     | Dialog::ConfirmDeleteChat(chat)
                     | Dialog::ConfirmClearChat(chat)
             ) if chat == id
@@ -3484,6 +3486,9 @@ impl App {
             Some(Dialog::Forward { chat, .. } | Dialog::ConfirmDeleteMessage { chat, .. } | Dialog::ConfirmDeleteSelection { chat, .. })
                 if chat == id
         ) {
+            if matches!(self.dialog, Some(Dialog::SendContacts(_))) {
+                self.new_group = None;
+            }
             self.dialog = None;
             self.poll_creating = false;
         }
@@ -7264,6 +7269,17 @@ impl App {
                 quoting,
                 view_once: false,
             }),
+            // The people picked go back to their dialog the same way.
+            Unsent::Contacts(contacts) if !(open && self.dialog.is_none()) => Ok(RefusedSend {
+                pending: Vec::new(),
+                text: contacts
+                    .iter()
+                    .map(crate::contact_card::ContactCard::line)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                quoting,
+                view_once: false,
+            }),
             Unsent::Files {
                 paths,
                 documents,
@@ -7337,6 +7353,14 @@ impl App {
                 }
                 .text();
                 self.dialog = Some(Dialog::SendLocation(chat));
+            }
+            Unsent::Contacts(contacts) => {
+                self.new_chat_search.clear();
+                self.new_group = Some(crate::new_group::Draft::sharing(
+                    chat.clone(),
+                    contacts.iter().map(|contact| contact.id()).collect(),
+                ));
+                self.dialog = Some(Dialog::SendContacts(chat));
             }
             Unsent::Voice(samples) => {
                 // Kept behind any refused before it, in this chat or
@@ -8442,6 +8466,17 @@ impl App {
             quoting,
         });
         self.follow_outgoing();
+    }
+
+    /// The card `id` is shared as: under the name the person saved, else the
+    /// name the contact gave themselves, without the tilde that marks one on
+    /// screen. `None` for someone whose number is not known.
+    pub(crate) fn contact_card(&self, id: &str) -> Option<crate::contact_card::ContactCard> {
+        let contact = self.contacts.get(id);
+        let name = contact
+            .and_then(Contact::display_name)
+            .map_or_else(|| self.person_name(id, None), str::to_owned);
+        crate::contact_card::ContactCard::new(id, &name, contact.and_then(Contact::first_name))
     }
 
     /// Dispatches composed text with its explicit quote target and restores it on refusal.
@@ -9614,9 +9649,9 @@ impl App {
             return;
         };
         let reply_send = match &action {
-            Action::SendText { chat, quoting, .. } | Action::SendLocation { chat, quoting, .. } => {
-                Some((chat.as_str(), quoting.as_ref()))
-            }
+            Action::SendText { chat, quoting, .. }
+            | Action::SendLocation { chat, quoting, .. }
+            | Action::SendContacts { chat, quoting, .. } => Some((chat.as_str(), quoting.as_ref())),
             Action::SendPending { chat, .. } => Some((chat.as_str(), self.reply_to.as_ref())),
             Action::SendGif(_) | Action::SendSticker(_) | Action::MakeSticker { send: true } => {
                 self.open_chat
@@ -9649,6 +9684,12 @@ impl App {
                     latitude: *latitude,
                     longitude: *longitude,
                 },
+                // The dialog is still open over the people picked.
+                Action::SendContacts { .. } => {
+                    let message = self.refusal_text(Refusal::QuoteUnavailable);
+                    self.toast_error(message.into_owned());
+                    return;
+                }
                 _ => Unsent::Text(String::new()),
             };
             self.send_refused(chat, Some(target), unsent, Refusal::QuoteUnavailable);
@@ -9657,6 +9698,7 @@ impl App {
         let destination = match &action {
             Action::SendText { chat, .. }
             | Action::SendLocation { chat, .. }
+            | Action::SendContacts { chat, .. }
             | Action::ReplyInteractive { chat, .. }
             | Action::RetrySend { chat, .. }
             | Action::CreatePoll { chat, .. }
@@ -10059,6 +10101,21 @@ impl App {
                 self.send_location(chat, latitude, longitude, quoting);
                 self.reply_to = None;
                 self.location_draft.clear();
+                self.dialog = None;
+            }
+            Action::SendContacts {
+                chat,
+                contacts,
+                quoting,
+            } => {
+                self.backend.send(Command::SendContacts {
+                    chat,
+                    contacts,
+                    quoting,
+                });
+                self.follow_outgoing();
+                self.reply_to = None;
+                self.new_group = None;
                 self.dialog = None;
             }
             Action::RefreshPoll { chat, message } => {
@@ -11689,6 +11746,11 @@ impl App {
                     self.new_chat_search.clear();
                     self.new_group = Some(crate::new_group::Draft::adding(chat.clone(), existing));
                 }
+                if let Dialog::SendContacts(chat) = &dialog {
+                    self.new_chat_search.clear();
+                    self.new_group =
+                        Some(crate::new_group::Draft::sharing(chat.clone(), Vec::new()));
+                }
                 if dialog == Dialog::NewCommunity {
                     self.new_community = Some(Default::default());
                 }
@@ -12570,18 +12632,19 @@ impl App {
                 }
             }
             Action::NewGroupBack => {
-                let adding = self
+                let only_choosing = self
                     .new_group
                     .as_ref()
-                    .is_some_and(|draft| draft.adding.is_some());
+                    .is_some_and(crate::new_group::Draft::only_choosing);
                 if self
                     .new_group
                     .as_mut()
                     .is_some_and(|draft| draft.back() == crate::new_group::Step::Leave)
                 {
                     self.new_group = None;
-                    // Add members has no plain list to step back to.
-                    if adding {
+                    // Add members has no plain list to step back to, nor
+                    // has Send contacts.
+                    if only_choosing {
                         self.actions.push(Action::CloseDialog);
                     }
                 }
@@ -30463,6 +30526,102 @@ mod tests {
         app.handle_events();
         assert_eq!(app.dialog, Some(Dialog::SendLocation(chat.into())));
         assert_eq!(app.location_draft, "-23.55050, -46.63330");
+    }
+
+    /// Send contacts offers the people the person knows, sends each under the
+    /// name they are saved by, never with the tilde of a profile name, and a
+    /// refusal brings the dialog back with the same people picked.
+    #[test]
+    fn contacts_go_out_under_their_names_and_a_refusal_brings_the_choice_back() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let chat = "15550000009@s.whatsapp.net";
+        let ada = "15550000001@s.whatsapp.net";
+        let grace = "15550000002@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.open_chat = Some(chat.into());
+        app.contacts.insert(
+            ada.into(),
+            Contact {
+                id: ada.into(),
+                full_name: Some("Ada Lovelace".into()),
+                first_name: Some("Ada".into()),
+                saved: true,
+                ..Default::default()
+            },
+        );
+        app.contacts.insert(
+            grace.into(),
+            Contact {
+                id: grace.into(),
+                push_name: Some("Grace".into()),
+                ..Default::default()
+            },
+        );
+        app.apply(Action::ShowDialog(Dialog::SendContacts(chat.into())), &ctx);
+        let draft = app.new_group.as_ref().expect("a choice to make");
+        assert!(!draft.offers(chat), "the chat's own person is left out");
+        assert!(!draft.can_share(), "nobody is picked yet");
+        app.apply(Action::ToggleNewGroupMember(ada.into()), &ctx);
+        app.apply(Action::ToggleNewGroupMember(ada.into()), &ctx);
+        assert!(app.new_group.is_some(), "letting go of all of them stays");
+        app.apply(Action::ToggleNewGroupMember(ada.into()), &ctx);
+        app.apply(Action::ToggleNewGroupMember(grace.into()), &ctx);
+        assert!(app.new_group.as_ref().unwrap().can_share());
+
+        let cards = vec![
+            app.contact_card(ada).unwrap(),
+            app.contact_card(grace).unwrap(),
+        ];
+        assert_eq!(cards[0].name(), "Ada Lovelace");
+        assert!(cards[0].vcard().contains("N:Lovelace;Ada;;;"));
+        assert_eq!(cards[1].name(), "Grace");
+        app.apply(
+            Action::SendContacts {
+                chat: chat.into(),
+                contacts: cards.clone(),
+                quoting: None,
+            },
+            &ctx,
+        );
+        let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+        assert!(sent.iter().any(|command| matches!(command,
+            Command::SendContacts { chat: to, contacts, .. } if to == chat && *contacts == cards)));
+        assert_eq!(app.dialog, None);
+        assert_eq!(app.new_group, None);
+
+        events
+            .send(refused(
+                chat,
+                None,
+                Unsent::Contacts(cards.clone()),
+                Refusal::Offline,
+            ))
+            .unwrap();
+        app.handle_events();
+        assert_eq!(app.dialog, Some(Dialog::SendContacts(chat.into())));
+        assert_eq!(app.new_group.as_ref().unwrap().members, [ada, grace]);
+
+        // One that arrives late, over a dialog opened since, waits as text.
+        app.dialog = Some(Dialog::About);
+        app.new_group = None;
+        events
+            .send(refused(
+                chat,
+                None,
+                Unsent::Contacts(cards.clone()),
+                Refusal::Offline,
+            ))
+            .unwrap();
+        app.handle_events();
+        assert_eq!(app.dialog, Some(Dialog::About));
+        assert_eq!(
+            app.composer,
+            format!("{}\n{}", cards[0].line(), cards[1].line())
+        );
     }
 
     /// A refusal that arrives late never replaces a dialog opened since, and

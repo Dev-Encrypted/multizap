@@ -38,6 +38,7 @@ mod prisma;
 pub mod rail;
 mod send_gate;
 pub mod settings;
+pub mod shared_contacts;
 pub mod theme_editor;
 pub mod update;
 pub mod updates;
