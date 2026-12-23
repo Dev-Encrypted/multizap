@@ -2027,10 +2027,13 @@ mod tests {
             ask(&mut session, id);
         }
         let big = Outcome::Ok(serde_json::json!({"text": "x".repeat(REPLY_LIMIT - 1024)}));
-        for incoming in requests(&channel, IN_FLIGHT) {
+        let incoming = requests(&channel, IN_FLIGHT);
+        // Before the first answer: its time runs from there, and a busy
+        // computer may take all of it to queue the rest.
+        assert_eq!(channel.readers(), 1);
+        for incoming in incoming {
             answer(&channel, &incoming, big.clone());
         }
-        assert_eq!(channel.readers(), 1);
         assert!(
             eventually(|| channel.status().clients.is_empty()),
             "its place came back"
