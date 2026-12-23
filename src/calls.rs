@@ -2190,7 +2190,7 @@ fn participant_id(person: &GroupCallParticipant) -> String {
 /// Who rang us with `incoming`: the member named on the call wrapper when the call service sent it
 /// (an invitation into a call already running), else the device that sent the offer, else the call's
 /// creator.
-fn offer_caller(incoming: &IncomingCall) -> Jid {
+pub fn offer_caller(incoming: &IncomingCall) -> Jid {
     let from_service = matches!(incoming.from.server, whatsapp_rust::prelude::Server::Call);
     let caller = if from_service {
         incoming.participant.as_ref()
@@ -2214,6 +2214,18 @@ pub fn offer_group(incoming: &IncomingCall) -> Option<Jid> {
             .as_deref()
             .and_then(|update| update.group_jid.clone()),
     }
+}
+
+/// Whether the roster an offer carries lists the person `is_me` knows as asked to the call and not
+/// on it. `false` when it says nothing about them.
+pub fn offer_asks(incoming: &IncomingCall, is_me: impl Fn(&Jid) -> bool) -> bool {
+    incoming.group.as_deref().is_some_and(|update| {
+        update
+            .participants
+            .iter()
+            .find(|person| is_me(&person.jid) || person.pn.as_ref().is_some_and(&is_me))
+            .is_some_and(|person| !person.is_connected())
+    })
 }
 
 /// Whether an offer is a group call's, which rings under its group rather than its sender.

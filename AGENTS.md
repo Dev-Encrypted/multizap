@@ -404,6 +404,10 @@ protocol. These notes are for coding agents and new contributors.
   fastframe-audio microphone and a speaker output of the call's own behind
   stable channels, so a device change rebinds a stream instead of the call;
   its pickers list and open devices by the system's id (`DeviceId`).
+  `call_audio::Playback` converts the engine's frames to the speaker's rate and
+  carries the interpolation from one into the next, since converting each on
+  its own put a step at every join, heard as crackle; a speaker that starts or
+  runs dry gets `CUSHION_MS` of silence first, and the voice fades in.
   `call_audio/echo.rs` cancels the speaker's echo from the microphone through
   `call_audio/chain.rs`: sonora's high-pass filter, WebRTC's AEC3
   (`sonora-aec3`'s block processor, driven directly and framed as sonora's
@@ -465,6 +469,9 @@ protocol. These notes are for coding agents and new contributors.
   creator's chat), named by `chat_title_of` with the member who rang, and is
   answered through the same `voip().accept`, which joins the shared relay and
   epoch key; the library mixes everyone's audio into the one speaker stream.
+  An offer whose creator is this account is a call started on another of its
+  devices and does not ring (`Worker::own_call_elsewhere`), unless someone else
+  rings us and the roster says we are asked and not on it.
   `calls::GroupRoster` keeps the newest roster snapshot by transaction
   (`CallAction::GroupUpdate` while ringing, `CallEvent::GroupUpdated` once up),
   and one member's `<reject>` never ends the call. The worker files roster ids
@@ -606,7 +613,11 @@ protocol. These notes are for coding agents and new contributors.
   A repeated poll question with no usable vote snapshot cannot finish recovery.
 - Chat ids are canonical strings: a chat behind a privacy id (`@lid`) is
   filed under its phone number once the mapping is known. Use
-  `Worker::canonical` for anything that arrives as a `Jid`.
+  `Worker::canonical` for anything that arrives as a `Jid`. A contact's
+  presence is the other way round: it is asked for under the privacy id when
+  the library knows it (`presence_target`), where the privacy token sent along
+  is filed, and a request made before the connection or refused waits for the
+  next one (`presence_waiting`).
 - Updates come from fastframe-update: `src/updates.rs` holds MultiZap's
   `UpdateConfig` (legacy `fastsapp` names, the publisher key) and the
   proxy-aware client. It downloads verified GitHub releases and hands
@@ -852,8 +863,13 @@ protocol. These notes are for coding agents and new contributors.
   sender is an admin. The stored mention id is `mention-all`, not a JID.
   Forwards and quoted copies clear that bit so the destination is not
   notified again. A plain `@all` without the bit stays ordinary text.
-  Live edit events replace content and mentions together; caption edits keep
-  downloaded media paths. Derived archive backfills skip edited rows because
+  Live edit events replace content and mentions together, but an edit of an
+  attachment's caption carries the caption alone, so it goes onto the stored
+  copy (`Content::apply_caption_edit`), which keeps the file's name, size and
+  path. An encrypted edit opened from history may be as bare
+  (`Content::lacks_file_details`): whichever of the two is filed first, the
+  original brings the attachment and the raw protobuf it downloads by
+  (`archive::keep_edited_attachment`, `keep_later_change`). Derived archive backfills skip edited rows because
   their retained raw protobuf still contains the original body and mentions.
 - A download that answers 403/404/410 goes through
   `client.media_reupload().request(..)` (a server-error receipt; WhatsApp

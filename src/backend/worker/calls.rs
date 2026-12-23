@@ -1171,6 +1171,14 @@ impl Worker {
             }
             return;
         }
+        // Starting a group call on the phone and inviting someone must not ring here (#1163).
+        if self.own_call_elsewhere(incoming) {
+            log::info!(
+                "[CALL] ignored the offer of a call this account started elsewhere call_id={}",
+                action.call_id()
+            );
+            return;
+        }
         // A group call this device cannot join yet rings on the phone alone. Nothing goes back to
         // WhatsApp, not even while another call is up here, since a refusal could stop the phone
         // ringing; the window only says who is calling and to answer there.
@@ -1228,6 +1236,15 @@ impl Worker {
         self.call = Some(CallRuntime::new(call, None));
         self.emit_call_devices().await;
         self.emit_call(update);
+    }
+
+    /// Whether an offer is for a call this account started on another of its devices, which is no
+    /// call to answer here. Someone on it who rings us back after we left does ring: the offer then
+    /// comes from them, and its roster says we are asked and not on the call.
+    fn own_call_elsewhere(&self, incoming: &IncomingCall) -> bool {
+        let is_me = |jid: &Jid| self.is_me(&self.canonical(jid));
+        is_me(incoming.action.call_creator())
+            && (is_me(&calls::offer_caller(incoming)) || !calls::offer_asks(incoming, is_me))
     }
 
     /// The chat an offer rings in. A group call rings under its group, as WhatsApp files it; a
@@ -2516,6 +2533,72 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// A worker whose account created the call [`group_offer`] offers, by the privacy id its number
+    /// was learned for.
+    ///
+    /// [`group_offer`]: crate::calls::test_offers::group_offer
+    fn creators_worker() -> (Worker, std::sync::mpsc::Receiver<Event>) {
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        worker.me_pn = Some("15550002222@s.whatsapp.net".to_owned());
+        worker
+            .lid_to_pn
+            .insert("200000000000001".to_owned(), "15550002222".to_owned());
+        (worker, events)
+    }
+
+    /// Whether the window was told of a call.
+    fn told_of_a_call(events: &std::sync::mpsc::Receiver<Event>) -> bool {
+        events
+            .try_iter()
+            .any(|event| matches!(event, Event::Call(_) | Event::PhoneOnlyCall(_)))
+    }
+
+    /// Starting a group call on the phone and inviting someone offers it to this device too: it
+    /// does not ring, whether or not group calls are on, and whoever the offer says it is from,
+    /// while we are on the call (#1163).
+    #[tokio::test]
+    async fn a_group_call_this_account_started_on_the_phone_does_not_ring_here() {
+        use crate::calls::test_offers::{CALL_ID, group_offer, member};
+        for enabled in [true, false] {
+            let _group_calls = calls::override_group_calls(enabled);
+            let ours = group_offer(vec![
+                member("200000000000001", true),
+                member("200000000000002", false),
+            ]);
+            let mut from_the_service = ours.clone();
+            from_the_service.from = format!("{CALL_ID}@call").parse().unwrap();
+            let mut from_a_member = from_the_service.clone();
+            from_a_member.participant = Some("200000000000002:7@lid".parse().unwrap());
+            let mut without_a_roster = from_a_member.clone();
+            without_a_roster.group = None;
+            for offer in [ours, from_the_service, from_a_member, without_a_roster] {
+                let (mut worker, events) = creators_worker();
+                worker.call_signaling(&offer).await;
+                assert!(worker.call.is_none());
+                assert!(worker.phone_only_calls.is_empty());
+                assert!(!told_of_a_call(&events));
+            }
+        }
+    }
+
+    /// Someone on a group call we started and left rings us back: the offer still names us as the
+    /// call's creator, and it rings.
+    #[tokio::test]
+    async fn being_called_back_to_a_group_call_we_started_rings() {
+        use crate::calls::test_offers::{CALL_ID, group_offer, member};
+        let _on = calls::override_group_calls(true);
+        let mut offer = group_offer(vec![
+            member("200000000000001", false),
+            member("200000000000002", true),
+        ]);
+        offer.from = format!("{CALL_ID}@call").parse().unwrap();
+        offer.participant = Some("200000000000002:7@lid".parse().unwrap());
+        let (mut worker, events) = creators_worker();
+        worker.call_signaling(&offer).await;
+        assert!(worker.call.is_some());
+        assert!(told_of_a_call(&events));
     }
 
     /// With group calls off, a group's offer never becomes this worker's call: the window is told

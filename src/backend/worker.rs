@@ -1525,6 +1525,7 @@ pub async fn run(
         group_info_tries: HashMap::new(),
         group_info_retry: Vec::new(),
         presence_subscribed: HashSet::new(),
+        presence_waiting: HashSet::new(),
         download_folder: None,
         cleaned_download_folders: HashSet::new(),
         keep_chats_archived: true,
@@ -1801,6 +1802,13 @@ impl Worker {
                 online,
                 succeeded,
             } => self.presence_sent(generation, online, succeeded),
+            RuntimeEvent::PresenceNotSubscribed { chat } => {
+                // Only a request already made can fail; an unlink since then
+                // forgot it.
+                if self.presence_subscribed.remove(&chat) {
+                    self.presence_waiting.insert(chat);
+                }
+            }
         }
     }
 }
@@ -1826,6 +1834,8 @@ enum RuntimeEvent {
         online: bool,
         succeeded: bool,
     },
+    /// A contact's presence could not be asked for.
+    PresenceNotSubscribed { chat: ChatId },
     PreferencesRecovered {
         generation: u64,
         locks: bool,
@@ -1835,6 +1845,19 @@ enum RuntimeEvent {
     FavoriteChatsRead { generation: u64, complete: bool },
     /// The one-time read of the phone's link preview setting finished.
     LinkPreviewsRead { generation: u64, complete: bool },
+}
+
+/// The id a contact's presence is asked for under: the privacy id when the
+/// library knows it. The privacy token sent along is filed under that id, and
+/// WhatsApp has been seen to leave a request addressed to the number unanswered.
+async fn presence_target(client: &Client, jid: Jid) -> Jid {
+    if jid.is_lid() {
+        return jid;
+    }
+    match client.get_lid_pn_entry(&jid).await {
+        Ok(Some(entry)) => format!("{}@lid", entry.lid).parse().unwrap_or(jid),
+        _ => jid,
+    }
 }
 
 /// Renames an archive whose key is gone, with its SQLite side files, and
@@ -2299,7 +2322,10 @@ struct Worker {
     group_info_tries: HashMap<String, u32>,
     /// Next retry time for failed group metadata requests.
     group_info_retry: Vec<(Instant, String)>,
+    /// Direct chats whose contact's presence was asked for.
     presence_subscribed: HashSet<String>,
+    /// Direct chats whose contact's presence is asked for once connected.
+    presence_waiting: HashSet<String>,
     /// Chosen folder for new downloads, when not the cache.
     download_folder: Option<PathBuf>,
     /// Clean each chosen root once, before this worker can start downloads there.
@@ -4630,6 +4656,9 @@ impl Worker {
     async fn stop_bot(&mut self) {
         self.blocklist.invalidate();
         self.client = None;
+        // The next session's library knows none of the contacts asked for.
+        self.presence_waiting
+            .extend(self.presence_subscribed.drain());
         // A batch still going belongs to the session that was sending it, and
         // every send is its own task: one can report its tick after this
         // returns, up to the shutdown timeout. With the queue dropped the ack
@@ -5403,6 +5432,9 @@ impl Worker {
                     self.presence_in_flight = false;
                     self.presence_refresh_pending = false;
                     self.announce_presence(self.online_wanted);
+                    for chat in std::mem::take(&mut self.presence_waiting) {
+                        self.subscribe_presence(chat);
+                    }
                     spawn_pin_limit_check(client.clone(), self.events.clone(), self.waker.clone());
                     spawn_calling_gate_log(client.clone());
                     let channels = self.commands.clone();
@@ -5565,8 +5597,11 @@ impl Worker {
                 });
             }
             E::Presence(presence) => {
+                // The answer names the contact as the request did, by privacy
+                // id, whose number only the library may know yet.
+                let id = self.canonical_sync_chat(&presence.from).await;
                 self.emit(Event::Presence {
-                    id: self.canonical(&presence.from),
+                    id,
                     online: presence.status != PresenceStatus::Unavailable,
                     last_seen: presence.last_seen.map(|when| when.as_secs()),
                 });
@@ -6058,6 +6093,7 @@ impl Worker {
         self.group_info_tries.clear();
         self.group_info_retry.clear();
         self.presence_subscribed.clear();
+        self.presence_waiting.clear();
         self.read_sync = ReadSync::default();
         self.favorite_chats = Default::default();
         self.poll_sending.clear();
@@ -6684,8 +6720,16 @@ impl Worker {
                 && let Some(mut content) = classify(edited)
             {
                 let mentions = self.mentions_of(&recorded_mention_ids(edited.base_message()));
-                // Preserve downloaded media when updating a caption.
-                content.keep_local_paths(&existing.content);
+                // A caption edit carries only the caption: apply it to the
+                // stored copy so the attachment keeps its name, size and
+                // downloaded file. Any other edit replaces the content,
+                // keeping only downloaded media.
+                let mut captioned = existing.content.clone();
+                if captioned.apply_caption_edit(&content) {
+                    content = captioned;
+                } else {
+                    content.keep_local_paths(&existing.content);
+                }
                 // The editor's own time for it, which a history snapshot of
                 // the same message carries too; the server's when it is not
                 // given.
@@ -8154,6 +8198,7 @@ impl Worker {
                 // History replays and on-demand chunks can repeat a message the
                 // archive already holds; keep the files it already downloaded.
                 let mut keep_raw = false;
+                let mut later_change = false;
                 let mut existed = false;
                 let mut live_location_changed = false;
                 // An unreadable row could hold an edit, a revoke or a
@@ -8187,7 +8232,10 @@ impl Worker {
                             (message.edited_at, self.archive.edited_at(&id, &row.id)),
                             (Some(at), Ok(Some(shown))) if at < shown
                         );
-                    keep_raw = crate::archive::keep_later_change(&mut row, &existing, older_edit);
+                    keep_raw = crate::archive::keep_edited_attachment(&mut row, &existing);
+                    later_change =
+                        crate::archive::keep_later_change(&mut row, &existing, older_edit);
+                    keep_raw |= later_change;
                     live_location_changed = matches!(
                         (&existing.content, &row.content),
                         (Content::LiveLocation { .. }, Content::LiveLocation { .. })
@@ -8200,8 +8248,10 @@ impl Worker {
                     failed += 1;
                     log::warn!("could not store a history message: {error}");
                 } else {
-                    if row.edited
-                        && !keep_raw
+                    // Only an edit this chunk brought, and that is shown, has
+                    // a time to record.
+                    if message.edited
+                        && !later_change
                         && let Err(error) =
                             self.archive.set_edited_at(&id, &row.id, message.edited_at)
                     {
@@ -12501,18 +12551,39 @@ impl Worker {
             // Force group metadata when opening a group.
             self.request_group_info(&chat, false);
         }
-        if before.is_none()
-            && ChatKind::from_id(&chat) == ChatKind::Direct
-            && chat != self.me()
-            && self.presence_subscribed.insert(chat.clone())
-            && let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat))
-        {
-            tokio::spawn(async move {
-                if let Err(error) = client.presence().subscribe(jid).await {
-                    log::debug!("presence not subscribed: {error}");
-                }
-            });
+        if before.is_none() && ChatKind::from_id(&chat) == ChatKind::Direct && chat != self.me() {
+            self.subscribe_presence(chat);
         }
+    }
+
+    /// Asks for a contact's online state and last seen, once per contact. A
+    /// request made before the connection, as for the chat reopened at
+    /// startup, or one that fails waits for the next connection. The library
+    /// renews the ones that were sent for as long as its session lasts
+    /// ([`Self::stop_bot`]).
+    fn subscribe_presence(&mut self, chat: ChatId) {
+        let Some(jid) = Self::jid_of(&chat) else {
+            return;
+        };
+        let Some(client) = self
+            .client
+            .clone()
+            .filter(|_| matches!(self.status, LinkStatus::Connected))
+        else {
+            self.presence_waiting.insert(chat);
+            return;
+        };
+        if !self.presence_subscribed.insert(chat.clone()) {
+            return;
+        }
+        let sender = self.wa_sender.clone();
+        tokio::spawn(async move {
+            let target = presence_target(&client, jid).await;
+            if let Err(error) = client.presence().subscribe(target).await {
+                log::debug!("presence not subscribed: {error}");
+                let _ = sender.send(RuntimeEvent::PresenceNotSubscribed { chat });
+            }
+        });
     }
 
     fn download(&mut self, chat: ChatId, id: String) {
@@ -21031,6 +21102,111 @@ mod tests {
         );
     }
 
+    async fn offline_client(directory: &tempfile::TempDir) -> Arc<Client> {
+        let store = whatsapp_rust::store::SqliteStore::open(
+            directory.path().join("session.db").to_str().unwrap(),
+        )
+        .await
+        .unwrap();
+        // Build only: never run or spawn this bot, so the fixture stays offline.
+        let bot = host_owned_presence(Bot::builder().with_backend(store))
+            .build()
+            .await
+            .unwrap();
+        let client = bot.client();
+        client
+            .add_lid_pn_mapping(
+                "100000000001",
+                "4915700000001",
+                whatsapp_rust::wacore::types::lid_pn::LearningSource::Usync,
+            )
+            .await
+            .unwrap();
+        client
+    }
+
+    #[tokio::test]
+    async fn a_contacts_presence_is_asked_for_by_privacy_id_when_known() {
+        let directory = tempfile::tempdir().unwrap();
+        let client = offline_client(&directory).await;
+        for (chat, asked) in [
+            ("4915700000001@s.whatsapp.net", "100000000001@lid"),
+            ("100000000001@lid", "100000000001@lid"),
+            // No mapping: the number is all there is.
+            (
+                "4915700000002@s.whatsapp.net",
+                "4915700000002@s.whatsapp.net",
+            ),
+        ] {
+            let target = presence_target(&client, chat.parse().unwrap()).await;
+            assert_eq!(target.to_string(), asked);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_presence_answer_by_privacy_id_reaches_the_phone_chat() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        worker.client = Some(offline_client(&directory).await);
+        assert!(worker.lid_to_pn.is_empty());
+        let presence = wa_events::PresenceUpdate::builder()
+            .from("100000000001@lid".parse().unwrap())
+            .status(PresenceStatus::Unavailable)
+            .maybe_last_seen(whatsapp_rust::wacore::time::from_secs(1_700_000_000))
+            .build();
+        worker
+            .handle_wa_event(Arc::new(wa_events::Event::Presence(presence)))
+            .await;
+        assert!(events.try_iter().any(|event| matches!(
+            event,
+            Event::Presence { id, online: false, last_seen: Some(1_700_000_000) }
+                if id == "4915700000001@s.whatsapp.net"
+        )));
+    }
+
+    #[tokio::test]
+    async fn a_presence_request_that_could_not_be_sent_waits_for_the_connection() {
+        const CHAT: &str = "4915700000001@s.whatsapp.net";
+        let directory = tempfile::tempdir().unwrap();
+        let (mut worker, _events, _, mut wa_events) = receipt_tests::worker();
+        worker.client = Some(offline_client(&directory).await);
+
+        // The chat reopened at startup loads before the connection is up.
+        worker.status = LinkStatus::Connecting;
+        worker.load_chat(CHAT.into(), None);
+        assert!(worker.presence_waiting.contains(CHAT));
+        assert!(!worker.presence_subscribed.contains(CHAT));
+
+        // Connected to the worker but not on the wire: the request fails.
+        worker.status = LinkStatus::Connected;
+        worker.load_chat(CHAT.into(), None);
+        assert!(worker.presence_subscribed.contains(CHAT));
+        worker.presence_waiting.clear();
+        let event = tokio::time::timeout(Duration::from_secs(1), wa_events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            &event,
+            RuntimeEvent::PresenceNotSubscribed { chat } if chat == CHAT
+        ));
+        worker.runtime_event(event).await;
+        assert!(worker.presence_waiting.contains(CHAT));
+        assert!(!worker.presence_subscribed.contains(CHAT));
+    }
+
+    /// A new session, as after a change of proxy, asks again for the contacts
+    /// the last one asked for.
+    #[tokio::test]
+    async fn a_new_session_asks_for_every_presence_again() {
+        const CHAT: &str = "4915700000001@s.whatsapp.net";
+        let (mut worker, _events, _, _wa_events) = receipt_tests::worker();
+        worker.presence_subscribed.insert(CHAT.into());
+        worker.stop_bot().await;
+        assert!(worker.presence_waiting.contains(CHAT));
+        assert!(worker.presence_subscribed.is_empty());
+    }
+
     #[tokio::test]
     async fn failed_presence_send_retries_when_the_window_state_repeats() {
         let (mut worker, _events, _, mut wa_events) = receipt_tests::worker();
@@ -25309,6 +25485,7 @@ mod receipt_tests {
             group_info_tries: HashMap::new(),
             group_info_retry: Vec::new(),
             presence_subscribed: HashSet::new(),
+            presence_waiting: HashSet::new(),
             download_folder: None,
             cleaned_download_folders: HashSet::new(),
             keep_chats_archived: true,
@@ -26871,6 +27048,16 @@ mod receipt_tests {
     /// one made before linking (#582). The author edits, so the author is
     /// both the original's sender and the editor.
     fn sealed_edit(target: &str, author: &str, secret: &[u8], text: &str) -> wa::Message {
+        sealed_edit_to(target, author, secret, wa::Message::text(text))
+    }
+
+    /// [`sealed_edit`] whose body after the edit is `edited`.
+    fn sealed_edit_to(
+        target: &str,
+        author: &str,
+        secret: &[u8],
+        edited: wa::Message,
+    ) -> wa::Message {
         use whatsapp_rust::wacore::message_edit::{MessageEditContext, encrypt_message_edit};
         let inner = {
             let mut proto = wa::Message::default();
@@ -26882,7 +27069,7 @@ mod receipt_tests {
                     proto.id = Some(target.into());
                     proto
                 });
-                proto.edited_message = MessageField::some(wa::Message::text(text));
+                proto.edited_message = MessageField::some(edited);
                 proto
             });
             proto
@@ -27033,6 +27220,100 @@ mod receipt_tests {
             .unwrap()
             .unwrap();
         assert_eq!(row.content, Content::text("Edited fixture"));
+    }
+
+    /// A document as it was sent.
+    fn captioned_document(caption: &str) -> wa::Message {
+        let mut proto = captioned_only(caption);
+        let document = proto.document_message.get_or_insert_default();
+        document.file_name = Some("report.pdf".into());
+        document.mimetype = Some("application/pdf".into());
+        document.file_length = Some(2_048);
+        document.page_count = Some(3);
+        document.media_key = Some(vec![7; 32]);
+        proto
+    }
+
+    /// The same document as an edit of its caption carries it.
+    fn captioned_only(caption: &str) -> wa::Message {
+        let mut proto = wa::Message::default();
+        proto.document_message = MessageField::some({
+            let mut proto = wa::message::DocumentMessage::default();
+            proto.caption = Some(caption.into());
+            proto
+        });
+        proto
+    }
+
+    /// The message shows `caption` on the whole document, and its stored raw
+    /// protobuf still holds what the file downloads by.
+    fn assert_whole_document(worker: &Worker, chat: &str, id: &str, caption: &str) {
+        let row = worker.archive.message(chat, id).unwrap().unwrap();
+        assert!(row.edited);
+        let Content::Document {
+            media,
+            file_name,
+            caption: shown,
+            pages,
+        } = &row.content
+        else {
+            panic!("a document stays one");
+        };
+        assert_eq!(shown.as_deref(), Some(caption));
+        assert_eq!(file_name, "report.pdf");
+        assert_eq!((media.size, *pages), (2_048, Some(3)));
+        assert_eq!(media.mime, "application/pdf");
+        let raw = worker.archive.raw(chat, id).unwrap().unwrap();
+        let raw = wa::Message::decode_from_slice(&raw).unwrap();
+        assert_eq!(
+            raw.document_message
+                .as_option()
+                .and_then(|document| document.media_key.as_deref()),
+            Some([7u8; 32].as_slice())
+        );
+    }
+
+    /// An edit opened from history that holds only the caption leaves the
+    /// document whole, whichever of the two is filed first.
+    #[test]
+    fn a_sealed_caption_edit_keeps_the_document_in_either_order() {
+        let secret = vec![5u8; 32];
+        let original = || {
+            history_entry(
+                PEER,
+                "original-id",
+                false,
+                None,
+                captioned_document("Before editing"),
+                Vec::new(),
+                Some(secret.clone()),
+            )
+        };
+        let edit = || {
+            history_entry(
+                PEER,
+                "edit-envelope",
+                false,
+                None,
+                sealed_edit_to("original-id", PEER, &secret, captioned_only("Edited")),
+                Vec::new(),
+                Some(secret.clone()),
+            )
+        };
+        for entries in [[original(), edit()], [edit(), original()]] {
+            // In one chunk, then in one chunk each.
+            let (mut together, _events, _inbox, _wa) = worker();
+            file_history_entries(&mut together, entries.to_vec());
+            assert_whole_document(&together, PEER, "original-id", "Edited");
+            let (mut apart, _events, _inbox, _wa) = worker();
+            for entry in entries {
+                file_history_entries(&mut apart, vec![entry]);
+            }
+            assert_whole_document(&apart, PEER, "original-id", "Edited");
+            // A replay of the original does not undo it.
+            file_history_entries(&mut apart, vec![original()]);
+            assert_whole_document(&apart, PEER, "original-id", "Edited");
+        }
     }
 
     #[test]
@@ -30714,6 +30995,26 @@ mod receipt_tests {
             );
             assert_eq!(body(&worker, target).0, Content::Revoked, "{target}");
         }
+    }
+
+    /// A live edit of a document's caption carries nothing else: the document
+    /// keeps its name, size, pages and what it downloads by.
+    #[test]
+    fn a_live_caption_edit_keeps_the_document() {
+        use wa::message::protocol_message::Type;
+        let mut worker = authored_rows();
+        worker.ingest(
+            &Arc::new(captioned_document("Before editing")),
+            &group_message_info("report", AUTHOR, false, 102),
+        );
+        let mut edit = change(Type::MESSAGE_EDIT, "report");
+        edit.protocol_message.get_or_insert_default().edited_message =
+            MessageField::some(captioned_only("Edited"));
+        worker.ingest(
+            &Arc::new(edit),
+            &group_message_info("edit-report", AUTHOR, false, 110),
+        );
+        assert_whole_document(&worker, AUTHOR_GROUP, "report", "Edited");
     }
 
     /// A known admin deletes any member's message for everyone, but edits

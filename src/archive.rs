@@ -3962,10 +3962,37 @@ pub fn keep_later_change(row: &mut Message, existing: &Message, older_edit: bool
     {
         return false;
     }
+    // An edit filed before its original may hold the caption alone: the
+    // original brings the attachment, and the raw protobuf to download it by.
+    if !row.edited
+        && existing.content.lacks_file_details()
+        && row.content.apply_caption_edit(&existing.content)
+    {
+        row.edited = true;
+        row.mentions = existing.mentions.clone();
+        return false;
+    }
     row.content = existing.content.clone();
     row.edited = existing.edited;
     row.quoted = existing.quoted.clone();
     row.mentions = existing.mentions.clone();
+    row.thumbnail = existing.thumbnail.clone();
+    true
+}
+
+/// An edit opened from history may hold an attachment's new caption alone, as
+/// a live edit does: `row` then keeps the attachment `existing` has. Returns
+/// whether it did, so the caller keeps the stored raw protobuf too, which the
+/// file downloads by.
+pub fn keep_edited_attachment(row: &mut Message, existing: &Message) -> bool {
+    if !row.edited || !row.content.lacks_file_details() {
+        return false;
+    }
+    let mut content = existing.content.clone();
+    if !content.apply_caption_edit(&row.content) {
+        return false;
+    }
+    row.content = content;
     row.thumbnail = existing.thumbnail.clone();
     true
 }
