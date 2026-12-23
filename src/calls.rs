@@ -4741,8 +4741,11 @@ mod tests {
     }
 
     /// The next word of the camera on a pipeline's channel, skipping pictures.
+    ///
+    /// It comes at the latest once [`CAMERA_STARTUP`] is over: on a Mac nobody sits at, as in CI,
+    /// the permission prompt is never answered and only that ends the wait.
     fn camera_word(ticks: &async_channel::Receiver<VideoTick>) -> VideoTick {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + CAMERA_STARTUP + Duration::from_secs(10);
         loop {
             match ticks.try_recv() {
                 Ok(word @ (VideoTick::CameraUp { .. } | VideoTick::CameraFailed { .. })) => {
