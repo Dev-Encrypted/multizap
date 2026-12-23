@@ -1969,7 +1969,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let token = policy::new_token();
         let channel = channel_writing_within(dir.path(), &token, Duration::from_secs(1));
-        let mut session = Session::connect(dir.path(), &token, client()).unwrap();
+        let mut session = connected(dir.path(), &token);
         for id in 0..IN_FLIGHT as u64 {
             ask(&mut session, id);
         }
@@ -1984,7 +1984,6 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = Arc::clone(&stop);
         let reading = std::thread::spawn(move || {
-            session.replies.wait_at_most(PATIENCE);
             let mut got = 0;
             let mut chunk = [0u8; 1024];
             while !stopping.load(Ordering::Relaxed) {
